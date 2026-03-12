@@ -1,6 +1,204 @@
-// AI Core functionality here
-function initAI() {
-    console.log('AI initialized.');
+// AI Core System - Central Orchestrator
+const AICore = {
+    departments: {
+        marketing: { agents: [], active: true },
+        service: { agents: [], active: true },
+        finance: { agents: [], active: true },
+        content: { agents: [], active: true }
+    },
+    
+    metrics: {
+        leadsToday: 0,
+        conversationsHandled: 0,
+        revenueToday: 0
+    },
+
+    init: function() {
+        console.log('[AI CORE] Initializing Newsletter Empire OS...');
+        this.initializeAgents();
+        this.startAutonomousOperations();
+        this.beginMetricsTracking();
+    },
+
+    initializeAgents: function() {
+        // Marketing Department
+        this.departments.marketing.agents = [
+            { id: 'M1', name: 'Reddit Scout', type: 'social', status: 'active', leads: 0 },
+            { id: 'M2', name: 'Forum Hunter', type: 'forum', status: 'active', leads: 0 },
+            { id: 'M3', name: 'SEO Optimizer', type: 'seo', status: 'active', leads: 0 },
+            { id: 'M4', name: 'Ad Creative AI', type: 'creative', status: 'idle', leads: 0 },
+            { id: 'M5', name: 'Email Outreach', type: 'email', status: 'active', leads: 0 },
+            { id: 'M6', name: 'Partnership Bot', type: 'partnership', status: 'active', leads: 0 }
+        ];
+
+        // Service Department
+        this.departments.service.agents = [
+            { id: 'S1', name: 'Tier 1 Support', type: 'automated', tier: 1, chats: 0 },
+            { id: 'S2', name: 'Billing Assistant', type: 'automated', tier: 1, chats: 0 },
+            { id: 'S3', name: 'Technical Guru', type: 'hybrid', tier: 2, chats: 0 },
+            { id: 'S4', name: 'Retention Specialist', type: 'hybrid', tier: 2, chats: 0 },
+            { id: 'S5', name: 'Complaint Handler', type: 'human', tier: 3, chats: 0 }
+        ];
+
+        this.renderAgentLists();
+    },
+
+    executeCommand: function(command) {
+        console.log(`[AI CORE] Executing: ${command}`);
+        
+        if (command.includes('marketing') || command.includes('scale')) {
+            this.scaleMarketing(command);
+        } else if (command.includes('service') || command.includes('support')) {
+            this.adjustServiceLevels(command);
+        } else if (command.includes('status')) {
+            this.reportStatus();
+        }
+    },
+
+    scaleMarketing: function(command) {
+        const increase = command.match(/\d+/) ? parseInt(command.match(/\d+/)[0]) : 20;
+        
+        // Activate idle agents
+        this.departments.marketing.agents.forEach(agent => {
+            if (agent.status === 'idle') {
+                agent.status = 'active';
+                console.log(`[MARKETING] Activated ${agent.name}`);
+            }
+        });
+
+        this.logToConsole(`Marketing scaled by ${increase}%. All agents now active.`, 'marketing');
+    },
+
+    adjustServiceLevels: function(command) {
+        this.logToConsole('Service levels adjusted. Tier 1 capacity increased.', 'service');
+    },
+
+    reportStatus: function() {
+        const totalAgents = Object.values(this.departments).reduce((sum, dept) => sum + dept.agents.length, 0);
+        this.logToConsole(`System Status: ${totalAgents} agents online. All departments operational.`, 'system');
+    },
+
+    logToConsole: function(message, type) {
+        const console = document.getElementById('console-logs');
+        if (!console) return;
+        
+        const entry = document.createElement('div');
+        const time = new Date().toLocaleTimeString();
+        const color = type === 'marketing' ? 'text-emerald-500' : type === 'service' ? 'text-blue-500' : 'text-slate-500';
+        
+        entry.className = `${color} font-mono text-xs`;
+        entry.innerHTML = `<span class="opacity-50">[${time}]</span> ${message}`;
+        console.appendChild(entry);
+        console.scrollTop = console.scrollHeight;
+    },
+
+    renderAgentLists: function() {
+        // Render marketing agents
+        const mktList = document.getElementById('marketing-agents-list');
+        if (mktList) {
+            mktList.innerHTML = this.departments.marketing.agents.map(agent => `
+                <div class="flex items-center justify-between p-2 bg-slate-950 rounded border border-slate-800">
+                    <div class="flex items-center gap-2">
+                        <span class="w-2 h-2 rounded-full ${agent.status === 'active' ? 'bg-emerald-500 animate-pulse' : 'bg-slate-600'}"></span>
+                        <span class="text-xs text-slate-300">${agent.name}</span>
+                    </div>
+                    <span class="text-[10px] text-slate-500 uppercase">${agent.type}</span>
+                </div>
+            `).join('');
+        }
+
+        // Render service agents
+        const svcList = document.getElementById('service-agents-list');
+        if (svcList) {
+            svcList.innerHTML = this.departments.service.agents.map(agent => `
+                <div class="flex items-center justify-between p-2 bg-slate-950 rounded border border-slate-800">
+                    <div class="flex items-center gap-2">
+                        <span class="w-2 h-2 rounded-full ${agent.tier === 1 ? 'bg-emerald-500' : agent.tier === 2 ? 'bg-amber-500' : 'bg-red-500'}"></span>
+                        <span class="text-xs text-slate-300">Tier ${agent.tier}</span>
+                    </div>
+                    <span class="text-[10px] text-slate-500">${agent.chats} chats</span>
+                </div>
+            `).join('');
+        }
+    },
+
+    startAutonomousOperations: function() {
+        // Simulate continuous AI operations
+        setInterval(() => {
+            this.simulateMarketingActivity();
+        }, 3000);
+
+        setInterval(() => {
+            this.simulateServiceActivity();
+        }, 5000);
+    },
+
+    simulateMarketingActivity: function() {
+        const agent = this.departments.marketing.agents[Math.floor(Math.random() * 6)];
+        if (agent.status === 'active') {
+            agent.leads++;
+            this.metrics.leadsToday++;
+            
+            if (Math.random() > 0.7) {
+                this.logToConsole(`${agent.name} acquired lead #${agent.leads} from ${agent.type} channel`, 'marketing');
+                addToAcquisitionStream(agent);
+            }
+            
+            updateMarketingMetrics();
+        }
+    },
+
+    simulateServiceActivity: function() {
+        const agent = this.departments.service.agents[Math.floor(Math.random() * 5)];
+        agent.chats++;
+        this.metrics.conversationsHandled++;
+        
+        if (Math.random() > 0.8) {
+            addToLiveChat(agent);
+        }
+        
+        updateServiceMetrics();
+    },
+
+    beginMetricsTracking: function() {
+        setInterval(() => {
+            document.getElementById('ai-leads-today').textContent = this.metrics.leadsToday;
+        }, 1000);
+    }
+};
+
+// Global helper functions
+function executeAICommand() {
+    const input = document.getElementById('ai-command-input');
+    if (!input || !input.value.trim()) return;
+    
+    AICore.executeCommand(input.value);
+    input.value = '';
 }
 
-initAI();
+function toggleAIConsole() {
+    const console = document.getElementById('ai-console');
+    if (console) {
+        console.classList.toggle('translate-x-full');
+    }
+}
+
+function switchDept(dept) {
+    // Hide all views
+    document.querySelectorAll('.dept-view').forEach(v => v.classList.add('hidden'));
+    document.querySelectorAll('.dept-btn').forEach(b => {
+        b.classList.remove('bg-emerald-900/30', 'text-emerald-400', 'border', 'border-emerald-700/50');
+        b.classList.add('text-slate-400');
+    });
+    
+    // Show selected
+    document.getElementById(`dept-${dept}`).classList.remove('hidden');
+    const btn = document.querySelector(`[data-dept="${dept}"]`);
+    btn.classList.remove('text-slate-400');
+    btn.classList.add('bg-emerald-900/30', 'text-emerald-400', 'border', 'border-emerald-700/50');
+}
+
+// Initialize on load
+document.addEventListener('DOMContentLoaded', () => {
+    AICore.init();
+});
