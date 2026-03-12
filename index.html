@@ -25,7 +25,7 @@
     <div class="max-w-md mx-auto mb-12 bg-gradient-to-r from-blue-600 to-indigo-600 p-1 rounded-2xl shadow-2xl">
     <div id="trial-container" class="bg-gray-800 p-6 rounded-2xl text-center">
         <span class="bg-blue-500 text-white text-[10px] font-bold px-2 py-1 rounded-full uppercase">Promotion</span>
-        <h3 class="text-xl font-bold mt-2">Try the Empire for FREE</h3>
+        <h3 class="text-xl font-bold mt-2" id="front-door-headline">Loading today's edition...</h3>
         
         <div id="trial-form-content">
             <p class="text-sm text-gray-400 my-3">Full access for 3 days. No credit card required.</p>
@@ -79,6 +79,8 @@
     </footer>
 
     <script>
+        const BACKEND_URL = 'https://silvius-website.onrender.com';
+
         // trial helper
         async function activateTrial() {
     const email = document.getElementById('trial-email').value;
@@ -90,7 +92,7 @@
     msg.innerText = "Activating...";
     
     try {
-        const resp = await fetch('https://silvius-website.onrender.com/start-trial', {
+        const resp = await fetch(`${BACKEND_URL}/start-trial`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ email })
@@ -120,6 +122,18 @@
         msg.innerText = "The Engine is still warming up. Try again in 20 seconds.";
     }
 }
+
+        // Make the storefront match the Admin's Editorial Mandate
+        async function syncFrontDoor() {
+            try {
+                const resp = await fetch(`${BACKEND_URL}/api/office/theme`);
+                const data = await resp.json();
+                document.getElementById('front-door-headline').innerText = `Get the ultimate newsletter on ${data.theme}`;
+            } catch (e) {
+                document.getElementById('front-door-headline').innerText = "Try the Empire for FREE";
+            }
+        }
+        syncFrontDoor();
     </script>
 </body>
 </html>

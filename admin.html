@@ -63,6 +63,21 @@
 
         <main class="flex-1 space-y-6">
             <div id="tab-command" class="tab-content space-y-6">
+                <div class="bg-gray-800 p-6 rounded-2xl border border-blue-500/40 mb-6">
+                    <div class="flex items-center gap-2 mb-4">
+                        <svg class="h-4 w-4 text-blue-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"></path></svg>
+                        <h3 class="text-blue-400 font-bold uppercase tracking-widest text-xs">Editorial Mandate (Newsletter Subject)</h3>
+                    </div>
+                    
+                    <div class="flex gap-2">
+                        <input type="text" id="editorial-theme" placeholder="e.g., AI Tools for Real Estate Agents..." 
+                               class="flex-1 bg-black border border-gray-700 rounded-lg p-3 text-sm text-white focus:border-blue-500 focus:outline-none transition-all">
+                        <button onclick="updateTheme()" class="bg-blue-600 hover:bg-blue-500 text-white px-6 py-2 rounded-lg text-xs font-bold transition-all">
+                            Set Subject
+                        </button>
+                    </div>
+                    <p class="text-[10px] text-gray-400 mt-2">This strictly dictates what the Scout looks for and what the Content Chief writes about.</p>
+                </div>
                 <div class="grid grid-cols-4 gap-4">
                     <div class="metric-card"><p class="text-xs text-slate-500 uppercase mb-1">Leads (AI)</p><h3 class="text-2xl font-bold text-emerald-400">1,356</h3><p class="text-xs text-emerald-400 mt-1">↑ 23%</p></div>
                     <div class="metric-card"><p class="text-xs text-slate-500 uppercase mb-1">Conversion</p><h3 class="text-2xl font-bold text-blue-400">4.2%</h3></div>
@@ -111,10 +126,12 @@
                     </div>
                 </div>
             </div>
-        </aside>
+        </main>
     </div>
 
     <script>
+        const BACKEND_URL = 'https://silvius-website.onrender.com';
+
         function switchTab(id) {
             document.querySelectorAll('.tab-content').forEach(t => t.classList.add('hidden'));
             document.getElementById('tab-' + id).classList.remove('hidden');
@@ -158,7 +175,36 @@
             }, 4000);
         }
 
-        window.onload = runSim;
+        window.onload = () => {
+            loadTheme();
+            runSim();
+        };
+        
+        // Fetch the current theme when the dashboard loads
+        async function loadTheme() {
+            try {
+                const resp = await fetch(`${BACKEND_URL}/api/office/theme`);
+                const data = await resp.json();
+                document.getElementById('editorial-theme').value = data.theme;
+            } catch (e) {
+                console.log("Theme load error:", e);
+            }
+        }
+        
+        // Update the theme when you click the button
+        async function updateTheme() {
+            const newTheme = document.getElementById('editorial-theme').value;
+            try {
+                await fetch(`${BACKEND_URL}/api/office/theme`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ theme: newTheme })
+                });
+                alert("Editorial Mandate Updated! The staff has been notified.");
+            } catch (e) {
+                alert("Failed to update theme.");
+            }
+        }
     </script>
 </body>
 </html>

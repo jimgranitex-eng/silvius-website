@@ -10,6 +10,10 @@ import openai
 app = Flask(__name__)
 CORS(app)
 
+# --- THE EDITORIAL MANDATE (The Newsletter Subject) ---
+DEFAULT_EDITORIAL_THEME = "Artificial Intelligence & Business Automation"
+DATABASE_PATH = "empire_customers.db"
+
 # Load "Fuel" from Render Environment Variables
 openai.api_key = os.environ.get("OPENAI_API_KEY")
 
@@ -21,8 +25,36 @@ square_client = Square(
 )
 
 # 2. DATABASE SETUP
+def get_db_connection():
+    return sqlite3.connect(DATABASE_PATH)
+
+
+def get_editorial_theme():
+    conn = get_db_connection()
+    cursor = conn.cursor()
+    cursor.execute("SELECT value FROM settings WHERE key = ?", ("editorial_theme",))
+    row = cursor.fetchone()
+    conn.close()
+    return row[0] if row else DEFAULT_EDITORIAL_THEME
+
+
+def set_editorial_theme(theme):
+    conn = get_db_connection()
+    cursor = conn.cursor()
+    cursor.execute(
+        '''
+        INSERT INTO settings (key, value)
+        VALUES (?, ?)
+        ON CONFLICT(key) DO UPDATE SET value = excluded.value
+        ''',
+        ("editorial_theme", theme),
+    )
+    conn.commit()
+    conn.close()
+
+
 def init_db():
-    conn = sqlite3.connect('empire_customers.db')
+    conn = get_db_connection()
     cursor = conn.cursor()
     cursor.execute('''
         CREATE TABLE IF NOT EXISTS subscribers (
@@ -33,6 +65,19 @@ def init_db():
             join_date TEXT
         )
     ''')
+    cursor.execute('''
+        CREATE TABLE IF NOT EXISTS settings (
+            key TEXT PRIMARY KEY,
+            value TEXT NOT NULL
+        )
+    ''')
+    cursor.execute(
+        '''
+        INSERT OR IGNORE INTO settings (key, value)
+        VALUES (?, ?)
+        ''',
+        ("editorial_theme", DEFAULT_EDITORIAL_THEME),
+    )
     conn.commit()
     conn.close()
 
@@ -44,7 +89,7 @@ def square_webhook():
         payment_data = data['data']['object']['payment']
         if payment_data['status'] == 'COMPLETED':
             print(f"💰 SUCCESSFUL SQUARE PAYMENT: {payment_data['id']}")
-            conn = sqlite3.connect('empire_customers.db')
+            conn = get_db_connection()
             cursor = conn.cursor()
             cursor.execute('''
                 INSERT INTO subscribers (email, payment_id, join_date)
@@ -62,7 +107,7 @@ def start_trial():
         email = data.get('email')
         expiry = (datetime.date.today() + datetime.timedelta(days=3)).isoformat()
         
-        conn = sqlite3.connect('empire_customers.db')
+        conn = get_db_connection()
         cursor = conn.cursor()
         cursor.execute("SELECT id FROM subscribers WHERE email = ?", (email,))
         if cursor.fetchone():
@@ -81,7 +126,7 @@ def start_trial():
 # 5. DASHBOARD STATS
 @app.route('/api/stats', methods=['GET'])
 def get_stats():
-    conn = sqlite3.connect('empire_customers.db')
+    conn = get_db_connection()
     cursor = conn.cursor()
     cursor.execute("SELECT COUNT(*) FROM subscribers")
     total_subs = cursor.fetchone()[0]
@@ -91,6 +136,18 @@ def get_stats():
         "revenue": total_subs * 9.99,
         "status": "Operational"
     }), 200
+
+# 6. EDITORIAL MANDATE CONTROL
+@app.route('/api/office/theme', methods=['GET', 'POST'])
+def manage_theme():
+    if request.method == 'POST':
+        payload = request.get_json(silent=True) or {}
+        new_theme = (payload.get('theme') or '').strip()
+        if new_theme:
+            set_editorial_theme(new_theme)
+            # Tell the staff about the pivot
+            print(f"🚨 CEO mandate: The official newsletter subject is now: '{new_theme}'")
+    return jsonify({"theme": get_editorial_theme()})
 
 if __name__ == '__main__':
     init_db()
