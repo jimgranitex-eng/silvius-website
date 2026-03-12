@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Subscribe - Newsletter Empire</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://js.stripe.com/v3/"></script>
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" rel="stylesheet">
+</head>
+<body class="bg-gray-900 text-gray-100 flex flex-col min-h-screen">
+    <header class="bg-gray-800 py-6">
+        <div class="max-w-3xl mx-auto text-center">
+            <h1 class="text-3xl font-bold">Newsletter Empire</h1>
+            <p class="mt-2 text-gray-400">AI-powered daily newsletter delivered to your inbox</p>
+        </div>
+    </header>
+
+    <main class="flex-1 flex items-center justify-center">
+        <div class="bg-gray-800 p-8 rounded-xl shadow-lg w-full max-w-md">
+            <h2 class="text-2xl font-semibold mb-4">Join our AI newsletter</h2>
+            <p class="text-gray-400 mb-6">$9.99 / month – cancel anytime</p>
+            <form id="signup-form" class="space-y-4">
+                <div>
+                    <label for="email" class="block text-sm font-medium text-gray-200">Email address</label>
+                    <input type="email" id="email" required
++                           class="mt-1 block w-full px-3 py-2 bg-gray-900 border border-gray-700 rounded-md text-gray-100 placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-emerald-500"/>
+                </div>
+                <button type="submit" class="w-full bg-emerald-600 hover:bg-emerald-500 text-white py-2 rounded-lg font-medium">
+                    Subscribe
+                </button>
+            </form>
+            <div id="message" class="mt-4 text-sm text-red-500"></div>
+        </div>
+    </main>
+
+    <footer class="bg-gray-800 py-4 text-center text-gray-500 text-xs">
+        &copy; 2026 Newsletter Empire. All rights reserved.
+    </footer>
+
+    <script>
+        const form = document.getElementById('signup-form');
+        const msg = document.getElementById('message');
+        const stripe = Stripe('pk_test_your_publishable_key'); // replace with your Stripe publishable key or set via env via backend injection
+
+        form.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            msg.textContent = '';
+            const email = document.getElementById('email').value;
+
+            try {
+                const resp = await fetch('/create-checkout-session', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ email })
+                });
+                const data = await resp.json();
+                if (data.error) throw new Error(data.error);
+                // redirect to Stripe checkout
+                const { error } = await stripe.redirectToCheckout({ sessionId: data.id });
+                if (error) msg.textContent = error.message;
+            } catch (err) {
+                msg.textContent = err.message;
+            }
+        });
+    </script>
+</body>
+</html>
