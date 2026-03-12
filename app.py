@@ -3,7 +3,7 @@ import sqlite3
 import datetime
 from flask import Flask, request, jsonify
 from flask_cors import CORS
-from square.client import Client as SquareClient
+from square import Square
 import openai
 
 # 1. INITIALIZE ENGINE
@@ -14,9 +14,10 @@ CORS(app)
 openai.api_key = os.environ.get("OPENAI_API_KEY")
 
 # Initialize Square Client
-square_client = SquareClient(
-    access_token=os.environ.get('SQUARE_ACCESS_TOKEN'),
-    environment='sandbox' 
+from square.environment import SquareEnvironment
+square_client = Square(
+    token=os.environ.get('SQUARE_ACCESS_TOKEN'),
+    environment=SquareEnvironment.SANDBOX
 )
 
 # 2. DATABASE SETUP
