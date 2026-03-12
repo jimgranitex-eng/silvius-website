@@ -26,6 +26,7 @@ def init_db():
         CREATE TABLE IF NOT EXISTS subscribers (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             email TEXT NOT NULL,
+            plan TEXT,
             payment_id TEXT,
             join_date TEXT
         )
@@ -58,6 +59,29 @@ def square_webhook():
             conn.close()
 
     return jsonify({"status": "received"}), 200
+
+# new helper for free trial
+@app.route('/start-trial', methods=['POST'])
+def start_trial():
+    try:
+        data = request.json
+        email = data.get('email')
+        
+        expiry = (datetime.date.today() + datetime.timedelta(days=3)).isoformat()
+        conn = sqlite3.connect('empire_customers.db')
+        cursor = conn.cursor()
+        cursor.execute("SELECT id FROM subscribers WHERE email = ?", (email,))
+        if cursor.fetchone():
+            return jsonify({"error": "You've already used your trial, buddy!"}), 400
+        cursor.execute('''
+            INSERT INTO subscribers (email, plan, join_date)
+            VALUES (?, ?, ?)
+        ''', (email, f"Free Trial (Expires: {expiry})", str(datetime.date.today())))
+        conn.commit()
+        conn.close()
+        return jsonify({"status": "Success", "message": "Trial activated! Check your inbox."}), 200
+    except Exception as e:
+        return jsonify({"error": str(e)}), 500
 
 # 4. DASHBOARD STATS (For your admin.html)
 @app.route('/api/stats', methods=['GET'])

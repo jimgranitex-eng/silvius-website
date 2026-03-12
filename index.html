@@ -22,6 +22,21 @@
         <p class="text-gray-400">Select the plan that fits your newsletter needs.</p>
     </div>
 
+    <!-- free trial promotion -->
+    <div class="max-w-md mx-auto mb-12 bg-gradient-to-r from-blue-600 to-indigo-600 p-1 rounded-2xl shadow-2xl">
+        <div class="bg-gray-800 p-6 rounded-2xl text-center">
+            <span class="bg-blue-500 text-white text-[10px] font-bold px-2 py-1 rounded-full uppercase">Promotion</span>
+            <h3 class="text-xl font-bold mt-2">Try the Empire for FREE</h3>
+            <p class="text-sm text-gray-400 my-3">Full access to AI Insights for 3 days. No credit card required.</p>
+            
+            <div class="flex gap-2">
+                <input type="email" id="trial-email" placeholder="Enter email" class="flex-1 bg-gray-900 border border-gray-700 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500">
+                <button onclick="activateTrial()" class="bg-blue-600 hover:bg-blue-500 text-white px-4 py-2 rounded-lg font-bold text-sm transition-all">Start Trial</button>
+            </div>
+            <p id="trial-msg" class="text-xs mt-3"></p>
+        </div>
+    </div>
+
     <div class="grid grid-cols-1 md:grid-cols-3 gap-8">
         <div class="bg-gray-800 p-8 rounded-2xl border border-gray-700 flex flex-col hover:border-emerald-500 transition-all">
             <h3 class="text-xl font-bold text-gray-100">Starter</h3>
@@ -87,6 +102,32 @@
                 msg.textContent = err.message;
             }
         });
+
+        // trial helper
+        async function activateTrial() {
+            const email = document.getElementById('trial-email').value;
+            const msgEl = document.getElementById('trial-msg');
+            if (!email) { msgEl.innerText = "Email required!"; return; }
+            msgEl.innerText = "Activating...";
+            try {
+                const resp = await fetch('https://silvius-website.onrender.com/start-trial', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ email })
+                });
+                const data = await resp.json();
+                if (resp.ok) {
+                    msgEl.className = "text-xs mt-3 text-emerald-400";
+                    msgEl.innerText = "Welcome to the Empire! Redirecting to dashboard...";
+                    setTimeout(() => window.location.href = "admin.html", 2000);
+                } else {
+                    msgEl.className = "text-xs mt-3 text-red-400";
+                    msgEl.innerText = data.error;
+                }
+            } catch (err) {
+                msgEl.innerText = "Kitchen is warming up. Try again in 10 seconds.";
+            }
+        }
     </script>
 </body>
 </html>
