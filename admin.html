@@ -3,386 +3,162 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Newsletter Empire OS - AI Command Center</title>
+    <title>Newsletter Empire OS - Master Dashboard</title>
     <script src="https://cdn.tailwindcss.com"></script>
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
     <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" rel="stylesheet">
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono&display=swap" rel="stylesheet">
     <style>
-        body { font-family: 'Inter', sans-serif; background: #0f172a; color: #e2e8f0; overflow-x: hidden; }
+        body { font-family: 'Inter', sans-serif; background: #020617; color: #e2e8f0; overflow-x: hidden; }
         .mono { font-family: 'JetBrains Mono', monospace; }
-        .glass { background: #1e293b; border: 1px solid rgba(51, 65, 85, 0.6); }
-        .agent-status { display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.25rem 0.75rem; border-radius: 9999px; font-size: 0.75rem; font-weight: 500; }
-        .agent-active { background: rgba(16, 185, 129, 0.1); color: #10b981; border: 1px solid rgba(16, 185, 129, 0.3); }
+        .glass { background: rgba(15, 23, 42, 0.8); backdrop-filter: blur(16px); border: 1px solid rgba(51, 65, 85, 0.5); }
+        .tab-active { background: rgba(16, 185, 129, 0.15); border-color: #10b981; color: #10b981; }
+        .metric-card { background: linear-gradient(145deg, rgba(30, 41, 59, 0.9) 0%, rgba(15, 23, 42, 0.95) 100%); border: 1px solid rgba(51, 65, 85, 0.5); border-radius: 0.75rem; padding: 1.25rem; }
         ::-webkit-scrollbar { width: 6px; height: 6px; }
         ::-webkit-scrollbar-track { background: #0f172a; }
         ::-webkit-scrollbar-thumb { background: #334155; border-radius: 3px; }
-        ::-webkit-scrollbar-thumb:hover { background: #475569; }
-        .metric-card { background: #1e293b; border: 1px solid rgba(51, 65, 85, 0.5); transition: all 0.2s; }
-        .chat-bubble { max-width: 80%; padding: 0.75rem 1rem; border-radius: 1rem; margin-bottom: 0.5rem; font-size: 0.875rem; line-height: 1.4; }
-        .chat-ai { background: rgba(16, 185, 129, 0.1); border: 1px solid rgba(16, 185, 129, 0.3); color: #e2e8f0; margin-right: auto; border-bottom-left-radius: 0.25rem; }
-        .chat-customer { background: rgba(59, 130, 246, 0.1); border: 1px solid rgba(59, 130, 246, 0.3); color: #e2e8f0; margin-left: auto; border-bottom-right-radius: 0.25rem; }
     </style>
 </head>
 <body class="antialiased">
-    
-    <header class="bg-[#0f172a] border-b border-slate-800 sticky top-0 z-50">
-        <div class="max-w-[1920px] mx-auto px-6 py-4 flex justify-between items-center">
-            
+
+    <header class="glass sticky top-0 z-50 px-6 py-4 border-b border-slate-700/50">
+        <div class="max-w-[1920px] mx-auto flex justify-between items-center">
             <div class="flex items-center gap-4">
-                <div class="w-10 h-10 bg-gradient-to-br from-emerald-500 to-blue-500 rounded-full flex items-center justify-center shadow-lg">
-                    <i class="fas fa-brain text-white"></i>
+                <div class="w-12 h-12 rounded-xl bg-gradient-to-br from-emerald-600 to-blue-600 flex items-center justify-center shadow-lg">
+                    <i class="fas fa-crown text-white text-xl"></i>
                 </div>
                 <div>
-                    <h1 class="text-xl font-bold text-white">Newsletter Empire <span class="text-emerald-400">AI Command</span></h1>
-                    <div class="flex items-center gap-2 text-xs text-slate-400">
-                        <span class="w-2 h-2 bg-emerald-500 rounded-full animate-pulse"></span>
-                        <span>24 AI Agents Active | Acquiring: 12 leads/min</span>
-                    </div>
+                    <h1 class="text-xl font-bold text-white">Newsletter Empire OS</h1>
+                    <p class="text-xs text-slate-400"><span class="w-2 h-2 inline-block bg-emerald-500 rounded-full animate-pulse mr-1"></span> AI Butler Active • 30 Languages</p>
                 </div>
             </div>
-
-            <nav class="flex items-center gap-2">
-                <button onclick="switchDept('marketing')" class="dept-btn px-4 py-2 rounded-lg bg-emerald-900/30 text-emerald-400 border border-emerald-700/50 text-sm font-medium transition-colors" data-dept="marketing">
-                    <i class="fas fa-bullhorn mr-2"></i>Marketing AI
-                </button>
-                <button onclick="switchDept('service')" class="dept-btn px-4 py-2 rounded-lg hover:bg-slate-800 text-slate-400 border border-transparent text-sm font-medium transition-colors" data-dept="service">
-                    <i class="fas fa-headset mr-2"></i>Customer Service AI
-                </button>
-                <button onclick="switchDept('finance')" class="dept-btn px-4 py-2 rounded-lg hover:bg-slate-800 text-slate-400 border border-transparent text-sm font-medium transition-colors" data-dept="finance">
-                    <i class="fas fa-chart-line mr-2"></i>Finance AI
-                </button>
-                <button onclick="switchDept('content')" class="dept-btn px-4 py-2 rounded-lg hover:bg-slate-800 text-slate-400 border border-transparent text-sm font-medium transition-colors" data-dept="content">
-                    <i class="fas fa-newspaper mr-2"></i>Content AI
-                </button>
-            </nav>
-
-            <div class="flex items-center gap-4">
+            <div class="flex items-center gap-6">
                 <div class="text-right">
-                    <p class="text-[10px] text-slate-500 uppercase tracking-widest">AI Acquisition Today</p>
-                    <p class="text-2xl font-bold text-emerald-400 mono" id="ai-leads-today">0</p>
+                    <p class="text-xs text-slate-500 uppercase tracking-wider">Live Revenue Today</p>
+                    <p class="text-2xl font-bold text-emerald-400 mono" id="header-revenue">$1,068.46</p>
                 </div>
-                <button onclick="toggleAIConsole()" class="w-10 h-10 rounded-full bg-[#1e293b] hover:bg-slate-700 flex items-center justify-center border border-slate-700 transition-colors">
-                    <i class="fas fa-greater-than text-emerald-400"></i><i class="fas fa-window-minimize text-emerald-400 -ml-1"></i>
-                </button>
+                <div class="h-8 w-px bg-slate-700"></div>
+                <div class="text-right">
+                    <p class="text-xs text-slate-500 uppercase tracking-wider">Active Subscribers</p>
+                    <p class="text-2xl font-bold text-white mono" id="header-subs">1,325</p>
+                </div>
+                <button class="bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2 rounded-lg text-sm font-medium transition-all">+ Quick Subscribe</button>
             </div>
         </div>
     </header>
 
-    <div id="ai-console" class="fixed right-0 top-[73px] w-96 h-[calc(100vh-73px)] bg-[#0f172a] border-l border-slate-800 transform translate-x-full transition-transform duration-300 z-40 flex flex-col shadow-2xl">
-        <div class="p-4 border-b border-slate-800">
-            <h3 class="font-bold text-emerald-400 flex items-center gap-2"><i class="fas fa-terminal"></i> AI Master Console</h3>
-            <p class="text-xs text-slate-500 mt-1">Direct all department agents</p>
-        </div>
-        <div id="console-logs" class="flex-1 overflow-y-auto p-4 space-y-2 text-xs font-mono">
-            <div class="text-emerald-500">[SYSTEM] Demo simulation active...</div>
-        </div>
-        <div class="p-4 border-t border-slate-800">
-            <input type="text" id="ai-command-input" placeholder="Command agents..." class="w-full bg-[#1e293b] border border-slate-700 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-emerald-500" onkeypress="if(event.key==='Enter')executeAICommand()">
-        </div>
-    </div>
-
-    <main class="max-w-[1920px] mx-auto p-6 grid grid-cols-12 gap-6">
-
-        <aside class="col-span-2 space-y-4">
-            <div class="glass rounded-xl p-4">
-                <h3 class="text-xs font-bold text-slate-500 uppercase mb-3 tracking-wider">Marketing Department</h3>
-                <div class="space-y-2" id="marketing-agents-list"></div>
-            </div>
-            <div class="glass rounded-xl p-4">
-                <h3 class="text-xs font-bold text-slate-500 uppercase mb-3 tracking-wider">Service Department</h3>
-                <div class="space-y-2" id="service-agents-list"></div>
-            </div>
-            <div class="glass rounded-xl p-4">
-                <h3 class="text-xs font-bold text-slate-500 uppercase mb-3 tracking-wider">System Health</h3>
-                <div class="space-y-2 text-xs">
-                    <div class="flex justify-between"><span class="text-slate-400">API Latency</span><span class="text-emerald-400">45ms</span></div>
-                    <div class="flex justify-between"><span class="text-slate-400">Agent Uptime</span><span class="text-emerald-400">99.98%</span></div>
-                    <div class="flex justify-between"><span class="text-slate-400">Queue Depth</span><span class="text-emerald-400">12 tasks</span></div>
-                </div>
+    <div class="flex max-w-[1920px] mx-auto p-6 gap-6">
+        <aside class="w-64 flex-shrink-0 space-y-2">
+            <button onclick="switchTab('command')" class="tab-btn w-full text-left px-4 py-3 rounded-xl border border-transparent text-slate-400 hover:text-white transition-all tab-active" data-tab="command"><i class="fas fa-terminal w-5 mr-2"></i> Command Center</button>
+            <button onclick="switchTab('financial')" class="tab-btn w-full text-left px-4 py-3 rounded-xl border border-transparent text-slate-400 hover:text-white transition-all" data-tab="financial"><i class="fas fa-chart-line w-5 mr-2"></i> Financial Intelligence</button>
+            <button onclick="switchTab('subscribers')" class="tab-btn w-full text-left px-4 py-3 rounded-xl border border-transparent text-slate-400 hover:text-white transition-all" data-tab="subscribers"><i class="fas fa-users w-5 mr-2"></i> Subscriber Matrix</button>
+            <button onclick="switchTab('satisfaction')" class="tab-btn w-full text-left px-4 py-3 rounded-xl border border-transparent text-slate-400 hover:text-white transition-all" data-tab="satisfaction"><i class="fas fa-smile w-5 mr-2"></i> Satisfaction AI</button>
+            <button onclick="switchTab('credentials')" class="tab-btn w-full text-left px-4 py-3 rounded-xl border border-transparent text-slate-400 hover:text-white transition-all" data-tab="credentials"><i class="fas fa-key w-5 mr-2">).</i> Credential Vault</button>
+            <div class="mt-8 p-4 glass rounded-xl border-slate-700 text-xs">
+                <h4 class="font-bold text-slate-500 uppercase mb-3">AI Butler Status</h4>
+                <div class="flex justify-between mb-1"><span>Tasks</span><span class="text-emerald-400">1,253</span></div>
+                <div class="flex justify-between"><span>Sync</span><span class="text-emerald-400">Active</span></div>
             </div>
         </aside>
 
-        <section class="col-span-7 space-y-6">
-            
-            <div id="dept-marketing" class="dept-view space-y-6">
+        <main class="flex-1 space-y-6">
+            <div id="tab-command" class="tab-content space-y-6">
                 <div class="grid grid-cols-4 gap-4">
-                    <div class="metric-card rounded-xl p-4">
-                        <p class="text-xs text-slate-500 mb-1 uppercase tracking-wider">Leads Acquired (AI)</p>
-                        <h3 class="text-2xl font-bold text-emerald-400" id="marketing-leads">1,247</h3>
-                        <p class="text-xs text-emerald-500 mt-1"><i class="fas fa-arrow-up"></i> 23% vs yesterday</p>
-                    </div>
-                    <div class="metric-card rounded-xl p-4">
-                        <p class="text-xs text-slate-500 mb-1 uppercase tracking-wider">Conversion Rate</p>
-                        <h3 class="text-2xl font-bold text-blue-400">4.2%</h3>
-                        <p class="text-xs text-slate-400 mt-1">Industry avg: 2.1%</p>
-                    </div>
-                    <div class="metric-card rounded-xl p-4">
-                        <p class="text-xs text-slate-500 mb-1 uppercase tracking-wider">CAC (AI Optimized)</p>
-                        <h3 class="text-2xl font-bold text-purple-400">$1.20</h3>
-                        <p class="text-xs text-emerald-500 mt-1"><i class="fas fa-arrow-down"></i> -15% this week</p>
-                    </div>
-                    <div class="metric-card rounded-xl p-4">
-                        <p class="text-xs text-slate-500 mb-1 uppercase tracking-wider">Active Campaigns</p>
-                        <h3 class="text-2xl font-bold text-amber-400">8</h3>
-                        <p class="text-xs text-slate-400 mt-1">Across 30 languages</p>
-                    </div>
+                    <div class="metric-card"><p class="text-xs text-slate-500 uppercase mb-1">Leads (AI)</p><h3 class="text-2xl font-bold text-emerald-400">1,356</h3><p class="text-xs text-emerald-400 mt-1">↑ 23%</p></div>
+                    <div class="metric-card"><p class="text-xs text-slate-500 uppercase mb-1">Conversion</p><h3 class="text-2xl font-bold text-blue-400">4.2%</h3></div>
+                    <div class="metric-card"><p class="text-xs text-slate-500 uppercase mb-1">CAC</p><h3 class="text-2xl font-bold text-purple-400">$1.20</h3></div>
+                    <div class="metric-card"><p class="text-xs text-slate-500 uppercase mb-1">Campaigns</p><h3 class="text-2xl font-bold text-amber-400">8</h3></div>
                 </div>
-
-                <div class="glass rounded-xl border border-slate-800 p-6">
-                    <div class="flex justify-between items-center mb-4">
-                        <h3 class="text-lg font-bold text-white">Marketing AI Agents Performance</h3>
-                        <button class="bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2 rounded-lg text-sm transition-colors">
-                            <i class="fas fa-plus mr-2"></i>Deploy Agent
-                        </button>
-                    </div>
-                    <div class="overflow-x-auto">
+                <div class="grid grid-cols-3 gap-6">
+                    <div class="col-span-2 glass rounded-xl p-6">
+                        <h3 class="font-bold mb-4">Marketing AI Agents Performance</h3>
                         <table class="w-full text-sm">
-                            <thead class="text-slate-500 border-b border-slate-800">
-                                <tr>
-                                    <th class="text-left pb-3 font-medium">Agent Name</th>
-                                    <th class="text-left pb-3 font-medium">Channel</th>
-                                    <th class="text-left pb-3 font-medium">Status</th>
-                                    <th class="text-left pb-3 font-medium">Leads/Hour</th>
-                                </tr>
-                            </thead>
-                            <tbody id="marketing-agents-table" class="divide-y divide-slate-800"></tbody>
+                            <thead class="text-slate-500 border-b border-slate-800"><tr class="text-left"><th class="pb-3">Agent</th><th class="pb-3">Channel</th><th class="pb-3">Status</th><th class="pb-3">Leads</th></tr></thead>
+                            <tbody class="divide-y divide-slate-800">
+                                <tr><td class="py-4 text-white"><i class="fas fa-robot text-emerald-400 mr-2"></i>Reddit Scout</td><td class="py-4 text-slate-400">Reddit</td><td><span class="text-emerald-400 text-xs bg-emerald-900/20 px-2 py-1 rounded">● Active</span></td><td class="py-4 font-mono">464</td></tr>
+                                <tr><td class="py-4 text-white"><i class="fas fa-robot text-emerald-400 mr-2"></i>Forum Hunter</td><td class="py-4 text-slate-400">Forums</td><td><span class="text-emerald-400 text-xs bg-emerald-900/20 px-2 py-1 rounded">● Active</span></td><td class="py-4 font-mono">330</td></tr>
+                            </tbody>
                         </table>
                     </div>
-                </div>
-
-                <div class="glass rounded-xl border border-slate-800 p-6">
-                    <h3 class="text-lg font-bold text-white mb-4">Live AI Acquisition Stream</h3>
-                    <div class="space-y-2 max-h-64 overflow-y-auto pr-2" id="acquisition-stream"></div>
-                </div>
-            </div>
-
-            <div id="dept-service" class="dept-view hidden space-y-6">
-                <div class="grid grid-cols-4 gap-4">
-                    <div class="metric-card rounded-xl p-4">
-                        <p class="text-xs text-slate-500 mb-1 uppercase tracking-wider">Open Tickets</p>
-                        <h3 class="text-2xl font-bold text-amber-400" id="service-open">23</h3>
-                    </div>
-                    <div class="metric-card rounded-xl p-4">
-                        <p class="text-xs text-slate-500 mb-1 uppercase tracking-wider">Avg Response Time</p>
-                        <h3 class="text-2xl font-bold text-emerald-400">1.2m</h3>
-                    </div>
-                    <div class="metric-card rounded-xl p-4">
-                        <p class="text-xs text-slate-500 mb-1 uppercase tracking-wider">Resolution Rate</p>
-                        <h3 class="text-2xl font-bold text-blue-400">94%</h3>
-                    </div>
-                    <div class="metric-card rounded-xl p-4">
-                        <p class="text-xs text-slate-500 mb-1 uppercase tracking-wider">CSAT Score</p>
-                        <h3 class="text-2xl font-bold text-purple-400">4.7/5</h3>
-                    </div>
-                </div>
-
-                <div class="glass rounded-xl border border-slate-800 p-6">
-                    <div class="flex justify-between items-center mb-4">
-                        <h3 class="text-lg font-bold text-white">Customer Service AI Agents</h3>
-                        <button class="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-lg text-sm transition-colors">
-                            <i class="fas fa-graduation-cap mr-2"></i>Train AI
-                        </button>
-                    </div>
-                    <div class="grid grid-cols-2 gap-4 mb-6">
-                        <div class="bg-[#0f172a] rounded-lg p-4 border border-slate-800">
-                            <h4 class="font-bold text-emerald-400 mb-3"><i class="fas fa-robot mr-2"></i>Tier 1: Auto</h4>
-                            <div class="space-y-2" id="tier1-agents"></div>
-                        </div>
-                        <div class="bg-[#0f172a] rounded-lg p-4 border border-slate-800">
-                            <h4 class="font-bold text-amber-400 mb-3"><i class="fas fa-user-astronaut mr-2"></i>Tier 2: Complex</h4>
-                            <div class="space-y-2" id="tier2-agents"></div>
-                        </div>
-                    </div>
-
-                    <div class="bg-[#0f172a] rounded-lg p-4 border border-slate-800">
-                        <h4 class="font-bold text-white mb-3">Live AI Conversations</h4>
-                        <div class="space-y-3 h-64 overflow-y-auto pr-2" id="live-chats"></div>
+                    <div class="glass rounded-xl p-6">
+                        <h3 class="font-bold mb-4">Live Acquisition</h3>
+                        <div id="acquisition-stream" class="space-y-3 text-sm"></div>
                     </div>
                 </div>
             </div>
 
-            <div id="dept-finance" class="dept-view hidden space-y-6">
-                <div class="glass rounded-xl border border-slate-800 p-12 text-center">
-                    <i class="fas fa-chart-pie text-5xl text-emerald-400 mb-4"></i>
-                    <h3 class="text-2xl font-bold text-white mb-2">Finance AI Department</h3>
-                    <p class="text-slate-400">Autonomous billing, fraud detection, and revenue optimization are active.</p>
+            <div id="tab-financial" class="tab-content hidden space-y-6">
+                <div class="glass rounded-xl p-6">
+                    <h3 class="font-bold mb-4">Revenue ↔ Subscriber Correlation</h3>
+                    <canvas id="correlationChart" height="250"></canvas>
                 </div>
-            </div>
-            
-            <div id="dept-content" class="dept-view hidden space-y-6">
-                <div class="glass rounded-xl border border-slate-800 p-12 text-center">
-                    <i class="fas fa-newspaper text-5xl text-blue-400 mb-4"></i>
-                    <h3 class="text-2xl font-bold text-white mb-2">Content AI Department</h3>
-                    <p class="text-slate-400">30-language content generation and publishing pipeline active.</p>
+                <div class="glass rounded-xl p-6">
+                    <h3 class="font-bold mb-4">Live Transaction Stream</h3>
+                    <table class="w-full text-sm text-left">
+                        <thead class="text-slate-500 border-b border-slate-800"><tr><th class="pb-2">Time</th><th class="pb-2">Subscriber</th><th class="pb-2">Amount</th><th class="pb-2">Status</th></tr></thead>
+                        <tbody id="transaction-stream" class="divide-y divide-slate-800"></tbody>
+                    </table>
                 </div>
             </div>
 
-        </section>
-
-        <aside class="col-span-3 space-y-4">
-            <div class="glass rounded-xl p-4">
-                <h3 class="text-xs font-bold text-slate-500 uppercase mb-3 tracking-wider">AI Recommendations</h3>
-                <div class="space-y-4">
-                    <div>
-                        <p class="text-sm text-emerald-400 font-medium mb-1">Marketing Opportunity</p>
-                        <p class="text-xs text-slate-400 mb-2">German market showing 40% higher CTR. Scale budget?</p>
-                        <button class="text-xs bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-1.5 rounded transition-colors">Deploy Agent</button>
+            <div id="tab-satisfaction" class="tab-content hidden space-y-6">
+                <div class="glass rounded-xl p-6">
+                    <h2 class="text-2xl font-bold mb-6">Satisfaction AI Engine</h2>
+                    <div class="grid grid-cols-3 gap-6 mb-8">
+                        <div class="bg-emerald-900/20 border border-emerald-500/30 p-6 rounded-xl text-center"><p class="text-3xl font-bold text-emerald-400">87%</p><p class="text-xs text-slate-400">High Satisfaction</p></div>
+                        <div class="bg-amber-900/20 border border-amber-500/30 p-6 rounded-xl text-center"><p class="text-3xl font-bold text-amber-400">11%</p><p class="text-xs text-slate-400">Neutral</p></div>
+                        <div class="bg-red-900/20 border border-red-500/30 p-6 rounded-xl text-center"><p class="text-3xl font-bold text-red-400">2%</p><p class="text-xs text-slate-400">At Risk</p></div>
                     </div>
-                    <div class="h-px w-full bg-slate-800"></div>
-                    <div>
-                        <p class="text-sm text-blue-400 font-medium mb-1">Service Insight</p>
-                        <p class="text-xs text-slate-400 mb-2">12 users asking about annual plan. Create FAQ?</p>
-                        <button class="text-xs bg-blue-600 hover:bg-blue-700 text-white px-3 py-1.5 rounded transition-colors">Generate FAQ</button>
-                    </div>
-                </div>
-            </div>
-
-            <div class="glass rounded-xl p-4">
-                <h3 class="text-xs font-bold text-slate-500 uppercase mb-3 tracking-wider">Cross-Department Sync</h3>
-                <div class="space-y-3 text-xs">
-                    <div class="flex items-center gap-2 text-slate-300"><i class="fas fa-check-circle text-emerald-500"></i><span>Marketing → Service: Lead handoff</span></div>
-                    <div class="flex items-center gap-2 text-slate-300"><i class="fas fa-check-circle text-emerald-500"></i><span>Service → Content: Feedback loop</span></div>
-                    <div class="flex items-center gap-2 text-slate-300"><i class="fas fa-sync text-amber-500 animate-spin"></i><span>Finance → All: Revenue sync</span></div>
                 </div>
             </div>
         </aside>
-
-    </main>
+    </div>
 
     <script>
-        const marketingAgents = [
-            { id: 1, name: 'Reddit Scout', channel: 'reddit', leads: 432 },
-            { id: 2, name: 'Forum Hunter', channel: 'forum', leads: 289 },
-            { id: 3, name: 'SEO Optimizer', channel: 'seo', leads: 526 }
-        ];
+        function switchTab(id) {
+            document.querySelectorAll('.tab-content').forEach(t => t.classList.add('hidden'));
+            document.getElementById('tab-' + id).classList.remove('hidden');
+            document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('tab-active'));
+            document.querySelector(`[data-tab="${id}"]`).classList.add('tab-active');
+            if(id === 'financial') initChart();
+        }
 
-        const serviceAgents = [
-            { name: 'PasswordResetBot', tier: 1, resolved: 142 },
-            { name: 'BillingClerk AI', tier: 1, resolved: 89 },
-            { name: 'TechSupport AI', tier: 2, resolved: 34 },
-            { name: 'RetentionExpert', tier: 2, resolved: 12 }
-        ];
-
-        let totalLeads = 1247;
-        let todayLeads = 0;
-
-        // Top Navigation Switcher
-        function switchDept(dept) {
-            document.querySelectorAll('.dept-view').forEach(v => v.classList.add('hidden'));
-            document.querySelectorAll('.dept-btn').forEach(b => {
-                b.classList.remove('bg-emerald-900/30', 'text-emerald-400', 'border-emerald-700/50');
-                b.classList.add('text-slate-400', 'border-transparent');
+        function initChart() {
+            const ctx = document.getElementById('correlationChart').getContext('2d');
+            new Chart(ctx, {
+                type: 'line',
+                data: {
+                    labels: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'],
+                    datasets: [
+                        { label: 'Revenue', data: [800, 950, 1100, 1050, 1300, 1250, 1400], borderColor: '#10b981', fill: true, backgroundColor: 'rgba(16, 185, 129, 0.1)', tension: 0.4 },
+                        { label: 'Subs', data: [10, 25, 45, 35, 60, 55, 75], borderColor: '#3b82f6', fill: false, tension: 0.4 }
+                    ]
+                },
+                options: { responsive: true, maintainAspectRatio: false, scales: { y: { grid: { color: '#1e293b' } }, x: { grid: { display: false } } } }
             });
-            document.getElementById(`dept-${dept}`).classList.remove('hidden');
-            const btn = document.querySelector(`[data-dept="${dept}"]`);
-            if (btn) {
-                btn.classList.remove('text-slate-400', 'border-transparent');
-                btn.classList.add('bg-emerald-900/30', 'text-emerald-400', 'border-emerald-700/50');
-            }
         }
 
-        // Toggle Right Console
-        function toggleAIConsole() {
-            document.getElementById('ai-console').classList.toggle('translate-x-full');
-        }
-
-        // Console Commands
-        function executeAICommand() {
-            const input = document.getElementById('ai-command-input');
-            const consoleEl = document.getElementById('console-logs');
-            if(input.value) {
+        function runSim() {
+            const stream = document.getElementById('acquisition-stream');
+            const txStream = document.getElementById('transaction-stream');
+            const channels = ['SEO', 'Forum', 'Reddit'];
+            
+            setInterval(() => {
+                const chan = channels[Math.floor(Math.random()*3)];
                 const div = document.createElement('div');
-                div.className = `text-white`;
-                div.textContent = `[${new Date().toLocaleTimeString()}] Executing: ${input.value}`;
-                consoleEl.appendChild(div);
-                consoleEl.scrollTop = consoleEl.scrollHeight;
-                input.value = '';
-            }
+                div.className = 'flex justify-between bg-slate-900 p-2 rounded';
+                div.innerHTML = `<span><span class="w-2 h-2 inline-block bg-emerald-500 rounded-full mr-2"></span>Lead from ${chan}</span><span class="text-xs text-slate-500">${new Date().toLocaleTimeString()}</span>`;
+                stream.prepend(div);
+                if(stream.children.length > 5) stream.lastChild.remove();
+
+                const tr = document.createElement('tr');
+                tr.innerHTML = `<td class="py-3 text-slate-500">${new Date().toLocaleTimeString()}</td><td class="py-3">User_${Math.floor(Math.random()*1000)}</td><td class="py-3 text-emerald-400">$9.99</td><td><span class="text-xs text-emerald-400 bg-emerald-900/20 px-2 py-1 rounded">Paid</span></td>`;
+                txStream.prepend(tr);
+                if(txStream.children.length > 5) txStream.lastChild.remove();
+            }, 4000);
         }
 
-        // Render Data into HTML
-        function renderUI() {
-            // Marketing Sidebar
-            document.getElementById('marketing-agents-list').innerHTML = marketingAgents.map(a => `
-                <div class="flex justify-between items-center text-xs p-2 bg-[#1e293b] rounded">
-                    <span class="text-slate-300"><span class="w-2 h-2 inline-block rounded-full bg-emerald-500 mr-2"></span>${a.name}</span>
-                    <span class="text-[10px] text-slate-500 uppercase">${a.channel}</span>
-                </div>`).join('');
-
-            // Service Sidebar
-            document.getElementById('service-agents-list').innerHTML = serviceAgents.map(a => `
-                <div class="flex justify-between items-center text-xs p-2 bg-[#1e293b] rounded">
-                    <span class="text-slate-300"><span class="w-2 h-2 inline-block rounded-full ${a.tier===1?'bg-emerald-500':'bg-amber-500'} mr-2"></span>${a.name}</span>
-                    <span class="text-[10px] text-slate-500">Tier ${a.tier}</span>
-                </div>`).join('');
-
-            // Marketing Center Table
-            document.getElementById('marketing-agents-table').innerHTML = marketingAgents.map(a => `
-                <tr class="border-b border-slate-800">
-                    <td class="py-3 text-white"><i class="fas fa-robot text-emerald-500 mr-2"></i>${a.name}</td>
-                    <td class="py-3 text-slate-400 capitalize">${a.channel}</td>
-                    <td class="py-3"><span class="agent-active agent-status">● Active</span></td>
-                    <td class="py-3 text-emerald-400 font-mono" id="lead-count-${a.id}">${a.leads}</td>
-                </tr>`).join('');
-
-            // Service Center Lists
-            document.getElementById('tier1-agents').innerHTML = serviceAgents.filter(a=>a.tier===1).map(a => `<div class="flex justify-between text-xs text-slate-300 p-2 bg-[#1e293b] rounded"><span><i class="fas fa-robot text-emerald-500 mr-2"></i>${a.name}</span><span class="text-emerald-400">${a.resolved} res</span></div>`).join('');
-            document.getElementById('tier2-agents').innerHTML = serviceAgents.filter(a=>a.tier===2).map(a => `<div class="flex justify-between text-xs text-slate-300 p-2 bg-[#1e293b] rounded"><span><i class="fas fa-user-astronaut text-amber-500 mr-2"></i>${a.name}</span><span class="text-amber-400">${a.resolved} esc</span></div>`).join('');
-        }
-
-        // Start The Simulators
-        function startSimulators() {
-            // Marketing Acquisitions
-            setInterval(() => {
-                const agent = marketingAgents[Math.floor(Math.random() * marketingAgents.length)];
-                agent.leads++;
-                totalLeads++;
-                todayLeads++;
-                
-                // Update specific agent row
-                const counter = document.getElementById(`lead-count-${agent.id}`);
-                if(counter) counter.textContent = agent.leads;
-                
-                // Update big numbers
-                document.getElementById('marketing-leads').textContent = totalLeads.toLocaleString();
-                document.getElementById('ai-leads-today').textContent = todayLeads;
-                
-                // Add to stream
-                const stream = document.getElementById('acquisition-stream');
-                if(stream) {
-                    const entry = document.createElement('div');
-                    entry.className = 'flex justify-between items-center p-3 mb-2 bg-[#1e293b] rounded-lg text-sm text-slate-300';
-                    entry.innerHTML = `<span><span class="w-2 h-2 inline-block bg-emerald-500 rounded-full mr-2 animate-pulse"></span>New lead from ${agent.channel}</span><span class="text-xs text-slate-500">${new Date().toLocaleTimeString()}</span>`;
-                    stream.prepend(entry);
-                    if(stream.children.length > 5) stream.lastChild.remove();
-                }
-            }, 3000);
-
-            // Customer Service Chats
-            setInterval(() => {
-                const users = ['Maria G. [ES]', 'John D. [EN]', 'Yuki T. [JP]', 'Hans M. [DE]'];
-                const user = users[Math.floor(Math.random() * users.length)];
-                const chats = document.getElementById('live-chats');
-                if(chats) {
-                    const chat = document.createElement('div');
-                    chat.className = 'mb-6';
-                    chat.innerHTML = `
-                        <div class="chat-bubble chat-customer text-xs">${user}: How do I update my billing?</div>
-                        <div class="chat-bubble chat-ai text-xs text-emerald-400"><i class="fas fa-robot mr-1"></i> BillingClerk AI: I can help with that securely right now.</div>
-                    `;
-                    chats.prepend(chat);
-                    if(chats.children.length > 3) chats.lastChild.remove();
-                    
-                    document.getElementById('service-open').textContent = Math.floor(Math.random() * 10) + 15;
-                }
-            }, 5000);
-        }
-
-        window.onload = function() {
-            renderUI();
-            startSimulators();
-        };
+        window.onload = runSim;
     </script>
 </body>
 </html>
