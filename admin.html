@@ -8,20 +8,6 @@
     <script src="https://cdn.tailwindcss.com"></script>
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
     <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" rel="stylesheet">
-        <script>
-            // Configure backend base URL for API & SSE endpoints. Replace with your Python backend URL.
-            const BACKEND_BASE_URL = window.BACKEND_BASE_URL || 'https://your-backend.example.com';
-            window.REALTIME_ENDPOINTS = window.REALTIME_ENDPOINTS || {
-                marketing: `${BACKEND_BASE_URL}/api/marketing/stream`,
-                service: `${BACKEND_BASE_URL}/api/service/stream`
-            };
-            window.API_ENDPOINTS = window.API_ENDPOINTS || {
-                campaigns: `${BACKEND_BASE_URL}/api/marketing/campaigns`,
-                optimize: `${BACKEND_BASE_URL}/api/marketing/optimize`,
-                serviceAgents: `${BACKEND_BASE_URL}/api/service/agents`,
-                tickets: `${BACKEND_BASE_URL}/api/service/tickets`
-            };
-        </script>
 </head>
 <body class="bg-slate-950 text-slate-200 font-sans antialiased">
     
@@ -82,11 +68,11 @@
             <div class="text-slate-500">[MARKETING] LeadGen Bot scanning Reddit...</div>
             <div class="text-slate-500">[SERVICE] Support Agent resolved ticket #4492...</div>
         </div>
-             <div class="p-4 border-t border-slate-800">
-             <input type="text" id="ai-command-input" placeholder="Command agents... (backend disconnected)" disabled
-                 class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm text-slate-500 cursor-not-allowed"
-                 onkeypress="if(event.key==='Enter')executeAICommand()">
-         </div>
+        <div class="p-4 border-t border-slate-800">
+            <input type="text" id="ai-command-input" placeholder="Command agents... (e.g., 'Scale marketing budget 20%')" 
+                   class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-emerald-500"
+                   onkeypress="if(event.key==='Enter')executeAICommand()">
+        </div>
     </div>
 
     <!-- MAIN CONTENT AREA -->

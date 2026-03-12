@@ -16,21 +16,9 @@
         }
 
         // Trigger fetch calls if the modules provide them
-        try { if (typeof MarketingDepartment !== 'undefined' && typeof MarketingDepartment.fetchCampaigns === 'function') MarketingDepartment.fetchCampaigns(); } catch(e){console.warn('[DASHBOARD] fetchCampaigns failed', e);} 
-        try { if (typeof ServiceDepartment !== 'undefined' && typeof ServiceDepartment.fetchAgents === 'function') ServiceDepartment.fetchAgents(); } catch(e){console.warn('[DASHBOARD] fetchAgents failed', e);} 
-        try { if (typeof ServiceDepartment !== 'undefined' && typeof ServiceDepartment.fetchTickets === 'function') ServiceDepartment.fetchTickets(); } catch(e){console.warn('[DASHBOARD] fetchTickets failed', e);} 
-
-        // If backend/ai core is available, enable the command input
-        try {
-            const cmdInput = document.getElementById('ai-command-input');
-            if (cmdInput && typeof AICore !== 'undefined' && (AICore._pollers || AICore.connectToStream)) {
-                cmdInput.disabled = false;
-                cmdInput.classList.remove('cursor-not-allowed');
-                cmdInput.classList.remove('text-slate-500');
-                cmdInput.classList.add('text-white');
-                cmdInput.placeholder = 'Command agents... (type and press Enter)';
-            }
-        } catch (e) { /* silent */ }
+        try { if (typeof MarketingDepartment !== 'undefined' && typeof MarketingDepartment.fetchCampaigns === 'function') MarketingDepartment.fetchCampaigns(); } catch(e){}
+        try { if (typeof ServiceDepartment !== 'undefined' && typeof ServiceDepartment.fetchAgents === 'function') ServiceDepartment.fetchAgents(); } catch(e){}
+        try { if (typeof ServiceDepartment !== 'undefined' && typeof ServiceDepartment.fetchTickets === 'function') ServiceDepartment.fetchTickets(); } catch(e){}
 
         // Basic UI sanity: ensure all required DOM containers exist
         ['marketing-agents-table','acquisition-stream','live-chats','console-logs'].forEach(id=>{ if(!document.getElementById(id)){ console.debug('[DASHBOARD] missing DOM id:', id); } });
