@@ -9,6 +9,8 @@ from square import Square
 import requests
 from bs4 import BeautifulSoup
 from sqlalchemy import create_engine, text
+import hmac
+import hashlib
 
 # 1. INITIALIZE ENGINE
 app = Flask(__name__)
@@ -240,6 +242,24 @@ def delivery_agent_send(target_email, subject, content, sender_name="newsletter"
 # 3. SQUARE WEBHOOK
 @app.route('/square-webhook', methods=['POST'])
 def square_webhook():
+    # Fail-closed webhook verification: require SQUARE_WEBHOOK_SECRET
+    secret = os.environ.get('SQUARE_WEBHOOK_SECRET')
+    sig_hdr = request.headers.get('X-Square-Signature') or request.headers.get('x-square-signature')
+    if not secret:
+        log_internal_comms('SYSTEM', 'Webhook secret not configured; rejecting webhook')
+        return jsonify({'error': 'Webhook not configured'}), 500
+
+    # Verify HMAC-SHA256 of raw body
+    try:
+        body = request.get_data() or b''
+        expected = hmac.new(secret.encode('utf-8'), body, hashlib.sha256).hexdigest()
+        if not sig_hdr or not hmac.compare_digest(sig_hdr, expected):
+            log_internal_comms('SYSTEM', 'Webhook signature mismatch')
+            return jsonify({'error': 'invalid signature'}), 401
+    except Exception as e:
+        log_internal_comms('SYSTEM', f'Webhook verification error: {e}')
+        return jsonify({'error': 'verification failure'}), 500
+
     data = request.json or {}
     if data.get('type') == 'payment.updated':
         payment_data = data.get('data', {}).get('object', {}).get('payment', {})

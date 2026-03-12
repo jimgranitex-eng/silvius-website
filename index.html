@@ -96,29 +96,45 @@
     <script>
         const BACKEND_URL = 'https://silvius-website.onrender.com';
 
-<<<<<<< HEAD
-=======
-        async function loadStorefrontPreview() {
+        async function activateTrial() {
+            const email = document.getElementById('trial-email')?.value;
+            const msg = document.getElementById('trial-msg');
+            const formContent = document.getElementById('trial-form-content');
+            if (!email) { if (msg) msg.innerText = 'Email required!'; return; }
+
+            if (msg) msg.innerText = 'Activating...';
             try {
-                const topic = new URLSearchParams(window.location.search).get('topic') || 'AI Intelligence';
+                const resp = await fetch(`${BACKEND_URL}/start-trial`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ email })
+                });
+                const data = await resp.json();
+                if (resp.ok) {
+                    try { confetti({ particleCount: 100, spread: 70, origin: { y: 0.6 } }); } catch(e){}
+                    if (formContent) formContent.innerHTML = `<div class="py-4 animate-bounce"><h4 class="text-emerald-400 font-bold text-lg">TRIAL APPROVED</h4><p class="text-gray-400 text-sm">Welcome to the Empire, ${email}!</p></div>`;
+                } else {
+                    if (msg) { msg.className = 'text-xs mt-3 text-red-400'; msg.innerText = data.error || 'Failed to activate trial'; }
+                }
+            } catch (err) {
+                if (msg) msg.innerText = 'The Engine is still warming up. Try again in 20 seconds.';
+            }
+        }
+
+        async function loadStorefront() {
+            try {
+                const params = new URLSearchParams(window.location.search);
+                const topic = params.get('topic') || 'AI Intelligence';
                 const resp = await fetch(`${BACKEND_URL}/api/storefront-preview?topic=${encodeURIComponent(topic)}`, { cache: 'no-store' });
                 if (!resp.ok) return;
                 const data = await resp.json();
-
                 const headline = document.getElementById('storefront-headline');
                 const subheadline = document.getElementById('storefront-subheadline');
                 const cta = document.getElementById('storefront-cta');
-
                 if (headline && data.headline) headline.innerText = data.headline;
-                if (subheadline && data.subheadline) {
-                    subheadline.innerText = data.subheadline;
-                } else if (subheadline && data.preview) {
-                    subheadline.innerText = `"${data.preview}"`;
-                }
+                if (subheadline && data.subheadline) subheadline.innerText = data.subheadline || data.preview || '';
                 if (cta && data.cta) cta.innerText = data.cta;
-            } catch (err) {
-                console.log('Storefront preview warm-up in progress.');
-            }
+            } catch (e) { console.log('Storefront offline.'); }
         }
 
         async function loadSocialProof() {
@@ -128,76 +144,29 @@
                 const data = await resp.json();
                 const el = document.getElementById('live-social-proof');
                 if (el) el.innerText = data.subscribers || 0;
-            } catch (err) {
-                console.log('Social proof sync pending...');
-            }
+            } catch (e) { console.log('Social proof offline.'); }
         }
 
->>>>>>> 85e14a2391f7d4c35741efa51ad46e7cf53b4192
-        // trial helper
-        async function activateTrial() {
-    const email = document.getElementById('trial-email').value;
-    const msg = document.getElementById('trial-msg');
-    const formContent = document.getElementById('trial-form-content');
-    
-    if (!email) { msg.innerText = "Email required!"; return; }
-    
-    msg.innerText = "Activating...";
-    
-    try {
-        const resp = await fetch(`${BACKEND_URL}/start-trial`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ email })
-        });
-        const data = await resp.json();
-        
-        if (resp.ok) {
-            // celebrate!
-            try { confetti({ particleCount: 100, spread: 70, origin: { y: 0.6 } }); } catch(e){}
-            // THE "APPROVED" CHANGE: Swap the HTML content
-            formContent.innerHTML = `
-                <div class="py-4 animate-bounce">
-                    <div class="mx-auto flex items-center justify-center h-12 w-12 rounded-full bg-emerald-100 mb-4">
-                        <svg class="h-8 w-8 text-emerald-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"></path>
-                        </svg>
-                    </div>
-                    <h4 class="text-emerald-400 font-bold text-lg">TRIAL APPROVED</h4>
-                    <p class="text-gray-400 text-sm">Welcome to the Empire, ${email}!</p>
-                </div>
-            `;
-        } else {
-            msg.className = "text-xs mt-3 text-red-400";
-            msg.innerText = data.error;
-        }
-    } catch (err) {
-        msg.innerText = "The Engine is still warming up. Try again in 20 seconds.";
-    }
-}
-
-<<<<<<< HEAD
-        // Make the storefront match the Admin's Editorial Mandate
         async function syncFrontDoor() {
             try {
-                const resp = await fetch(`${BACKEND_URL}/api/office/theme`);
+                const resp = await fetch(`${BACKEND_URL}/api/office/theme`, { cache: 'no-store' });
+                if (!resp.ok) return;
                 const data = await resp.json();
-                document.getElementById('front-door-headline').innerText = `Get the ultimate newsletter on ${data.theme}`;
-            } catch (e) {
-                document.getElementById('front-door-headline').innerText = "Try the Empire for FREE";
-            }
+                const fd = document.getElementById('front-door-headline');
+                if (fd && data.theme) fd.innerText = `Get the ultimate newsletter on ${data.theme}`;
+            } catch (e) { const fd = document.getElementById('front-door-headline'); if (fd) fd.innerText = 'Try the Empire for FREE'; }
         }
-        syncFrontDoor();
-=======
+
         document.getElementById('storefront-cta')?.addEventListener('click', () => {
             document.getElementById('trial-email')?.focus();
             document.getElementById('trial-container')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
         });
 
-        loadStorefrontPreview();
+        // Initialize
+        loadStorefront();
         loadSocialProof();
+        syncFrontDoor();
         setInterval(loadSocialProof, 15000);
->>>>>>> 85e14a2391f7d4c35741efa51ad46e7cf53b4192
     </script>
 </body>
 </html>
