@@ -1,17 +1,26 @@
 import os
 import sqlite3
 import datetime
+import threading
+import time
 from flask import Flask, request, jsonify
 from flask_cors import CORS
 from square import Square
 import openai
+import requests
+from bs4 import BeautifulSoup
 
 # 1. INITIALIZE ENGINE
 app = Flask(__name__)
 CORS(app)
 
-# Load "Fuel" from Render Environment Variables
-openai.api_key = os.environ.get("OPENAI_API_KEY")
+# Load both AI providers from environment
+OPENAI_KEY = os.environ.get("OPENAI_API_KEY")
+GROK_KEY = os.environ.get("GROK_API_KEY")
+
+# Default OpenAI settings (used by fallback)
+openai.api_key = OPENAI_KEY
+openai.api_base = "https://api.openai.com/v1"
 
 # Initialize Square Client
 from square.environment import SquareEnvironment
@@ -19,6 +28,68 @@ square_client = Square(
     token=os.environ.get('SQUARE_ACCESS_TOKEN'),
     environment=SquareEnvironment.SANDBOX
 )
+
+# --- THE SILVIUS EXECUTIVE BOARD (C-SUITE) ---
+STAFF_DNA = {
+    "COO": "You are the General Manager. You coordinate executives, ensure operations run smoothly, and report to the human CEO.",
+    "CCO": "You are the Chief Content Officer. You own editorial vision and draft high-quality AI newsletter content.",
+    "CGO": "You are the Chief Growth Officer. You focus on subscriber acquisition via Reddit, SEO, and social channels.",
+    "CRO": "You are the Chief Revenue Officer. You optimize funnel conversion and monetization strategy.",
+    "SCOUT": "You are a Lead Generation Specialist. Find high-value conversations and potential prospects.",
+    "SUCCESS": "You are the Onboarding Specialist. Make trial users feel welcomed and see clear value fast."
+}
+
+# --- AUTOPILOT STATE ---
+autopilot_active = False
+
+
+def _chat_with(api_key, api_base, model, system_prompt, user_prompt):
+    prev_key = openai.api_key
+    prev_base = getattr(openai, "api_base", "https://api.openai.com/v1")
+    openai.api_key = api_key
+    openai.api_base = api_base
+    try:
+        response = openai.ChatCompletion.create(
+            model=model,
+            messages=[
+                {"role": "system", "content": system_prompt},
+                {"role": "user", "content": user_prompt}
+            ]
+        )
+        return response.choices[0].message.content
+    finally:
+        openai.api_key = prev_key
+        openai.api_base = prev_base
+
+
+def delegate_to_ai(system_prompt, user_prompt, role="Worker"):
+    """Try Grok first; fallback to OpenAI."""
+    if GROK_KEY:
+        try:
+            return _chat_with(
+                GROK_KEY,
+                "https://api.x.ai/v1",
+                "grok-2-latest",
+                system_prompt,
+                user_prompt,
+            )
+        except Exception as grok_err:
+            log_internal_comms("SYSTEM", f"GROK fallback triggered for {role}: {grok_err}")
+
+    if OPENAI_KEY:
+        fallback_model = "gpt-4" if role == "COO" else "gpt-3.5-turbo"
+        try:
+            return _chat_with(
+                OPENAI_KEY,
+                "https://api.openai.com/v1",
+                fallback_model,
+                system_prompt,
+                user_prompt,
+            )
+        except Exception as openai_err:
+            return f"CRITICAL FAILURE: Both Grok and OpenAI failed for {role}. ({openai_err})"
+
+    return f"CRITICAL FAILURE: No AI API keys configured for {role}."
 
 # 2. DATABASE SETUP
 def init_db():
@@ -33,8 +104,70 @@ def init_db():
             join_date TEXT
         )
     ''')
+    cursor.execute('''
+        CREATE TABLE IF NOT EXISTS internal_comms (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            timestamp TEXT,
+            sender TEXT,
+            message TEXT
+        )
+    ''')
     conn.commit()
     conn.close()
+
+
+def log_internal_comms(sender, message):
+    conn = sqlite3.connect('empire_customers.db')
+    cursor = conn.cursor()
+    cursor.execute(
+        'INSERT INTO internal_comms (timestamp, sender, message) VALUES (?, ?, ?)',
+        (str(datetime.datetime.now()), sender, message)
+    )
+    conn.commit()
+    conn.close()
+
+
+def executive_review(draft_content, agent_role):
+    return delegate_to_ai(
+        "You are the Silvius Empire COO. Review this draft from the " + agent_role + ". Ensure it is professional, human-like, and high-value. Output the final polished version only.",
+        draft_content,
+        "COO",
+    )
+
+
+def delivery_agent_send(target_email, subject, content, sender_name="newsletter"):
+    """Industrial delivery agent via Resend API."""
+    try:
+        api_key = os.environ.get("RESEND_API_KEY")
+        if not api_key:
+            log_internal_comms("DELIVERY", "No RESEND_API_KEY configured.")
+            return False
+
+        from_address = f"Silvius Empire <{sender_name}@silvius.world>"
+        response = requests.post(
+            "https://api.resend.com/emails",
+            headers={
+                "Authorization": f"Bearer {api_key}",
+                "Content-Type": "application/json",
+            },
+            json={
+                "from": from_address,
+                "to": [target_email],
+                "subject": subject,
+                "html": f"<p>{content}</p>",
+            },
+            timeout=20,
+        )
+
+        if response.ok:
+            log_internal_comms("DELIVERY", f"Dispatched email from {from_address} to {target_email}")
+            return True
+
+        log_internal_comms("DELIVERY", f"Delivery failed: {response.status_code} {response.text}")
+        return False
+    except Exception as e:
+        log_internal_comms("DELIVERY", f"System error: {e}")
+        return False
 
 # 3. SQUARE WEBHOOK
 @app.route('/square-webhook', methods=['POST'])
@@ -60,6 +193,8 @@ def start_trial():
     try:
         data = request.json
         email = data.get('email')
+        if not email:
+            return jsonify({"error": "Email required"}), 400
         expiry = (datetime.date.today() + datetime.timedelta(days=3)).isoformat()
         
         conn = sqlite3.connect('empire_customers.db')
@@ -74,6 +209,12 @@ def start_trial():
         ''', (email, f"Free Trial (Expires: {expiry})", str(datetime.date.today())))
         conn.commit()
         conn.close()
+        try:
+            welcome_subject = "Welcome to the Silvius Empire"
+            welcome_body = "Your 3-day trial is officially active. Our AI agents are currently compiling your first intelligence briefing. Stand by."
+            delivery_agent_send(email, welcome_subject, welcome_body, sender_name="newsletter")
+        except Exception as mail_err:
+            log_internal_comms("SUCCESS", f"Welcome email failed for {email}: {mail_err}")
         return jsonify({"status": "Success", "message": "Trial activated! Check your inbox."}), 200
     except Exception as e:
         return jsonify({"error": str(e)}), 500
@@ -92,7 +233,206 @@ def get_stats():
         "status": "Operational"
     }), 200
 
+# 6. SERVICE AGENT DEPLOYMENT
+@app.route('/api/service/deploy', methods=['POST'])
+def deploy_service_agent():
+    data = request.json or {}
+    user_issue = data.get('issue')
+
+    if not user_issue:
+        return jsonify({"error": "Issue is required."}), 400
+
+    response = delegate_to_ai(
+        "You are a Service Agent in the Silvius Empire. Solve issues instantly.",
+        user_issue,
+        "SUCCESS",
+    )
+
+    return jsonify({"agent_response": response}), 200
+
+
+@app.route('/api/scout/reddit', methods=['GET'])
+def reddit_scout():
+    search_url = "https://www.google.com/search?q=site:reddit.com+best+ai+newsletter+2026"
+    headers = {'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)'}
+
+    response = requests.get(search_url, headers=headers, timeout=20)
+    soup = BeautifulSoup(response.text, 'html.parser')
+
+    leads = []
+    for result in soup.find_all('div', class_='tF2Cxc')[:3]:
+        title_el = result.find('h3')
+        link_el = result.find('a')
+        if not title_el or not link_el:
+            continue
+        leads.append({
+            "title": title_el.get_text(strip=True),
+            "link": link_el.get('href'),
+            "status": "Hot Lead"
+        })
+
+    log_internal_comms("SCOUT", f"Reddit scout found {len(leads)} lead(s)")
+    return jsonify(leads), 200
+
+
+@app.route('/api/internal/send-mail', methods=['POST'])
+def internal_mail_system():
+    data = request.json or {}
+    worker_draft = data.get('draft')
+    worker_role = data.get('role', 'UNKNOWN')
+
+    if not worker_draft:
+        return jsonify({"error": "draft is required"}), 400
+
+    final_copy = executive_review(worker_draft, worker_role)
+    log_internal_comms("COO", f"Approved draft from {worker_role}")
+    return jsonify({"final_message": final_copy, "status": "Approved by COO"}), 200
+
+
+@app.route('/api/office/collaborate', methods=['POST'])
+def office_collaboration():
+    data = request.json or {}
+    task = data.get('task')
+    worker_role = data.get('role', 'SCOUT')
+
+    if not task:
+        return jsonify({"error": "task is required"}), 400
+    if worker_role not in STAFF_DNA:
+        return jsonify({"error": "invalid role"}), 400
+
+    draft = delegate_to_ai(STAFF_DNA[worker_role], task, worker_role)
+    final_text = delegate_to_ai(
+        STAFF_DNA["COO"],
+        f"Review this draft from the {worker_role}: {draft}",
+        "COO",
+    )
+    log_internal_comms("COO", f"Collaboration review completed for {worker_role}")
+
+    return jsonify({
+        "status": "Task Completed",
+        "worker_draft": draft,
+        "executive_final": final_text,
+        "timestamp": str(datetime.datetime.now())
+    }), 200
+
+
+@app.route('/api/office/issue-order', methods=['POST'])
+def issue_order():
+    data = request.json or {}
+    master_command = data.get('command')
+    if not master_command:
+        return jsonify({"error": "command is required"}), 400
+
+    # 1) COO builds strategic plan
+    coo_plan = delegate_to_ai(
+        STAFF_DNA["COO"],
+        f"The CEO orders: '{master_command}'. Break this into two tasks. Assign the lead generation/growth task to the CGO.",
+        "COO",
+    )
+    log_internal_comms("COO", coo_plan)
+
+    # 2) CGO executes growth
+    cgo_execution = delegate_to_ai(
+        STAFF_DNA["CGO"],
+        f"The COO has issued this plan: '{coo_plan}'. Execute your Growth portion NOW. Identify 3 specific target lead profiles or marketing channels we should attack today based on the CEO's order.",
+        "CGO",
+    )
+    log_internal_comms("CGO", cgo_execution)
+
+    # 3) CCO drafts content from growth findings
+    cco_draft = delegate_to_ai(
+        STAFF_DNA["CCO"],
+        f"The CGO has identified this target audience: '{cgo_execution}'. Draft a short, high-value AI newsletter edition (2-3 paragraphs max) tailored specifically to them. Make it engaging, authoritative, and ready to send.",
+        "CCO",
+    )
+    log_internal_comms("CCO", cco_draft)
+
+    return jsonify({
+        "status": "Full Assembly Line Executed",
+        "coo_plan": coo_plan,
+        "timestamp": str(datetime.datetime.now())
+    }), 200
+
+
+@app.route('/api/office/comms', methods=['GET'])
+def get_comms():
+    conn = sqlite3.connect('empire_customers.db')
+    cursor = conn.cursor()
+    try:
+        cursor.execute('SELECT timestamp, sender, message FROM internal_comms ORDER BY id DESC LIMIT 10')
+        rows = cursor.fetchall()
+    except sqlite3.OperationalError:
+        rows = []
+    conn.close()
+    return jsonify([
+        {"time": ts, "sender": sender, "message": message}
+        for ts, sender, message in rows
+    ]), 200
+
+
+@app.route('/api/office/autopilot', methods=['POST'])
+def toggle_autopilot():
+    global autopilot_active
+    data = request.json or {}
+    autopilot_active = bool(data.get('active', False))
+    status = "ENGAGED" if autopilot_active else "DISABLED"
+    log_internal_comms("SYSTEM", f"CEO has {status} Autonomous Mode.")
+    return jsonify({"status": status}), 200
+
+
+def generate_intelligence_report():
+    conn = sqlite3.connect('empire_customers.db')
+    cursor = conn.cursor()
+    cursor.execute("SELECT COUNT(*) FROM subscribers WHERE join_date = ?", (str(datetime.date.today()),))
+    daily_subs = cursor.fetchone()[0]
+    conn.close()
+
+    report_prompt = (
+        f"Today, the Silvius Empire acquired {daily_subs} new subscribers. "
+        "Summarize operational success and provide one strategic goal for tomorrow."
+    )
+    summary = delegate_to_ai(STAFF_DNA["COO"], report_prompt, "COO")
+    log_internal_comms("COO", f"INTEL REPORT: {summary}")
+
+
+def autonomous_assembly_line():
+    log_internal_comms("SYSTEM", "AUTOPILOT: Initiating 4-Hour Routine Cycle...")
+
+    coo_plan = delegate_to_ai(
+        STAFF_DNA["COO"],
+        "AUTOPILOT IS ON. Generate a random, highly specific target audience for today's AI newsletter acquisition. Assign the lead generation to the CGO and the writing to the CCO.",
+        "COO",
+    )
+    log_internal_comms("COO", coo_plan)
+
+    cgo_execution = delegate_to_ai(
+        STAFF_DNA["CGO"],
+        f"Execute this COO plan: '{coo_plan}'. Find 3 specific lead profiles.",
+        "CGO",
+    )
+    log_internal_comms("CGO", cgo_execution)
+
+    cco_draft = delegate_to_ai(
+        STAFF_DNA["CCO"],
+        f"The CGO found these leads: '{cgo_execution}'. Write a 2-paragraph newsletter tailored to them.",
+        "CCO",
+    )
+    log_internal_comms("CCO", cco_draft)
+
+
+def office_heartbeat():
+    global autopilot_active
+    while True:
+        time.sleep(14400)
+        if autopilot_active:
+            try:
+                autonomous_assembly_line()
+            except Exception as hb_err:
+                log_internal_comms("SYSTEM", f"AUTOPILOT ERROR: {hb_err}")
+
 if __name__ == '__main__':
     init_db()
+    heartbeat_thread = threading.Thread(target=office_heartbeat, daemon=True)
+    heartbeat_thread.start()
     port = int(os.environ.get("PORT", 5000))
     app.run(host='0.0.0.0', port=port)

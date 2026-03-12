@@ -29,18 +29,18 @@
                 </div>
                 <div>
                     <h1 class="text-xl font-bold text-white">Newsletter Empire OS</h1>
-                    <p class="text-xs text-slate-400"><span class="w-2 h-2 inline-block bg-emerald-500 rounded-full animate-pulse mr-1"></span> AI Butler Active • 30 Languages</p>
+                    <p class="text-xs text-slate-400"><span class="status-dot w-2 h-2 inline-block bg-emerald-500 rounded-full animate-pulse mr-1"></span> AI Butler Active • 30 Languages</p>
                 </div>
             </div>
             <div class="flex items-center gap-6">
                 <div class="text-right">
                     <p class="text-xs text-slate-500 uppercase tracking-wider">Live Revenue Today</p>
-                    <p class="text-2xl font-bold text-emerald-400 mono" id="header-revenue">$1,068.46</p>
+                    <p class="text-2xl font-bold text-emerald-400 mono"><span id="real-revenue">$0.00</span></p>
                 </div>
                 <div class="h-8 w-px bg-slate-700"></div>
                 <div class="text-right">
                     <p class="text-xs text-slate-500 uppercase tracking-wider">Active Subscribers</p>
-                    <p class="text-2xl font-bold text-white mono" id="header-subs">1,325</p>
+                    <p class="text-2xl font-bold text-white mono"><span id="real-subs">0</span></p>
                 </div>
                 <button class="bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2 rounded-lg text-sm font-medium transition-all">+ Quick Subscribe</button>
             </div>
@@ -83,6 +83,146 @@
                     <div class="glass rounded-xl p-6">
                         <h3 class="font-bold mb-4">Live Acquisition</h3>
                         <div id="acquisition-stream" class="space-y-3 text-sm"></div>
+                    </div>
+                </div>
+
+                <div class="bg-gradient-to-b from-gray-800 to-black p-6 rounded-2xl border border-purple-500/40 shadow-[0_0_20px_rgba(168,85,247,0.2)] mb-8">
+                    <div class="flex items-center justify-between mb-4">
+                        <div class="flex items-center gap-2">
+                            <div class="h-3 w-3 rounded-full bg-purple-500 animate-pulse"></div>
+                            <h3 class="text-purple-400 font-bold uppercase tracking-widest text-xs">COO Direct Terminal</h3>
+                        </div>
+
+                        <div class="flex items-center gap-3 bg-gray-900 p-2 rounded-lg border border-gray-700">
+                            <span class="text-xs font-bold text-gray-400 uppercase tracking-wider">Auto-Pilot</span>
+                            <button id="autopilot-btn" onclick="toggleAutopilot()" class="bg-red-900/50 text-red-500 border border-red-500 px-3 py-1 rounded text-xs font-bold transition-all">
+                                OFF
+                            </button>
+                        </div>
+                    </div>
+
+                    <div class="relative">
+                        <textarea id="coo-command"
+                                  placeholder="Master, give your orders (e.g., 'Aggressively find 50 leads in the next hour')..."
+                                  class="w-full bg-black/50 border border-gray-700 rounded-xl p-4 text-sm text-emerald-400 font-mono focus:border-purple-500 focus:outline-none h-24 transition-all"></textarea>
+
+                        <button onclick="issueOrder()"
+                                class="absolute bottom-4 right-4 bg-purple-600 hover:bg-purple-500 text-white px-4 py-2 rounded-lg text-xs font-bold flex items-center gap-2 transition-all">
+                            <span>TRANSMIT ORDER</span>
+                            <svg class="h-3 w-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M14 5l7 7m0 0l-7 7m7-7H3" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></path></svg>
+                        </button>
+                    </div>
+                </div>
+
+                <div class="mb-8">
+                    <h3 class="text-white font-bold tracking-widest uppercase mb-4 text-sm border-b border-gray-700 pb-2">Silvius Executive Board</h3>
+                    <div class="grid grid-cols-1 md:grid-cols-4 gap-4">
+                        <div class="bg-gradient-to-br from-gray-800 to-gray-900 border border-purple-500/50 p-4 rounded-xl">
+                            <div class="flex justify-between items-start mb-2">
+                                <span class="bg-purple-900 text-purple-300 text-[10px] px-2 py-1 rounded font-bold">COO</span>
+                                <span class="flex h-2 w-2 relative"><span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-purple-400 opacity-75"></span><span class="relative inline-flex rounded-full h-2 w-2 bg-purple-500"></span></span>
+                            </div>
+                            <h4 class="text-white font-bold">Operations</h4>
+                            <p class="text-xs text-gray-400 mt-1">Status: Routing directives...</p>
+                        </div>
+
+                        <div class="bg-gradient-to-br from-gray-800 to-gray-900 border border-blue-500/50 p-4 rounded-xl">
+                            <div class="flex justify-between items-start mb-2">
+                                <span class="bg-blue-900 text-blue-300 text-[10px] px-2 py-1 rounded font-bold">CCO</span>
+                                <span class="h-2 w-2 rounded-full bg-blue-500"></span>
+                            </div>
+                            <h4 class="text-white font-bold">Content</h4>
+                            <p class="text-xs text-gray-400 mt-1">Status: Drafting daily brief...</p>
+                        </div>
+
+                        <div class="bg-gradient-to-br from-gray-800 to-gray-900 border border-emerald-500/50 p-4 rounded-xl">
+                            <div class="flex justify-between items-start mb-2">
+                                <span class="bg-emerald-900 text-emerald-300 text-[10px] px-2 py-1 rounded font-bold">CGO</span>
+                                <span class="h-2 w-2 rounded-full bg-emerald-500"></span>
+                            </div>
+                            <h4 class="text-white font-bold">Growth</h4>
+                            <p class="text-xs text-gray-400 mt-1">Status: Scouting leads...</p>
+                        </div>
+
+                        <div class="bg-gradient-to-br from-gray-800 to-gray-900 border border-yellow-500/50 p-4 rounded-xl">
+                            <div class="flex justify-between items-start mb-2">
+                                <span class="bg-yellow-900 text-yellow-300 text-[10px] px-2 py-1 rounded font-bold">CRO</span>
+                                <span class="h-2 w-2 rounded-full bg-yellow-500"></span>
+                            </div>
+                            <h4 class="text-white font-bold">Revenue</h4>
+                            <p class="text-xs text-gray-400 mt-1">Status: Analyzing funnels...</p>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                    <div class="bg-gray-800 p-6 rounded-2xl">
+                        <h4 class="text-gray-400 text-xs font-bold mb-4">DEPARTMENT COGNITIVE LOAD</h4>
+                        <div class="space-y-4">
+                            <div>
+                                <div class="flex justify-between text-[10px] mb-1"><span class="text-blue-400">SCOUT</span><span id="load-scout">88%</span></div>
+                                <div class="w-full bg-gray-900 h-1.5 rounded-full"><div id="load-scout-bar" class="bg-blue-500 h-full rounded-full" style="width: 88%"></div></div>
+                            </div>
+                            <div>
+                                <div class="flex justify-between text-[10px] mb-1"><span class="text-emerald-400">SUCCESS</span><span id="load-success">12%</span></div>
+                                <div class="w-full bg-gray-900 h-1.5 rounded-full"><div id="load-success-bar" class="bg-emerald-500 h-full rounded-full" style="width: 12%"></div></div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="bg-gray-800 p-6 rounded-2xl overflow-hidden">
+                        <h4 class="text-gray-400 text-xs font-bold mb-4">CURRENT MISSIONS</h4>
+                        <ul class="text-[11px] space-y-2 font-mono text-gray-300" id="mission-list">
+                            <li class="flex items-center gap-2"><span class="text-emerald-500">●</span> MISSION: Welcome New Trials [CLEARWATER_FL]</li>
+                            <li class="flex items-center gap-2"><span class="text-blue-500">●</span> MISSION: Reddit Scouting [USA_GLOBAL]</li>
+                            <li class="flex items-center gap-2"><span class="text-purple-500">●</span> MISSION: CEO Report Generation [DAILY]</li>
+                        </ul>
+                    </div>
+                </div>
+
+                <div class="bg-black border border-gray-700 p-4 rounded-xl font-mono text-xs mt-6">
+                    <h3 class="text-gray-500 mb-3 uppercase tracking-tighter">Internal Thought Stream (Live)</h3>
+                    <div id="thought-stream" class="space-y-2 h-48 overflow-y-auto text-gray-400">
+                        <p><span class="text-blue-500">[SCOUT]</span>: Analyzing Reddit thread "How to keep up with AI?"...</p>
+                        <p><span class="text-purple-500">[COO]</span>: Draft outreach approved for high-intent lead.</p>
+                        <p><span class="text-emerald-500">[SUCCESS]</span>: Personalized welcome sequence delivered.</p>
+                    </div>
+                </div>
+
+                <div class="bg-gradient-to-br from-gray-900 to-black p-6 rounded-2xl mb-8 border border-blue-500/30 shadow-[0_0_15px_rgba(59,130,246,0.1)]">
+                    <div class="flex items-center justify-between mb-4">
+                        <div class="flex items-center gap-2">
+                            <span class="h-3 w-3 rounded-full bg-blue-500 animate-pulse"></span>
+                            <h3 class="text-blue-400 font-bold uppercase tracking-widest text-xs">CCO Content Studio: Latest Draft</h3>
+                        </div>
+                        <span class="bg-blue-900/50 text-blue-300 text-[10px] px-2 py-1 rounded border border-blue-500/50">Worker: Active</span>
+                    </div>
+
+                    <div id="newsletter-draft" class="bg-gray-800/80 p-5 rounded-xl text-sm text-gray-200 whitespace-pre-wrap font-serif leading-relaxed border-l-4 border-blue-500 min-h-[150px]">
+                        Awaiting CCO to draft the next edition...
+                    </div>
+
+                    <div class="mt-4 flex gap-3">
+                        <button class="bg-gray-700 hover:bg-gray-600 text-white px-4 py-2 rounded-lg text-xs font-bold transition-all">
+                            Edit Draft
+                        </button>
+                        <button class="bg-blue-600 hover:bg-blue-500 text-white px-4 py-2 rounded-lg text-xs font-bold flex items-center gap-2 transition-all cursor-not-allowed opacity-50" title="Coming Soon">
+                            <span>Approve &amp; Broadcast to Subscribers</span>
+                        </button>
+                    </div>
+                </div>
+
+                <div class="bg-gray-800 p-6 rounded-2xl mt-6 border border-blue-500/30">
+                    <h3 class="text-blue-400 font-bold mb-4">Manual Agent Deployment</h3>
+                    <div class="flex gap-2">
+                        <input type="text" id="agent-task" placeholder="e.g. Find leads on Reddit..."
+                               class="flex-1 bg-gray-900 border border-gray-700 rounded-lg px-3 py-2 text-sm text-white">
+                        <button onclick="deployAgent()" class="bg-blue-600 hover:bg-blue-500 text-white px-6 py-2 rounded-lg font-bold transition-all">
+                            Deploy Worker
+                        </button>
+                    </div>
+                    <div id="agent-terminal" class="mt-4 p-3 bg-black rounded font-mono text-xs text-green-400 h-32 overflow-y-auto">
+                        &gt; System Idle. Waiting for orders...
                     </div>
                 </div>
             </div>
@@ -138,27 +278,191 @@
             });
         }
 
-        function runSim() {
-            const stream = document.getElementById('acquisition-stream');
-            const txStream = document.getElementById('transaction-stream');
-            const channels = ['SEO', 'Forum', 'Reddit'];
-            
-            setInterval(() => {
-                const chan = channels[Math.floor(Math.random()*3)];
-                const div = document.createElement('div');
-                div.className = 'flex justify-between bg-slate-900 p-2 rounded';
-                div.innerHTML = `<span><span class="w-2 h-2 inline-block bg-emerald-500 rounded-full mr-2"></span>Lead from ${chan}</span><span class="text-xs text-slate-500">${new Date().toLocaleTimeString()}</span>`;
-                stream.prepend(div);
-                if(stream.children.length > 5) stream.lastChild.remove();
+        const BACKEND_URL = "https://silvius-website.onrender.com";
 
-                const tr = document.createElement('tr');
-                tr.innerHTML = `<td class="py-3 text-slate-500">${new Date().toLocaleTimeString()}</td><td class="py-3">User_${Math.floor(Math.random()*1000)}</td><td class="py-3 text-emerald-400">$9.99</td><td><span class="text-xs text-emerald-400 bg-emerald-900/20 px-2 py-1 rounded">Paid</span></td>`;
-                txStream.prepend(tr);
-                if(txStream.children.length > 5) txStream.lastChild.remove();
-            }, 4000);
+        async function syncEmpireStats() {
+            try {
+                const resp = await fetch(`${BACKEND_URL}/api/stats`, { cache: 'no-store' });
+                const data = await resp.json();
+
+                document.getElementById('real-subs').innerText = data.subscribers;
+                document.getElementById('real-revenue').innerText = `$${(data.subscribers * 9.99).toFixed(2)}`;
+
+                console.log('Empire Stats Synced');
+            } catch (err) {
+                console.log('Connecting to AI Command Center...');
+            }
         }
 
-        window.onload = runSim;
+        async function issueOrder() {
+            const commandInput = document.getElementById('coo-command');
+            const order = commandInput ? commandInput.value.trim() : '';
+            const stream = document.getElementById('thought-stream');
+
+            if (!order || !stream) return;
+
+            stream.innerHTML = `<p class="text-purple-400 font-bold">[SYSTEM]: Transmitting Master Order to COO...</p>` + stream.innerHTML;
+
+            try {
+                const resp = await fetch(`${BACKEND_URL}/api/office/issue-order`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ command: order })
+                });
+                const data = await resp.json();
+                stream.innerHTML = `<p class="text-emerald-400"><span class="font-bold">[COO]:</span> ${data.coo_plan || data.error || 'No response.'}</p>` + stream.innerHTML;
+                commandInput.value = '';
+                adjustDepartmentLoad(order);
+                fetchInternalComms();
+            } catch (err) {
+                stream.innerHTML = `<p class="text-red-500">[ERROR]: Communication line to HQ severed. Check Render status.</p>` + stream.innerHTML;
+            }
+        }
+
+        let isAutopilotOn = false;
+
+        async function toggleAutopilot() {
+            isAutopilotOn = !isAutopilotOn;
+            const btn = document.getElementById('autopilot-btn');
+            const cmd = document.getElementById('coo-command');
+
+            try {
+                await fetch(`${BACKEND_URL}/api/office/autopilot`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ active: isAutopilotOn })
+                });
+
+                if (isAutopilotOn) {
+                    btn.innerText = 'ENGAGED';
+                    btn.className = 'bg-green-900/50 text-green-400 border border-green-500 px-3 py-1 rounded text-xs font-bold transition-all animate-pulse';
+                    if (cmd) {
+                        cmd.placeholder = 'AUTOPILOT ENGAGED. COO is running the agency...';
+                        cmd.disabled = true;
+                    }
+                } else {
+                    btn.innerText = 'OFF';
+                    btn.className = 'bg-red-900/50 text-red-500 border border-red-500 px-3 py-1 rounded text-xs font-bold transition-all';
+                    if (cmd) {
+                        cmd.placeholder = 'Master, give your orders (e.g., \'Aggressively find 50 leads in the next hour\')...';
+                        cmd.disabled = false;
+                    }
+                }
+            } catch (err) {
+                console.error('Failed to toggle Autopilot.', err);
+                isAutopilotOn = !isAutopilotOn;
+            }
+        }
+
+        async function deployAgent() {
+            const input = document.getElementById('agent-task');
+            const terminal = document.getElementById('agent-terminal');
+            const task = input ? input.value.trim() : '';
+            if (!task || !terminal) return;
+
+            terminal.innerHTML += `<br>&gt; Deploying Service Agent to solve: "${task}"...`;
+            setTimeout(async () => {
+                try {
+                    const resp = await fetch(`${BACKEND_URL}/api/service/deploy`, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ issue: task })
+                    });
+                    const data = await resp.json();
+                    terminal.innerHTML += `<br>&gt; <span class="text-blue-400">Agent Response:</span> ${data.agent_response || data.error || 'No response'}`;
+                    terminal.scrollTop = terminal.scrollHeight;
+                    input.value = '';
+                } catch (err) {
+                    terminal.innerHTML += `<br>&gt; <span class="text-red-400">ERROR:</span> Backend unavailable`;
+                }
+            }, 2000);
+        }
+
+        function simulateThoughtStream() {
+            const stream = document.getElementById('thought-stream');
+            if (!stream) return;
+            const logs = [
+                'SCOUT: Scanning Reddit for AI newsletter intent clusters...',
+                'COO: Optimizing conversion logic for Standard plan.',
+                'SYSTEM: Heartbeat check... all agents healthy.',
+                'SUCCESS: Analyzing trial user engagement patterns.'
+            ];
+
+            const randomLog = logs[Math.floor(Math.random() * logs.length)];
+            const time = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+            stream.innerHTML = `<p><span class="text-gray-600">[${time}]</span> ${randomLog}</p>` + stream.innerHTML;
+        }
+
+        function adjustDepartmentLoad(orderText) {
+            const scoutLabel = document.getElementById('load-scout');
+            const successLabel = document.getElementById('load-success');
+            const scoutBar = document.getElementById('load-scout-bar');
+            const successBar = document.getElementById('load-success-bar');
+
+            if (!scoutLabel || !successLabel || !scoutBar || !successBar) return;
+
+            const text = orderText.toLowerCase();
+            let scout = 50;
+            let success = 50;
+
+            if (text.includes('reddit') || text.includes('lead') || text.includes('scout')) {
+                scout = 88;
+                success = 12;
+            } else if (text.includes('trial') || text.includes('welcome') || text.includes('success')) {
+                scout = 25;
+                success = 75;
+            }
+
+            scoutLabel.innerText = `${scout}%`;
+            successLabel.innerText = `${success}%`;
+            scoutBar.style.width = `${scout}%`;
+            successBar.style.width = `${success}%`;
+        }
+
+        async function fetchInternalComms() {
+            const stream = document.getElementById('thought-stream');
+            if (!stream) return;
+            try {
+                const resp = await fetch(`${BACKEND_URL}/api/office/comms`, { cache: 'no-store' });
+                if (!resp.ok) return;
+                const rows = await resp.json();
+                if (!Array.isArray(rows)) return;
+
+                stream.innerHTML = '';
+                rows.forEach(msg => {
+                    const date = new Date(msg.time);
+                    const timeStr = isNaN(date.getTime()) ? '--:--' : date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+
+                    let color = 'text-gray-400';
+                    if (msg.sender === 'COO') color = 'text-purple-400';
+                    if (msg.sender === 'CGO') color = 'text-emerald-400';
+                    if (msg.sender === 'CCO') color = 'text-blue-400';
+                    if (msg.sender === 'CRO') color = 'text-yellow-400';
+
+                    const messageHTML = `
+                        <div class="mb-3 border-b border-gray-800 pb-2">
+                            <span class="text-gray-600 text-[10px]">[${timeStr}]</span>
+                            <span class="${color} font-bold text-[11px]">[${msg.sender}]</span>:
+                            <span class="text-gray-300 text-xs block mt-1 whitespace-pre-wrap">${msg.message}</span>
+                        </div>
+                    `;
+                    stream.innerHTML += messageHTML;
+
+                    if (msg.sender === 'CCO') {
+                        const draft = document.getElementById('newsletter-draft');
+                        if (draft) draft.innerText = msg.message;
+                    }
+                });
+            } catch (err) {
+                console.log('Waiting for C-Suite communications...');
+            }
+        }
+
+        setInterval(syncEmpireStats, 10000);
+        setInterval(simulateThoughtStream, 15000);
+        setInterval(fetchInternalComms, 5000);
+        syncEmpireStats();
+        fetchInternalComms();
     </script>
 </body>
 </html>
