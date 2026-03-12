@@ -243,3 +243,35 @@ function acceptRecommendation(type) {
 document.addEventListener('DOMContentLoaded', () => {
     ServiceDepartment.init();
 });
+
+// Render incoming live chat events (used by AICore stream)
+function addToLiveChat(payload) {
+    const chats = document.getElementById('live-chats');
+    if (!chats) return;
+
+    const time = payload.time || new Date().toLocaleTimeString();
+    const agentName = payload.agentName || payload.agent || 'Service AI';
+    const message = payload.message || payload.text || '(no message)';
+
+    const aiMsg = document.createElement('div');
+    aiMsg.className = 'mb-4';
+    aiMsg.innerHTML = `
+        <div class="flex items-center gap-2 mb-1">
+            <span class="text-xs font-bold text-emerald-400">${agentName}</span>
+            <span class="text-[10px] text-slate-500">AI Agent</span>
+            <span class="text-[10px] text-slate-600">${time}</span>
+        </div>
+        <div class="chat-bubble chat-ai">
+            ${message}
+        </div>
+    `;
+
+    chats.prepend(aiMsg);
+    // Update basic counters and metrics
+    ServiceDepartment.agents = ServiceDepartment.agents || [];
+    ServiceDepartment.tickets = ServiceDepartment.tickets || [];
+    if (typeof AICore !== 'undefined') AICore.metrics = AICore.metrics || {};
+    if (AICore) AICore.metrics.conversationsHandled = (AICore.metrics.conversationsHandled || 0) + 1;
+    updateServiceMetrics();
+    if (chats.children.length > 50) chats.removeChild(chats.lastChild);
+}

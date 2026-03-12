@@ -79,17 +79,17 @@ const AICore = {
     },
 
     logToConsole: function(message, type) {
-        const console = document.getElementById('console-logs');
-        if (!console) return;
-        
+        const container = document.getElementById('console-logs');
+        if (!container) return;
+
         const entry = document.createElement('div');
         const time = new Date().toLocaleTimeString();
         const color = type === 'marketing' ? 'text-emerald-500' : type === 'service' ? 'text-blue-500' : 'text-slate-500';
-        
+
         entry.className = `${color} font-mono text-xs`;
         entry.innerHTML = `<span class="opacity-50">[${time}]</span> ${message}`;
-        console.appendChild(entry);
-        console.scrollTop = console.scrollHeight;
+        container.appendChild(entry);
+        container.scrollTop = container.scrollHeight;
     },
 
     renderAgentLists: function() {
@@ -199,37 +199,12 @@ const AICore = {
             }
         }
     },
-
-    simulateMarketingActivity: function() {
-        const agent = this.departments.marketing.agents[Math.floor(Math.random() * 6)];
-        if (agent.status === 'active') {
-            agent.leads++;
-            this.metrics.leadsToday++;
-            
-            if (Math.random() > 0.7) {
-                this.logToConsole(`${agent.name} acquired lead #${agent.leads} from ${agent.type} channel`, 'marketing');
-                addToAcquisitionStream(agent);
-            }
-            
-            updateMarketingMetrics();
-        }
-    },
-
-    simulateServiceActivity: function() {
-        const agent = this.departments.service.agents[Math.floor(Math.random() * 5)];
-        agent.chats++;
-        this.metrics.conversationsHandled++;
-        
-        if (Math.random() > 0.8) {
-            addToLiveChat(agent);
-        }
-        
-        updateServiceMetrics();
-    },
+    // Note: local simulation functions removed. Live events should arrive via streams.
 
     beginMetricsTracking: function() {
         setInterval(() => {
-            document.getElementById('ai-leads-today').textContent = this.metrics.leadsToday;
+            const el = document.getElementById('ai-leads-today');
+            if (el) el.textContent = this.metrics.leadsToday;
         }, 1000);
     }
 };
