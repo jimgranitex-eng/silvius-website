@@ -2,11 +2,13 @@ import os
 import sqlite3
 import datetime
 from flask import Flask, request, jsonify
+from flask_cors import CORS  # <--- WE ADDED THIS
 from square.client import Client
 import openai
 
 # 1. INITIALIZE ENGINE
 app = Flask(__name__)
+CORS(app)  # <--- WE ADDED THIS (Unlocks the security gate)
 
 # Load "Fuel" from Render Environment Variables
 openai.api_key = os.environ.get("OPENAI_API_KEY")
