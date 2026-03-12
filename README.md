@@ -66,8 +66,8 @@
 
 A minimal Flask engine lives in `app.py`. It handles:
 
-- creating Stripe checkout sessions (`/create-checkout-session`)
-- processing Stripe webhooks (`/stripe-webhook`)
+- linking to Square checkout pages (three-tier URLs in `index.html`)
+- processing payment webhooks (`/square-webhook`)
 - generating newsletters via OpenAI (`/generate-daily-newsletter`)
 - feeding dashboard stats (`/api/dashboard-stats`)
 
@@ -77,11 +77,11 @@ A minimal Flask engine lives in `app.py`. It handles:
 python -m venv venv
 venv\\Scripts\\activate    # Windows
 # or `source venv/bin/activate` on macOS/Linux
-pip install flask stripe openai
+pip install flask openai
 python app.py
 ```
 
-The server listens on port `5000` by default. You will need to set your real `stripe.api_key`, `openai.api_key`, and webhook secret before going live.
+The server listens on port `5000` by default. You will need to set your real `SQUARE_ACCESS_TOKEN`, `OPENAI_API_KEY`, and webhook secret (`/square-webhook`) before going live.
 
 ## Deployment
 

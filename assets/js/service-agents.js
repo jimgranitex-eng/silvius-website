@@ -59,7 +59,7 @@ const ServiceDepartment = {
     initializeTier2Agents: function() {
         // Complex issue handlers
         this.knowledgeBase = {
-            'billing': 'Check Stripe dashboard → Verify webhook → Process manually if needed',
+            'billing': 'Check payment dashboard → Verify webhook → Process manually if needed',
             'technical': 'Clear cache → Check browser → Reset password → Escalate to dev',
             'complaint': 'Apologize → Offer credit → Escalate to human if angry',
             'refund': 'Check 30-day policy → Process via original payment method'
