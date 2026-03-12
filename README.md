@@ -77,11 +77,25 @@ A minimal Flask engine lives in `app.py`. It handles:
 python -m venv venv
 venv\\Scripts\\activate    # Windows
 # or `source venv/bin/activate` on macOS/Linux
-pip install flask openai
+pip install -r requirements.txt
 python app.py
 ```
 
-The server listens on port `5000` by default. You will need to set your real `SQUARE_ACCESS_TOKEN`, `OPENAI_API_KEY`, and webhook secret (`/square-webhook`) before going live.
+The server listens on port `5000` by default. Required environment variables for local testing/deploy:
+
+- `SQUARE_ACCESS_TOKEN` — Square API token
+- `SQUARE_WEBHOOK_SECRET` — required: webhooks are verified and the server will reject unsigned requests
+- `RESEND_API_KEY` — optional, for email delivery
+- `OPENAI_API_KEY` / `GROK_API_KEY` — optional, for AI generation
+- `ADMIN_API_KEY` — required for admin endpoints (system fails-closed without this)
+
+Key backend endpoints:
+
+- `POST /start-trial` — start a 3-day trial (JSON: `{ "email": "you@example.com" }`)
+- `POST /square-webhook` — payment webhook (HMAC-SHA256 verified via `SQUARE_WEBHOOK_SECRET`)
+- `GET /api/stats` — returns subscriber count and revenue estimate
+- `GET /api/storefront-preview?topic=...` — returns a storefront preview JSON
+- `GET|POST /api/office/theme` — read or set the Editorial Mandate (admin only for POST)
 
 ## Deployment
 
