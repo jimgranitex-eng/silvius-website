@@ -4,6 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Subscribe - Newsletter Empire</title>
+    <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.6.0/dist/confetti.browser.min.js"></script>
     <script src="https://cdn.tailwindcss.com"></script>
     <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" rel="stylesheet">
 </head>
@@ -21,13 +22,13 @@
         <p class="text-gray-400">Select the plan that fits your newsletter needs.</p>
     </div>
 
-    <!-- free trial promotion -->
     <div class="max-w-md mx-auto mb-12 bg-gradient-to-r from-blue-600 to-indigo-600 p-1 rounded-2xl shadow-2xl">
-        <div class="bg-gray-800 p-6 rounded-2xl text-center">
-            <span class="bg-blue-500 text-white text-[10px] font-bold px-2 py-1 rounded-full uppercase">Promotion</span>
-            <h3 class="text-xl font-bold mt-2">Try the Empire for FREE</h3>
-            <p class="text-sm text-gray-400 my-3">Full access to AI Insights for 3 days. No credit card required.</p>
-            
+    <div id="trial-container" class="bg-gray-800 p-6 rounded-2xl text-center">
+        <span class="bg-blue-500 text-white text-[10px] font-bold px-2 py-1 rounded-full uppercase">Promotion</span>
+        <h3 class="text-xl font-bold mt-2">Try the Empire for FREE</h3>
+        
+        <div id="trial-form-content">
+            <p class="text-sm text-gray-400 my-3">Full access for 3 days. No credit card required.</p>
             <div class="flex gap-2">
                 <input type="email" id="trial-email" placeholder="Enter email" class="flex-1 bg-gray-900 border border-gray-700 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500">
                 <button onclick="activateTrial()" class="bg-blue-600 hover:bg-blue-500 text-white px-4 py-2 rounded-lg font-bold text-sm transition-all">Start Trial</button>
@@ -35,6 +36,7 @@
             <p id="trial-msg" class="text-xs mt-3"></p>
         </div>
     </div>
+</div>
 
     <div class="grid grid-cols-1 md:grid-cols-3 gap-8">
         <div class="bg-gray-800 p-8 rounded-2xl border border-gray-700 flex flex-col hover:border-emerald-500 transition-all">
@@ -79,29 +81,45 @@
     <script>
         // trial helper
         async function activateTrial() {
-            const email = document.getElementById('trial-email').value;
-            const msgEl = document.getElementById('trial-msg');
-            if (!email) { msgEl.innerText = "Email required!"; return; }
-            msgEl.innerText = "Activating...";
-            try {
-                const resp = await fetch('https://silvius-website.onrender.com/start-trial', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ email })
-                });
-                const data = await resp.json();
-                if (resp.ok) {
-                    msgEl.className = "text-xs mt-3 text-emerald-400";
-                    msgEl.innerText = "Welcome to the Empire! Redirecting to dashboard...";
-                    setTimeout(() => window.location.href = "admin.html", 2000);
-                } else {
-                    msgEl.className = "text-xs mt-3 text-red-400";
-                    msgEl.innerText = data.error;
-                }
-            } catch (err) {
-                msgEl.innerText = "Kitchen is warming up. Try again in 10 seconds.";
-            }
+    const email = document.getElementById('trial-email').value;
+    const msg = document.getElementById('trial-msg');
+    const formContent = document.getElementById('trial-form-content');
+    
+    if (!email) { msg.innerText = "Email required!"; return; }
+    
+    msg.innerText = "Activating...";
+    
+    try {
+        const resp = await fetch('https://silvius-website.onrender.com/start-trial', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ email })
+        });
+        const data = await resp.json();
+        
+        if (resp.ok) {
+            // celebrate!
+            try { confetti({ particleCount: 100, spread: 70, origin: { y: 0.6 } }); } catch(e){}
+            // THE "APPROVED" CHANGE: Swap the HTML content
+            formContent.innerHTML = `
+                <div class="py-4 animate-bounce">
+                    <div class="mx-auto flex items-center justify-center h-12 w-12 rounded-full bg-emerald-100 mb-4">
+                        <svg class="h-8 w-8 text-emerald-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"></path>
+                        </svg>
+                    </div>
+                    <h4 class="text-emerald-400 font-bold text-lg">TRIAL APPROVED</h4>
+                    <p class="text-gray-400 text-sm">Welcome to the Empire, ${email}!</p>
+                </div>
+            `;
+        } else {
+            msg.className = "text-xs mt-3 text-red-400";
+            msg.innerText = data.error;
         }
+    } catch (err) {
+        msg.innerText = "The Engine is still warming up. Try again in 20 seconds.";
+    }
+}
     </script>
 </body>
 </html>
