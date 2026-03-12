@@ -3,268 +3,399 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Newsletter Empire - AI Command</title>
+    <title>Newsletter Empire OS - Master Dashboard</title>
     <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
     <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" rel="stylesheet">
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
     
     <style>
         body { font-family: 'Inter', sans-serif; background: #020617; color: #e2e8f0; overflow-x: hidden; }
         .mono { font-family: 'JetBrains Mono', monospace; }
-        .glass { background: #0f172a; border: 1px solid rgba(51, 65, 85, 0.6); }
-        .agent-active { background: rgba(16, 185, 129, 0.1); color: #10b981; border: 1px solid rgba(16, 185, 129, 0.3); }
+        .glass { background: rgba(15, 23, 42, 0.8); backdrop-filter: blur(16px); border: 1px solid rgba(51, 65, 85, 0.5); }
+        .glow-emerald { box-shadow: 0 0 30px rgba(16, 185, 129, 0.15); }
+        .metric-card { background: linear-gradient(145deg, rgba(30, 41, 59, 0.9) 0%, rgba(15, 23, 42, 0.95) 100%); border: 1px solid rgba(51, 65, 85, 0.5); border-radius: 0.75rem; padding: 1.25rem; }
+        .transaction-row { transition: all 0.2s; }
+        .transaction-row:hover { background: rgba(16, 185, 129, 0.05); transform: translateX(5px); }
         ::-webkit-scrollbar { width: 6px; height: 6px; }
         ::-webkit-scrollbar-track { background: #0f172a; }
         ::-webkit-scrollbar-thumb { background: #334155; border-radius: 3px; }
         ::-webkit-scrollbar-thumb:hover { background: #475569; }
-        .metric-card { background: #0f172a; border: 1px solid rgba(51, 65, 85, 0.5); border-radius: 0.75rem; padding: 1rem; }
+        .tab-active { background: rgba(16, 185, 129, 0.15); border-color: #10b981; color: #10b981; }
     </style>
 </head>
 <body class="antialiased">
 
-    <header class="bg-slate-900 border-b border-slate-800 sticky top-0 z-50">
-        <div class="max-w-[1920px] mx-auto px-6 py-4 flex justify-between items-center">
+    <header class="glass sticky top-0 z-50 px-6 py-4 border-b border-slate-700/50">
+        <div class="max-w-[1920px] mx-auto flex justify-between items-center">
             <div class="flex items-center gap-4">
-                <div class="w-12 h-12 bg-gradient-to-br from-emerald-600 to-blue-600 rounded-xl flex items-center justify-center shadow-lg">
-                    <i class="fas fa-brain text-white text-xl"></i>
+                <div class="w-12 h-12 rounded-xl bg-gradient-to-br from-emerald-600 to-blue-600 flex items-center justify-center shadow-lg shadow-emerald-900/30">
+                    <i class="fas fa-crown text-white text-xl"></i>
                 </div>
                 <div>
-                    <h1 class="text-xl font-bold text-white">Newsletter Empire <span class="text-emerald-400">AI Command</span></h1>
-                    <div class="flex items-center gap-3 text-xs text-slate-400">
-                        <span class="flex items-center gap-1"><span class="w-2 h-2 bg-emerald-500 rounded-full animate-pulse"></span> 24 AI Agents Active</span>
-                        <span>|</span>
-                        <span>Acquiring: <span class="text-emerald-400">12 leads/min</span></span>
+                    <h1 class="text-xl font-bold text-white">Newsletter Empire OS</h1>
+                    <div class="flex items-center gap-2 text-xs text-slate-400">
+                        <span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
+                        <span>AI Butler Active • 30 Languages • Real-Time Processing</span>
                     </div>
                 </div>
             </div>
 
-            <div class="flex items-center gap-4">
+            <div class="flex items-center gap-6">
                 <div class="text-right">
-                    <p class="text-[10px] text-slate-500 uppercase tracking-wider">AI Acquisition Today</p>
-                    <div class="flex items-center gap-2">
-                        <p class="text-2xl font-bold text-emerald-400 mono" id="top-acquisition-stat">19</p>
-                        <i class="fas fa-chevron-right text-slate-500"></i>
-                    </div>
+                    <p class="text-xs text-slate-500 uppercase tracking-wider">Live Revenue Today</p>
+                    <p class="text-2xl font-bold text-emerald-400 mono" id="header-revenue">$101.25</p>
                 </div>
+                <div class="h-8 w-px bg-slate-700"></div>
+                <div class="text-right">
+                    <p class="text-xs text-slate-500 uppercase tracking-wider">Active Subscribers</p>
+                    <p class="text-2xl font-bold text-white mono" id="header-subscribers">1,266</p>
+                </div>
+                <button class="bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2 rounded-lg text-sm font-medium transition-all">
+                    <i class="fas fa-plus mr-2"></i>Quick Subscribe
+                </button>
             </div>
         </div>
     </header>
 
-    <main class="max-w-[1920px] mx-auto p-6 grid grid-cols-12 gap-6">
+    <div class="flex max-w-[1920px] mx-auto p-6 gap-6">
+        
+        <aside class="w-64 flex-shrink-0 space-y-2">
+            <button onclick="switchTab('command')" class="tab-btn w-full text-left px-4 py-3 rounded-xl border border-transparent text-slate-400 hover:text-white font-medium flex items-center gap-3 transition-all tab-active" data-tab="command">
+                <i class="fas fa-terminal w-5"></i> Command Center
+            </button>
+            <button onclick="switchTab('financial')" class="tab-btn w-full text-left px-4 py-3 rounded-xl border border-transparent text-slate-400 hover:bg-slate-800/50 hover:text-white font-medium flex items-center gap-3 transition-all" data-tab="financial">
+                <i class="fas fa-chart-line w-5"></i> Financial Intelligence
+            </button>
+            <button onclick="switchTab('subscribers')" class="tab-btn w-full text-left px-4 py-3 rounded-xl border border-transparent text-slate-400 hover:bg-slate-800/50 hover:text-white font-medium flex items-center gap-3 transition-all" data-tab="subscribers">
+                <i class="fas fa-users w-5"></i> Subscriber Matrix
+            </button>
+            <button onclick="switchTab('satisfaction')" class="tab-btn w-full text-left px-4 py-3 rounded-xl border border-transparent text-slate-400 hover:bg-slate-800/50 hover:text-white font-medium flex items-center gap-3 transition-all" data-tab="satisfaction">
+                <i class="fas fa-smile w-5"></i> Satisfaction AI
+            </button>
+            <button onclick="switchTab('credentials')" class="tab-btn w-full text-left px-4 py-3 rounded-xl border border-transparent text-slate-400 hover:bg-slate-800/50 hover:text-white font-medium flex items-center gap-3 transition-all" data-tab="credentials">
+                <i class="fas fa-shield-alt w-5"></i> Credential Vault
+            </button>
+            <button onclick="switchTab('settings')" class="tab-btn w-full text-left px-4 py-3 rounded-xl border border-transparent text-slate-400 hover:bg-slate-800/50 hover:text-white font-medium flex items-center gap-3 transition-all" data-tab="settings">
+                <i class="fas fa-cog w-5"></i> System Settings
+            </button>
 
-        <aside class="col-span-2 space-y-4">
-            
-            <div class="glass rounded-xl p-4">
-                <h3 class="text-xs font-bold text-slate-500 uppercase mb-3">Marketing Department</h3>
-                <div id="marketing-sidebar" class="space-y-3">
-                    </div>
-            </div>
-
-            <div class="glass rounded-xl p-4">
-                <h3 class="text-xs font-bold text-slate-500 uppercase mb-3">Service Department</h3>
-                <div id="service-sidebar" class="space-y-3">
-                    </div>
-            </div>
-
-            <div class="glass rounded-xl p-4">
-                <h3 class="text-xs font-bold text-slate-500 uppercase mb-3">System Health</h3>
+            <div class="mt-8 p-4 glass rounded-xl border border-slate-700">
+                <h4 class="text-xs font-bold text-slate-500 uppercase mb-3">AI Butler Status</h4>
                 <div class="space-y-2 text-xs">
-                    <div class="flex justify-between"><span class="text-slate-400">API Latency</span><span class="text-emerald-400">45ms</span></div>
-                    <div class="flex justify-between"><span class="text-slate-400">Agent Uptime</span><span class="text-emerald-400">99.98%</span></div>
-                    <div class="flex justify-between"><span class="text-slate-400">Queue Depth</span><span class="text-emerald-400">12 tasks</span></div>
+                    <div class="flex justify-between items-center">
+                        <span class="text-slate-400">Tasks Completed</span>
+                        <span class="text-emerald-400 font-mono" id="butler-tasks">1,253</span>
+                    </div>
+                    <div class="flex justify-between items-center">
+                        <span class="text-slate-400">Last Action</span>
+                        <span class="text-slate-300">Just now</span>
+                    </div>
+                    <div class="flex justify-between items-center">
+                        <span class="text-slate-400">Sync Status</span>
+                        <span class="text-emerald-400"><i class="fas fa-check-circle mr-1"></i>Active</span>
+                    </div>
                 </div>
             </div>
         </aside>
 
-        <section class="col-span-7 space-y-6">
-            
-            <div class="grid grid-cols-4 gap-4">
-                <div class="metric-card">
-                    <p class="text-xs text-slate-500 mb-1">Leads Acquired (AI)</p>
-                    <h3 class="text-2xl font-bold text-emerald-400" id="total-leads-stat">1,266</h3>
-                    <p class="text-xs text-emerald-500 mt-1"><i class="fas fa-arrow-up"></i> 23% vs yesterday</p>
+        <main class="flex-1 space-y-6">
+
+            <div id="tab-command" class="tab-content space-y-6">
+                <div class="grid grid-cols-4 gap-4">
+                    <div class="metric-card">
+                        <p class="text-xs text-slate-500 mb-1">Leads Acquired (AI)</p>
+                        <h3 class="text-2xl font-bold text-emerald-400" id="cmd-leads">1,266</h3>
+                        <p class="text-xs text-emerald-500 mt-1"><i class="fas fa-arrow-up"></i> 23% vs yesterday</p>
+                    </div>
+                    <div class="metric-card">
+                        <p class="text-xs text-slate-500 mb-1">Conversion Rate</p>
+                        <h3 class="text-2xl font-bold text-blue-400">4.2%</h3>
+                        <p class="text-xs text-slate-400 mt-1">Industry avg: 2.1%</p>
+                    </div>
+                    <div class="metric-card">
+                        <p class="text-xs text-slate-500 mb-1">CAC (AI Optimized)</p>
+                        <h3 class="text-2xl font-bold text-purple-400">$1.20</h3>
+                        <p class="text-xs text-emerald-500 mt-1"><i class="fas fa-arrow-down"></i> -15% this week</p>
+                    </div>
+                    <div class="metric-card">
+                        <p class="text-xs text-slate-500 mb-1">Active Campaigns</p>
+                        <h3 class="text-2xl font-bold text-amber-400">8</h3>
+                        <p class="text-xs text-slate-400 mt-1">Across 30 languages</p>
+                    </div>
                 </div>
-                <div class="metric-card">
-                    <p class="text-xs text-slate-500 mb-1">Conversion Rate</p>
-                    <h3 class="text-2xl font-bold text-blue-400">4.2%</h3>
-                    <p class="text-xs text-slate-400 mt-1">Industry avg: 2.1%</p>
-                </div>
-                <div class="metric-card">
-                    <p class="text-xs text-slate-500 mb-1">CAC (AI Optimized)</p>
-                    <h3 class="text-2xl font-bold text-purple-400">$1.20</h3>
-                    <p class="text-xs text-emerald-500 mt-1"><i class="fas fa-arrow-down"></i> -15% this week</p>
-                </div>
-                <div class="metric-card">
-                    <p class="text-xs text-slate-500 mb-1">Active Campaigns</p>
-                    <h3 class="text-2xl font-bold text-amber-400">8</h3>
-                    <p class="text-xs text-slate-400 mt-1">Across 30 languages</p>
+
+                <div class="grid grid-cols-3 gap-6">
+                    <div class="col-span-2 glass rounded-xl p-6 border border-slate-700">
+                        <div class="flex justify-between items-center mb-4">
+                            <h3 class="text-lg font-bold text-white">Marketing AI Agents Performance</h3>
+                            <button class="bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-1.5 rounded-lg text-sm">
+                                <i class="fas fa-plus mr-2"></i>Deploy
+                            </button>
+                        </div>
+                        <table class="w-full text-sm">
+                            <thead class="text-slate-500 border-b border-slate-800">
+                                <tr>
+                                    <th class="text-left pb-3 font-medium">Agent Name</th>
+                                    <th class="text-left pb-3 font-medium">Channel</th>
+                                    <th class="text-left pb-3 font-medium">Status</th>
+                                    <th class="text-left pb-3 font-medium">Leads</th>
+                                </tr>
+                            </thead>
+                            <tbody class="divide-y divide-slate-800">
+                                <tr>
+                                    <td class="py-4 text-white"><i class="fas fa-robot text-emerald-500 mr-2"></i>Reddit Scout</td>
+                                    <td class="py-4 text-slate-400">Reddit</td>
+                                    <td class="py-4"><span class="text-emerald-400 text-xs px-2 py-1 rounded bg-emerald-900/30">● Active</span></td>
+                                    <td class="py-4 text-emerald-400 font-mono" id="agent-1-leads">435</td>
+                                </tr>
+                                <tr>
+                                    <td class="py-4 text-white"><i class="fas fa-robot text-emerald-500 mr-2"></i>Forum Hunter</td>
+                                    <td class="py-4 text-slate-400">Forums</td>
+                                    <td class="py-4"><span class="text-emerald-400 text-xs px-2 py-1 rounded bg-emerald-900/30">● Active</span></td>
+                                    <td class="py-4 text-emerald-400 font-mono" id="agent-2-leads">297</td>
+                                </tr>
+                                <tr>
+                                    <td class="py-4 text-white"><i class="fas fa-robot text-emerald-500 mr-2"></i>SEO Optimizer</td>
+                                    <td class="py-4 text-slate-400">Search</td>
+                                    <td class="py-4"><span class="text-emerald-400 text-xs px-2 py-1 rounded bg-emerald-900/30">● Active</span></td>
+                                    <td class="py-4 text-emerald-400 font-mono" id="agent-3-leads">534</td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+
+                    <div class="glass rounded-xl p-6 border border-slate-700">
+                        <h3 class="text-lg font-bold text-white mb-4">Live Acquisition</h3>
+                        <div class="space-y-2 h-[220px] overflow-y-auto" id="live-acquisition-stream">
+                            </div>
+                    </div>
                 </div>
             </div>
 
-            <div class="glass rounded-xl p-6">
-                <div class="flex justify-between items-center mb-4">
-                    <h3 class="text-lg font-bold text-white">Marketing AI Agents Performance</h3>
-                    <button class="bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2 rounded-lg text-sm transition-colors">
-                        <i class="fas fa-plus mr-2"></i>Deploy Agent
-                    </button>
+            <div id="tab-financial" class="tab-content hidden space-y-6">
+                <div class="glass rounded-2xl p-6 border border-slate-700">
+                    <div class="flex justify-between items-center mb-4">
+                        <h3 class="font-bold text-lg text-white">Revenue ↔ Subscriber Correlation</h3>
+                        <div class="flex gap-2">
+                            <button class="px-3 py-1 text-xs rounded bg-slate-800 text-slate-300">1W</button>
+                            <button class="px-3 py-1 text-xs rounded bg-emerald-900/30 text-emerald-400 border border-emerald-700/50">1M</button>
+                            <button class="px-3 py-1 text-xs rounded bg-slate-800 text-slate-300">1Y</button>
+                        </div>
+                    </div>
+                    <canvas id="correlationChart" height="280"></canvas>
                 </div>
-                <div class="overflow-x-auto">
-                    <table class="w-full text-sm">
+
+                <div class="glass rounded-2xl p-6 border border-slate-700">
+                    <div class="flex justify-between items-center mb-4">
+                        <h3 class="font-bold text-lg text-white">Live Transaction Stream</h3>
+                        <div class="flex items-center gap-2">
+                            <span class="w-2 h-2 bg-emerald-500 rounded-full animate-pulse"></span>
+                            <span class="text-xs text-emerald-400">Listening to Stripe/PayPal</span>
+                        </div>
+                    </div>
+                    <div class="overflow-x-auto">
+                        <table class="w-full text-sm">
+                            <thead class="text-slate-500 border-b border-slate-800 text-xs uppercase">
+                                <tr>
+                                    <th class="text-left pb-3">Time</th>
+                                    <th class="text-left pb-3">Subscriber</th>
+                                    <th class="text-left pb-3">Location</th>
+                                    <th class="text-left pb-3">Amount</th>
+                                    <th class="text-left pb-3">Method</th>
+                                    <th class="text-left pb-3">Status</th>
+                                </tr>
+                            </thead>
+                            <tbody id="transaction-stream" class="divide-y divide-slate-800/50">
+                                </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+
+            <div id="tab-subscribers" class="tab-content hidden space-y-6">
+                <div class="glass rounded-2xl p-6 border border-slate-700">
+                    <div class="flex justify-between items-center mb-6">
+                        <h2 class="text-2xl font-bold text-white">Subscriber Intelligence Matrix</h2>
+                        <input type="text" placeholder="Search subscribers..." class="bg-slate-800 border border-slate-700 rounded-lg px-4 py-2 text-sm text-white w-64 focus:outline-none">
+                    </div>
+                    <table class="w-full text-sm text-left">
                         <thead class="text-slate-500 border-b border-slate-800">
                             <tr>
-                                <th class="text-left pb-3 font-medium">Agent Name</th>
-                                <th class="text-left pb-3 font-medium">Channel</th>
-                                <th class="text-left pb-3 font-medium">Status</th>
-                                <th class="text-left pb-3 font-medium">Leads/Hour</th>
+                                <th class="pb-3">Subscriber</th>
+                                <th class="pb-3">Niche</th>
+                                <th class="pb-3">Satisfaction</th>
+                                <th class="pb-3">Payment History</th>
+                                <th class="pb-3">Retention Risk</th>
                             </tr>
                         </thead>
-                        <tbody id="marketing-table" class="divide-y divide-slate-800">
-                            </tbody>
+                        <tbody class="divide-y divide-slate-800/50">
+                            <tr class="hover:bg-slate-800/30">
+                                <td class="py-3 text-white">Robert Chen <span class="text-xs text-slate-500">#5662</span></td>
+                                <td class="py-3 text-slate-300">Wealth</td>
+                                <td class="py-3 text-emerald-400">4.8★</td>
+                                <td class="py-3 text-slate-400">12 payments</td>
+                                <td class="py-3 text-emerald-400">Low</td>
+                            </tr>
+                            <tr class="hover:bg-slate-800/30">
+                                <td class="py-3 text-white">Maria Gonzalez <span class="text-xs text-slate-500">#4273</span></td>
+                                <td class="py-3 text-slate-300">Health</td>
+                                <td class="py-3 text-emerald-400">4.2★</td>
+                                <td class="py-3 text-slate-400">6 payments</td>
+                                <td class="py-3 text-emerald-400">Low</td>
+                            </tr>
+                            <tr class="hover:bg-slate-800/30">
+                                <td class="py-3 text-white">Kenji Tanaka <span class="text-xs text-slate-500">#3997</span></td>
+                                <td class="py-3 text-slate-300">Tech</td>
+                                <td class="py-3 text-amber-400">3.1★</td>
+                                <td class="py-3 text-slate-400">3 payments</td>
+                                <td class="py-3 text-amber-400">Medium</td>
+                            </tr>
+                        </tbody>
                     </table>
                 </div>
             </div>
 
-            <div class="glass rounded-xl p-6">
-                <h3 class="text-lg font-bold text-white mb-4">Live AI Acquisition Stream</h3>
-                <div class="space-y-2 h-[250px] overflow-y-auto pr-2" id="acquisition-stream">
-                    </div>
-            </div>
-
-        </section>
-
-        <aside class="col-span-3 space-y-4">
-            
-            <div class="glass rounded-xl p-4">
-                <h3 class="text-xs font-bold text-slate-500 uppercase mb-3">AI Recommendations</h3>
-                <div class="space-y-4">
-                    <div class="space-y-2">
-                        <p class="text-sm text-emerald-400 font-medium">Marketing Opportunity</p>
-                        <p class="text-xs text-slate-400 leading-relaxed">German market showing 40% higher CTR. Scale budget?</p>
-                        <button class="bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-1.5 rounded text-xs transition-colors">Deploy Agent</button>
-                    </div>
-                    <div class="h-px w-full bg-slate-800"></div>
-                    <div class="space-y-2">
-                        <p class="text-sm text-blue-400 font-medium">Service Insight</p>
-                        <p class="text-xs text-slate-400 leading-relaxed">12 users asking about annual plan. Create FAQ?</p>
-                        <button class="bg-blue-600 hover:bg-blue-700 text-white px-3 py-1.5 rounded text-xs transition-colors">Generate FAQ</button>
+            <div id="tab-satisfaction" class="tab-content hidden space-y-6">
+                <div class="glass rounded-2xl p-6 border border-slate-700">
+                    <h2 class="text-2xl font-bold mb-2 text-white">Satisfaction AI Engine</h2>
+                    <p class="text-slate-400 mb-6">Automated retention through predictive satisfaction scoring.</p>
+                    <div class="grid grid-cols-3 gap-4 mb-6">
+                        <div class="bg-emerald-900/20 border border-emerald-700/50 rounded-xl p-4 text-center">
+                            <p class="text-3xl font-bold text-emerald-400 mb-1">87%</p>
+                            <p class="text-xs text-slate-400">High Satisfaction (4-5★)</p>
+                        </div>
+                        <div class="bg-amber-900/20 border border-amber-700/50 rounded-xl p-4 text-center">
+                            <p class="text-3xl font-bold text-amber-400 mb-1">11%</p>
+                            <p class="text-xs text-slate-400">Medium (3★)</p>
+                        </div>
+                        <div class="bg-red-900/20 border border-red-700/50 rounded-xl p-4 text-center">
+                            <p class="text-3xl font-bold text-red-400 mb-1">2%</p>
+                            <p class="text-xs text-slate-400">At Risk (1-2★)</p>
+                        </div>
                     </div>
                 </div>
             </div>
 
-            <div class="glass rounded-xl p-4">
-                <h3 class="text-xs font-bold text-slate-500 uppercase mb-3">Cross-Department Sync</h3>
-                <div class="space-y-3 text-xs">
-                    <div class="flex items-center gap-2 text-slate-400">
-                        <i class="fas fa-check-circle text-emerald-500"></i><span>Marketing → Service: Lead handoff</span>
-                    </div>
-                    <div class="flex items-center gap-2 text-slate-400">
-                        <i class="fas fa-check-circle text-emerald-500"></i><span>Service → Content: Feedback loop</span>
-                    </div>
-                    <div class="flex items-center gap-2 text-slate-400">
-                        <i class="fas fa-sync text-amber-500 animate-spin"></i><span>Finance → All: Revenue sync</span>
+            <div id="tab-credentials" class="tab-content hidden">
+                <div class="glass rounded-2xl p-6 border border-slate-700">
+                    <h2 class="text-2xl font-bold text-white mb-6">Credential Vault</h2>
+                    <div class="space-y-4">
+                        <div class="p-4 bg-slate-800/50 rounded-lg border border-slate-700 flex justify-between">
+                            <span class="text-white"><i class="fab fa-cc-stripe text-emerald-400 mr-2"></i>Stripe API</span>
+                            <span class="text-emerald-400 text-sm"><i class="fas fa-check-circle"></i> Verified</span>
+                        </div>
+                        <div class="p-4 bg-slate-800/50 rounded-lg border border-slate-700 flex justify-between">
+                            <span class="text-white"><i class="fab fa-paypal text-emerald-400 mr-2"></i>PayPal API</span>
+                            <span class="text-emerald-400 text-sm"><i class="fas fa-check-circle"></i> Verified</span>
+                        </div>
                     </div>
                 </div>
             </div>
 
-        </aside>
+            <div id="tab-settings" class="tab-content hidden">
+                <div class="glass rounded-2xl p-6 border border-slate-700">
+                    <h2 class="text-2xl font-bold text-white mb-4">System Settings</h2>
+                    <p class="text-slate-400">AI autonomy levels and global configuration.</p>
+                </div>
+            </div>
 
-    </main>
+        </main>
+    </div>
 
     <script>
-        // 1. Data Objects
-        const agents = {
-            marketing: [
-                { id: 'm1', name: 'Reddit Scout', channel: 'Reddit', status: 'Active', leads: 435 },
-                { id: 'm2', name: 'Forum Hunter', channel: 'Forum', status: 'Active', leads: 297 },
-                { id: 'm3', name: 'SEO Optimizer', channel: 'Seo', status: 'Active', leads: 534 }
-            ],
-            service: [
-                { id: 's1', name: 'PasswordResetBot', tier: 'Tier 1' },
-                { id: 's2', name: 'BillingClerk AI', tier: 'Tier 1' },
-                { id: 's3', name: 'TechSupport AI', tier: 'Tier 2' },
-                { id: 's4', name: 'RetentionExpert', tier: 'Tier 2' }
-            ]
-        };
-
-        let totalLeads = 1266;
-        let todayAcquisition = 19;
-
-        // 2. Render UI Function
-        function renderUI() {
-            // Render Marketing Sidebar
-            const mSidebar = document.getElementById('marketing-sidebar');
-            if (mSidebar) {
-                mSidebar.innerHTML = agents.marketing.map(a => `
-                    <div class="flex items-center justify-between text-xs">
-                        <div class="flex items-center gap-2">
-                            <span class="w-2 h-2 rounded-full bg-emerald-500"></span>
-                            <span class="text-slate-300">${a.name}</span>
-                        </div>
-                        <span class="text-slate-500 uppercase">${a.channel}</span>
-                    </div>
-                `).join('');
-            }
-
-            // Render Service Sidebar
-            const sSidebar = document.getElementById('service-sidebar');
-            if (sSidebar) {
-                sSidebar.innerHTML = agents.service.map(a => `
-                    <div class="flex items-center justify-between text-xs">
-                        <div class="flex items-center gap-2">
-                            <span class="w-2 h-2 rounded-full ${a.tier === 'Tier 1' ? 'bg-emerald-500' : 'bg-amber-500'}"></span>
-                            <span class="text-slate-300">${a.name}</span>
-                        </div>
-                        <span class="text-slate-500">${a.tier}</span>
-                    </div>
-                `).join('');
-            }
-
-            // Render Main Table
-            const mTable = document.getElementById('marketing-table');
-            if (mTable) {
-                mTable.innerHTML = agents.marketing.map(a => `
-                    <tr class="border-b border-slate-800 hover:bg-slate-800/30 transition-colors">
-                        <td class="py-4 text-white">
-                            <i class="fas fa-robot text-emerald-500 mr-2"></i>${a.name}
-                        </td>
-                        <td class="py-4 text-slate-400 capitalize">${a.channel}</td>
-                        <td class="py-4">
-                            <span class="text-emerald-400 text-xs px-2 py-1 rounded-full bg-emerald-900/30 border border-emerald-800/50">● Active</span>
-                        </td>
-                        <td class="py-4 text-emerald-400 font-mono" id="lead-counter-${a.id}">${a.leads}</td>
-                    </tr>
-                `).join('');
-            }
-
-            // Seed Initial Stream
-            const stream = document.getElementById('acquisition-stream');
-            if (stream) {
-                for(let i = 0; i < 5; i++) {
-                    const time = new Date(Date.now() - (i * 10000)).toLocaleTimeString();
-                    const channels = ['reddit', 'forum', 'seo'];
-                    const rand = channels[Math.floor(Math.random() * channels.length)];
-                    stream.innerHTML += `
-                        <div class="flex justify-between items-center p-3 mb-2 bg-slate-900 rounded-lg">
-                            <div class="flex items-center gap-2">
-                                <span class="w-2 h-2 bg-emerald-500 rounded-full"></span>
-                                <span class="text-sm text-slate-300">New lead from ${rand}</span>
-                            </div>
-                            <span class="text-xs text-slate-500">${time}</span>
-                        </div>
-                    `;
-                }
+        // TAB SWITCHER LOGIC
+        function switchTab(tabId) {
+            // Hide all tab contents
+            document.querySelectorAll('.tab-content').forEach(tab => {
+                tab.classList.add('hidden');
+            });
+            // Show the selected tab
+            document.getElementById('tab-' + tabId).classList.remove('hidden');
+            
+            // Remove active styling from all buttons
+            document.querySelectorAll('.tab-btn').forEach(btn => {
+                btn.classList.remove('tab-active', 'bg-emerald-900/30', 'border-emerald-700/50', 'text-emerald-400');
+                btn.classList.add('text-slate-400', 'border-transparent');
+            });
+            
+            // Add active styling to clicked button
+            const activeBtn = document.querySelector(`[data-tab="${tabId}"]`);
+            if(activeBtn) {
+                activeBtn.classList.remove('text-slate-400', 'border-transparent');
+                activeBtn.classList.add('tab-active', 'bg-emerald-900/30', 'border-emerald-700/50', 'text-emerald-400');
             }
         }
 
-        // 3. Simulators
+        // CHART & SIMULATOR LOGIC
+        let revenue = 101.25;
+        let subscribers = 1266;
+        let agent1Leads = 435;
+        let agent2Leads = 297;
+        let agent3Leads = 534;
+
+        function initCharts() {
+            const ctx = document.getElementById('correlationChart');
+            if(ctx) {
+                new Chart(ctx.getContext('2d'), {
+                    type: 'line',
+                    data: {
+                        labels: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'],
+                        datasets: [
+                            { label: 'Revenue ($)', data: [2100, 2350, 2800, 2450, 3100, 2950, 3200], borderColor: '#10b981', backgroundColor: 'rgba(16, 185, 129, 0.1)', fill: true, tension: 0.4, yAxisID: 'y' },
+                            { label: 'New Subscribers', data: [45, 52, 68, 55, 72, 65, 78], borderColor: '#3b82f6', fill: false, tension: 0.4, yAxisID: 'y1' }
+                        ]
+                    },
+                    options: {
+                        responsive: true, maintainAspectRatio: false,
+                        scales: {
+                            y: { grid: { color: '#1e293b' }, ticks: { color: '#64748b' } },
+                            y1: { position: 'right', grid: { drawOnChartArea: false }, ticks: { color: '#64748b' } },
+                            x: { ticks: { color: '#64748b' } }
+                        }
+                    }
+                });
+            }
+        }
+
         function startSimulators() {
+            // Live Transactions (Fires every 4 seconds)
             setInterval(() => {
-                const stream = document.getElementById('acquisition-stream');
-                if (stream) {
-                    const channels = ['reddit', 'forum', 'seo'];
+                const tbody = document.getElementById('transaction-stream');
+                if (tbody) {
+                    const amounts = [2.99, 9.99, 35.88];
+                    const methods = ['Stripe', 'PayPal', 'Apple Pay'];
+                    const locs = ['US', 'DE', 'JP', 'UK', 'CA'];
+                    const amt = amounts[Math.floor(Math.random() * amounts.length)];
+                    
+                    const row = document.createElement('tr');
+                    row.className = 'transaction-row border-b border-slate-800/50';
+                    row.innerHTML = `
+                        <td class="py-3 text-slate-400 mono text-xs">${new Date().toLocaleTimeString()}</td>
+                        <td class="py-3 text-white">New Subscriber <span class="text-xs text-slate-500">#${Math.floor(Math.random()*9000)+1000}</span></td>
+                        <td class="py-3 text-slate-300">${locs[Math.floor(Math.random()*locs.length)]}</td>
+                        <td class="py-3 text-emerald-400 font-bold mono">$${amt}</td>
+                        <td class="py-3 text-slate-400">${methods[Math.floor(Math.random()*methods.length)]}</td>
+                        <td class="py-3"><span class="text-xs bg-emerald-900/30 text-emerald-400 px-2 py-1 rounded">Success</span></td>
+                    `;
+                    tbody.prepend(row);
+                    if(tbody.children.length > 6) tbody.lastChild.remove();
+
+                    // Update Top Revenue Counters
+                    revenue += amt;
+                    subscribers++;
+                    document.getElementById('header-revenue').textContent = '$' + revenue.toLocaleString('en-US', {minimumFractionDigits: 2});
+                    document.getElementById('header-subscribers').textContent = subscribers.toLocaleString();
+                }
+            }, 4000);
+
+            // Live Leads Stream (Command Center Tab)
+            setInterval(() => {
+                const stream = document.getElementById('live-acquisition-stream');
+                if(stream) {
+                    const channels = ['Reddit', 'Forum', 'SEO'];
                     const rand = channels[Math.floor(Math.random() * channels.length)];
                     
-                    // Create new entry
                     const div = document.createElement('div');
                     div.className = 'flex justify-between items-center p-3 mb-2 bg-slate-900 rounded-lg';
                     div.innerHTML = `
@@ -274,37 +405,22 @@
                         </div>
                         <span class="text-xs text-slate-500">${new Date().toLocaleTimeString()}</span>
                     `;
-                    
-                    // Add to top, remove from bottom
                     stream.prepend(div);
-                    if (stream.children.length > 7) {
-                        stream.removeChild(stream.lastChild);
-                    }
+                    if(stream.children.length > 5) stream.lastChild.remove();
 
-                    // Update Top Stats
-                    totalLeads++;
-                    todayAcquisition++;
-                    document.getElementById('total-leads-stat').innerText = totalLeads.toLocaleString();
-                    document.getElementById('top-acquisition-stat').innerText = todayAcquisition;
-
-                    // Update specific agent counter
-                    let targetAgent = agents.marketing.find(a => a.channel.toLowerCase() === rand);
-                    if (targetAgent) {
-                        targetAgent.leads++;
-                        const counter = document.getElementById(`lead-counter-${targetAgent.id}`);
-                        if (counter) {
-                            counter.innerText = targetAgent.leads;
-                            counter.classList.add('text-white');
-                            setTimeout(() => counter.classList.remove('text-white'), 300);
-                        }
-                    }
+                    // Update Marketing Leads Table
+                    if(rand === 'Reddit') { agent1Leads++; document.getElementById('agent-1-leads').textContent = agent1Leads; }
+                    if(rand === 'Forum') { agent2Leads++; document.getElementById('agent-2-leads').textContent = agent2Leads; }
+                    if(rand === 'SEO') { agent3Leads++; document.getElementById('agent-3-leads').textContent = agent3Leads; }
+                    
+                    // Update Top Lead Stat
+                    document.getElementById('cmd-leads').textContent = (agent1Leads + agent2Leads + agent3Leads).toLocaleString();
                 }
-            }, 3000);
+            }, 2500);
         }
 
-        // 4. Initialize everything when page loads
         window.onload = function() {
-            renderUI();
+            initCharts();
             startSimulators();
         };
     </script>
