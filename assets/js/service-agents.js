@@ -8,7 +8,12 @@ const ServiceDepartment = {
     init: function() {
         this.initializeTier1Agents();
         this.initializeTier2Agents();
-        this.startChatSimulation();
+        // Load agents and tickets from backend and subscribe to real-time chats
+        this.fetchAgents();
+        this.fetchTickets();
+        if (typeof AICore?.connectToStream === 'function') {
+            AICore.connectToStream('service', window.REALTIME_ENDPOINTS?.service || '/api/service/stream');
+        }
         this.renderAgentStatus();
     },
 
@@ -59,18 +64,32 @@ const ServiceDepartment = {
     },
 
     startChatSimulation: function() {
-        const scenarios = [
-            { user: 'Maria G.', issue: 'billing', message: 'I was charged twice this month', lang: 'ES' },
-            { user: 'John D.', issue: 'technical', message: 'Can\'t access my premium content', lang: 'EN' },
-            { user: 'Yuki T.', issue: 'general', message: 'How do I change my email address?', lang: 'JP' },
-            { user: 'Hans M.', issue: 'complaint', message: 'Content not relevant to me', lang: 'DE' },
-            { user: 'Li W.', issue: 'billing', message: 'Want to upgrade to annual plan', lang: 'ZH' }
-        ];
+        // Disabled local chat simulation. Live chats should arrive via AICore stream or backend.
+    },
 
-        setInterval(() => {
-            const scenario = scenarios[Math.floor(Math.random() * scenarios.length)];
-            this.handleConversation(scenario);
-        }, 4000);
+    fetchAgents: async function() {
+        try {
+            const res = await fetch(window.API_ENDPOINTS?.serviceAgents || '/api/service/agents', {cache: 'no-store'});
+            if (!res.ok) return;
+            const data = await res.json();
+            if (Array.isArray(data)) {
+                this.agents = data;
+                this.initializeTier1Agents();
+                this.renderAgentStatus();
+            }
+        } catch (e) { console.warn('[SERVICE] fetchAgents error', e); }
+    },
+
+    fetchTickets: async function() {
+        try {
+            const res = await fetch(window.API_ENDPOINTS?.tickets || '/api/service/tickets', {cache: 'no-store'});
+            if (!res.ok) return;
+            const data = await res.json();
+            if (Array.isArray(data)) {
+                this.tickets = data;
+                updateServiceMetrics();
+            }
+        } catch (e) { console.warn('[SERVICE] fetchTickets error', e); }
     },
 
     handleConversation: function(scenario) {
@@ -192,20 +211,24 @@ function escalateAll() {
 }
 
 function updateServiceMetrics() {
-    const openTickets = Math.floor(Math.random() * 20) + 5;
-    const responseTime = (Math.random() * 2 + 0.5).toFixed(1);
-    const resolutionRate = Math.floor(Math.random() * 10) + 90;
-    const csat = (Math.random() * 0.5 + 4.2).toFixed(1);
-
+    const metrics = (typeof AICore !== 'undefined' && AICore.metrics) ? AICore.metrics : null;
     const openEl = document.getElementById('service-open');
     const responseEl = document.getElementById('service-response');
     const resolutionEl = document.getElementById('service-resolution');
     const csatEl = document.getElementById('service-csat');
 
-    if (openEl) openEl.textContent = openTickets;
-    if (responseEl) responseEl.textContent = responseTime + 'm';
-    if (resolutionEl) resolutionEl.textContent = resolutionRate + '%';
-    if (csatEl) csatEl.textContent = csat + '/5';
+    if (metrics) {
+        if (openEl) openEl.textContent = (metrics.openTickets || 0);
+        if (responseEl) responseEl.textContent = (metrics.avgResponseTime || '1.2') + 'm';
+        if (resolutionEl) resolutionEl.textContent = (metrics.resolutionRate || '94') + '%';
+        if (csatEl) csatEl.textContent = (metrics.csat || '4.7') + '/5';
+    } else {
+        // graceful fallback
+        if (openEl) openEl.textContent = 0;
+        if (responseEl) responseEl.textContent = '—';
+        if (resolutionEl) resolutionEl.textContent = '—';
+        if (csatEl) csatEl.textContent = '—/5';
+    }
 }
 
 function acceptRecommendation(type) {

@@ -32,7 +32,12 @@ const MarketingDepartment = {
 
     init: function() {
         this.renderAgentsTable();
-        this.startAcquisitionSimulation();
+        // Load campaigns from backend and subscribe to real-time acquisition stream
+        this.fetchCampaigns();
+        if (typeof AICore?.connectToStream === 'function') {
+            AICore.connectToStream('marketing', window.REALTIME_ENDPOINTS?.marketing || '/api/marketing/stream');
+        }
+        // Let backend/AI handle optimization; poll for suggestions if available
         this.optimizeCampaigns();
     },
 
@@ -66,29 +71,7 @@ const MarketingDepartment = {
     },
 
     startAcquisitionSimulation: function() {
-        setInterval(() => {
-            const activeCampaigns = this.campaigns.filter(c => c.status === 'active');
-            if (activeCampaigns.length === 0) return;
-
-            const campaign = activeCampaigns[Math.floor(Math.random() * activeCampaigns.length)];
-            campaign.leads++;
-            
-            // Update display
-            const leadsCell = document.getElementById(`leads-${campaign.id}`);
-            if (leadsCell) {
-                leadsCell.textContent = campaign.leads;
-                leadsCell.classList.add('text-emerald-300');
-                setTimeout(() => leadsCell.classList.remove('text-emerald-300'), 500);
-            }
-
-            // Add to stream
-            addToAcquisitionStream({
-                name: campaign.name,
-                channel: campaign.channel,
-                lead: this.generateLeadName()
-            });
-
-        }, 2000);
+        // Disabled local simulation. Real acquisitions arrive via AICore stream and update functions.
     },
 
     generateLeadName: function() {
@@ -98,14 +81,34 @@ const MarketingDepartment = {
     },
 
     optimizeCampaigns: function() {
-        // AI optimization every 30 seconds
-        setInterval(() => {
-            this.campaigns.forEach(campaign => {
-                if (campaign.leads > 50 && campaign.status === 'active' && Math.random() > 0.7) {
-                    AICore.logToConsole(`[MARKETING] ${campaign.name} performing well. Scaling up...`, 'marketing');
+        // Defer optimization to backend AI. Poll for optimization suggestions periodically if endpoint available.
+        if (!this._optPoll) {
+            this._optPoll = setInterval(async () => {
+                try {
+                    const res = await fetch(window.API_ENDPOINTS?.optimize || '/api/marketing/optimize', {method: 'POST'});
+                    if (!res.ok) return;
+                    const body = await res.json();
+                    (body.recommendations||[]).forEach(r => AICore.logToConsole(`[MARKETING] Recommendation: ${r}`, 'marketing'));
+                } catch (e) {
+                    // silent
                 }
-            });
-        }, 30000);
+            }, 30000);
+        }
+    },
+
+    fetchCampaigns: async function() {
+        try {
+            const res = await fetch(window.API_ENDPOINTS?.campaigns || '/api/marketing/campaigns', {cache: 'no-store'});
+            if (!res.ok) return;
+            const data = await res.json();
+            if (Array.isArray(data)) {
+                this.campaigns = data;
+                this.renderAgentsTable();
+                updateMarketingMetrics();
+            }
+        } catch (e) {
+            console.warn('[MARKETING] fetchCampaigns error', e);
+        }
     },
 
     scaleCampaign: function(id) {

@@ -123,14 +123,81 @@ const AICore = {
     },
 
     startAutonomousOperations: function() {
-        // Simulate continuous AI operations
-        setInterval(() => {
-            this.simulateMarketingActivity();
-        }, 3000);
+        // Disabled client-side simulation. Instead connect to real-time
+        // data streams (EventSource/SSE) or fallback to polling fetch.
+        const marketingEndpoint = window.REALTIME_ENDPOINTS?.marketing || '/api/marketing/stream';
+        const serviceEndpoint = window.REALTIME_ENDPOINTS?.service || '/api/service/stream';
+        this.connectToStream('marketing', marketingEndpoint);
+        this.connectToStream('service', serviceEndpoint);
+    },
 
-        setInterval(() => {
-            this.simulateServiceActivity();
-        }, 5000);
+    connectToStream: function(name, url) {
+        // Attempt EventSource (SSE) first
+        try {
+            if (typeof EventSource !== 'undefined') {
+                const es = new EventSource(url);
+                es.onmessage = (e) => {
+                    try {
+                        const data = JSON.parse(e.data);
+                        this.handleStreamEvent(name, data);
+                    } catch (err) {
+                        console.warn('[AI CORE] Invalid stream message', err);
+                    }
+                };
+                es.onerror = (err) => {
+                    console.error('[AI CORE] Stream error for', name, err);
+                    // fallback to polling
+                    if (!this._pollers) this._pollers = {};
+                    if (!this._pollers[name]) this._pollers[name] = setInterval(() => this.pollOnce(name, url), 5000);
+                };
+                this.logToConsole(`Connected to ${name} stream: ${url}`, 'system');
+                return;
+            }
+        } catch (e) {
+            console.warn('[AI CORE] EventSource not available', e);
+        }
+
+        // Fallback: polling via fetch every 5s
+        this.logToConsole(`Using polling for ${name} from ${url}`, 'system');
+        if (!this._pollers) this._pollers = {};
+        if (this._pollers[name]) clearInterval(this._pollers[name]);
+        this._pollers[name] = setInterval(() => this.pollOnce(name, url), 5000);
+    },
+
+    pollOnce: async function(name, url) {
+        try {
+            const res = await fetch(url, {cache: 'no-store'});
+            if (!res.ok) return;
+            const payload = await res.json();
+            this.handleStreamEvent(name, payload);
+        } catch (err) {
+            console.warn('[AI CORE] Poll error', name, err);
+        }
+    },
+
+    handleStreamEvent: function(name, data) {
+        // Expected shapes:
+        // { type: 'acquisition', payload: { agentId, agentName, leads, channel } }
+        // { type: 'chat', payload: { agentId, agentName, message } }
+        if (!data || !data.type) return;
+        if (name === 'marketing' && data.type === 'acquisition') {
+            const p = data.payload || {};
+            this.metrics.leadsToday = (this.metrics.leadsToday || 0) + (p.leads || 1);
+            if (typeof addToAcquisitionStream === 'function') addToAcquisitionStream(p);
+            if (typeof updateMarketingMetrics === 'function') updateMarketingMetrics();
+            this.logToConsole(`${p.agentName || 'Agent'} acquired ${p.leads || 1} lead(s) via ${p.channel || 'unknown'}`, 'marketing');
+        } else if (name === 'service' && data.type === 'chat') {
+            const p = data.payload || {};
+            this.metrics.conversationsHandled = (this.metrics.conversationsHandled || 0) + 1;
+            if (typeof addToLiveChat === 'function') addToLiveChat(p);
+            if (typeof updateServiceMetrics === 'function') updateServiceMetrics();
+            this.logToConsole(`${p.agentName || 'Service'}: ${p.message || ''}`, 'service');
+        } else {
+            // generic metrics update
+            if (data.metrics) {
+                Object.assign(this.metrics, data.metrics);
+            }
+        }
     },
 
     simulateMarketingActivity: function() {
