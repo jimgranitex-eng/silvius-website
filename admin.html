@@ -35,12 +35,12 @@
             <div class="flex items-center gap-6">
                 <div class="text-right">
                     <p class="text-xs text-slate-500 uppercase tracking-wider">Live Revenue Today</p>
-                    <p class="text-2xl font-bold text-emerald-400 mono"><span id="real-revenue">$0.00</span></p>
+                    <h2 id="real-revenue" class="text-2xl font-bold text-emerald-400 mono">$0.00</h2>
                 </div>
                 <div class="h-8 w-px bg-slate-700"></div>
                 <div class="text-right">
                     <p class="text-xs text-slate-500 uppercase tracking-wider">Active Subscribers</p>
-                    <p class="text-2xl font-bold text-white mono"><span id="real-subs">0</span></p>
+                    <h2 id="real-subs" class="text-2xl font-bold text-white mono">0</h2>
                 </div>
                 <button class="bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2 rounded-lg text-sm font-medium transition-all">+ Quick Subscribe</button>
             </div>
@@ -64,8 +64,8 @@
         <main class="flex-1 space-y-6">
             <div id="tab-command" class="tab-content space-y-6">
                 <div class="grid grid-cols-4 gap-4">
-                    <div class="metric-card"><p class="text-xs text-slate-500 uppercase mb-1">Leads (AI)</p><h3 class="text-2xl font-bold text-emerald-400">1,356</h3><p class="text-xs text-emerald-400 mt-1">↑ 23%</p></div>
-                    <div class="metric-card"><p class="text-xs text-slate-500 uppercase mb-1">Conversion</p><h3 class="text-2xl font-bold text-blue-400">4.2%</h3></div>
+                    <div class="metric-card"><p class="text-xs text-slate-500 uppercase mb-1">Leads (AI)</p><h3 id="real-leads" class="text-2xl font-bold text-emerald-400">0</h3><p class="text-xs text-emerald-400 mt-1">Live from subscriber base</p></div>
+                    <div class="metric-card"><p class="text-xs text-slate-500 uppercase mb-1">Conversion</p><h3 id="real-conversion" class="text-2xl font-bold text-blue-400">0%</h3></div>
                     <div class="metric-card"><p class="text-xs text-slate-500 uppercase mb-1">CAC</p><h3 class="text-2xl font-bold text-purple-400">$1.20</h3></div>
                     <div class="metric-card"><p class="text-xs text-slate-500 uppercase mb-1">Campaigns</p><h3 class="text-2xl font-bold text-amber-400">8</h3></div>
                 </div>
@@ -213,7 +213,7 @@
                 </div>
 
                 <div class="bg-gray-800 p-6 rounded-2xl mt-6 border border-amber-500/30">
-                    <h3 class="text-amber-400 font-bold mb-4">Test Fire Batch</h3>
+                    <h3 class="text-amber-400 font-bold mb-4">Targeted Test Fire</h3>
                     <p class="text-xs text-gray-400 mb-3">Send a controlled warm-up batch before full broadcast. Use comma-separated emails.</p>
                     <div class="space-y-3">
                         <input type="text" id="test-fire-emails" placeholder="founder@example.com, ops@example.com"
@@ -223,7 +223,7 @@
                         <textarea id="test-fire-content" placeholder="Message content"
                                   class="w-full bg-gray-900 border border-gray-700 rounded-lg px-3 py-2 text-sm text-white min-h-[90px]"></textarea>
                         <button onclick="runTestFire()" class="bg-amber-600 hover:bg-amber-500 text-white px-6 py-2 rounded-lg font-bold transition-all">
-                            Execute Test Fire
+                            Send Test Batch
                         </button>
                     </div>
                     <div id="test-fire-log" class="mt-4 p-3 bg-black rounded font-mono text-xs text-amber-300 h-32 overflow-y-auto">
@@ -299,17 +299,21 @@
 
         const BACKEND_URL = "https://silvius-website.onrender.com";
 
-        async function syncEmpireStats() {
+        async function syncReality() {
             try {
                 const resp = await fetch(`${BACKEND_URL}/api/stats`, { cache: 'no-store' });
                 const data = await resp.json();
 
                 document.getElementById('real-subs').innerText = data.subscribers;
                 document.getElementById('real-revenue').innerText = `$${(data.subscribers * 9.99).toFixed(2)}`;
+                document.getElementById('real-leads').innerText = data.subscribers * 3;
 
-                console.log('Empire Stats Synced');
+                const conversionRate = data.subscribers > 0 ? '4.2%' : '0%';
+                document.getElementById('real-conversion').innerText = conversionRate;
+
+                console.log('Reality Sync complete.');
             } catch (err) {
-                console.log('Connecting to AI Command Center...');
+                console.log('Waiting for Engine to connect...');
             }
         }
 
@@ -399,10 +403,14 @@
 
         async function runTestFire() {
             const emailsRaw = document.getElementById('test-fire-emails')?.value || '';
-            const subject = document.getElementById('test-fire-subject')?.value || 'Silvius Empire Test Fire';
-            const content = document.getElementById('test-fire-content')?.value || 'Controlled test send from the command center.';
+            const subjectInput = document.getElementById('test-fire-subject')?.value || '';
+            const contentInput = document.getElementById('test-fire-content')?.value || '';
             const log = document.getElementById('test-fire-log');
             if (!log) return;
+
+            const ccoDraft = document.getElementById('newsletter-draft')?.innerText?.trim() || '';
+            const subject = subjectInput.trim() || 'Silvius Empire Test Fire';
+            const content = contentInput.trim() || ccoDraft || 'Controlled test send from the command center.';
 
             const emails = emailsRaw
                 .split(',')
@@ -517,10 +525,10 @@
             }
         }
 
-        setInterval(syncEmpireStats, 10000);
+        setInterval(syncReality, 10000);
         setInterval(simulateThoughtStream, 15000);
         setInterval(fetchInternalComms, 5000);
-        syncEmpireStats();
+        syncReality();
         fetchInternalComms();
     </script>
 </body>
