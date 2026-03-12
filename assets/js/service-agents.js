@@ -18,13 +18,16 @@ const ServiceDepartment = {
     },
 
     initializeTier1Agents: function() {
-        this.agents = [
-            { id: 'S1', name: 'PasswordResetBot', tier: 1, type: 'automation', active: true, resolved: 0 },
-            { id: 'S2', name: 'BillingClerk AI', tier: 1, type: 'automation', active: true, resolved: 0 },
-            { id: 'S3', name: 'FAQGuide', tier: 1, type: 'automation', active: true, resolved: 0 },
-            { id: 'S4', name: 'TechSupport AI', tier: 2, type: 'hybrid', active: true, resolved: 0 },
-            { id: 'S5', name: 'RetentionExpert', tier: 2, type: 'hybrid', active: true, resolved: 0 }
-        ];
+        // If agents were fetched from backend, don't overwrite them.
+        if (!Array.isArray(this.agents) || this.agents.length === 0) {
+            this.agents = [
+                { id: 'S1', name: 'PasswordResetBot', tier: 1, type: 'automation', active: true, resolved: 0 },
+                { id: 'S2', name: 'BillingClerk AI', tier: 1, type: 'automation', active: true, resolved: 0 },
+                { id: 'S3', name: 'FAQGuide', tier: 1, type: 'automation', active: true, resolved: 0 },
+                { id: 'S4', name: 'TechSupport AI', tier: 2, type: 'hybrid', active: true, resolved: 0 },
+                { id: 'S5', name: 'RetentionExpert', tier: 2, type: 'hybrid', active: true, resolved: 0 }
+            ];
+        }
 
         const tier1Container = document.getElementById('tier1-agents');
         if (tier1Container) {
@@ -34,7 +37,7 @@ const ServiceDepartment = {
                         <i class="fas fa-robot text-emerald-500"></i>
                         <span class="text-xs text-slate-300">${agent.name}</span>
                     </div>
-                    <span class="text-xs text-emerald-400">${agent.resolved} resolved</span>
+                    <span class="text-xs text-emerald-400">${agent.resolved || 0} resolved</span>
                 </div>
             `).join('');
         }
@@ -47,7 +50,7 @@ const ServiceDepartment = {
                         <i class="fas fa-user-astronaut text-amber-500"></i>
                         <span class="text-xs text-slate-300">${agent.name}</span>
                     </div>
-                    <span class="text-xs text-amber-400">${agent.resolved} escalated</span>
+                    <span class="text-xs text-amber-400">${agent.resolved || 0} escalated</span>
                 </div>
             `).join('');
         }
