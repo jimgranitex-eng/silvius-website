@@ -299,6 +299,15 @@
 
         const BACKEND_URL = "https://silvius-website.onrender.com";
 
+        function getAdminHeaders(includeJson = false) {
+            const headers = {};
+            if (includeJson) headers['Content-Type'] = 'application/json';
+
+            const keyFromStorage = localStorage.getItem('adminApiKey');
+            if (keyFromStorage) headers['X-Admin-Key'] = keyFromStorage;
+            return headers;
+        }
+
         async function syncReality() {
             try {
                 const resp = await fetch(`${BACKEND_URL}/api/stats`, { cache: 'no-store' });
@@ -329,7 +338,7 @@
             try {
                 const resp = await fetch(`${BACKEND_URL}/api/office/issue-order`, {
                     method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
+                    headers: getAdminHeaders(true),
                     body: JSON.stringify({ command: order })
                 });
                 const data = await resp.json();
@@ -352,7 +361,7 @@
             try {
                 await fetch(`${BACKEND_URL}/api/office/autopilot`, {
                     method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
+                    headers: getAdminHeaders(true),
                     body: JSON.stringify({ active: isAutopilotOn })
                 });
 
@@ -388,7 +397,7 @@
                 try {
                     const resp = await fetch(`${BACKEND_URL}/api/service/deploy`, {
                         method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
+                        headers: getAdminHeaders(true),
                         body: JSON.stringify({ issue: task })
                     });
                     const data = await resp.json();
@@ -428,7 +437,7 @@
             try {
                 const resp = await fetch(`${BACKEND_URL}/api/office/test-fire`, {
                     method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
+                    headers: getAdminHeaders(true),
                     body: JSON.stringify({ emails, subject, content })
                 });
                 const data = await resp.json();
@@ -490,7 +499,7 @@
             const stream = document.getElementById('thought-stream');
             if (!stream) return;
             try {
-                const resp = await fetch(`${BACKEND_URL}/api/office/comms`, { cache: 'no-store' });
+                const resp = await fetch(`${BACKEND_URL}/api/office/comms`, { cache: 'no-store', headers: getAdminHeaders() });
                 if (!resp.ok) return;
                 const rows = await resp.json();
                 if (!Array.isArray(rows)) return;

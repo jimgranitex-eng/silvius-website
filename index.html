@@ -98,7 +98,8 @@
 
         async function loadStorefrontPreview() {
             try {
-                const resp = await fetch(`${BACKEND_URL}/api/storefront-preview`, { cache: 'no-store' });
+                const topic = new URLSearchParams(window.location.search).get('topic') || 'AI Intelligence';
+                const resp = await fetch(`${BACKEND_URL}/api/storefront-preview?topic=${encodeURIComponent(topic)}`, { cache: 'no-store' });
                 if (!resp.ok) return;
                 const data = await resp.json();
 
@@ -107,7 +108,11 @@
                 const cta = document.getElementById('storefront-cta');
 
                 if (headline && data.headline) headline.innerText = data.headline;
-                if (subheadline && data.subheadline) subheadline.innerText = data.subheadline;
+                if (subheadline && data.subheadline) {
+                    subheadline.innerText = data.subheadline;
+                } else if (subheadline && data.preview) {
+                    subheadline.innerText = `"${data.preview}"`;
+                }
                 if (cta && data.cta) cta.innerText = data.cta;
             } catch (err) {
                 console.log('Storefront preview warm-up in progress.');

@@ -1,14 +1,14 @@
 import os
-import sqlite3
 import datetime
 import threading
 import time
+from functools import wraps
 from flask import Flask, request, jsonify
 from flask_cors import CORS
 from square import Square
-import openai
 import requests
 from bs4 import BeautifulSoup
+from sqlalchemy import create_engine, text
 
 # 1. INITIALIZE ENGINE
 app = Flask(__name__)
@@ -18,15 +18,27 @@ CORS(app)
 OPENAI_KEY = os.environ.get("OPENAI_API_KEY")
 GROK_KEY = os.environ.get("GROK_API_KEY")
 
-# Default OpenAI settings (used by fallback)
-openai.api_key = OPENAI_KEY
-openai.api_base = "https://api.openai.com/v1"
+
+def _normalize_database_url(url):
+    if url.startswith("postgres://"):
+        return url.replace("postgres://", "postgresql+psycopg2://", 1)
+    if url.startswith("postgresql://"):
+        return url.replace("postgresql://", "postgresql+psycopg2://", 1)
+    return url
+
+
+DATABASE_URL = _normalize_database_url(
+    os.environ.get("DATABASE_URL", "sqlite:///empire_customers.db")
+)
+engine = create_engine(DATABASE_URL, pool_pre_ping=True, future=True)
 
 # Initialize Square Client
 from square.environment import SquareEnvironment
+
+square_env = os.environ.get("SQUARE_ENV", "sandbox").lower()
 square_client = Square(
     token=os.environ.get('SQUARE_ACCESS_TOKEN'),
-    environment=SquareEnvironment.SANDBOX
+    environment=SquareEnvironment.PRODUCTION if square_env == "production" else SquareEnvironment.SANDBOX
 )
 
 # --- THE SILVIUS EXECUTIVE BOARD (C-SUITE) ---
@@ -44,22 +56,25 @@ autopilot_active = False
 
 
 def _chat_with(api_key, api_base, model, system_prompt, user_prompt):
-    prev_key = openai.api_key
-    prev_base = getattr(openai, "api_base", "https://api.openai.com/v1")
-    openai.api_key = api_key
-    openai.api_base = api_base
-    try:
-        response = openai.ChatCompletion.create(
-            model=model,
-            messages=[
+    endpoint = f"{api_base.rstrip('/')}/chat/completions"
+    response = requests.post(
+        endpoint,
+        headers={
+            "Authorization": f"Bearer {api_key}",
+            "Content-Type": "application/json",
+        },
+        json={
+            "model": model,
+            "messages": [
                 {"role": "system", "content": system_prompt},
-                {"role": "user", "content": user_prompt}
-            ]
-        )
-        return response.choices[0].message.content
-    finally:
-        openai.api_key = prev_key
-        openai.api_base = prev_base
+                {"role": "user", "content": user_prompt},
+            ],
+        },
+        timeout=45,
+    )
+    response.raise_for_status()
+    data = response.json()
+    return data["choices"][0]["message"]["content"]
 
 
 def delegate_to_ai(system_prompt, user_prompt, role="Worker"):
@@ -77,7 +92,7 @@ def delegate_to_ai(system_prompt, user_prompt, role="Worker"):
             log_internal_comms("SYSTEM", f"GROK fallback triggered for {role}: {grok_err}")
 
     if OPENAI_KEY:
-        fallback_model = "gpt-4" if role == "COO" else "gpt-3.5-turbo"
+        fallback_model = "gpt-4o-mini"
         try:
             return _chat_with(
                 OPENAI_KEY,
@@ -91,40 +106,76 @@ def delegate_to_ai(system_prompt, user_prompt, role="Worker"):
 
     return f"CRITICAL FAILURE: No AI API keys configured for {role}."
 
+
+def _admin_key_valid(req):
+    configured = os.environ.get("ADMIN_API_KEY")
+    if not configured:
+        return True
+
+    header_key = req.headers.get("X-Admin-Key", "").strip()
+    auth_header = req.headers.get("Authorization", "")
+    bearer_key = ""
+    if auth_header.lower().startswith("bearer "):
+        bearer_key = auth_header.split(" ", 1)[1].strip()
+    return header_key == configured or bearer_key == configured
+
+
+def require_admin_key(func):
+    @wraps(func)
+    def wrapper(*args, **kwargs):
+        if not _admin_key_valid(request):
+            return jsonify({"error": "unauthorized"}), 401
+        return func(*args, **kwargs)
+
+    return wrapper
+
 # 2. DATABASE SETUP
 def init_db():
-    conn = sqlite3.connect('empire_customers.db')
-    cursor = conn.cursor()
-    cursor.execute('''
-        CREATE TABLE IF NOT EXISTS subscribers (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            email TEXT NOT NULL,
-            plan TEXT,
-            payment_id TEXT,
-            join_date TEXT
-        )
-    ''')
-    cursor.execute('''
-        CREATE TABLE IF NOT EXISTS internal_comms (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            timestamp TEXT,
-            sender TEXT,
-            message TEXT
-        )
-    ''')
-    conn.commit()
-    conn.close()
+    with engine.begin() as conn:
+        if engine.dialect.name == "sqlite":
+            conn.execute(text('''
+                CREATE TABLE IF NOT EXISTS subscribers (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    email TEXT NOT NULL UNIQUE,
+                    plan TEXT,
+                    payment_id TEXT,
+                    join_date TEXT
+                )
+            '''))
+            conn.execute(text('''
+                CREATE TABLE IF NOT EXISTS internal_comms (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    timestamp TEXT,
+                    sender TEXT,
+                    message TEXT
+                )
+            '''))
+        else:
+            conn.execute(text('''
+                CREATE TABLE IF NOT EXISTS subscribers (
+                    id SERIAL PRIMARY KEY,
+                    email TEXT NOT NULL UNIQUE,
+                    plan TEXT,
+                    payment_id TEXT,
+                    join_date TEXT
+                )
+            '''))
+            conn.execute(text('''
+                CREATE TABLE IF NOT EXISTS internal_comms (
+                    id SERIAL PRIMARY KEY,
+                    timestamp TEXT,
+                    sender TEXT,
+                    message TEXT
+                )
+            '''))
 
 
 def log_internal_comms(sender, message):
-    conn = sqlite3.connect('empire_customers.db')
-    cursor = conn.cursor()
-    cursor.execute(
-        'INSERT INTO internal_comms (timestamp, sender, message) VALUES (?, ?, ?)',
-        (str(datetime.datetime.now()), sender, message)
-    )
-    conn.commit()
-    conn.close()
+    with engine.begin() as conn:
+        conn.execute(
+            text('INSERT INTO internal_comms (timestamp, sender, message) VALUES (:timestamp, :sender, :message)'),
+            {"timestamp": str(datetime.datetime.now()), "sender": sender, "message": message}
+        )
 
 
 def executive_review(draft_content, agent_role):
@@ -172,43 +223,65 @@ def delivery_agent_send(target_email, subject, content, sender_name="newsletter"
 # 3. SQUARE WEBHOOK
 @app.route('/square-webhook', methods=['POST'])
 def square_webhook():
-    data = request.json
-    if data and data.get('type') == 'payment.updated':
-        payment_data = data['data']['object']['payment']
-        if payment_data['status'] == 'COMPLETED':
-            print(f"💰 SUCCESSFUL SQUARE PAYMENT: {payment_data['id']}")
-            conn = sqlite3.connect('empire_customers.db')
-            cursor = conn.cursor()
-            cursor.execute('''
-                INSERT INTO subscribers (email, payment_id, join_date)
-                VALUES (?, ?, ?)
-            ''', ("NewCustomer@example.com", payment_data['id'], str(datetime.date.today())))
-            conn.commit()
-            conn.close()
+    data = request.json or {}
+    if data.get('type') == 'payment.updated':
+        payment_data = data.get('data', {}).get('object', {}).get('payment', {})
+        if payment_data.get('status') == 'COMPLETED':
+            payer_email = (
+                payment_data.get('buyer_email_address')
+                or payment_data.get('buyer_details', {}).get('email_address')
+                or payment_data.get('customer_details', {}).get('email_address')
+            )
+            payment_id = payment_data.get('id')
+            if payer_email and payment_id:
+                with engine.begin() as conn:
+                    conn.execute(
+                        text('''
+                            INSERT INTO subscribers (email, payment_id, join_date)
+                            VALUES (:email, :payment_id, :join_date)
+                            ON CONFLICT(email) DO UPDATE SET payment_id = excluded.payment_id
+                        '''),
+                        {
+                            "email": payer_email,
+                            "payment_id": payment_id,
+                            "join_date": str(datetime.date.today()),
+                        }
+                    )
+                log_internal_comms("SYSTEM", f"Recorded payment for {payer_email}")
+            else:
+                log_internal_comms("SYSTEM", "Payment completed but payer email missing in webhook payload")
     return jsonify({"status": "received"}), 200
 
 # 4. FREE TRIAL HELPER
 @app.route('/start-trial', methods=['POST'])
 def start_trial():
     try:
-        data = request.json
-        email = data.get('email')
+        data = request.json or {}
+        email = (data.get('email') or '').strip().lower()
         if not email:
             return jsonify({"error": "Email required"}), 400
+
         expiry = (datetime.date.today() + datetime.timedelta(days=3)).isoformat()
-        
-        conn = sqlite3.connect('empire_customers.db')
-        cursor = conn.cursor()
-        cursor.execute("SELECT id FROM subscribers WHERE email = ?", (email,))
-        if cursor.fetchone():
-            return jsonify({"error": "You've already used your trial, buddy!"}), 400
-            
-        cursor.execute('''
-            INSERT INTO subscribers (email, plan, join_date)
-            VALUES (?, ?, ?)
-        ''', (email, f"Free Trial (Expires: {expiry})", str(datetime.date.today())))
-        conn.commit()
-        conn.close()
+        with engine.begin() as conn:
+            existing = conn.execute(
+                text("SELECT id FROM subscribers WHERE email = :email LIMIT 1"),
+                {"email": email}
+            ).first()
+            if existing:
+                return jsonify({"error": "You've already used your trial, buddy!"}), 400
+
+            conn.execute(
+                text('''
+                    INSERT INTO subscribers (email, plan, join_date)
+                    VALUES (:email, :plan, :join_date)
+                '''),
+                {
+                    "email": email,
+                    "plan": f"Free Trial (Expires: {expiry})",
+                    "join_date": str(datetime.date.today()),
+                }
+            )
+
         try:
             welcome_subject = "Welcome to the Silvius Empire"
             welcome_body = "Your 3-day trial is officially active. Our AI agents are currently compiling your first intelligence briefing. Stand by."
@@ -222,11 +295,8 @@ def start_trial():
 # 5. DASHBOARD STATS
 @app.route('/api/stats', methods=['GET'])
 def get_stats():
-    conn = sqlite3.connect('empire_customers.db')
-    cursor = conn.cursor()
-    cursor.execute("SELECT COUNT(*) FROM subscribers")
-    total_subs = cursor.fetchone()[0]
-    conn.close()
+    with engine.connect() as conn:
+        total_subs = conn.execute(text("SELECT COUNT(*) FROM subscribers")).scalar() or 0
     return jsonify({
         "subscribers": total_subs,
         "revenue": total_subs * 9.99,
@@ -236,58 +306,55 @@ def get_stats():
 
 @app.route('/api/storefront-preview', methods=['GET'])
 def storefront_preview():
-    conn = sqlite3.connect('empire_customers.db')
-    cursor = conn.cursor()
-    cursor.execute("SELECT COUNT(*) FROM subscribers")
-    total_subs = cursor.fetchone()[0]
-    conn.close()
+    with engine.connect() as conn:
+        total_subs = conn.execute(text("SELECT COUNT(*) FROM subscribers")).scalar() or 0
 
+    topic = (request.args.get('topic') or 'AI Intelligence').strip()
     audience_tier = "early operators" if total_subs < 50 else "growth-focused founders"
-    base_prompt = (
-        "Generate a short homepage teaser in JSON with keys headline, subheadline, cta. "
-        "Use plain text only and no markdown. "
-        f"Current subscriber count: {total_subs}. Target audience: {audience_tier}."
-    )
-
-    ai_text = delegate_to_ai(
-        "You are a conversion copywriter for an AI newsletter brand.",
-        base_prompt,
+    ai_preview = delegate_to_ai(
+        "You are a master copywriter. Write a 2-sentence teaser for a newsletter and end with a subtle cliffhanger.",
+        f"Topic: {topic}. Audience: {audience_tier}. Keep it concise and high-converting.",
         "CCO",
     )
 
-    # If the model returns non-JSON text, we still provide a stable payload.
-    fallback = {
+    fallback_preview = (
+        f"Today in {topic}: operators are quietly adopting AI systems that cut busywork and boost outcomes. "
+        "Tomorrow's winners are the teams moving now before this edge becomes standard."
+    )
+    preview = ai_preview if ai_preview and not ai_preview.startswith("CRITICAL FAILURE") else fallback_preview
+
+    return jsonify({
+        "topic": topic.title(),
+        "preview": preview,
         "headline": "Your unfair edge in AI starts before breakfast.",
         "subheadline": f"Built for {audience_tier}. Trusted by {total_subs} subscribers and growing daily.",
         "cta": "Start My 3-Day Trial"
-    }
-
-    try:
-        import json
-        parsed = json.loads(ai_text)
-        headline = parsed.get("headline", fallback["headline"])
-        subheadline = parsed.get("subheadline", fallback["subheadline"])
-        cta = parsed.get("cta", fallback["cta"])
-        return jsonify({"headline": headline, "subheadline": subheadline, "cta": cta}), 200
-    except Exception:
-        return jsonify(fallback), 200
+    }), 200
 
 
 @app.route('/api/office/test-fire', methods=['POST'])
+@require_admin_key
 def office_test_fire():
     data = request.json or {}
-    emails = data.get('emails', [])
+    raw_emails = data.get('emails', [])
     subject = (data.get('subject') or 'Silvius Empire Test Fire').strip()
     content = (data.get('content') or 'This is a controlled test send from the Silvius Empire.').strip()
 
-    if not isinstance(emails, list) or not emails:
-        return jsonify({"error": "emails must be a non-empty list"}), 400
+    if isinstance(raw_emails, str):
+        emails = [item.strip() for item in raw_emails.split(',') if item.strip()]
+    elif isinstance(raw_emails, list):
+        emails = [str(item).strip() for item in raw_emails if str(item).strip()]
+    else:
+        emails = []
+
+    if not emails:
+        return jsonify({"error": "emails must be a non-empty list or comma-separated string"}), 400
 
     sent = []
     failed = []
 
     for raw_email in emails[:25]:
-        target = str(raw_email).strip()
+        target = str(raw_email).strip().lower()
         if not target or '@' not in target:
             failed.append({"email": target, "reason": "invalid email format"})
             continue
@@ -309,6 +376,7 @@ def office_test_fire():
 
 # 6. SERVICE AGENT DEPLOYMENT
 @app.route('/api/service/deploy', methods=['POST'])
+@require_admin_key
 def deploy_service_agent():
     data = request.json or {}
     user_issue = data.get('issue')
@@ -350,6 +418,7 @@ def reddit_scout():
 
 
 @app.route('/api/internal/send-mail', methods=['POST'])
+@require_admin_key
 def internal_mail_system():
     data = request.json or {}
     worker_draft = data.get('draft')
@@ -364,6 +433,7 @@ def internal_mail_system():
 
 
 @app.route('/api/office/collaborate', methods=['POST'])
+@require_admin_key
 def office_collaboration():
     data = request.json or {}
     task = data.get('task')
@@ -391,6 +461,7 @@ def office_collaboration():
 
 
 @app.route('/api/office/issue-order', methods=['POST'])
+@require_admin_key
 def issue_order():
     data = request.json or {}
     master_command = data.get('command')
@@ -429,22 +500,24 @@ def issue_order():
 
 
 @app.route('/api/office/comms', methods=['GET'])
+@require_admin_key
 def get_comms():
-    conn = sqlite3.connect('empire_customers.db')
-    cursor = conn.cursor()
     try:
-        cursor.execute('SELECT timestamp, sender, message FROM internal_comms ORDER BY id DESC LIMIT 10')
-        rows = cursor.fetchall()
-    except sqlite3.OperationalError:
+        with engine.connect() as conn:
+            rows = conn.execute(
+                text('SELECT timestamp, sender, message FROM internal_comms ORDER BY id DESC LIMIT 10')
+            ).fetchall()
+    except Exception:
         rows = []
-    conn.close()
+
     return jsonify([
-        {"time": ts, "sender": sender, "message": message}
-        for ts, sender, message in rows
+        {"time": row[0], "sender": row[1], "message": row[2]}
+        for row in rows
     ]), 200
 
 
 @app.route('/api/office/autopilot', methods=['POST'])
+@require_admin_key
 def toggle_autopilot():
     global autopilot_active
     data = request.json or {}
@@ -454,12 +527,24 @@ def toggle_autopilot():
     return jsonify({"status": status}), 200
 
 
+@app.route('/api/cron/trigger', methods=['POST', 'GET'])
+@require_admin_key
+def cron_trigger():
+    try:
+        autonomous_assembly_line()
+        return jsonify({"status": "Autopilot cycle completed successfully."}), 200
+    except Exception as err:
+        log_internal_comms("SYSTEM", f"CRON TRIGGER ERROR: {err}")
+        return jsonify({"error": "Failed to run assembly line."}), 500
+
+
 def generate_intelligence_report():
-    conn = sqlite3.connect('empire_customers.db')
-    cursor = conn.cursor()
-    cursor.execute("SELECT COUNT(*) FROM subscribers WHERE join_date = ?", (str(datetime.date.today()),))
-    daily_subs = cursor.fetchone()[0]
-    conn.close()
+    today = str(datetime.date.today())
+    with engine.connect() as conn:
+        daily_subs = conn.execute(
+            text("SELECT COUNT(*) FROM subscribers WHERE join_date = :today"),
+            {"today": today}
+        ).scalar() or 0
 
     report_prompt = (
         f"Today, the Silvius Empire acquired {daily_subs} new subscribers. "
