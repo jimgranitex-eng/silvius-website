@@ -1,4 +1,4 @@
 Flask==3.0.0
 flask-cors==4.0.0
-squareup==36.1.0.20240117
+squareup>=44.0.0
 openai==0.28.0
