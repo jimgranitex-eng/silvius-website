@@ -1,17 +1,24 @@
-from flask import Flask, request, jsonify, redirect
-import stripe
-import openai
+import os
 import sqlite3
 import datetime
+from flask import Flask, request, jsonify
+from square.client import Client
+import openai
 
-# 1. INITIALIZE THE ENGINE
+# 1. INITIALIZE ENGINE
 app = Flask(__name__)
 
-# Replace these with your actual secret keys later!
-stripe.api_key = "sk_live_your_stripe_key_here"
-openai.api_key = "sk_your_openai_key_here"
+# Load "Fuel" from Render Environment Variables
+openai.api_key = os.environ.get("OPENAI_API_KEY")
 
-# 2. THE DATABASE (The Filing Cabinet)
+# Initialize Square Client
+# 'sandbox' is for testing. Change to 'production' when you are ready for real money.
+square_client = Client(
+    access_token=os.environ.get('SQUARE_ACCESS_TOKEN'),
+    environment='sandbox' 
+)
+
+# 2. DATABASE SETUP
 def init_db():
     conn = sqlite3.connect('empire_customers.db')
     cursor = conn.cursor()
@@ -19,110 +26,56 @@ def init_db():
         CREATE TABLE IF NOT EXISTS subscribers (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             email TEXT NOT NULL,
-            niche TEXT,
-            language TEXT,
-            payment_status TEXT,
+            payment_id TEXT,
             join_date TEXT
         )
     ''')
     conn.commit()
     conn.close()
 
-# 3. CHECKOUT HELPER (called by the storefront)
-@app.route('/create-checkout-session', methods=['POST'])
-def create_checkout_session():
-    data = request.json or {}
-    email = data.get('email')
-    if not email:
-        return jsonify({'error': 'Email required.'}), 400
+# 3. SQUARE WEBHOOK (The "Incoming Mail" for payments)
+@app.route('/square-webhook', methods=['POST'])
+def square_webhook():
+    data = request.json
+    
+    # Check if this is a successful payment event
+    if data and data.get('type') == 'payment.updated':
+        payment_data = data['data']['object']['payment']
+        
+        # Only act if the payment is COMPLETED
+        if payment_data['status'] == 'COMPLETED':
+            # Note: You'll eventually pass the email via 'note' or metadata in your checkout
+            print(f"💰 SUCCESSFUL SQUARE PAYMENT: {payment_data['id']}")
+            
+            # Record it in our database
+            conn = sqlite3.connect('empire_customers.db')
+            cursor = conn.cursor()
+            cursor.execute('''
+                INSERT INTO subscribers (email, payment_id, join_date)
+                VALUES (?, ?, ?)
+            ''', ("NewCustomer@example.com", payment_data['id'], str(datetime.date.today())))
+            conn.commit()
+            conn.close()
 
-    try:
-        session = stripe.checkout.Session.create(
-            payment_method_types=['card'],
-            line_items=[{
-                'price_data': {
-                    'currency': 'usd',
-                    'product_data': {
-                        'name': 'Newsletter Empire Subscription',
-                        'description': 'Daily AI-generated newsletter'
-                    },
-                    'unit_amount': 999  # $9.99 per month subscription (for demonstration)
-                },
-                'quantity': 1,
-            }],
-            mode='payment',
-            success_url=BACKEND_BASE_URL + '/success?session_id={CHECKOUT_SESSION_ID}',
-            cancel_url=BACKEND_BASE_URL + '/cancel',
-            customer_email=email
-        )
-        return jsonify({'id': session.id})
-    except Exception as e:
-        return jsonify({'error': str(e)}), 500
+    return jsonify({"status": "received"}), 200
 
-# 4. THE CASHIER (Stripe Webhook)
-@app.route('/stripe-webhook', methods=['POST'])
-def stripe_webhook():
-    payload = request.get_data(as_text=True)
-    sig_header = request.headers.get('Stripe-Signature')
-
-    try:
-        # Verify the payment is real and actually from Stripe
-        event = stripe.Webhook.construct_event(
-            payload, sig_header, "whsec_your_webhook_secret_here"
-        )
-    except Exception as e:
-        return jsonify({"error": str(e)}), 400
-
-    # If the payment was successful, add the customer to our database!
-    if event['type'] == 'checkout.session.completed':
-        customer_email = event['data']['object']['customer_details']['email']
-        conn = sqlite3.connect('empire_customers.db')
-        cursor = conn.cursor()
-        cursor.execute('''
-            INSERT INTO subscribers (email, niche, language, payment_status, join_date)
-            VALUES (?, ?, ?, ?, ?)
-        ''', (customer_email, "General", "English", "Paid", str(datetime.date.today())))
-        conn.commit()
-        conn.close()
-        print(f"🎉 NEW SUBSCRIBER SAVED: {customer_email}")
-
-    return jsonify({"status": "success"}), 200
-
-# 5. THE CONTENT AGENT (OpenAI Generator)
-@app.route('/generate-daily-newsletter', methods=['POST'])
-def generate_newsletter():
-    # In reality, a daily timer (cron job) would trigger this automatically
-    try:
-        # Ask ChatGPT to write the content
-        response = openai.ChatCompletion.create(
-            model="gpt-4",
-            messages=[
-                {"role": "system", "content": "You are a helpful assistant writing a newsletter for seniors."},
-                {"role": "user", "content": "Write a short, uplifting 3-paragraph daily newsletter about retirement health."}
-            ]
-        )
-        newsletter_content = response['choices'][0]['message']['content']
-        print("📝 NEWSLETTER GENERATED SUCCESSFULLY!")
-        return jsonify({"status": "success", "content": newsletter_content}), 200
-    except Exception as e:
-        return jsonify({"error": str(e)}), 500
-
-# 6. DASHBOARD FEEDER (Sending real data to admin.html)
-@app.route('/api/dashboard-stats', methods=['GET'])
+# 4. DASHBOARD STATS (For your admin.html)
+@app.route('/api/stats', methods=['GET'])
 def get_stats():
     conn = sqlite3.connect('empire_customers.db')
     cursor = conn.cursor()
     cursor.execute("SELECT COUNT(*) FROM subscribers")
     total_subs = cursor.fetchone()[0]
     conn.close()
+    
     return jsonify({
-        "real_subscribers": total_subs,
-        "monthly_revenue": total_subs * 9.99,
-        "system_status": "Online"
+        "subscribers": total_subs,
+        "revenue": total_subs * 9.99,
+        "status": "Operational"
     }), 200
 
-# Start the engine!
 if __name__ == '__main__':
     init_db()
-    # Runs the server locally on port 5000
-    app.run(port=5000, debug=True)
+    # Render provides a PORT environment variable. We must use it.
+    port = int(os.environ.get("PORT", 5000))
+    app.run(host='0.0.0.0', port=port)
