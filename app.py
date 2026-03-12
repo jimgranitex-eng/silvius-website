@@ -233,6 +233,80 @@ def get_stats():
         "status": "Operational"
     }), 200
 
+
+@app.route('/api/storefront-preview', methods=['GET'])
+def storefront_preview():
+    conn = sqlite3.connect('empire_customers.db')
+    cursor = conn.cursor()
+    cursor.execute("SELECT COUNT(*) FROM subscribers")
+    total_subs = cursor.fetchone()[0]
+    conn.close()
+
+    audience_tier = "early operators" if total_subs < 50 else "growth-focused founders"
+    base_prompt = (
+        "Generate a short homepage teaser in JSON with keys headline, subheadline, cta. "
+        "Use plain text only and no markdown. "
+        f"Current subscriber count: {total_subs}. Target audience: {audience_tier}."
+    )
+
+    ai_text = delegate_to_ai(
+        "You are a conversion copywriter for an AI newsletter brand.",
+        base_prompt,
+        "CCO",
+    )
+
+    # If the model returns non-JSON text, we still provide a stable payload.
+    fallback = {
+        "headline": "Your unfair edge in AI starts before breakfast.",
+        "subheadline": f"Built for {audience_tier}. Trusted by {total_subs} subscribers and growing daily.",
+        "cta": "Start My 3-Day Trial"
+    }
+
+    try:
+        import json
+        parsed = json.loads(ai_text)
+        headline = parsed.get("headline", fallback["headline"])
+        subheadline = parsed.get("subheadline", fallback["subheadline"])
+        cta = parsed.get("cta", fallback["cta"])
+        return jsonify({"headline": headline, "subheadline": subheadline, "cta": cta}), 200
+    except Exception:
+        return jsonify(fallback), 200
+
+
+@app.route('/api/office/test-fire', methods=['POST'])
+def office_test_fire():
+    data = request.json or {}
+    emails = data.get('emails', [])
+    subject = (data.get('subject') or 'Silvius Empire Test Fire').strip()
+    content = (data.get('content') or 'This is a controlled test send from the Silvius Empire.').strip()
+
+    if not isinstance(emails, list) or not emails:
+        return jsonify({"error": "emails must be a non-empty list"}), 400
+
+    sent = []
+    failed = []
+
+    for raw_email in emails[:25]:
+        target = str(raw_email).strip()
+        if not target or '@' not in target:
+            failed.append({"email": target, "reason": "invalid email format"})
+            continue
+
+        ok = delivery_agent_send(target, subject, content, sender_name="ops")
+        if ok:
+            sent.append(target)
+        else:
+            failed.append({"email": target, "reason": "delivery failed"})
+
+    log_internal_comms("SYSTEM", f"TEST FIRE completed. Sent={len(sent)} Failed={len(failed)}")
+    return jsonify({
+        "status": "completed",
+        "sent_count": len(sent),
+        "failed_count": len(failed),
+        "sent": sent,
+        "failed": failed
+    }), 200
+
 # 6. SERVICE AGENT DEPLOYMENT
 @app.route('/api/service/deploy', methods=['POST'])
 def deploy_service_agent():

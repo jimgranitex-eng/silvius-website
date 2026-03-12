@@ -212,6 +212,25 @@
                     </div>
                 </div>
 
+                <div class="bg-gray-800 p-6 rounded-2xl mt-6 border border-amber-500/30">
+                    <h3 class="text-amber-400 font-bold mb-4">Test Fire Batch</h3>
+                    <p class="text-xs text-gray-400 mb-3">Send a controlled warm-up batch before full broadcast. Use comma-separated emails.</p>
+                    <div class="space-y-3">
+                        <input type="text" id="test-fire-emails" placeholder="founder@example.com, ops@example.com"
+                               class="w-full bg-gray-900 border border-gray-700 rounded-lg px-3 py-2 text-sm text-white">
+                        <input type="text" id="test-fire-subject" placeholder="Subject"
+                               class="w-full bg-gray-900 border border-gray-700 rounded-lg px-3 py-2 text-sm text-white">
+                        <textarea id="test-fire-content" placeholder="Message content"
+                                  class="w-full bg-gray-900 border border-gray-700 rounded-lg px-3 py-2 text-sm text-white min-h-[90px]"></textarea>
+                        <button onclick="runTestFire()" class="bg-amber-600 hover:bg-amber-500 text-white px-6 py-2 rounded-lg font-bold transition-all">
+                            Execute Test Fire
+                        </button>
+                    </div>
+                    <div id="test-fire-log" class="mt-4 p-3 bg-black rounded font-mono text-xs text-amber-300 h-32 overflow-y-auto">
+                        &gt; Awaiting test-fire command...
+                    </div>
+                </div>
+
                 <div class="bg-gray-800 p-6 rounded-2xl mt-6 border border-blue-500/30">
                     <h3 class="text-blue-400 font-bold mb-4">Manual Agent Deployment</h3>
                     <div class="flex gap-2">
@@ -376,6 +395,46 @@
                     terminal.innerHTML += `<br>&gt; <span class="text-red-400">ERROR:</span> Backend unavailable`;
                 }
             }, 2000);
+        }
+
+        async function runTestFire() {
+            const emailsRaw = document.getElementById('test-fire-emails')?.value || '';
+            const subject = document.getElementById('test-fire-subject')?.value || 'Silvius Empire Test Fire';
+            const content = document.getElementById('test-fire-content')?.value || 'Controlled test send from the command center.';
+            const log = document.getElementById('test-fire-log');
+            if (!log) return;
+
+            const emails = emailsRaw
+                .split(',')
+                .map(e => e.trim())
+                .filter(Boolean);
+
+            if (!emails.length) {
+                log.innerHTML += '<br>&gt; <span class="text-red-400">ERROR:</span> Provide at least one target email.';
+                log.scrollTop = log.scrollHeight;
+                return;
+            }
+
+            log.innerHTML += `<br>&gt; Executing test fire for ${emails.length} recipient(s)...`;
+
+            try {
+                const resp = await fetch(`${BACKEND_URL}/api/office/test-fire`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ emails, subject, content })
+                });
+                const data = await resp.json();
+
+                if (!resp.ok) {
+                    log.innerHTML += `<br>&gt; <span class="text-red-400">FAILED:</span> ${data.error || 'Unknown error'}`;
+                } else {
+                    log.innerHTML += `<br>&gt; <span class="text-emerald-400">COMPLETED:</span> sent=${data.sent_count}, failed=${data.failed_count}`;
+                }
+                log.scrollTop = log.scrollHeight;
+            } catch (err) {
+                log.innerHTML += '<br>&gt; <span class="text-red-400">ERROR:</span> Could not reach backend.';
+                log.scrollTop = log.scrollHeight;
+            }
         }
 
         function simulateThoughtStream() {
