@@ -4,6 +4,4 @@ google-generativeai
 requests
 square
 SQLAlchemy
-psycopg2-binary
 waitress
-beautifulsoup4
