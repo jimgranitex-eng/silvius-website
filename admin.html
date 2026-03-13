@@ -58,6 +58,8 @@
                 <div class="flex items-center gap-2">
                     <span id="backend-wake" class="w-3 h-3 rounded-full bg-gray-400 inline-block"></span>
                     <span id="backend-wake-label" class="text-xs text-slate-300">Backend: Unknown</span>
+                    <span id="system-pulse-indicator" class="w-3 h-3 rounded-full bg-purple-500 inline-block ml-3"></span>
+                    <span id="hq-status-text" class="text-xs text-slate-300 ml-2">PULSE: YIELD</span>
                 </div>
             </div>
         </div>
@@ -573,14 +575,7 @@
                     body.innerHTML = '<tr><td colspan="3" class="py-4 text-slate-400 text-xs">No customers yet.</td></tr>';
                     return;
                 }
-
-                body.innerHTML = rows.map(row => `
-                    <tr>
-                        <td class="py-3 text-white">${escapeHtml(row.email || '')}</td>
-                        <td class="py-3 text-slate-300">${escapeHtml(row.plan || 'Unknown')}</td>
-                        <td class="py-3 text-slate-400">${escapeHtml(row.join_date || '')}</td>
-                    </tr>
-                `).join('');
+                safeRenderSubscribers(rows);
             } catch (err) {
                 body.innerHTML = '<tr><td colspan="3" class="py-4 text-red-400 text-xs">Customer load failed.</td></tr>';
             }
@@ -613,14 +608,7 @@
                     body.innerHTML = '<tr><td colspan="3" class="py-4 text-slate-400 text-xs">No customers found for today.</td></tr>';
                     return;
                 }
-
-                body.innerHTML = rows.map(row => `
-                    <tr>
-                        <td class="py-3 text-white">${row.email || ''}</td>
-                        <td class="py-3 text-slate-300">${row.plan || 'Unknown'}</td>
-                        <td class="py-3 text-slate-400">${row.join_date || ''}</td>
-                    </tr>
-                `).join('');
+                safeRenderSubscribers(rows);
             } catch (err) {
                 body.innerHTML = '<tr><td colspan="3" class="py-4 text-red-400 text-xs">Customer load failed.</td></tr>';
             }

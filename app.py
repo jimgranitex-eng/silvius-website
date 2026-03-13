@@ -19,10 +19,21 @@ genai = None  # Initialize genai to None to avoid NameError on import failure
 
 # 1. INITIALIZE ENGINE
 app = Flask(__name__)
-# Restrict CORS to configured origins (comma-separated in CORS_ORIGINS env var)
-origins = os.environ.get("CORS_ORIGINS", "https://silvius-website.onrender.com")
-allowed_origins = [o.strip() for o in origins.split(",") if o.strip()]
-CORS(app, resources={r"/api/*": {"origins": allowed_origins}})
+# CORS configuration: prefer `CORS_ORIGINS` env var, but allow a permissive
+# fallback while diagnosing front-end connectivity. REMOVE or restrict the
+# permissive fallback in production by setting `CORS_ORIGINS` in your Render
+# environment to the exact allowed origin(s) (comma-separated).
+cors_env = os.environ.get("CORS_ORIGINS")
+if cors_env:
+    allowed_origins = [o.strip() for o in cors_env.split(",") if o.strip()]
+    CORS(app, resources={r"/api/*": {"origins": allowed_origins}})
+else:
+    # TEMPORARY: allow all origins for quick debugging (remove after verification)
+    CORS(app, resources={r"/*": {
+        "origins": "*",
+        "methods": ["GET", "POST", "OPTIONS"],
+        "allow_headers": ["Content-Type", "X-Admin-Key", "Authorization"]
+    }})
 
 # Application version for frontend visibility
 VERSION = os.environ.get("APP_VERSION", "1.0.5 - Stabilization Alpha")
@@ -1110,8 +1121,17 @@ def health_check():
         provider = 'resend' if os.environ.get('RESEND_API_KEY') else 'none'
         genai_ok = genai is not None
         overall = True if db_ok else False
+        # Pulse semantics for the dashboard: green=ok, purple=busy/warming, red=error
+        if overall and genai_ok:
+            pulse = 'green'
+        elif overall and not genai_ok:
+            pulse = 'purple'
+        else:
+            pulse = 'red'
+
         return jsonify({
             'ok': overall,
+            'pulse': pulse,
             'version': VERSION,
             'db': db_ok,
             'genai': genai_ok,
