@@ -2,6 +2,6 @@ flask
 flask-cors
 google-generativeai
 requests
-square
+squareup>=44.0.0
 SQLAlchemy
 waitress
