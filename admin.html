@@ -325,8 +325,8 @@
                         <div class="flex gap-2">
                             <input type="password" id="admin-api-key" placeholder="Paste ADMIN_API_KEY"
                                    class="flex-1 bg-gray-900 border border-gray-700 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:ring-2 focus:ring-blue-500">
-                            <button type="button" onclick="saveAdminKey()" class="bg-blue-600 hover:bg-blue-500 text-white px-4 py-2 rounded-lg font-bold text-sm transition-all">
-                                Save Key
+                            <button type="button" onclick="adminLogin()" class="bg-blue-600 hover:bg-blue-500 text-white px-4 py-2 rounded-lg font-bold text-sm transition-all">
+                                Login
                             </button>
                         </div>
                         <p class="text-xs text-slate-400 mt-2">Needed for Customers tab and protected admin APIs.</p>
@@ -420,6 +420,57 @@
                 .replace(/'/g, '&#39;');
         }
 
+        // Safe DOM logging helpers to avoid unsafe innerHTML concatenation
+        function clearContainer(container) {
+            if (!container) return;
+            container.textContent = '';
+        }
+
+        function prependStreamMessage(container, textParts, extraClass) {
+            if (!container) return;
+            const d = document.createElement('div');
+            if (extraClass) d.className = extraClass;
+            textParts.forEach(p => {
+                const span = document.createElement('span');
+                if (p.cls) span.className = p.cls;
+                span.textContent = p.text;
+                d.appendChild(span);
+            });
+            container.prepend(d);
+        }
+
+        function appendTerminalLine(container, parts) {
+            if (!container) return;
+            const row = document.createElement('div');
+            const lead = document.createElement('span');
+            lead.textContent = '> ';
+            row.appendChild(lead);
+            parts.forEach(p => {
+                const span = document.createElement('span');
+                if (p.cls) span.className = p.cls;
+                span.textContent = p.text;
+                row.appendChild(span);
+            });
+            container.appendChild(row);
+            container.scrollTop = container.scrollHeight;
+        }
+
+        function appendLogLine(container, parts) {
+            if (!container) return;
+            const row = document.createElement('div');
+            const lead = document.createElement('span');
+            lead.textContent = '> ';
+            row.appendChild(lead);
+            parts.forEach(p => {
+                const span = document.createElement('span');
+                if (p.cls) span.className = p.cls;
+                span.textContent = p.text;
+                row.appendChild(span);
+            });
+            container.appendChild(row);
+            container.scrollTop = container.scrollHeight;
+        }
+
         // --- Editorial Mandate load/save ---
         async function loadTheme() {
             try {
@@ -446,6 +497,7 @@
                 const payload = { theme: newTheme };
                 const resp = await fetch(`${BACKEND_URL}/api/office/theme`, {
                     method: 'POST',
+                    credentials: 'include',
                     headers: getAdminHeaders(true),
                     body: JSON.stringify(payload)
                 });
@@ -465,40 +517,57 @@
             }
         }
 
+        // Admin auth: use server-issued HttpOnly JWT cookie instead of localStorage
+        window.isAdminAuthenticated = false;
+
         function getAdminHeaders(includeJson = false) {
             const headers = {};
             if (includeJson) headers['Content-Type'] = 'application/json';
-
-            // ⚠️  DEVELOPMENT ONLY: localStorage is NOT secure for production
-            // In production, use server-side session auth or OAuth.
-            // To use: localStorage.setItem('adminApiKey', 'your-api-key')
-            const keyFromStorage = localStorage.getItem('adminApiKey');
-            if (keyFromStorage) {
-                headers['X-Admin-Key'] = keyFromStorage;
-                headers['Authorization'] = 'Bearer ' + keyFromStorage;
-            }
             return headers;
         }
 
         function hasAdminKey() {
-            return Boolean((localStorage.getItem('adminApiKey') || '').trim());
+            return !!window.isAdminAuthenticated;
         }
 
-        function saveAdminKey() {
+        async function adminLogin() {
             const input = document.getElementById('admin-api-key');
-            const key = input ? input.value.trim() : '';
+            let key = input ? input.value.trim() : '';
             if (!key) {
-                alert('Please enter an admin API key.');
-                return;
+                key = prompt('Enter Admin API Key (will not be stored in localStorage):') || '';
             }
-            // Warn: storing admin keys in localStorage is insecure. Require explicit confirmation.
-            if (!confirm('Storing the ADMIN API key in localStorage is insecure. Do you want to proceed?')) {
-                return;
+            key = (key || '').trim();
+            if (!key) return alert('Admin key required to login.');
+
+            try {
+                const resp = await fetch(`${BACKEND_URL}/api/admin/login`, {
+                    method: 'POST',
+                    credentials: 'include',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ key })
+                });
+                if (!resp.ok) {
+                    const err = await resp.json().catch(() => ({}));
+                    return alert('Login failed: ' + (err.error || resp.statusText));
+                }
+                window.isAdminAuthenticated = true;
+                alert('Admin login successful.');
+                loadAnalytics();
+                loadSubscribers();
+                fetchInternalComms();
+                loadManagerStatus();
+            } catch (e) {
+                alert('Login error: ' + e.message);
             }
-            localStorage.setItem('adminApiKey', key);
-            alert('Admin key saved for this browser.');
-            loadAnalytics();
-            loadSubscribers();
+        }
+
+        async function adminLogout() {
+            try {
+                await fetch(`${BACKEND_URL}/api/admin/logout`, { method: 'POST', credentials: 'include' });
+            } catch (e) {}
+            window.isAdminAuthenticated = false;
+            alert('Logged out.');
+            loadManagerStatus();
         }
 
         async function syncReality() {
@@ -529,6 +598,7 @@
 
                 const resp = await fetch(`${BACKEND_URL}/api/admin/analytics`, {
                     cache: 'no-store',
+                    credentials: 'include',
                     headers: getAdminHeaders()
                 });
                 if (!resp.ok) return;
@@ -551,18 +621,17 @@
             const body = document.getElementById('subscriber-list');
             if (!body) return;
             try {
-                // If we don't have an admin key, prompt the user to enter one and persist it.
                 if (!hasAdminKey()) {
-                    const entered = (prompt('Enter Admin API Key to load customers (this will be saved to localStorage):') || '').trim();
-                    if (!entered) {
-                        body.innerHTML = '<tr><td colspan="3" class="py-4 text-slate-400 text-xs">Add admin key in Credential Vault to load customers.</td></tr>';
+                    await adminLogin();
+                    if (!hasAdminKey()) {
+                        body.innerHTML = '<tr><td colspan="3" class="py-4 text-slate-400 text-xs">Admin login required to load customers.</td></tr>';
                         return;
                     }
-                    localStorage.setItem('adminApiKey', entered);
                 }
 
                 const resp = await fetch(`${BACKEND_URL}/api/admin/subscribers?limit=200`, {
                     cache: 'no-store',
+                    credentials: 'include',
                     headers: getAdminHeaders()
                 });
                 if (!resp.ok) {
@@ -586,16 +655,16 @@
             if (!body) return;
             try {
                 if (!hasAdminKey()) {
-                    const entered = (prompt("Enter Admin API Key to load today's customers (this will be saved to localStorage):") || '').trim();
-                    if (!entered) {
+                    await adminLogin();
+                    if (!hasAdminKey()) {
                         body.innerHTML = '<tr><td colspan="3" class="py-4 text-slate-400 text-xs">Admin key required to load customers.</td></tr>';
                         return;
                     }
-                    localStorage.setItem('adminApiKey', entered);
                 }
 
                 const resp = await fetch(`${BACKEND_URL}/api/admin/subscribers/today?limit=500`, {
                     cache: 'no-store',
+                    credentials: 'include',
                     headers: getAdminHeaders()
                 });
                 if (!resp.ok) {
@@ -621,16 +690,12 @@
             if (!order || !stream) return;
 
             // Immediate UI feedback
-            stream.innerHTML = `<p class="text-purple-400 font-bold">[SYSTEM]: Plan A initiated. Transmitting to COO...</p>` + stream.innerHTML;
+            prependStreamMessage(stream, [{ text: '[SYSTEM]: Plan A initiated. Transmitting to COO...', cls: 'text-purple-400 font-bold' }]);
 
-            // Ensure admin key exists; prompt and persist if missing
+            // Ensure admin session exists; prompt to login if needed
             if (!hasAdminKey()) {
-                const entered = (prompt('Enter Admin API Key to transmit order (this will be saved to localStorage):') || '').trim();
-                if (!entered) {
-                    stream.innerHTML = `<p class="text-red-500">[ERROR]: Admin key required to transmit orders.</p>` + stream.innerHTML;
-                    return;
-                }
-                localStorage.setItem('adminApiKey', entered);
+                await adminLogin();
+                if (!hasAdminKey()) return prependStreamMessage(stream, [{ text: '[ERROR]: Admin login required to transmit orders.', cls: 'text-red-500' }]);
             }
 
             const payload = { command: order };
@@ -654,18 +719,18 @@
                 const resp = await postWithRetry(`${BACKEND_URL}/api/office/issue-order`, { method: 'POST', headers, body: JSON.stringify(payload) }, 1);
                 const data = await resp.json().catch(() => ({}));
                 if (!resp.ok) {
-                    stream.innerHTML = `<p class="text-red-500">[ERROR]: ${escapeHtml(data.error || 'Unauthorized or backend unavailable.')}</p>` + stream.innerHTML;
+                    prependStreamMessage(stream, [{ text: `[ERROR]: ${escapeHtml(data.error || 'Unauthorized or backend unavailable.')}`, cls: 'text-red-500' }]);
                     return;
                 }
 
-                stream.innerHTML = `<p class="text-emerald-400"><span class="font-bold">[COO]:</span> ${escapeHtml(data.coo_plan || data.result || 'No response.')}</p>` + stream.innerHTML;
+                prependStreamMessage(stream, [ { text: '[COO]: ', cls: 'font-bold text-emerald-400' }, { text: escapeHtml(data.coo_plan || data.result || 'No response.'), cls: 'text-emerald-400' } ]);
                 commandInput.value = '';
                 adjustDepartmentLoad(order);
                 fetchInternalComms();
                 return;
             } catch (err) {
                 console.warn('Plan A failed:', err);
-                stream.innerHTML = `<p class="text-yellow-400">[SYSTEM]: Plan A failed (network). Attempting Plan B fallback...</p>` + stream.innerHTML;
+                prependStreamMessage(stream, [{ text: '[SYSTEM]: Plan A failed (network). Attempting Plan B fallback...', cls: 'text-yellow-400' }]);
 
                 // PLAN B: queue locally for later sending and notify operator
                 try {
@@ -674,11 +739,11 @@
                     const arr = JSON.parse(raw);
                     arr.unshift({ command: order, time: new Date().toISOString() });
                     localStorage.setItem(queueKey, JSON.stringify(arr.slice(0, 50)));
-                    stream.innerHTML = `<p class="text-amber-400">[SYSTEM]: Order saved to offline queue. Will retry when connection restores.</p>` + stream.innerHTML;
+                    prependStreamMessage(stream, [{ text: '[SYSTEM]: Order saved to offline queue. Will retry when connection restores.', cls: 'text-amber-400' }]);
                     alert('HQ unreachable. Order saved locally (offline queue). Check Render and ensure BACKEND_URL is correct.');
                 } catch (qerr) {
                     console.error('Failed to queue offline order', qerr);
-                    stream.innerHTML = `<p class="text-red-500">[ERROR]: Failed to queue offline order. ${escapeHtml(String(qerr))}</p>` + stream.innerHTML;
+                    prependStreamMessage(stream, [{ text: `[ERROR]: Failed to queue offline order. ${escapeHtml(String(qerr))}`, cls: 'text-red-500' }]);
                 }
             }
         }
@@ -729,7 +794,7 @@
             const task = input ? input.value.trim() : '';
             if (!task || !terminal) return;
 
-                    terminal.innerHTML += `<br>&gt; Deploying Service Agent to solve: "${escapeHtml(task)}"...`;
+                    appendTerminalLine(terminal, [{ text: `Deploying Service Agent to solve: "${escapeHtml(task)}"...` }]);
             setTimeout(async () => {
                 try {
                     const resp = await fetch(`${BACKEND_URL}/api/service/deploy`, {
@@ -739,15 +804,13 @@
                     });
                     const data = await resp.json().catch(() => ({}));
                     if (!resp.ok) {
-                        terminal.innerHTML += `<br>&gt; <span class="text-red-400">ERROR:</span> ${escapeHtml(data.error || 'Unauthorized or backend unavailable')}`;
-                        terminal.scrollTop = terminal.scrollHeight;
+                        appendTerminalLine(terminal, [{ cls: 'text-red-400', text: 'ERROR: ' }, { text: escapeHtml(data.error || 'Unauthorized or backend unavailable') }]);
                         return;
                     }
-                    terminal.innerHTML += `<br>&gt; <span class="text-blue-400">Agent Response:</span> ${escapeHtml(data.agent_response || data.error || 'No response')}`;
-                    terminal.scrollTop = terminal.scrollHeight;
+                    appendTerminalLine(terminal, [{ cls: 'text-blue-400', text: 'Agent Response: ' }, { text: escapeHtml(data.agent_response || data.error || 'No response') }]);
                     input.value = '';
                 } catch (err) {
-                    terminal.innerHTML += `<br>&gt; <span class="text-red-400">ERROR:</span> Backend unavailable`;
+                    appendTerminalLine(terminal, [{ cls: 'text-red-400', text: 'ERROR: ' }, { text: 'Backend unavailable' }]);
                 }
             }, 2000);
         }
@@ -769,41 +832,36 @@
                 .filter(Boolean);
 
             if (!emails.length) {
-                log.innerHTML += '<br>&gt; <span class="text-red-400">ERROR:</span> Provide at least one target email.';
-                log.scrollTop = log.scrollHeight;
+                appendLogLine(log, [{ cls: 'text-red-400', text: 'ERROR: ' }, { text: 'Provide at least one target email.' }]);
                 return;
             }
 
-            log.innerHTML += `<br>&gt; Executing test fire for ${emails.length} recipient(s)...`;
+            appendLogLine(log, [{ text: `Executing test fire for ${emails.length} recipient(s)...` }]);
 
             try {
-                // Ensure admin key is present; prompt and persist if missing.
                 if (!hasAdminKey()) {
-                    const entered = (prompt('Enter Admin API Key to run Test Fire (this will be saved to localStorage):') || '').trim();
-                    if (!entered) {
-                        log.innerHTML += '<br>&gt; <span class="text-red-400">ERROR:</span> Admin key required.';
-                        log.scrollTop = log.scrollHeight;
+                    await adminLogin();
+                    if (!hasAdminKey()) {
+                        appendLogLine(log, [{ cls: 'text-red-400', text: 'ERROR: ' }, { text: 'Admin login required.' }]);
                         return;
                     }
-                    localStorage.setItem('adminApiKey', entered);
                 }
 
                 const resp = await fetch(`${BACKEND_URL}/api/office/test-fire`, {
                     method: 'POST',
+                    credentials: 'include',
                     headers: getAdminHeaders(true),
                     body: JSON.stringify({ emails, subject, content })
                 });
                 const data = await resp.json().catch(() => ({}));
 
                 if (!resp.ok) {
-                    log.innerHTML += `<br>&gt; <span class="text-red-400">FAILED:</span> ${escapeHtml(data.error || 'Unknown error')}`;
+                    appendLogLine(log, [{ cls: 'text-red-400', text: 'FAILED: ' }, { text: escapeHtml(data.error || 'Unknown error') }]);
                 } else {
-                    log.innerHTML += `<br>&gt; <span class="text-emerald-400">COMPLETED:</span> sent=${data.sent_count}, failed=${data.failed_count}`;
+                    appendLogLine(log, [{ cls: 'text-emerald-400', text: `COMPLETED: sent=${data.sent_count}, failed=${data.failed_count}` }]);
                 }
-                log.scrollTop = log.scrollHeight;
             } catch (err) {
-                log.innerHTML += '<br>&gt; <span class="text-red-400">ERROR:</span> Could not reach backend.';
-                log.scrollTop = log.scrollHeight;
+                appendLogLine(log, [{ cls: 'text-red-400', text: 'ERROR: ' }, { text: 'Could not reach backend.' }]);
             }
         }
 
@@ -843,7 +901,7 @@
                     return;
                 }
 
-                const resp = await fetch(`${BACKEND_URL}/api/office/comms`, { cache: 'no-store', headers: getAdminHeaders() });
+                const resp = await fetch(`${BACKEND_URL}/api/office/comms`, { cache: 'no-store', credentials: 'include', headers: getAdminHeaders() });
                 if (!resp.ok) {
                     console.log('Comms fetch returned:', resp.status);
                     return;
@@ -851,7 +909,7 @@
                 const rows = await resp.json();
                 if (!Array.isArray(rows)) return;
 
-                stream.innerHTML = '';
+                clearContainer(stream);
                 rows.forEach(msg => {
                     const date = new Date(msg.time);
                     const timeStr = isNaN(date.getTime()) ? '--:--' : date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
@@ -864,14 +922,22 @@
 
                     const escSender = escapeHtml(msg.sender || '');
                     const escMessage = escapeHtml(msg.message || '');
-                    const messageHTML = `
-                        <div class="mb-3 border-b border-gray-800 pb-2">
-                            <span class="text-gray-600 text-[10px]">[${timeStr}]</span>
-                            <span class="${color} font-bold text-[11px]">[${escSender}]</span>:
-                            <span class="text-gray-300 text-xs block mt-1 whitespace-pre-wrap">${escMessage}</span>
-                        </div>
-                    `;
-                    stream.innerHTML += messageHTML;
+                    const msgDiv = document.createElement('div');
+                    msgDiv.className = 'mb-3 border-b border-gray-800 pb-2';
+                    const timeSpan = document.createElement('span');
+                    timeSpan.className = 'text-gray-600 text-[10px]';
+                    timeSpan.textContent = `[${timeStr}]`;
+                    msgDiv.appendChild(timeSpan);
+                    const senderSpan = document.createElement('span');
+                    senderSpan.className = color + ' font-bold text-[11px]';
+                    senderSpan.textContent = `[${escSender}]`;
+                    msgDiv.appendChild(senderSpan);
+                    msgDiv.appendChild(document.createTextNode(':'));
+                    const bodySpan = document.createElement('span');
+                    bodySpan.className = 'text-gray-300 text-xs block mt-1 whitespace-pre-wrap';
+                    bodySpan.textContent = escMessage;
+                    msgDiv.appendChild(bodySpan);
+                    stream.appendChild(msgDiv);
 
                     if (msg.sender === 'CCO') {
                         const draft = document.getElementById('newsletter-draft');
@@ -904,7 +970,7 @@
                     label.innerText = 'Locked';
                     return;
                 }
-                const resp = await fetch(`${BACKEND_URL}/api/admin/manager-status`, { headers: getAdminHeaders() });
+                const resp = await fetch(`${BACKEND_URL}/api/admin/manager-status`, { credentials: 'include', headers: getAdminHeaders() });
                 if (!resp.ok) {
                     pulse.className = 'w-3 h-3 rounded-full bg-gray-500 inline-block';
                     label.innerText = 'Unavailable';
@@ -936,7 +1002,7 @@
                     alert('Admin key required to change system mode.');
                     return;
                 }
-                const modeResp = await fetch(`${BACKEND_URL}/api/admin/system-mode`, { headers: getAdminHeaders() });
+                const modeResp = await fetch(`${BACKEND_URL}/api/admin/system-mode`, { credentials: 'include', headers: getAdminHeaders() });
                 let current = 'AUTO';
                 if (modeResp.ok) {
                     const mdata = await modeResp.json().catch(() => ({}));
@@ -945,6 +1011,7 @@
                 const next = current === 'AUTO' ? 'MANUAL' : 'AUTO';
                 const resp = await fetch(`${BACKEND_URL}/api/admin/system-mode`, {
                     method: 'POST',
+                    credentials: 'include',
                     headers: getAdminHeaders(true),
                     body: JSON.stringify({ mode: next })
                 });
@@ -974,7 +1041,7 @@
                     label.innerText = 'Delivery: Locked';
                     return;
                 }
-                const resp = await fetch(`${BACKEND_URL}/api/admin/delivery-status`, { headers: getAdminHeaders() });
+                const resp = await fetch(`${BACKEND_URL}/api/admin/delivery-status`, { credentials: 'include', headers: getAdminHeaders() });
                 if (!resp.ok) {
                     pulse.className = 'w-3 h-3 rounded-full bg-gray-500 inline-block';
                     label.innerText = 'Delivery: Unavailable';
@@ -1001,24 +1068,23 @@
         async function runManualTest() {
             const stream = document.getElementById('thought-stream');
             if (!hasAdminKey()) {
-                const entered = (prompt('Enter Admin API Key to run Manual Test (will be saved to localStorage):') || '').trim();
-                if (!entered) return alert('Admin key required.');
-                localStorage.setItem('adminApiKey', entered);
+                await adminLogin();
+                if (!hasAdminKey()) return alert('Admin login required.');
             }
-            if (stream) stream.innerHTML = `<div class="text-blue-400">[SYSTEM]: Running Manual A/B/C failover test...</div>` + stream.innerHTML;
+            if (stream) prependStreamMessage(stream, [{ text: '[SYSTEM]: Running Manual A/B/C failover test...', cls: 'text-blue-400' }]);
             try {
-                const resp = await fetch(`${BACKEND_URL}/api/admin/manual-test`, { method: 'POST', headers: getAdminHeaders(true), body: JSON.stringify({ role: 'COO', task: 'Manual failover test: summarize system status.' }) });
+                const resp = await fetch(`${BACKEND_URL}/api/admin/manual-test`, { method: 'POST', credentials: 'include', headers: getAdminHeaders(true), body: JSON.stringify({ role: 'COO', task: 'Manual failover test: summarize system status.' }) });
                 const data = await resp.json().catch(() => ({}));
                 if (!resp.ok) {
-                    if (stream) stream.innerHTML = `<div class="text-red-500">[TEST FAILED]: ${escapeHtml(data.error || 'Unauthorized or backend unavailable.')}</div>` + stream.innerHTML;
+                    if (stream) prependStreamMessage(stream, [{ text: `[TEST FAILED]: ${escapeHtml(data.error || 'Unauthorized or backend unavailable.')}`, cls: 'text-red-500' }]);
                     return;
                 }
                 const model = data.model || 'STATIC';
                 const status = data.status || 'UNKNOWN';
                 const text = data.text || '';
-                if (stream) stream.innerHTML = `<div class="text-emerald-400">[TEST RESULT] model=${escapeHtml(String(model))} status=${escapeHtml(String(status))}<br/><pre class="text-xs text-gray-300 whitespace-pre-wrap">${escapeHtml(text)}</pre></div>` + stream.innerHTML;
+                if (stream) prependStreamMessage(stream, [{ text: `[TEST RESULT] model=${escapeHtml(String(model))} status=${escapeHtml(String(status))}`, cls: 'text-emerald-400' }, { text: escapeHtml(text), cls: 'text-xs text-gray-300 whitespace-pre-wrap' }]);
             } catch (e) {
-                if (stream) stream.innerHTML = `<div class="text-red-500">[ERROR]: Could not reach backend for manual test. ${escapeHtml(String(e))}</div>` + stream.innerHTML;
+                if (stream) prependStreamMessage(stream, [{ text: `[ERROR]: Could not reach backend for manual test. ${escapeHtml(String(e))}`, cls: 'text-red-500' }]);
             }
         }
         // Backend health / wake indicator
@@ -1054,7 +1120,8 @@
         }
         try { loadBackendHealth(); } catch (e) {}
         setInterval(loadBackendHealth, 5000);
-        window.saveAdminKey = saveAdminKey;
+        window.adminLogin = adminLogin;
+        window.adminLogout = adminLogout;
         window.updateTheme = updateTheme;
 
         function bindInlineOnclick() {
@@ -1106,10 +1173,7 @@
         // Load editorial mandate into the control
         loadTheme();
 
-        // Prefill key input from storage (if present)
-        const keyInput = document.getElementById('admin-api-key');
-        const savedKey = localStorage.getItem('adminApiKey');
-        if (keyInput && savedKey) keyInput.value = savedKey;
+        // Prefill key input is disabled for security (do not store admin API key client-side)
     </script>
 </body>
 </html>

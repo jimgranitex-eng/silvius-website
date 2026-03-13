@@ -85,9 +85,17 @@ const AICore = {
         const entry = document.createElement('div');
         const time = new Date().toLocaleTimeString();
         const color = type === 'marketing' ? 'text-emerald-500' : type === 'service' ? 'text-blue-500' : 'text-slate-500';
-
         entry.className = `${color} font-mono text-xs`;
-        entry.innerHTML = `<span class="opacity-50">[${time}]</span> ${message}`;
+
+        const timeSpan = document.createElement('span');
+        timeSpan.className = 'opacity-50';
+        timeSpan.textContent = `[${time}] `;
+        entry.appendChild(timeSpan);
+
+        const msgSpan = document.createElement('span');
+        msgSpan.textContent = message;
+        entry.appendChild(msgSpan);
+
         container.appendChild(entry);
         container.scrollTop = container.scrollHeight;
     },
@@ -96,29 +104,61 @@ const AICore = {
         // Render marketing agents
         const mktList = document.getElementById('marketing-agents-list');
         if (mktList) {
-            mktList.innerHTML = this.departments.marketing.agents.map(agent => `
-                <div class="flex items-center justify-between p-2 bg-slate-950 rounded border border-slate-800">
-                    <div class="flex items-center gap-2">
-                        <span class="w-2 h-2 rounded-full ${agent.status === 'active' ? 'bg-emerald-500 animate-pulse' : 'bg-slate-600'}"></span>
-                        <span class="text-xs text-slate-300">${agent.name}</span>
-                    </div>
-                    <span class="text-[10px] text-slate-500 uppercase">${agent.type}</span>
-                </div>
-            `).join('');
+            mktList.textContent = '';
+            const frag = document.createDocumentFragment();
+            this.departments.marketing.agents.forEach(agent => {
+                const row = document.createElement('div');
+                row.className = 'flex items-center justify-between p-2 bg-slate-950 rounded border border-slate-800';
+
+                const left = document.createElement('div');
+                left.className = 'flex items-center gap-2';
+                const dot = document.createElement('span');
+                dot.className = `w-2 h-2 rounded-full ${agent.status === 'active' ? 'bg-emerald-500 animate-pulse' : 'bg-slate-600'}`;
+                left.appendChild(dot);
+                const name = document.createElement('span');
+                name.className = 'text-xs text-slate-300';
+                name.textContent = agent.name;
+                left.appendChild(name);
+
+                const right = document.createElement('span');
+                right.className = 'text-[10px] text-slate-500 uppercase';
+                right.textContent = agent.type;
+
+                row.appendChild(left);
+                row.appendChild(right);
+                frag.appendChild(row);
+            });
+            mktList.appendChild(frag);
         }
 
         // Render service agents
         const svcList = document.getElementById('service-agents-list');
         if (svcList) {
-            svcList.innerHTML = this.departments.service.agents.map(agent => `
-                <div class="flex items-center justify-between p-2 bg-slate-950 rounded border border-slate-800">
-                    <div class="flex items-center gap-2">
-                        <span class="w-2 h-2 rounded-full ${agent.tier === 1 ? 'bg-emerald-500' : agent.tier === 2 ? 'bg-amber-500' : 'bg-red-500'}"></span>
-                        <span class="text-xs text-slate-300">Tier ${agent.tier}</span>
-                    </div>
-                    <span class="text-[10px] text-slate-500">${agent.chats} chats</span>
-                </div>
-            `).join('');
+            svcList.textContent = '';
+            const frag2 = document.createDocumentFragment();
+            this.departments.service.agents.forEach(agent => {
+                const row = document.createElement('div');
+                row.className = 'flex items-center justify-between p-2 bg-slate-950 rounded border border-slate-800';
+
+                const left = document.createElement('div');
+                left.className = 'flex items-center gap-2';
+                const dot = document.createElement('span');
+                dot.className = `w-2 h-2 rounded-full ${agent.tier === 1 ? 'bg-emerald-500' : agent.tier === 2 ? 'bg-amber-500' : 'bg-red-500'}`;
+                left.appendChild(dot);
+                const tier = document.createElement('span');
+                tier.className = 'text-xs text-slate-300';
+                tier.textContent = `Tier ${agent.tier}`;
+                left.appendChild(tier);
+
+                const right = document.createElement('span');
+                right.className = 'text-[10px] text-slate-500';
+                right.textContent = `${agent.chats} chats`;
+
+                row.appendChild(left);
+                row.appendChild(right);
+                frag2.appendChild(row);
+            });
+            svcList.appendChild(frag2);
         }
     },
 

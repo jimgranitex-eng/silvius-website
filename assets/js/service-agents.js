@@ -31,28 +31,60 @@ const ServiceDepartment = {
 
         const tier1Container = document.getElementById('tier1-agents');
         if (tier1Container) {
-            tier1Container.innerHTML = this.agents.filter(a => a.tier === 1).map(agent => `
-                <div class="flex items-center justify-between p-2 bg-slate-900 rounded border border-slate-800">
-                    <div class="flex items-center gap-2">
-                        <i class="fas fa-robot text-emerald-500"></i>
-                        <span class="text-xs text-slate-300">${agent.name}</span>
-                    </div>
-                    <span class="text-xs text-emerald-400">${agent.resolved || 0} resolved</span>
-                </div>
-            `).join('');
+            tier1Container.textContent = '';
+            const frag = document.createDocumentFragment();
+            this.agents.filter(a => a.tier === 1).forEach(agent => {
+                const row = document.createElement('div');
+                row.className = 'flex items-center justify-between p-2 bg-slate-900 rounded border border-slate-800';
+
+                const left = document.createElement('div');
+                left.className = 'flex items-center gap-2';
+                const icon = document.createElement('i');
+                icon.className = 'fas fa-robot text-emerald-500';
+                left.appendChild(icon);
+                const name = document.createElement('span');
+                name.className = 'text-xs text-slate-300';
+                name.textContent = agent.name;
+                left.appendChild(name);
+
+                const right = document.createElement('span');
+                right.className = 'text-xs text-emerald-400';
+                right.textContent = `${agent.resolved || 0} resolved`;
+
+                row.appendChild(left);
+                row.appendChild(right);
+                frag.appendChild(row);
+            });
+            tier1Container.appendChild(frag);
         }
 
         const tier2Container = document.getElementById('tier2-agents');
         if (tier2Container) {
-            tier2Container.innerHTML = this.agents.filter(a => a.tier === 2).map(agent => `
-                <div class="flex items-center justify-between p-2 bg-slate-900 rounded border border-slate-800">
-                    <div class="flex items-center gap-2">
-                        <i class="fas fa-user-astronaut text-amber-500"></i>
-                        <span class="text-xs text-slate-300">${agent.name}</span>
-                    </div>
-                    <span class="text-xs text-amber-400">${agent.resolved || 0} escalated</span>
-                </div>
-            `).join('');
+            tier2Container.textContent = '';
+            const frag2 = document.createDocumentFragment();
+            this.agents.filter(a => a.tier === 2).forEach(agent => {
+                const row = document.createElement('div');
+                row.className = 'flex items-center justify-between p-2 bg-slate-900 rounded border border-slate-800';
+
+                const left = document.createElement('div');
+                left.className = 'flex items-center gap-2';
+                const icon = document.createElement('i');
+                icon.className = 'fas fa-user-astronaut text-amber-500';
+                left.appendChild(icon);
+                const name = document.createElement('span');
+                name.className = 'text-xs text-slate-300';
+                name.textContent = agent.name;
+                left.appendChild(name);
+
+                const right = document.createElement('span');
+                right.className = 'text-xs text-amber-400';
+                right.textContent = `${agent.resolved || 0} escalated`;
+
+                row.appendChild(left);
+                row.appendChild(right);
+                frag2.appendChild(row);
+            });
+            tier2Container.appendChild(frag2);
         }
     },
 
@@ -107,16 +139,14 @@ const ServiceDepartment = {
         // Customer message
         const customerMsg = document.createElement('div');
         customerMsg.className = 'mb-4';
-        customerMsg.innerHTML = `
-            <div class="flex items-center gap-2 mb-1">
-                <span class="text-xs font-bold text-blue-400">${scenario.user}</span>
-                <span class="text-[10px] text-slate-500">[${scenario.lang}]</span>
-                <span class="text-[10px] text-slate-600">${new Date().toLocaleTimeString()}</span>
-            </div>
-            <div class="chat-bubble chat-customer">
-                ${scenario.message}
-            </div>
-        `;
+        const header = document.createElement('div');
+        header.className = 'flex items-center gap-2 mb-1';
+        const userSpan = document.createElement('span'); userSpan.className = 'text-xs font-bold text-blue-400'; userSpan.textContent = scenario.user;
+        const langSpan = document.createElement('span'); langSpan.className = 'text-[10px] text-slate-500'; langSpan.textContent = `[${scenario.lang}]`;
+        const timeSpan = document.createElement('span'); timeSpan.className = 'text-[10px] text-slate-600'; timeSpan.textContent = new Date().toLocaleTimeString();
+        header.appendChild(userSpan); header.appendChild(langSpan); header.appendChild(timeSpan);
+        const bubble = document.createElement('div'); bubble.className = 'chat-bubble chat-customer'; bubble.textContent = scenario.message;
+        customerMsg.appendChild(header); customerMsg.appendChild(bubble);
         chatContainer.prepend(customerMsg);
 
         // AI Typing indicator
@@ -124,37 +154,36 @@ const ServiceDepartment = {
             const typing = document.createElement('div');
             typing.id = `${chatId}-typing`;
             typing.className = 'mb-4';
-            typing.innerHTML = `
-                <div class="flex items-center gap-2 mb-1">
-                    <span class="text-xs font-bold text-emerald-400">${agent.name}</span>
-                    <span class="text-[10px] text-slate-500">AI Agent</span>
-                </div>
-                <div class="chat-bubble chat-ai text-slate-500">
-                    <span class="typing-indicator">●●●</span>
-                </div>
-            `;
+            const theader = document.createElement('div'); theader.className = 'flex items-center gap-2 mb-1';
+            const aname = document.createElement('span'); aname.className = 'text-xs font-bold text-emerald-400'; aname.textContent = agent.name;
+            const arole = document.createElement('span'); arole.className = 'text-[10px] text-slate-500'; arole.textContent = 'AI Agent';
+            theader.appendChild(aname); theader.appendChild(arole);
+            const tbubble = document.createElement('div'); tbubble.className = 'chat-bubble chat-ai text-slate-500';
+            const typingSpan = document.createElement('span'); typingSpan.className = 'typing-indicator'; typingSpan.textContent = '●●●';
+            tbubble.appendChild(typingSpan);
+            typing.appendChild(theader); typing.appendChild(tbubble);
             chatContainer.prepend(typing);
 
             // AI Response
             setTimeout(() => {
                 typing.remove();
                 const response = this.generateResponse(scenario);
-                
+
                 const aiMsg = document.createElement('div');
                 aiMsg.className = 'mb-4';
-                aiMsg.innerHTML = `
-                    <div class="flex items-center gap-2 mb-1">
-                        <span class="text-xs font-bold text-emerald-400">${agent.name}</span>
-                        <span class="text-[10px] text-slate-500">AI Agent • ${agent.tier === 1 ? 'Auto-Resolved' : 'Hybrid Mode'}</span>
-                    </div>
-                    <div class="chat-bubble chat-ai">
-                        ${response}
-                    </div>
-                    <div class="mt-1 flex gap-2">
-                        <button onclick="escalateToHuman('${scenario.user}')" class="text-[10px] text-amber-400 hover:text-amber-300">Escalate to Human</button>
-                        <button onclick="markResolved('${scenario.user}')" class="text-[10px] text-emerald-400 hover:text-emerald-300">Mark Resolved</button>
-                    </div>
-                `;
+                const aheader = document.createElement('div'); aheader.className = 'flex items-center gap-2 mb-1';
+                const aname2 = document.createElement('span'); aname2.className = 'text-xs font-bold text-emerald-400'; aname2.textContent = agent.name;
+                const ainfo = document.createElement('span'); ainfo.className = 'text-[10px] text-slate-500'; ainfo.textContent = `AI Agent • ${agent.tier === 1 ? 'Auto-Resolved' : 'Hybrid Mode'}`;
+                aheader.appendChild(aname2); aheader.appendChild(ainfo);
+                const abubble = document.createElement('div'); abubble.className = 'chat-bubble chat-ai'; abubble.textContent = response;
+                const footer = document.createElement('div'); footer.className = 'mt-1 flex gap-2';
+                const btnEsc = document.createElement('button'); btnEsc.className = 'text-[10px] text-amber-400 hover:text-amber-300'; btnEsc.textContent = 'Escalate to Human';
+                btnEsc.addEventListener('click', () => escalateToHuman(scenario.user));
+                const btnRes = document.createElement('button'); btnRes.className = 'text-[10px] text-emerald-400 hover:text-emerald-300'; btnRes.textContent = 'Mark Resolved';
+                btnRes.addEventListener('click', () => markResolved(scenario.user));
+                footer.appendChild(btnEsc); footer.appendChild(btnRes);
+
+                aiMsg.appendChild(aheader); aiMsg.appendChild(abubble); aiMsg.appendChild(footer);
                 chatContainer.prepend(aiMsg);
                 
                 agent.resolved++;
@@ -258,16 +287,13 @@ function addToLiveChat(payload) {
 
     const aiMsg = document.createElement('div');
     aiMsg.className = 'mb-4';
-    aiMsg.innerHTML = `
-        <div class="flex items-center gap-2 mb-1">
-            <span class="text-xs font-bold text-emerald-400">${agentName}</span>
-            <span class="text-[10px] text-slate-500">AI Agent</span>
-            <span class="text-[10px] text-slate-600">${time}</span>
-        </div>
-        <div class="chat-bubble chat-ai">
-            ${message}
-        </div>
-    `;
+    const header = document.createElement('div'); header.className = 'flex items-center gap-2 mb-1';
+    const nameSpan = document.createElement('span'); nameSpan.className = 'text-xs font-bold text-emerald-400'; nameSpan.textContent = agentName;
+    const roleSpan = document.createElement('span'); roleSpan.className = 'text-[10px] text-slate-500'; roleSpan.textContent = 'AI Agent';
+    const timeSpan = document.createElement('span'); timeSpan.className = 'text-[10px] text-slate-600'; timeSpan.textContent = time;
+    header.appendChild(nameSpan); header.appendChild(roleSpan); header.appendChild(timeSpan);
+    const bubble = document.createElement('div'); bubble.className = 'chat-bubble chat-ai'; bubble.textContent = message;
+    aiMsg.appendChild(header); aiMsg.appendChild(bubble);
 
     chats.prepend(aiMsg);
     // Update basic counters and metrics

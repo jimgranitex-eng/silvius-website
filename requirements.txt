@@ -6,3 +6,4 @@ squareup>=44.0.0
 SQLAlchemy
 waitress
 beautifulsoup4
+PyJWT>=2.8.0

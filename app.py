@@ -3,7 +3,7 @@ import datetime
 import threading
 import time
 from functools import wraps
-from flask import Flask, request, jsonify
+from flask import Flask, request, jsonify, send_from_directory, make_response
 from flask_cors import CORS
 from square import Square
 import requests
@@ -15,6 +15,8 @@ from sqlalchemy import create_engine, text
 from sqlalchemy.exc import IntegrityError
 import hmac
 import hashlib
+import jwt
+import datetime as _dt
 genai = None  # Initialize genai to None to avoid NameError on import failure
 
 # 1. INITIALIZE ENGINE
@@ -26,17 +28,22 @@ app = Flask(__name__)
 cors_env = os.environ.get("CORS_ORIGINS")
 if cors_env:
     allowed_origins = [o.strip() for o in cors_env.split(",") if o.strip()]
-    CORS(app, resources={r"/api/*": {"origins": allowed_origins}})
+    CORS(app, resources={r"/api/*": {"origins": allowed_origins}}, supports_credentials=True)
 else:
     # TEMPORARY: allow all origins for quick debugging (remove after verification)
     CORS(app, resources={r"/*": {
         "origins": "*",
         "methods": ["GET", "POST", "OPTIONS"],
         "allow_headers": ["Content-Type", "X-Admin-Key", "Authorization"]
-    }})
+    }}, supports_credentials=True)
 
 # Application version for frontend visibility
 VERSION = os.environ.get("APP_VERSION", "1.0.5 - Stabilization Alpha")
+
+# JWT config for admin session tokens
+JWT_SECRET = os.environ.get('JWT_SECRET', os.environ.get('APP_SECRET', 'dev-secret-change-me'))
+JWT_ALGO = 'HS256'
+JWT_EXP_SECONDS = int(os.environ.get('JWT_EXP_SECONDS', 3600))
 
 # Load both AI providers from environment
 OPENAI_KEY = os.environ.get("OPENAI_API_KEY")
@@ -270,6 +277,19 @@ def require_admin_key(func):
     def wrapper(*args, **kwargs):
         # If the system is not configured with an ADMIN_API_KEY, fail closed
         # without surfacing an internal server error to clients.
+        # If no ADMIN_API_KEY configured, still allow JWT-based admin via login
+        # Validate JWT cookie first
+        try:
+            token = request.cookies.get('admin_token') or ''
+            if token:
+                payload = jwt.decode(token, JWT_SECRET, algorithms=[JWT_ALGO])
+                # token valid and not expired
+                if payload.get('admin'):
+                    return func(*args, **kwargs)
+        except Exception:
+            pass
+
+        # Fall back to header-based admin key check
         if not os.environ.get("ADMIN_API_KEY"):
             return jsonify({"error": "unauthorized"}), 401
 
@@ -1146,6 +1166,39 @@ def health_check():
         return jsonify({'ok': False, 'error': 'health check failed'}), 500
 
 
+# --- ADMIN LOGIN / LOGOUT (session cookie using JWT) ---
+@app.route('/api/admin/login', methods=['POST'])
+def admin_login():
+    data = request.get_json() or {}
+    key = (data.get('key') or '').strip()
+    configured = os.environ.get('ADMIN_API_KEY', '')
+    if not configured:
+        return jsonify({'error': 'admin not configured'}), 500
+    if key != configured:
+        return jsonify({'error': 'invalid key'}), 401
+
+    now = _dt.datetime.utcnow()
+    payload = {
+        'admin': True,
+        'iat': int(now.timestamp()),
+        'exp': int((now + _dt.timedelta(seconds=JWT_EXP_SECONDS)).timestamp())
+    }
+    token = jwt.encode(payload, JWT_SECRET, algorithm=JWT_ALGO)
+    resp = make_response(jsonify({'ok': True}))
+    # Set secure cookie (in Render/dev, secure may be required; adjust as needed)
+    resp.set_cookie('admin_token', token, httponly=True, secure=True, samesite='Lax', max_age=JWT_EXP_SECONDS)
+    log_internal_comms('SYSTEM', 'Admin login issued JWT')
+    return resp
+
+
+@app.route('/api/admin/logout', methods=['POST'])
+def admin_logout():
+    resp = make_response(jsonify({'ok': True}))
+    resp.set_cookie('admin_token', '', expires=0)
+    log_internal_comms('SYSTEM', 'Admin logout')
+    return resp
+
+
 @app.route('/api/admin/manual-test', methods=['POST'])
 @require_admin_key
 def admin_manual_test():
@@ -1207,6 +1260,25 @@ def start_heartbeat_if_enabled():
     heartbeat_thread.start()
     heartbeat_thread_started = True
     log_internal_comms("SYSTEM", "Autopilot heartbeat thread started.")
+
+
+# --- STATIC FILE SERVING (simple, safe helper routes) ---
+@app.route('/')
+def serve_index():
+    # Serve index.html from repo root (assumes index.html lives alongside app.py)
+    return send_from_directory('.', 'index.html')
+
+
+@app.route('/admin.html')
+@app.route('/admin')
+def serve_admin():
+    return send_from_directory('.', 'admin.html')
+
+
+@app.route('/<path:filename>')
+def serve_static(filename):
+    # Allow serving static assets (css, js, images) from repo root or subfolders.
+    return send_from_directory('.', filename)
 
 
 def bootstrap_runtime():
