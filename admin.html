@@ -53,7 +53,7 @@
             <button onclick="switchTab('financial')" class="tab-btn w-full text-left px-4 py-3 rounded-xl border border-transparent text-slate-400 hover:text-white transition-all" data-tab="financial"><i class="fas fa-chart-line w-5 mr-2"></i> Financial Intelligence</button>
             <button onclick="switchTab('subscribers')" class="tab-btn w-full text-left px-4 py-3 rounded-xl border border-transparent text-slate-400 hover:text-white transition-all" data-tab="subscribers"><i class="fas fa-users w-5 mr-2"></i> Subscriber Matrix</button>
             <button onclick="switchTab('satisfaction')" class="tab-btn w-full text-left px-4 py-3 rounded-xl border border-transparent text-slate-400 hover:text-white transition-all" data-tab="satisfaction"><i class="fas fa-smile w-5 mr-2"></i> Satisfaction AI</button>
-            <button onclick="switchTab('credentials')" class="tab-btn w-full text-left px-4 py-3 rounded-xl border border-transparent text-slate-400 hover:text-white transition-all" data-tab="credentials"><i class="fas fa-key w-5 mr-2">).</i> Credential Vault</button>
+            <button onclick="switchTab('credentials')" class="tab-btn w-full text-left px-4 py-3 rounded-xl border border-transparent text-slate-400 hover:text-white transition-all" data-tab="credentials"><i class="fas fa-key w-5 mr-2"></i> Credential Vault</button>
             <div class="mt-8 p-4 glass rounded-xl border-slate-700 text-xs">
                 <h4 class="font-bold text-slate-500 uppercase mb-3">AI Butler Status</h4>
                 <div class="flex justify-between mb-1"><span>Tasks</span><span class="text-emerald-400">1,253</span></div>
@@ -270,6 +270,31 @@
                     </div>
                 </div>
             </div>
+
+            <div id="tab-subscribers" class="tab-content hidden space-y-6">
+                <div class="glass rounded-xl p-6">
+                    <h2 class="text-2xl font-bold mb-4">Subscriber Management</h2>
+                    <table class="w-full text-sm">
+                        <thead class="text-slate-500 border-b border-slate-800"><tr class="text-left"><th class="pb-3">Email</th><th class="pb-3">Plan</th><th class="pb-3">Join Date</th></tr></thead>
+                        <tbody id="subscriber-list" class="divide-y divide-slate-800"><tr><td colspan="3" class="py-4 text-slate-400 text-xs">Loading subscribers...</td></tr></tbody>
+                    </table>
+                </div>
+            </div>
+
+            <div id="tab-credentials" class="tab-content hidden space-y-6">
+                <div class="glass rounded-xl p-6">
+                    <h3 class="font-bold mb-4">Editorial Mandate</h3>
+                    <div class="mb-4">
+                        <label class="block text-xs text-slate-500 uppercase mb-2">Current Theme</label>
+                        <input type="text" id="editorial-theme" placeholder="e.g., AI Intelligence, Automation, Growth ..." 
+                               class="w-full bg-gray-900 border border-gray-700 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:ring-2 focus:ring-blue-500">
+                        <button onclick="updateTheme()" class="mt-3 bg-emerald-600 hover:bg-emerald-500 text-white px-6 py-2 rounded-lg font-bold text-sm transition-all">
+                            Save Editorial Mandate
+                        </button>
+                    </div>
+                    <p class="text-xs text-slate-400 mt-4">This theme is displayed on the storefront.</p>
+                </div>
+            </div>
         </aside>
     </div>
 
@@ -303,12 +328,15 @@
         async function loadTheme() {
             try {
                 const resp = await fetch(`${BACKEND_URL}/api/office/theme`, { cache: 'no-store' });
-                if (!resp.ok) return;
+                if (!resp.ok) {
+                    console.log(`Theme load failed: ${resp.status}`);
+                    return;
+                }
                 const data = await resp.json();
                 const el = document.getElementById('editorial-theme');
                 if (el && data.theme) el.value = data.theme;
             } catch (e) {
-                console.log('Theme load failed.');
+                console.log('Theme load error:', e.message);
             }
         }
 
@@ -316,19 +344,29 @@
             try {
                 const el = document.getElementById('editorial-theme');
                 if (!el) return alert('No theme input found');
-                const payload = { theme: el.value };
+                const newTheme = el.value.trim();
+                if (!newTheme) return alert('Theme cannot be empty');
+                
+                const payload = { theme: newTheme };
                 const resp = await fetch(`${BACKEND_URL}/api/office/theme`, {
                     method: 'POST',
                     headers: getAdminHeaders(true),
                     body: JSON.stringify(payload)
                 });
+                
                 if (!resp.ok) {
-                    const err = await resp.json().catch(() => ({}));
-                    return alert('Failed to update theme: ' + (err.error || resp.statusText));
+                    let errMsg = resp.statusText;
+                    try {
+                        const err = await resp.json();
+                        errMsg = err.error || errMsg;
+                    } catch (e) {}
+                    return alert('Failed to update theme: ' + errMsg);
                 }
-                alert('Editorial Mandate updated');
+                
+                const data = await resp.json();
+                alert('Editorial Mandate updated successfully');
             } catch (e) {
-                alert('Theme update failed');
+                alert('Theme update failed: ' + e.message);
             }
         }
 
@@ -336,6 +374,9 @@
             const headers = {};
             if (includeJson) headers['Content-Type'] = 'application/json';
 
+            // ⚠️  DEVELOPMENT ONLY: localStorage is NOT secure for production
+            // In production, use server-side session auth or OAuth.
+            // To use: localStorage.setItem('adminApiKey', 'your-api-key')
             const keyFromStorage = localStorage.getItem('adminApiKey');
             if (keyFromStorage) headers['X-Admin-Key'] = keyFromStorage;
             return headers;
@@ -344,18 +385,22 @@
         async function syncReality() {
             try {
                 const resp = await fetch(`${BACKEND_URL}/api/stats`, { cache: 'no-store' });
+                if (!resp.ok) {
+                    console.log('Stats endpoint returned:', resp.status);
+                    return;
+                }
                 const data = await resp.json();
 
-                document.getElementById('real-subs').innerText = data.subscribers;
-                document.getElementById('real-revenue').innerText = `$${(data.subscribers * 9.99).toFixed(2)}`;
-                document.getElementById('real-leads').innerText = data.subscribers * 3;
+                document.getElementById('real-subs').innerText = data.subscribers || 0;
+                document.getElementById('real-revenue').innerText = `$${((data.subscribers || 0) * 9.99).toFixed(2)}`;
+                document.getElementById('real-leads').innerText = (data.subscribers || 0) * 3;
 
                 const conversionRate = data.subscribers > 0 ? '4.2%' : '0%';
                 document.getElementById('real-conversion').innerText = conversionRate;
 
                 console.log('Reality Sync complete.');
             } catch (err) {
-                console.log('Waiting for Engine to connect...');
+                console.log('Waiting for Engine to connect...', err.message);
             }
         }
 
@@ -533,7 +578,10 @@
             if (!stream) return;
             try {
                 const resp = await fetch(`${BACKEND_URL}/api/office/comms`, { cache: 'no-store', headers: getAdminHeaders() });
-                if (!resp.ok) return;
+                if (!resp.ok) {
+                    console.log('Comms fetch returned:', resp.status);
+                    return;
+                }
                 const rows = await resp.json();
                 if (!Array.isArray(rows)) return;
 

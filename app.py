@@ -557,6 +557,10 @@ def get_comms():
 def manage_theme():
     try:
         if request.method == 'POST':
+            # POST requires admin authentication
+            if not _admin_key_valid(request):
+                return jsonify({"error": "unauthorized"}), 401
+            
             data = request.json or {}
             new_theme = (data.get('theme') or '').strip()
             if not new_theme:
