@@ -558,6 +558,8 @@ def manage_theme():
     try:
         if request.method == 'POST':
             # POST requires admin authentication
+            if not os.environ.get("ADMIN_API_KEY"):
+                return jsonify({"error": "Admin system not configured."}), 500
             if not _admin_key_valid(request):
                 return jsonify({"error": "unauthorized"}), 401
             

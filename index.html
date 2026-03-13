@@ -94,30 +94,53 @@
     </footer>
 
     <script>
-        const BACKEND_URL = 'https://silvius-website.onrender.com';
+        const BACKEND_URL = window.BACKEND_URL || 'https://silvius-website.onrender.com';
 
         async function activateTrial() {
-            const email = document.getElementById('trial-email')?.value;
+            const email = document.getElementById('trial-email')?.value?.trim();
             const msg = document.getElementById('trial-msg');
             const formContent = document.getElementById('trial-form-content');
-            if (!email) { if (msg) msg.innerText = 'Email required!'; return; }
+            const emailOk = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email || '');
+            if (!email) {
+                alert('Please enter a valid email.');
+                return;
+            }
+            if (!emailOk) {
+                alert('Please enter a valid email format.');
+                return;
+            }
 
-            if (msg) msg.innerText = 'Activating...';
+            if (msg) {
+                msg.className = 'text-xs mt-3 text-gray-300';
+                msg.innerText = 'Activating...';
+            }
             try {
                 const resp = await fetch(`${BACKEND_URL}/start-trial`, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ email })
+                    body: JSON.stringify({ email: email })
                 });
-                const data = await resp.json();
-                if (resp.ok) {
-                    try { confetti({ particleCount: 100, spread: 70, origin: { y: 0.6 } }); } catch(e){}
-                    if (formContent) formContent.innerHTML = `<div class="py-4 animate-bounce"><h4 class="text-emerald-400 font-bold text-lg">TRIAL APPROVED</h4><p class="text-gray-400 text-sm">Welcome to the Empire, ${email}!</p></div>`;
-                } else {
-                    if (msg) { msg.className = 'text-xs mt-3 text-red-400'; msg.innerText = data.error || 'Failed to activate trial'; }
+
+                const payload = await resp.json().catch(() => ({}));
+                if (!resp.ok) {
+                    throw new Error(payload.message || payload.error || 'Server Error');
+                }
+
+                try { confetti({ particleCount: 100, spread: 70, origin: { y: 0.6 } }); } catch(e){}
+                if (formContent) {
+                    formContent.innerHTML = `<div class="py-4 animate-bounce"><h4 class="text-emerald-400 font-bold text-lg">TRIAL APPROVED</h4><p class="text-gray-400 text-sm">Welcome to the Empire, ${email}!</p></div>`;
+                }
+                if (msg) {
+                    msg.className = 'text-xs mt-3 text-emerald-400';
+                    msg.innerText = payload.message || 'Trial activated! Check your inbox.';
                 }
             } catch (err) {
-                if (msg) msg.innerText = 'The Engine is still warming up. Try again in 20 seconds.';
+                const errorMessage = err && err.message ? err.message : 'Server unavailable';
+                if (msg) {
+                    msg.className = 'text-xs mt-3 text-red-400';
+                    msg.innerText = 'System busy: ' + errorMessage;
+                }
+                alert('System busy: ' + errorMessage);
             }
         }
 

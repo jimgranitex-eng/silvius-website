@@ -295,15 +295,18 @@
                     <p class="text-xs text-slate-400 mt-4">This theme is displayed on the storefront.</p>
                 </div>
             </div>
-        </aside>
+        </main>
     </div>
 
     <script>
         function switchTab(id) {
             document.querySelectorAll('.tab-content').forEach(t => t.classList.add('hidden'));
-            document.getElementById('tab-' + id).classList.remove('hidden');
+            const targetTab = document.getElementById('tab-' + id);
+            if (!targetTab) return;
+            targetTab.classList.remove('hidden');
             document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('tab-active'));
-            document.querySelector(`[data-tab="${id}"]`).classList.add('tab-active');
+            const tabButton = document.querySelector(`[data-tab="${id}"]`);
+            if (tabButton) tabButton.classList.add('tab-active');
             if(id === 'financial') initChart();
         }
 
@@ -322,7 +325,7 @@
             });
         }
 
-        const BACKEND_URL = "https://silvius-website.onrender.com";
+        const BACKEND_URL = window.BACKEND_URL || "https://silvius-website.onrender.com";
 
         // --- Editorial Mandate load/save ---
         async function loadTheme() {
@@ -617,7 +620,10 @@
 
         setInterval(syncReality, 10000);
         setInterval(simulateThoughtStream, 15000);
-        setInterval(fetchInternalComms, 5000);
+        // Poll less aggressively and skip hidden-tab cycles to reduce backend load.
+        setInterval(() => {
+            if (!document.hidden) fetchInternalComms();
+        }, 10000);
         syncReality();
         fetchInternalComms();
         // Load editorial mandate into the control
