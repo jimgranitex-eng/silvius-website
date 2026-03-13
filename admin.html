@@ -357,6 +357,16 @@
 
         const BACKEND_URL = window.BACKEND_URL || "https://silvius-website.onrender.com";
 
+        // Escape user / AI strings before injecting into HTML to prevent XSS
+        function escapeHtml(str) {
+            return String(str || '')
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&#39;');
+        }
+
         // --- Editorial Mandate load/save ---
         async function loadTheme() {
             try {
@@ -423,6 +433,10 @@
             const key = input ? input.value.trim() : '';
             if (!key) {
                 alert('Please enter an admin API key.');
+                return;
+            }
+            // Warn: storing admin keys in localStorage is insecure. Require explicit confirmation.
+            if (!confirm('Storing the ADMIN API key in localStorage is insecure. Do you want to proceed?')) {
                 return;
             }
             localStorage.setItem('adminApiKey', key);
@@ -508,9 +522,9 @@
 
                 body.innerHTML = rows.map(row => `
                     <tr>
-                        <td class="py-3 text-white">${row.email || ''}</td>
-                        <td class="py-3 text-slate-300">${row.plan || 'Unknown'}</td>
-                        <td class="py-3 text-slate-400">${row.join_date || ''}</td>
+                        <td class="py-3 text-white">${escapeHtml(row.email || '')}</td>
+                        <td class="py-3 text-slate-300">${escapeHtml(row.plan || 'Unknown')}</td>
+                        <td class="py-3 text-slate-400">${escapeHtml(row.join_date || '')}</td>
                     </tr>
                 `).join('');
             } catch (err) {

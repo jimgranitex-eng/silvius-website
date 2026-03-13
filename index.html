@@ -128,7 +128,18 @@
 
                 try { confetti({ particleCount: 100, spread: 70, origin: { y: 0.6 } }); } catch(e){}
                 if (formContent) {
-                    formContent.innerHTML = `<div class="py-4 animate-bounce"><h4 class="text-emerald-400 font-bold text-lg">TRIAL APPROVED</h4><p class="text-gray-400 text-sm">Welcome to the Empire, ${email}!</p></div>`;
+                    // Build nodes safely to avoid injecting unescaped HTML
+                    const wrapper = document.createElement('div');
+                    wrapper.className = 'py-4 animate-bounce';
+                    const h4 = document.createElement('h4');
+                    h4.className = 'text-emerald-400 font-bold text-lg';
+                    h4.textContent = 'TRIAL APPROVED';
+                    const p = document.createElement('p');
+                    p.className = 'text-gray-400 text-sm';
+                    p.textContent = `Welcome to the Empire, ${email}!`;
+                    wrapper.appendChild(h4);
+                    wrapper.appendChild(p);
+                    formContent.replaceChildren(wrapper);
                 }
                 if (msg) {
                     msg.className = 'text-xs mt-3 text-emerald-400';

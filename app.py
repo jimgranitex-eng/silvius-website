@@ -9,6 +9,7 @@ from square import Square
 import requests
 import base64
 from bs4 import BeautifulSoup
+import html
 from sqlalchemy import create_engine, text
 from sqlalchemy.exc import IntegrityError
 import hmac
@@ -17,7 +18,10 @@ genai = None  # Initialize genai to None to avoid NameError on import failure
 
 # 1. INITIALIZE ENGINE
 app = Flask(__name__)
-CORS(app)
+# Restrict CORS to configured origins (comma-separated in CORS_ORIGINS env var)
+origins = os.environ.get("CORS_ORIGINS", "https://silvius-website.onrender.com")
+allowed_origins = [o.strip() for o in origins.split(",") if o.strip()]
+CORS(app, resources={r"/api/*": {"origins": allowed_origins}})
 
 # Application version for frontend visibility
 VERSION = os.environ.get("APP_VERSION", "1.0.5 - Stabilization Alpha")
@@ -82,24 +86,24 @@ heartbeat_thread_started = False
 
 def _chat_with(api_key, api_base, model, system_prompt, user_prompt):
     endpoint = f"{api_base.rstrip('/')}/chat/completions"
-    response = requests.post(
-        endpoint,
-        headers={
-            "Authorization": f"Bearer {api_key}",
-            "Content-Type": "application/json",
-        },
-        json={
-            "model": model,
-            "messages": [
-                {"role": "system", "content": system_prompt},
-                {"role": "user", "content": user_prompt},
-            ],
-        },
-        timeout=45,
-    )
-    response.raise_for_status()
-    data = response.json()
-    return data["choices"][0]["message"]["content"]
+    payload = {
+        "model": model,
+        "messages": [
+            {"role": "system", "content": system_prompt},
+            {"role": "user", "content": user_prompt},
+        ],
+    }
+    resp = requests_post_with_retries(endpoint, headers={
+        "Authorization": f"Bearer {api_key}",
+        "Content-Type": "application/json",
+    }, json=payload, timeout=45)
+    if not resp or not getattr(resp, 'ok', False):
+        raise RuntimeError('AI provider call failed')
+    data = resp.json()
+    # Compatibility with different provider response shapes
+    if isinstance(data, dict) and data.get('choices'):
+        return data['choices'][0]['message']['content']
+    return data
 
 
 def delegate_to_ai(system_prompt, user_prompt, role="Worker"):
@@ -279,11 +283,33 @@ def init_db():
 
 
 def log_internal_comms(sender, message):
-    with engine.begin() as conn:
-        conn.execute(
-            text('INSERT INTO internal_comms (timestamp, sender, message) VALUES (:timestamp, :sender, :message)'),
-            {"timestamp": str(datetime.datetime.now()), "sender": sender, "message": message}
-        )
+    try:
+        with engine.begin() as conn:
+            conn.execute(
+                text('INSERT INTO internal_comms (timestamp, sender, message) VALUES (:timestamp, :sender, :message)'),
+                {"timestamp": str(datetime.datetime.now()), "sender": sender, "message": message}
+            )
+    except Exception:
+        # Swallow logging errors to avoid cascading failures when DB is down
+        try:
+            print(f"log_internal_comms failed for {sender}: {message}")
+        except Exception:
+            pass
+
+
+def requests_post_with_retries(url, max_retries=3, backoff=1, **kwargs):
+    """Simple requests.post wrapper with retries for transient network issues.
+
+    Returns a `requests.Response` or None on persistent failure.
+    """
+    for attempt in range(max_retries):
+        try:
+            resp = requests.post(url, **kwargs)
+            return resp
+        except Exception as e:
+            if attempt + 1 >= max_retries:
+                return None
+            time.sleep(backoff * (2 ** attempt))
 
 
 def executive_review(draft_content, agent_role):
@@ -312,7 +338,8 @@ def delivery_agent_send(target_email, subject, content, sender_name="newsletter"
             if force_onboarding
             else os.environ.get("SENDER_EMAIL", os.environ.get("RESEND_FROM_EMAIL", "onboarding@resend.dev"))
         )
-        response = requests.post(
+        safe_html = f"<p>{html.escape(content)}</p>"
+        resp = requests_post_with_retries(
             "https://api.resend.com/emails",
             headers={
                 "Authorization": f"Bearer {api_key}",
@@ -322,16 +349,20 @@ def delivery_agent_send(target_email, subject, content, sender_name="newsletter"
                 "from": from_address,
                 "to": [target_email],
                 "subject": subject,
-                "html": f"<p>{content}</p>",
+                "html": safe_html,
             },
             timeout=20,
         )
 
-        if response.ok:
+        if resp and getattr(resp, 'ok', False):
             log_internal_comms("DELIVERY", f"Dispatched email from {from_address} to {target_email}")
             return True
 
-        log_internal_comms("DELIVERY", f"Delivery failed: {response.status_code} {response.text}")
+        if resp is None:
+            log_internal_comms("DELIVERY", f"Delivery failed: network error to resend API")
+            return False
+
+        log_internal_comms("DELIVERY", f"Delivery failed: {resp.status_code} {resp.text}")
         return False
     except Exception as e:
         log_internal_comms("DELIVERY", f"System error: {e}")
