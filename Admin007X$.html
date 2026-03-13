@@ -651,8 +651,50 @@
                 document.getElementById('real-conversion').innerText = `${totals.conversion_percent || 0}%`;
 
                 initChart(data.labels || [], data.estimated_daily_revenue || [], data.daily_signups || []);
+                loadEmpireStats().catch(() => {});
             } catch (err) {
                 console.log('Analytics load failed:', err.message);
+            }
+        }
+
+        async function loadEmpireStats() {
+            if (!hasAdminKey()) return;
+            try {
+                const resp = await fetch(`${BACKEND_URL}/api/admin/stats`, {
+                    cache: 'no-store',
+                    credentials: 'include',
+                    headers: getAdminHeaders()
+                });
+                if (!resp.ok) return;
+                const data = await resp.json();
+
+                // Populate recent missions list
+                const missionEl = document.getElementById('mission-list');
+                if (missionEl && Array.isArray(data.recent_missions) && data.recent_missions.length) {
+                    missionEl.innerHTML = '';
+                    data.recent_missions.forEach(m => {
+                        const li = document.createElement('li');
+                        const tag = document.createElement('span');
+                        tag.className = 'text-emerald-400';
+                        tag.textContent = `[${m.agent || ''}]`;
+                        li.appendChild(tag);
+                        li.appendChild(document.createTextNode(` ${m.status || ''} `));
+                        const ts = document.createElement('span');
+                        ts.className = 'text-slate-500';
+                        ts.textContent = m.time || '';
+                        li.appendChild(ts);
+                        missionEl.appendChild(li);
+                    });
+                }
+
+                // Update cognitive load bar (SUCCESS channel — driven by today's signup rate)
+                const loadPct = parseInt(data.cognitive_load) || 0;
+                const loadEl = document.getElementById('load-success');
+                const loadBar = document.getElementById('load-success-bar');
+                if (loadEl) loadEl.textContent = data.cognitive_load || '0%';
+                if (loadBar) loadBar.style.width = `${loadPct}%`;
+            } catch (err) {
+                console.log('Empire stats failed:', err.message);
             }
         }
 

@@ -7,6 +7,7 @@ from flask import Flask, request, jsonify, send_from_directory, make_response
 from flask_cors import CORS
 from square import Square
 import requests
+import json
 import base64
 from bs4 import BeautifulSoup
 import html
@@ -28,7 +29,11 @@ app = Flask(__name__)
 cors_env = os.environ.get("CORS_ORIGINS")
 if cors_env:
     allowed_origins = [o.strip() for o in cors_env.split(",") if o.strip()]
-    CORS(app, resources={r"/api/*": {"origins": allowed_origins}}, supports_credentials=True)
+    # Allow selected API routes and the public start-trial endpoint
+    CORS(app, resources={
+        r"/api/*": {"origins": allowed_origins},
+        r"/start-trial": {"origins": allowed_origins}
+    }, supports_credentials=True)
 else:
     # Fallback for local development: restrict to common local origins
     # In production, set the CORS_ORIGINS env var to a comma-separated list
@@ -37,11 +42,18 @@ else:
         "http://localhost:10000",
         "http://127.0.0.1:10000",
     ]
-    CORS(app, resources={r"/api/*": {
-        "origins": fallback_origins,
-        "methods": ["GET", "POST", "OPTIONS"],
-        "allow_headers": ["Content-Type", "X-Admin-Key", "Authorization"]
-    }}, supports_credentials=True)
+    CORS(app, resources={
+        r"/api/*": {
+            "origins": fallback_origins,
+            "methods": ["GET", "POST", "OPTIONS"],
+            "allow_headers": ["Content-Type", "X-Admin-Key", "Authorization"]
+        },
+        r"/start-trial": {
+            "origins": fallback_origins,
+            "methods": ["POST", "OPTIONS"],
+            "allow_headers": ["Content-Type"]
+        }
+    }, supports_credentials=True)
 
 # Application version for frontend visibility
 VERSION = os.environ.get("APP_VERSION", "1.0.5 - Stabilization Alpha")
@@ -417,6 +429,28 @@ def executive_review(draft_content, agent_role):
 def delivery_agent_send(target_email, subject, content, sender_name="newsletter"):
     """Industrial delivery agent via Resend API."""
     try:
+        # Dev: allow simulated delivery when RESEND is not configured but
+        # `SIMULATE_DELIVERY` is enabled. This helps local testing of the
+        # Start Trial flow and admin UI without external API keys.
+        if str(os.environ.get('SIMULATE_DELIVERY', '')).lower() in {'1', 'true', 'yes'}:
+            # Keep the plain-text simulation log for humans
+            log_internal_comms("DELIVERY", f"SIMULATED dispatch to {target_email} (subject={subject})")
+            # Also write a structured recovery-friendly record (Email success v2.0)
+            try:
+                now = datetime.datetime.now().isoformat()
+                rec = {
+                    "event": "email_success",
+                    "version": "2.0",
+                    "subject": subject,
+                    "to": target_email,
+                    "sender": sender_name,
+                    "timestamp": now,
+                }
+                log_internal_comms("DELIVERY", json.dumps(rec))
+            except Exception:
+                pass
+            return True
+
         api_key = os.environ.get("RESEND_API_KEY")
         if not api_key:
             log_internal_comms("DELIVERY", "No RESEND_API_KEY configured.")
@@ -432,7 +466,41 @@ def delivery_agent_send(target_email, subject, content, sender_name="newsletter"
             if force_onboarding
             else os.environ.get("SENDER_EMAIL", os.environ.get("RESEND_FROM_EMAIL", "onboarding@resend.dev"))
         )
-        safe_html = f"<p>{html.escape(content)}</p>"
+        display_name = os.environ.get("SENDER_DISPLAY_NAME", "Silvius Empire")
+        from_field = f"{display_name} <{from_address}>"
+        dn = html.escape(display_name)
+        safe_body = '\n'.join(
+            f'<p style="margin:0 0 12px 0;">{html.escape(line)}</p>' if line.strip() else ''
+            for line in str(content).splitlines()
+        ) or f'<p style="margin:0 0 12px 0;">{html.escape(str(content))}</p>'
+        safe_html = (
+            '<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8">'
+            '<title>Silvius Intelligence</title></head>'
+            '<body style="margin:0;padding:0;background:#f4f4f5;'
+            'font-family:Helvetica,Arial,sans-serif;">'
+            '<table width="100%" cellpadding="0" cellspacing="0" '
+            'style="background:#f4f4f5;padding:32px 16px;"><tr><td align="center">'
+            '<table width="600" cellpadding="0" cellspacing="0" '
+            'style="background:#fff;border-radius:10px;border:1px solid #e2e8f0;">'
+            '<tr><td style="background:#0f172a;padding:24px 32px;">'
+            f'<h1 style="margin:0;color:#10b981;font-size:22px;">{dn}</h1>'
+            '<p style="margin:4px 0;color:#94a3b8;font-size:13px;">'
+            'Your Empire Briefing</p></td></tr>'
+            '<tr><td style="padding:32px;color:#1e293b;font-size:15px;line-height:1.7;">'
+            f'{safe_body}'
+            '<table cellpadding="0" cellspacing="0" style="margin-top:24px;">'
+            '<tr><td style="background:#10b981;border-radius:6px;">'
+            '<a href="https://silvius.world" style="display:inline-block;'
+            'padding:12px 28px;color:#fff;font-weight:bold;text-decoration:none;'
+            'font-size:14px;">View Full Report &#8594;</a>'
+            '</td></tr></table></td></tr>'
+            '<tr><td style="background:#f8fafc;padding:20px 32px;'
+            'border-top:1px solid #e2e8f0;">'
+            '<p style="margin:0;font-size:11px;color:#94a3b8;text-align:center;">'
+            '&#169; 2026 Silvius Empire OS. 3-day trial active. '
+            'Reply STOP to unsubscribe.</p></td></tr>'
+            '</table></td></tr></table></body></html>'
+        )
         resp = requests_post_with_retries(
             "https://api.resend.com/emails",
             headers={
@@ -440,7 +508,7 @@ def delivery_agent_send(target_email, subject, content, sender_name="newsletter"
                 "Content-Type": "application/json",
             },
             json={
-                "from": from_address,
+                "from": from_field,
                 "to": [target_email],
                 "subject": subject,
                 "html": safe_html,
@@ -449,7 +517,22 @@ def delivery_agent_send(target_email, subject, content, sender_name="newsletter"
         )
 
         if resp and getattr(resp, 'ok', False):
+            # Legacy human-readable log
             log_internal_comms("DELIVERY", f"Dispatched email from {from_address} to {target_email}")
+            # Structured recovery record with version/timestamp/title
+            try:
+                now = datetime.datetime.now().isoformat()
+                rec = {
+                    "event": "email_success",
+                    "version": "2.0",
+                    "subject": subject,
+                    "to": target_email,
+                    "sender": sender_name,
+                    "timestamp": now,
+                }
+                log_internal_comms("DELIVERY", json.dumps(rec))
+            except Exception:
+                pass
             return True
 
         if resp is None:
@@ -577,8 +660,17 @@ def start_trial():
 
         email_sent = False
         try:
-            welcome_subject = "Welcome to the Silvius Empire"
-            welcome_body = "Your 3-day trial is officially active. Our AI agents are currently compiling your first intelligence briefing. Stand by."
+            welcome_subject = "Your Silvius Empire Trial Is Now Active"
+            welcome_body = (
+                "Welcome to the Silvius Empire.\n\n"
+                "Your 3-day free trial is confirmed and active. Here is what happens next:\n\n"
+                "Our AI intelligence agents are now briefing on your profile and preparing your "
+                "first daily briefing report.\n\n"
+                "Over the next 72 hours you will receive curated market intelligence, strategic "
+                "insights, and Empire-grade analysis delivered directly to this inbox.\n\n"
+                "If you have any questions before your first briefing arrives, simply reply to "
+                "this message."
+            )
             email_sent = delivery_agent_send(email, welcome_subject, welcome_body, sender_name="newsletter")
         except Exception as mail_err:
             log_internal_comms("SUCCESS", f"Welcome email failed for {email}: {mail_err}")
@@ -1178,6 +1270,73 @@ def admin_delivery_status():
         return jsonify({'error': 'internal error'}), 500
 
 
+@app.route('/api/admin/debug-config', methods=['GET'])
+@require_admin_key
+def admin_debug_config():
+    """Read-only runtime flag inspector — never returns secret values.
+
+    Shows which environment features are active so you can verify the server
+    is configured correctly without digging through Render logs.
+    Requires admin auth (cookie JWT or X-Admin-Key header).
+    """
+    def _flag(key, truthy=('1', 'true', 'yes')):
+        return str(os.environ.get(key, '')).lower() in truthy
+
+    return jsonify({
+        'ADMIN_API_KEY_set':      bool(os.environ.get('ADMIN_API_KEY')),
+        'RESEND_API_KEY_set':     bool(os.environ.get('RESEND_API_KEY')),
+        'SENDER_EMAIL_set':       bool(os.environ.get('SENDER_EMAIL') or os.environ.get('RESEND_FROM_EMAIL')),
+        'GEMINI_API_KEY_set':     bool(os.environ.get('GEMINI_API_KEY')),
+        'CORS_ORIGINS_set':       bool(os.environ.get('CORS_ORIGINS')),
+        'CORS_ORIGINS_value':     os.environ.get('CORS_ORIGINS', '(not set — using fallback)'),
+        'ALLOW_KEYLESS_TEST':     _flag('ALLOW_KEYLESS_TEST'),
+        'SIMULATE_DELIVERY':      _flag('SIMULATE_DELIVERY'),
+        'JWT_COOKIE_SECURE':      os.environ.get('JWT_COOKIE_SECURE', '1'),
+        'DATABASE_URL_type':      'sqlite' if 'sqlite' in os.environ.get('DATABASE_URL', 'sqlite') else 'postgres',
+        'VERSION':                VERSION,
+        'genai_available':        genai is not None,
+    }), 200
+
+
+@app.route('/api/admin/stats', methods=['GET'])
+@require_admin_key
+def admin_empire_stats():
+    """Live empire metrics pulled directly from the DB — powers the dashboard boxes."""
+    try:
+        with engine.connect() as conn:
+            total_subs = conn.execute(text("SELECT COUNT(*) FROM subscribers")).scalar() or 0
+            trial_subs = conn.execute(
+                text("SELECT COUNT(*) FROM subscribers WHERE plan LIKE :p"),
+                {"p": "Free Trial%"}
+            ).scalar() or 0
+            paid_subs = max(0, total_subs - trial_subs)
+            today = str(datetime.date.today())
+            today_subs = conn.execute(
+                text("SELECT COUNT(*) FROM subscribers WHERE join_date = :d"),
+                {"d": today}
+            ).scalar() or 0
+            missions = conn.execute(
+                text("SELECT sender, message, timestamp FROM internal_comms ORDER BY id DESC LIMIT 5")
+            ).fetchall()
+        conversion = round((paid_subs / total_subs) * 100, 1) if total_subs else 0.0
+        cognitive_load = min(100, int((today_subs / max(total_subs, 1)) * 100))
+        return jsonify({
+            "leads": int(trial_subs),
+            "active_subscribers": int(total_subs),
+            "paid_subscribers": int(paid_subs),
+            "today_signups": int(today_subs),
+            "conversion_percent": conversion,
+            "cognitive_load": f"{cognitive_load}%",
+            "recent_missions": [
+                {"agent": r[0], "status": (r[1] or "")[:60], "time": r[2]}
+                for r in missions
+            ],
+        }), 200
+    except Exception as e:
+        log_internal_comms("STATS", f"stats error: {e}")
+        return jsonify({"error": "internal error"}), 500
+
+
 @app.route('/api/admin/live-feed', methods=['GET'])
 @require_admin_key
 def admin_live_feed():
@@ -1373,7 +1532,16 @@ def serve_index():
 @app.route('/admin.html')
 @app.route('/admin')
 def serve_admin():
-    return send_from_directory('.', 'admin.html')
+    # Prefer the canonical admin.html if present, but fall back to the
+    # obfuscated Admin007X$.html file (keeps the repo secure-by-obscurity).
+    admin_path = 'admin.html'
+    alt = 'Admin007X$.html'
+    if os.path.exists(admin_path):
+        return send_from_directory('.', admin_path)
+    if os.path.exists(alt):
+        return send_from_directory('.', alt)
+    # Last resort: return 404-like index
+    return jsonify({'error': 'admin dashboard not found'}), 404
 
 
 @app.route('/<path:filename>')
