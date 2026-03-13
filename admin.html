@@ -53,8 +53,12 @@
                 <span class="text-blue-500">SYS_VER: <span id="sys-version" class="text-white">---</span></span>
                 <span class="text-emerald-500">HEARTBEAT: <span id="sys-clock" class="text-white">00:00:00</span></span>
             </div>
-            <div class="text-gray-500">
-                STATUS: <span class="text-emerald-400">ACTIVE_EMPIRE</span>
+            <div class="text-gray-500 flex items-center gap-3">
+                <div>STATUS: <span class="text-emerald-400">ACTIVE_EMPIRE</span></div>
+                <div class="flex items-center gap-2">
+                    <span id="backend-wake" class="w-3 h-3 rounded-full bg-gray-400 inline-block"></span>
+                    <span id="backend-wake-label" class="text-xs text-slate-300">Backend: Unknown</span>
+                </div>
             </div>
         </div>
     </div>
@@ -1001,6 +1005,39 @@
         }
         try { loadDeliveryStatus(); } catch (e) {}
         setInterval(loadDeliveryStatus, 30000);
+        // Backend health / wake indicator
+        async function loadBackendHealth() {
+            const pulse = document.getElementById('backend-wake');
+            const label = document.getElementById('backend-wake-label');
+            if (!pulse || !label) return;
+            try {
+                const resp = await fetch(`${BACKEND_URL}/api/health`, { cache: 'no-store' });
+                if (!resp.ok) {
+                    pulse.className = 'w-3 h-3 rounded-full bg-gray-400 inline-block';
+                    label.innerText = 'Backend: Unavailable';
+                    return;
+                }
+                const data = await resp.json();
+                if (data.ok) {
+                    pulse.className = 'w-3 h-3 rounded-full bg-green-400 inline-block';
+                    label.innerText = `Backend: Ready (${data.version || ''})`;
+                } else {
+                    // If server responds but DB is not ready, show warming
+                    if (data.db === false) {
+                        pulse.className = 'w-3 h-3 rounded-full bg-yellow-400 inline-block';
+                        label.innerText = 'Backend: Warming';
+                    } else {
+                        pulse.className = 'w-3 h-3 rounded-full bg-red-400 inline-block';
+                        label.innerText = 'Backend: Error';
+                    }
+                }
+            } catch (e) {
+                pulse.className = 'w-3 h-3 rounded-full bg-gray-400 inline-block';
+                label.innerText = 'Backend: Offline';
+            }
+        }
+        try { loadBackendHealth(); } catch (e) {}
+        setInterval(loadBackendHealth, 5000);
         window.saveAdminKey = saveAdminKey;
         window.updateTheme = updateTheme;
 

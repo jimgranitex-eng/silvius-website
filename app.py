@@ -1091,6 +1091,41 @@ def admin_delivery_status():
         return jsonify({'error': 'internal error'}), 500
 
 
+@app.route('/api/health', methods=['GET'])
+def health_check():
+    """Lightweight health endpoint used by the admin UI to show wake/ready state.
+
+    Returns JSON: { ok: bool, version: str, db: bool, genai: bool, provider: str }
+    """
+    try:
+        # Check DB connectivity
+        db_ok = False
+        try:
+            with engine.connect() as conn:
+                conn.execute(text('SELECT 1'))
+            db_ok = True
+        except Exception:
+            db_ok = False
+
+        provider = 'resend' if os.environ.get('RESEND_API_KEY') else 'none'
+        genai_ok = genai is not None
+        overall = True if db_ok else False
+        return jsonify({
+            'ok': overall,
+            'version': VERSION,
+            'db': db_ok,
+            'genai': genai_ok,
+            'provider': provider,
+            'time': datetime.datetime.utcnow().isoformat() + 'Z'
+        }), 200
+    except Exception as e:
+        try:
+            log_internal_comms('HEALTH', f'health check error: {e}')
+        except Exception:
+            pass
+        return jsonify({'ok': False, 'error': 'health check failed'}), 500
+
+
 def generate_daily_review():
     """CEA reviews recent missions and produces a short executive summary."""
     review_prompt = (
