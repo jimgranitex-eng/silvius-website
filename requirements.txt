@@ -5,9 +5,4 @@ requests==2.32.5
 beautifulsoup4==4.12.3
 SQLAlchemy==2.0.36
 psycopg2-binary==2.9.10
-<<<<<<< HEAD
 waitress
-=======
-gunicorn==20.1.0
-setuptools
->>>>>>> 07fc5a6c7c3c13b459e483d11b3a1a8eab0d8dfa
