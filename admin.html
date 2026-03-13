@@ -422,7 +422,11 @@
                     headers: getAdminHeaders(true),
                     body: JSON.stringify({ command: order })
                 });
-                const data = await resp.json();
+                const data = await resp.json().catch(() => ({}));
+                if (!resp.ok) {
+                    stream.innerHTML = `<p class="text-red-500">[ERROR]: ${data.error || 'Unauthorized or backend unavailable.'}</p>` + stream.innerHTML;
+                    return;
+                }
                 stream.innerHTML = `<p class="text-emerald-400"><span class="font-bold">[COO]:</span> ${data.coo_plan || data.error || 'No response.'}</p>` + stream.innerHTML;
                 commandInput.value = '';
                 adjustDepartmentLoad(order);
@@ -440,11 +444,16 @@
             const cmd = document.getElementById('coo-command');
 
             try {
-                await fetch(`${BACKEND_URL}/api/office/autopilot`, {
+                const resp = await fetch(`${BACKEND_URL}/api/office/autopilot`, {
                     method: 'POST',
                     headers: getAdminHeaders(true),
                     body: JSON.stringify({ active: isAutopilotOn })
                 });
+                if (!resp.ok) {
+                    isAutopilotOn = !isAutopilotOn;
+                    alert('Autopilot update failed: unauthorized or backend unavailable.');
+                    return;
+                }
 
                 if (isAutopilotOn) {
                     btn.innerText = 'ENGAGED';
@@ -481,7 +490,12 @@
                         headers: getAdminHeaders(true),
                         body: JSON.stringify({ issue: task })
                     });
-                    const data = await resp.json();
+                    const data = await resp.json().catch(() => ({}));
+                    if (!resp.ok) {
+                        terminal.innerHTML += `<br>&gt; <span class="text-red-400">ERROR:</span> ${data.error || 'Unauthorized or backend unavailable'}`;
+                        terminal.scrollTop = terminal.scrollHeight;
+                        return;
+                    }
                     terminal.innerHTML += `<br>&gt; <span class="text-blue-400">Agent Response:</span> ${data.agent_response || data.error || 'No response'}`;
                     terminal.scrollTop = terminal.scrollHeight;
                     input.value = '';

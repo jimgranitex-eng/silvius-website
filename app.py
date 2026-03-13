@@ -9,6 +9,7 @@ from square import Square
 import requests
 from bs4 import BeautifulSoup
 from sqlalchemy import create_engine, text
+from sqlalchemy.exc import IntegrityError
 import hmac
 import hashlib
 
@@ -249,11 +250,23 @@ def square_webhook():
         log_internal_comms('SYSTEM', 'Webhook secret not configured; rejecting webhook')
         return jsonify({'error': 'Webhook not configured'}), 500
 
-    # Verify HMAC-SHA256 of raw body
+    # Verify HMAC-SHA256 of raw body.
+    # Accept common header formats: hex, base64, and optional "sha256=" prefix.
     try:
+        import base64
         body = request.get_data() or b''
-        expected = hmac.new(secret.encode('utf-8'), body, hashlib.sha256).hexdigest()
-        if not sig_hdr or not hmac.compare_digest(sig_hdr, expected):
+        digest = hmac.new(secret.encode('utf-8'), body, hashlib.sha256).digest()
+        expected_hex = digest.hex()
+        expected_b64 = base64.b64encode(digest).decode('utf-8')
+        provided = (sig_hdr or '').strip()
+        if provided.lower().startswith('sha256='):
+            provided = provided.split('=', 1)[1].strip()
+
+        valid_sig = (
+            hmac.compare_digest(provided, expected_hex)
+            or hmac.compare_digest(provided, expected_b64)
+        )
+        if not provided or not valid_sig:
             log_internal_comms('SYSTEM', 'Webhook signature mismatch')
             return jsonify({'error': 'invalid signature'}), 401
     except Exception as e:
@@ -297,27 +310,32 @@ def start_trial():
         email = (data.get('email') or '').strip().lower()
         if not email:
             return jsonify({"error": "Email required"}), 400
+        if '@' not in email or '.' not in email.split('@')[-1]:
+            return jsonify({"error": "Invalid email format"}), 400
 
         expiry = (datetime.date.today() + datetime.timedelta(days=3)).isoformat()
-        with engine.begin() as conn:
-            existing = conn.execute(
-                text("SELECT id FROM subscribers WHERE email = :email LIMIT 1"),
-                {"email": email}
-            ).first()
-            if existing:
-                return jsonify({"error": "You've already used your trial, buddy!"}), 400
+        try:
+            with engine.begin() as conn:
+                existing = conn.execute(
+                    text("SELECT id FROM subscribers WHERE email = :email LIMIT 1"),
+                    {"email": email}
+                ).first()
+                if existing:
+                    return jsonify({"error": "You've already used your trial, buddy!"}), 400
 
-            conn.execute(
-                text('''
-                    INSERT INTO subscribers (email, plan, join_date)
-                    VALUES (:email, :plan, :join_date)
-                '''),
-                {
-                    "email": email,
-                    "plan": f"Free Trial (Expires: {expiry})",
-                    "join_date": str(datetime.date.today()),
-                }
-            )
+                conn.execute(
+                    text('''
+                        INSERT INTO subscribers (email, plan, join_date)
+                        VALUES (:email, :plan, :join_date)
+                    '''),
+                    {
+                        "email": email,
+                        "plan": f"Free Trial (Expires: {expiry})",
+                        "join_date": str(datetime.date.today()),
+                    }
+                )
+        except IntegrityError:
+            return jsonify({"error": "You've already used your trial, buddy!"}), 400
 
         try:
             welcome_subject = "Welcome to the Silvius Empire"
