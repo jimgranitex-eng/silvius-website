@@ -47,6 +47,18 @@
         </div>
     </header>
 
+    <div class="max-w-[1920px] mx-auto px-6 mt-4">
+        <div class="bg-black/50 border-b border-gray-800 p-2 flex justify-between items-center text-[10px] font-mono tracking-tighter rounded-md">
+            <div class="flex gap-4">
+                <span class="text-blue-500">SYS_VER: <span id="sys-version" class="text-white">---</span></span>
+                <span class="text-emerald-500">HEARTBEAT: <span id="sys-clock" class="text-white">00:00:00</span></span>
+            </div>
+            <div class="text-gray-500">
+                STATUS: <span class="text-emerald-400">ACTIVE_EMPIRE</span>
+            </div>
+        </div>
+    </div>
+
     <div class="flex max-w-[1920px] mx-auto p-6 gap-6">
         <aside class="w-64 flex-shrink-0 space-y-2">
             <button onclick="switchTab('command')" class="tab-btn w-full text-left px-4 py-3 rounded-xl border border-transparent text-slate-400 hover:text-white transition-all tab-active" data-tab="command"><i class="fas fa-terminal w-5 mr-2"></i> Command Center</button>
@@ -268,10 +280,17 @@
             <div id="tab-subscribers" class="tab-content hidden space-y-6">
                 <div class="glass rounded-xl p-6">
                     <h2 class="text-2xl font-bold mb-4">Customer Management</h2>
-                    <table class="w-full text-sm">
-                        <thead class="text-slate-500 border-b border-slate-800"><tr class="text-left"><th class="pb-3">Email</th><th class="pb-3">Plan</th><th class="pb-3">Join Date</th></tr></thead>
-                        <tbody id="subscriber-list" class="divide-y divide-slate-800"><tr><td colspan="3" class="py-4 text-slate-400 text-xs">Loading subscribers...</td></tr></tbody>
-                    </table>
+                        <div class="flex items-center justify-between mb-4">
+                            <div>
+                                <button onclick="loadSubscribers()" class="px-3 py-1 bg-blue-600 hover:bg-blue-500 rounded text-xs text-white mr-2">Load All</button>
+                                <button onclick="loadTodaySubscribers()" class="px-3 py-1 bg-emerald-600 hover:bg-emerald-500 rounded text-xs text-white">Load Today</button>
+                            </div>
+                            <div class="text-xs text-slate-400">Showing latest subscribers from the system</div>
+                        </div>
+                        <table class="w-full text-sm">
+                            <thead class="text-slate-500 border-b border-slate-800"><tr class="text-left"><th class="pb-3">Email</th><th class="pb-3">Plan</th><th class="pb-3">Join Date</th></tr></thead>
+                            <tbody id="subscriber-list" class="divide-y divide-slate-800"><tr><td colspan="3" class="py-4 text-slate-400 text-xs">Loading subscribers...</td></tr></tbody>
+                        </table>
                 </div>
             </div>
 
@@ -484,6 +503,46 @@
                 const rows = await resp.json();
                 if (!Array.isArray(rows) || !rows.length) {
                     body.innerHTML = '<tr><td colspan="3" class="py-4 text-slate-400 text-xs">No customers yet.</td></tr>';
+                    return;
+                }
+
+                body.innerHTML = rows.map(row => `
+                    <tr>
+                        <td class="py-3 text-white">${row.email || ''}</td>
+                        <td class="py-3 text-slate-300">${row.plan || 'Unknown'}</td>
+                        <td class="py-3 text-slate-400">${row.join_date || ''}</td>
+                    </tr>
+                `).join('');
+            } catch (err) {
+                body.innerHTML = '<tr><td colspan="3" class="py-4 text-red-400 text-xs">Customer load failed.</td></tr>';
+            }
+        }
+
+        async function loadTodaySubscribers() {
+            const body = document.getElementById('subscriber-list');
+            if (!body) return;
+            try {
+                if (!hasAdminKey()) {
+                    const entered = (prompt('Enter Admin API Key to load today's customers (this will be saved to localStorage):') || '').trim();
+                    if (!entered) {
+                        body.innerHTML = '<tr><td colspan="3" class="py-4 text-slate-400 text-xs">Admin key required to load customers.</td></tr>';
+                        return;
+                    }
+                    localStorage.setItem('adminApiKey', entered);
+                }
+
+                const resp = await fetch(`${BACKEND_URL}/api/admin/subscribers/today?limit=500`, {
+                    cache: 'no-store',
+                    headers: getAdminHeaders()
+                });
+                if (!resp.ok) {
+                    body.innerHTML = '<tr><td colspan="3" class="py-4 text-red-400 text-xs">Unable to load customers. Check admin key.</td></tr>';
+                    return;
+                }
+
+                const rows = await resp.json();
+                if (!Array.isArray(rows) || !rows.length) {
+                    body.innerHTML = '<tr><td colspan="3" class="py-4 text-slate-400 text-xs">No customers found for today.</td></tr>';
                     return;
                 }
 

@@ -18,6 +18,9 @@ import hashlib
 app = Flask(__name__)
 CORS(app)
 
+# Application version for frontend visibility
+VERSION = os.environ.get("APP_VERSION", "1.0.5 - Stabilization Alpha")
+
 # Load both AI providers from environment
 OPENAI_KEY = os.environ.get("OPENAI_API_KEY")
 GROK_KEY = os.environ.get("GROK_API_KEY")
@@ -453,6 +456,47 @@ def admin_subscribers():
         {"email": row[0], "plan": row[1], "join_date": row[2]}
         for row in rows
     ]), 200
+
+
+@app.route('/api/admin/subscribers/today', methods=['GET'])
+@require_admin_key
+def admin_subscribers_today():
+    today = str(datetime.date.today())
+    limit = min(max(int(request.args.get('limit', 500)), 1), 1000)
+    with engine.connect() as conn:
+        rows = conn.execute(
+            text('''
+                SELECT email, COALESCE(plan, 'Unknown') AS plan, COALESCE(join_date, '') AS join_date
+                FROM subscribers
+                WHERE join_date = :today
+                ORDER BY id DESC
+                LIMIT :limit
+            '''),
+            {"today": today, "limit": limit}
+        ).fetchall()
+
+    return jsonify([
+        {"email": row[0], "plan": row[1], "join_date": row[2]}
+        for row in rows
+    ]), 200
+
+
+@app.route('/api/system-status', methods=['GET'])
+def system_status():
+    try:
+        with engine.connect() as conn:
+            total_subs = conn.execute(text("SELECT COUNT(*) FROM subscribers")).scalar() or 0
+            row = conn.execute(text('SELECT value FROM settings WHERE key = :k'), {"k": "theme"}).fetchone()
+            theme = row[0] if row else "General AI Automation"
+        return jsonify({
+            "version": VERSION,
+            "server_time": str(datetime.datetime.now().time())[:8],
+            "subscribers": int(total_subs),
+            "theme": theme,
+        }), 200
+    except Exception as e:
+        log_internal_comms('SYSTEM', f'system-status error: {e}')
+        return jsonify({"error": "internal error"}), 500
 
 
 @app.route('/api/admin/resend-welcome', methods=['POST'])
