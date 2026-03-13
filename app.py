@@ -30,9 +30,15 @@ if cors_env:
     allowed_origins = [o.strip() for o in cors_env.split(",") if o.strip()]
     CORS(app, resources={r"/api/*": {"origins": allowed_origins}}, supports_credentials=True)
 else:
-    # TEMPORARY: allow all origins for quick debugging (remove after verification)
-    CORS(app, resources={r"/*": {
-        "origins": "*",
+    # Fallback for local development: restrict to common local origins
+    # In production, set the CORS_ORIGINS env var to a comma-separated list
+    # of allowed origins (e.g. https://silvius-website.onrender.com).
+    fallback_origins = [
+        "http://localhost:10000",
+        "http://127.0.0.1:10000",
+    ]
+    CORS(app, resources={r"/api/*": {
+        "origins": fallback_origins,
         "methods": ["GET", "POST", "OPTIONS"],
         "allow_headers": ["Content-Type", "X-Admin-Key", "Authorization"]
     }}, supports_credentials=True)
@@ -1170,6 +1176,50 @@ def admin_delivery_status():
     except Exception as e:
         log_internal_comms('DELIVERY', f'delivery status error: {e}')
         return jsonify({'error': 'internal error'}), 500
+
+
+@app.route('/api/admin/live-feed', methods=['GET'])
+@require_admin_key
+def admin_live_feed():
+    """Pulls the latest subscribers and delivery logs, merged and time-sorted.
+
+    Uses `join_date` from `subscribers` and `timestamp` from `internal_comms`.
+    Returns newest-first feed limited to 10 items.
+    """
+    try:
+        with engine.connect() as conn:
+            subs_rows = conn.execute(
+                text("SELECT email, COALESCE(join_date, '') as join_date FROM subscribers ORDER BY id DESC LIMIT 5")
+            ).fetchall()
+
+            comms_rows = conn.execute(
+                text("SELECT timestamp, message FROM internal_comms WHERE sender = 'DELIVERY' ORDER BY id DESC LIMIT 5")
+            ).fetchall()
+
+        feed = []
+        for r in subs_rows:
+            # join_date stored as ISO date string in our schema
+            feed.append({
+                'type': 'NEW_LEAD',
+                'text': f"New Subscriber: {r[0]}",
+                'time': r[1] or ''
+            })
+
+        for r in comms_rows:
+            feed.append({
+                'type': 'EMAIL_SENT',
+                'text': r[1],
+                'time': r[0] or ''
+            })
+
+        # Normalize times that may be date-only by leaving string sort but try
+        # to sort by lexicographic timestamp (ISO format) newest-first.
+        feed.sort(key=lambda x: x.get('time') or '', reverse=True)
+
+        return jsonify({'status': 'Success', 'feed': feed[:10]}), 200
+    except Exception as e:
+        log_internal_comms('SYSTEM', f'live-feed error: {e}')
+        return jsonify({'status': 'Error', 'message': str(e)}), 500
 
 
 @app.route('/api/health', methods=['GET'])

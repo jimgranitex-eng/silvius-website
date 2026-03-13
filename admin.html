@@ -120,6 +120,20 @@
                     </div>
                 </div>
 
+                <!-- Live Intel Stream: real-time feed for new subscribers and delivery logs -->
+                <div class="bg-slate-800 p-6 rounded-xl border border-slate-700 shadow-lg mt-6">
+                    <div class="flex items-center justify-between mb-4">
+                        <h3 class="text-slate-400 text-xs font-bold uppercase">Live Intel Stream</h3>
+                        <div class="flex items-center space-x-2">
+                            <div class="w-2 h-2 bg-green-500 rounded-full animate-pulse"></div>
+                            <span class="text-[10px] text-green-500 font-mono">LIVE</span>
+                        </div>
+                    </div>
+                    <div id="live-feed-body" class="space-y-3 h-48 overflow-y-auto font-mono text-xs">
+                        <div class="text-slate-500">Awaiting live events...</div>
+                    </div>
+                </div>
+
                 <div class="bg-gradient-to-b from-gray-800 to-black p-6 rounded-2xl border border-purple-500/40 shadow-[0_0_20px_rgba(168,85,247,0.2)] mb-8">
                     <div class="flex items-center justify-between mb-4">
                         <div class="flex items-center gap-2">
@@ -707,6 +721,39 @@
                 renderTableMessage('subscriber-list', 'Customer load failed.', 'py-4 text-red-400 text-xs');
             }
         }
+
+        // Live Feed poller: fetch /api/admin/live-feed every 5s and render
+        async function loadLiveFeed() {
+            try {
+                const headers = (typeof getAdminHeaders === 'function') ? getAdminHeaders() : {};
+                // include credentials so cookie-based JWT works
+                const resp = await fetch(`${BACKEND_URL}/api/admin/live-feed`, { cache: 'no-store', credentials: 'include', headers });
+                if (!resp.ok) return;
+                const data = await resp.json().catch(() => ({}));
+                if (data.status !== 'Success' || !Array.isArray(data.feed)) return;
+
+                let html = '';
+                data.feed.forEach(item => {
+                    const color = item.type === 'NEW_LEAD' ? 'text-green-400' : 'text-blue-400';
+                    const icon = item.type === 'NEW_LEAD' ? '[+]' : '[>]';
+                    const timeStr = (item.time || '').includes(' ') ? (item.time || '').split(' ')[1] : (item.time || '');
+                    html += `\n                <div class="border-b border-slate-700 pb-2 mb-2">\n                    <span class="text-slate-500">[${escapeHtml(timeStr)}]</span> \n                    <span class="${color} font-bold">${icon}</span> \n                    <span class="text-slate-300 ml-1">${escapeHtml(item.text || '')}</span>\n                </div>`;
+                });
+
+                if (window.SafeDOM && typeof SafeDOM.update === 'function') {
+                    SafeDOM.update('live-feed-body', html);
+                } else {
+                    const el = document.getElementById('live-feed-body');
+                    if (el) el.innerHTML = html;
+                }
+            } catch (err) {
+                console.error('Live Feed Sync Error:', err);
+            }
+        }
+
+        // Start the live feed ticker
+        setInterval(loadLiveFeed, 5000);
+        setTimeout(loadLiveFeed, 1000);
 
         async function issueOrder() {
             const commandInput = document.getElementById('coo-command');
