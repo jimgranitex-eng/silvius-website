@@ -1,9 +1,9 @@
 flask
 flask-cors
-square
+google-generativeai
 requests
-beautifulsoup4
+square
 SQLAlchemy
 psycopg2-binary
 waitress
-google-generativeai
+beautifulsoup4
