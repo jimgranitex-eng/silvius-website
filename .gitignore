@@ -1,4 +1,33 @@
 # Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+env/
+ENV/
+/.env
+*.sqlite3
+*.db
+
+# Node
+node_modules/
+package-lock.json
+
+# VSCode extensions and user folders (avoid adding local global extensions)
+.vscode/extensions/
+.vscode/*
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Logs
+logs/
+
+# Ignore backup and temporary files
+*.swp
+*.tmp
+# Python
 venv/
 __pycache__/
 *.pyc

@@ -733,18 +733,19 @@
                 prependStreamMessage(stream, [{ text: '[SYSTEM]: Plan A failed (network). Attempting Plan B fallback...', cls: 'text-yellow-400' }]);
 
                 // PLAN B: queue locally for later sending and notify operator
-                try {
-                    const queueKey = 'offlineOrders';
-                    const raw = localStorage.getItem(queueKey) || '[]';
-                    const arr = JSON.parse(raw);
-                    arr.unshift({ command: order, time: new Date().toISOString() });
-                    localStorage.setItem(queueKey, JSON.stringify(arr.slice(0, 50)));
-                    prependStreamMessage(stream, [{ text: '[SYSTEM]: Order saved to offline queue. Will retry when connection restores.', cls: 'text-amber-400' }]);
-                    alert('HQ unreachable. Order saved locally (offline queue). Check Render and ensure BACKEND_URL is correct.');
-                } catch (qerr) {
-                    console.error('Failed to queue offline order', qerr);
-                    prependStreamMessage(stream, [{ text: `[ERROR]: Failed to queue offline order. ${escapeHtml(String(qerr))}`, cls: 'text-red-500' }]);
-                }
+                    try {
+                        const queueKey = 'offlineOrders';
+                        // Use sessionStorage for transient offline queue (avoids persisting across browser sessions)
+                        const raw = sessionStorage.getItem(queueKey) || '[]';
+                        const arr = JSON.parse(raw);
+                        arr.unshift({ command: order, time: new Date().toISOString() });
+                        sessionStorage.setItem(queueKey, JSON.stringify(arr.slice(0, 50)));
+                        prependStreamMessage(stream, [{ text: '[SYSTEM]: Order saved to offline queue (sessionStorage). Will retry when connection restores.', cls: 'text-amber-400' }]);
+                        alert('HQ unreachable. Order saved locally (offline queue). Check Render and ensure BACKEND_URL is correct.');
+                    } catch (qerr) {
+                        console.error('Failed to queue offline order', qerr);
+                        prependStreamMessage(stream, [{ text: `[ERROR]: Failed to queue offline order. ${escapeHtml(String(qerr))}`, cls: 'text-red-500' }]);
+                    }
             }
         }
 

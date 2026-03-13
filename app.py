@@ -1174,7 +1174,8 @@ def admin_login():
     key = (data.get('key') or '').strip()
     configured = os.environ.get('ADMIN_API_KEY', '')
     if not configured:
-        return jsonify({'error': 'admin not configured'}), 500
+        log_internal_comms('SYSTEM', 'Admin login attempted but ADMIN_API_KEY not set in environment')
+        return jsonify({'error': 'admin not configured. Set ADMIN_API_KEY in environment.'}), 500
     if key != configured:
         return jsonify({'error': 'invalid key'}), 401
 
