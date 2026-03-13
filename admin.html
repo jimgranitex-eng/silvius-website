@@ -54,20 +54,20 @@
             <button onclick="switchTab('subscribers')" class="tab-btn w-full text-left px-4 py-3 rounded-xl border border-transparent text-slate-400 hover:text-white transition-all" data-tab="subscribers"><i class="fas fa-users w-5 mr-2"></i> Customers</button>
             <button onclick="switchTab('satisfaction')" class="tab-btn w-full text-left px-4 py-3 rounded-xl border border-transparent text-slate-400 hover:text-white transition-all" data-tab="satisfaction"><i class="fas fa-smile w-5 mr-2"></i> Satisfaction AI</button>
             <button onclick="switchTab('credentials')" class="tab-btn w-full text-left px-4 py-3 rounded-xl border border-transparent text-slate-400 hover:text-white transition-all" data-tab="credentials"><i class="fas fa-key w-5 mr-2"></i> Credential Vault</button>
-            <div class="mt-8 p-4 glass rounded-xl border-slate-700 text-xs">
+                <div class="mt-8 p-4 glass rounded-xl border-slate-700 text-xs">
                 <h4 class="font-bold text-slate-500 uppercase mb-3">AI Butler Status</h4>
-                <div class="flex justify-between mb-1"><span>Tasks</span><span class="text-emerald-400">1,253</span></div>
-                <div class="flex justify-between"><span>Sync</span><span class="text-emerald-400">Active</span></div>
+                <div class="flex justify-between mb-1"><span>Tasks</span><span id="tasks-count" class="text-emerald-400">—</span></div>
+                <div class="flex justify-between"><span>Sync</span><span id="sync-status" class="text-emerald-400">—</span></div>
             </div>
         </aside>
 
         <main class="flex-1 space-y-6">
             <div id="tab-command" class="tab-content space-y-6">
-                <div class="grid grid-cols-4 gap-4">
-                    <div class="metric-card"><p class="text-xs text-slate-500 uppercase mb-1">Leads (AI)</p><h3 id="real-leads" class="text-2xl font-bold text-emerald-400">0</h3><p class="text-xs text-emerald-400 mt-1">Live from subscriber base</p></div>
-                    <div class="metric-card"><p class="text-xs text-slate-500 uppercase mb-1">Conversion</p><h3 id="real-conversion" class="text-2xl font-bold text-blue-400">0%</h3></div>
-                    <div class="metric-card"><p class="text-xs text-slate-500 uppercase mb-1">CAC</p><h3 class="text-2xl font-bold text-purple-400">$1.20</h3></div>
-                    <div class="metric-card"><p class="text-xs text-slate-500 uppercase mb-1">Campaigns</p><h3 class="text-2xl font-bold text-amber-400">8</h3></div>
+                    <div class="grid grid-cols-4 gap-4">
+                    <div class="metric-card"><p class="text-xs text-slate-500 uppercase mb-1">Leads (AI)</p><h3 id="real-leads" class="text-2xl font-bold text-emerald-400">—</h3><p class="text-xs text-emerald-400 mt-1">Live from subscriber base</p></div>
+                    <div class="metric-card"><p class="text-xs text-slate-500 uppercase mb-1">Conversion</p><h3 id="real-conversion" class="text-2xl font-bold text-blue-400">—</h3></div>
+                    <div class="metric-card"><p class="text-xs text-slate-500 uppercase mb-1">CAC</p><h3 class="text-2xl font-bold text-purple-400">—</h3></div>
+                    <div class="metric-card"><p class="text-xs text-slate-500 uppercase mb-1">Campaigns</p><h3 id="campaign-count" class="text-2xl font-bold text-amber-400">—</h3></div>
                 </div>
                 <div class="grid grid-cols-3 gap-6">
                     <div class="col-span-2 glass rounded-xl p-6">
@@ -75,8 +75,7 @@
                         <table class="w-full text-sm">
                             <thead class="text-slate-500 border-b border-slate-800"><tr class="text-left"><th class="pb-3">Agent</th><th class="pb-3">Channel</th><th class="pb-3">Status</th><th class="pb-3">Leads</th></tr></thead>
                             <tbody class="divide-y divide-slate-800">
-                                <tr><td class="py-4 text-white"><i class="fas fa-robot text-emerald-400 mr-2"></i>Reddit Scout</td><td class="py-4 text-slate-400">Reddit</td><td><span class="text-emerald-400 text-xs bg-emerald-900/20 px-2 py-1 rounded">● Active</span></td><td class="py-4 font-mono">464</td></tr>
-                                <tr><td class="py-4 text-white"><i class="fas fa-robot text-emerald-400 mr-2"></i>Forum Hunter</td><td class="py-4 text-slate-400">Forums</td><td><span class="text-emerald-400 text-xs bg-emerald-900/20 px-2 py-1 rounded">● Active</span></td><td class="py-4 font-mono">330</td></tr>
+                                <tr><td colspan="4" class="py-6 text-slate-400 text-sm">Live agent metrics appear here when available.</td></tr>
                             </tbody>
                         </table>
                     </div>
@@ -101,15 +100,14 @@
                         </div>
                     </div>
 
-                    <div class="relative">
+                        <div class="relative">
                         <textarea id="coo-command"
-                                  placeholder="Master, give your orders (e.g., 'Aggressively find 50 leads in the next hour')..."
+                                  placeholder="Enter commands for the COO (requires admin key to execute)."
                                   class="w-full bg-black/50 border border-gray-700 rounded-xl p-4 text-sm text-emerald-400 font-mono focus:border-purple-500 focus:outline-none h-24 transition-all"></textarea>
 
                         <button onclick="issueOrder()"
                                 class="absolute bottom-4 right-4 bg-purple-600 hover:bg-purple-500 text-white px-4 py-2 rounded-lg text-xs font-bold flex items-center gap-2 transition-all">
                             <span>TRANSMIT ORDER</span>
-                            <svg class="h-3 w-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M14 5l7 7m0 0l-7 7m7-7H3" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></path></svg>
                         </button>
                     </div>
                 </div>
@@ -160,12 +158,12 @@
                         <h4 class="text-gray-400 text-xs font-bold mb-4">DEPARTMENT COGNITIVE LOAD</h4>
                         <div class="space-y-4">
                             <div>
-                                <div class="flex justify-between text-[10px] mb-1"><span class="text-blue-400">SCOUT</span><span id="load-scout">88%</span></div>
-                                <div class="w-full bg-gray-900 h-1.5 rounded-full"><div id="load-scout-bar" class="bg-blue-500 h-full rounded-full" style="width: 88%"></div></div>
+                                <div class="flex justify-between text-[10px] mb-1"><span class="text-blue-400">SCOUT</span><span id="load-scout">—</span></div>
+                                <div class="w-full bg-gray-900 h-1.5 rounded-full"><div id="load-scout-bar" class="bg-blue-500 h-full rounded-full" style="width: 0%"></div></div>
                             </div>
                             <div>
-                                <div class="flex justify-between text-[10px] mb-1"><span class="text-emerald-400">SUCCESS</span><span id="load-success">12%</span></div>
-                                <div class="w-full bg-gray-900 h-1.5 rounded-full"><div id="load-success-bar" class="bg-emerald-500 h-full rounded-full" style="width: 12%"></div></div>
+                                <div class="flex justify-between text-[10px] mb-1"><span class="text-emerald-400">SUCCESS</span><span id="load-success">—</span></div>
+                                <div class="w-full bg-gray-900 h-1.5 rounded-full"><div id="load-success-bar" class="bg-emerald-500 h-full rounded-full" style="width: 0%"></div></div>
                             </div>
                         </div>
                     </div>
@@ -173,9 +171,7 @@
                     <div class="bg-gray-800 p-6 rounded-2xl overflow-hidden">
                         <h4 class="text-gray-400 text-xs font-bold mb-4">CURRENT MISSIONS</h4>
                         <ul class="text-[11px] space-y-2 font-mono text-gray-300" id="mission-list">
-                            <li class="flex items-center gap-2"><span class="text-emerald-500">●</span> MISSION: Welcome New Trials [CLEARWATER_FL]</li>
-                            <li class="flex items-center gap-2"><span class="text-blue-500">●</span> MISSION: Reddit Scouting [USA_GLOBAL]</li>
-                            <li class="flex items-center gap-2"><span class="text-purple-500">●</span> MISSION: CEO Report Generation [DAILY]</li>
+                            <li class="text-slate-500 text-sm">No active missions. Live missions will appear here when the system generates them.</li>
                         </ul>
                     </div>
                 </div>
@@ -183,9 +179,7 @@
                 <div class="bg-black border border-gray-700 p-4 rounded-xl font-mono text-xs mt-6">
                     <h3 class="text-gray-500 mb-3 uppercase tracking-tighter">Internal Thought Stream (Live)</h3>
                     <div id="thought-stream" class="space-y-2 h-48 overflow-y-auto text-gray-400">
-                        <p><span class="text-blue-500">[SCOUT]</span>: Analyzing Reddit thread "How to keep up with AI?"...</p>
-                        <p><span class="text-purple-500">[COO]</span>: Draft outreach approved for high-intent lead.</p>
-                        <p><span class="text-emerald-500">[SUCCESS]</span>: Personalized welcome sequence delivered.</p>
+                        <p class="text-slate-500 text-xs">Internal thought stream will populate here from live internal communications.</p>
                     </div>
                 </div>
 
@@ -264,9 +258,9 @@
                 <div class="glass rounded-xl p-6">
                     <h2 class="text-2xl font-bold mb-6">Satisfaction AI Engine</h2>
                     <div class="grid grid-cols-3 gap-6 mb-8">
-                        <div class="bg-emerald-900/20 border border-emerald-500/30 p-6 rounded-xl text-center"><p class="text-3xl font-bold text-emerald-400">87%</p><p class="text-xs text-slate-400">High Satisfaction</p></div>
-                        <div class="bg-amber-900/20 border border-amber-500/30 p-6 rounded-xl text-center"><p class="text-3xl font-bold text-amber-400">11%</p><p class="text-xs text-slate-400">Neutral</p></div>
-                        <div class="bg-red-900/20 border border-red-500/30 p-6 rounded-xl text-center"><p class="text-3xl font-bold text-red-400">2%</p><p class="text-xs text-slate-400">At Risk</p></div>
+                        <div class="bg-emerald-900/20 border border-emerald-500/30 p-6 rounded-xl text-center"><p id="sat-high" class="text-3xl font-bold text-emerald-400">—</p><p class="text-xs text-slate-400">High Satisfaction</p></div>
+                        <div class="bg-amber-900/20 border border-amber-500/30 p-6 rounded-xl text-center"><p id="sat-neutral" class="text-3xl font-bold text-amber-400">—</p><p class="text-xs text-slate-400">Neutral</p></div>
+                        <div class="bg-red-900/20 border border-red-500/30 p-6 rounded-xl text-center"><p id="sat-at-risk" class="text-3xl font-bold text-red-400">—</p><p class="text-xs text-slate-400">At Risk</p></div>
                     </div>
                 </div>
             </div>
@@ -468,9 +462,14 @@
             const body = document.getElementById('subscriber-list');
             if (!body) return;
             try {
+                // If we don't have an admin key, prompt the user to enter one and persist it.
                 if (!hasAdminKey()) {
-                    body.innerHTML = '<tr><td colspan="3" class="py-4 text-slate-400 text-xs">Add admin key in Credential Vault to load customers.</td></tr>';
-                    return;
+                    const entered = (prompt('Enter Admin API Key to load customers (this will be saved to localStorage):') || '').trim();
+                    if (!entered) {
+                        body.innerHTML = '<tr><td colspan="3" class="py-4 text-slate-400 text-xs">Add admin key in Credential Vault to load customers.</td></tr>';
+                        return;
+                    }
+                    localStorage.setItem('adminApiKey', entered);
                 }
 
                 const resp = await fetch(`${BACKEND_URL}/api/admin/subscribers?limit=200`, {
@@ -510,6 +509,16 @@
             stream.innerHTML = `<p class="text-purple-400 font-bold">[SYSTEM]: Transmitting Master Order to COO...</p>` + stream.innerHTML;
 
             try {
+                // Ensure admin key exists; prompt and persist if missing
+                if (!hasAdminKey()) {
+                    const entered = (prompt('Enter Admin API Key to transmit order (this will be saved to localStorage):') || '').trim();
+                    if (!entered) {
+                        stream.innerHTML = `<p class="text-red-500">[ERROR]: Admin key required to transmit orders.</p>` + stream.innerHTML;
+                        return;
+                    }
+                    localStorage.setItem('adminApiKey', entered);
+                }
+
                 const resp = await fetch(`${BACKEND_URL}/api/office/issue-order`, {
                     method: 'POST',
                     headers: getAdminHeaders(true),
@@ -623,6 +632,17 @@
             log.innerHTML += `<br>&gt; Executing test fire for ${emails.length} recipient(s)...`;
 
             try {
+                // Ensure admin key is present; prompt and persist if missing.
+                if (!hasAdminKey()) {
+                    const entered = (prompt('Enter Admin API Key to run Test Fire (this will be saved to localStorage):') || '').trim();
+                    if (!entered) {
+                        log.innerHTML += '<br>&gt; <span class="text-red-400">ERROR:</span> Admin key required.';
+                        log.scrollTop = log.scrollHeight;
+                        return;
+                    }
+                    localStorage.setItem('adminApiKey', entered);
+                }
+
                 const resp = await fetch(`${BACKEND_URL}/api/office/test-fire`, {
                     method: 'POST',
                     headers: getAdminHeaders(true),
@@ -642,20 +662,7 @@
             }
         }
 
-        function simulateThoughtStream() {
-            const stream = document.getElementById('thought-stream');
-            if (!stream) return;
-            const logs = [
-                'SCOUT: Scanning Reddit for AI newsletter intent clusters...',
-                'COO: Optimizing conversion logic for Standard plan.',
-                'SYSTEM: Heartbeat check... all agents healthy.',
-                'SUCCESS: Analyzing trial user engagement patterns.'
-            ];
-
-            const randomLog = logs[Math.floor(Math.random() * logs.length)];
-            const time = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-            stream.innerHTML = `<p><span class="text-gray-600">[${time}]</span> ${randomLog}</p>` + stream.innerHTML;
-        }
+        // simulateThoughtStream removed to avoid simulated or misleading internal messages.
 
         function adjustDepartmentLoad(orderText) {
             const scoutLabel = document.getElementById('load-scout');
@@ -730,7 +737,6 @@
         }
 
         setInterval(syncReality, 10000);
-        setInterval(simulateThoughtStream, 15000);
         setInterval(() => {
             if (!document.hidden && hasAdminKey()) loadAnalytics();
         }, 20000);

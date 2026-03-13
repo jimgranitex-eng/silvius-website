@@ -219,10 +219,14 @@ def delivery_agent_send(target_email, subject, content, sender_name="newsletter"
 
         # Controlled sender selection:
         # - RESEND_FORCE_ONBOARDING_FROM=true forces a one-off test sender
-        # - otherwise use RESEND_FROM_EMAIL (recommended verified sender)
+        # - prefer SENDER_EMAIL (verified sender) if set, fall back to RESEND_FROM_EMAIL
         # - fallback keeps local smoke tests possible
         force_onboarding = str(os.environ.get("RESEND_FORCE_ONBOARDING_FROM", "")).lower() in {"1", "true", "yes"}
-        from_address = "onboarding@resend.dev" if force_onboarding else os.environ.get("RESEND_FROM_EMAIL", "onboarding@resend.dev")
+        from_address = (
+            "onboarding@resend.dev"
+            if force_onboarding
+            else os.environ.get("SENDER_EMAIL", os.environ.get("RESEND_FROM_EMAIL", "onboarding@resend.dev"))
+        )
         response = requests.post(
             "https://api.resend.com/emails",
             headers={
@@ -373,7 +377,7 @@ def start_trial():
             return jsonify({"status": "Success", "message": "Trial activated! Check your inbox.", "email_sent": True}), 200
         return jsonify({
             "status": "Success",
-            "message": "Trial activated, but welcome email could not be sent yet. Please verify RESEND_API_KEY and RESEND_FROM_EMAIL.",
+            "message": "Trial activated, but welcome email could not be sent yet. Please verify RESEND_API_KEY and SENDER_EMAIL.",
             "email_sent": False,
         }), 200
     except Exception as e:
@@ -449,6 +453,26 @@ def admin_subscribers():
         {"email": row[0], "plan": row[1], "join_date": row[2]}
         for row in rows
     ]), 200
+
+
+@app.route('/api/admin/resend-welcome', methods=['POST'])
+@require_admin_key
+def admin_resend_welcome():
+    try:
+        data = request.json or {}
+        email = (data.get('email') or '').strip().lower()
+        if not email:
+            return jsonify({"error": "email is required"}), 400
+
+        ok = delivery_agent_send(email, "Welcome — Silvius Empire", "Resending your welcome message.", sender_name="newsletter")
+        if ok:
+            log_internal_comms('DELIVERY', f'Resent welcome to {email}')
+            return jsonify({"status": "resent"}), 200
+        else:
+            return jsonify({"error": "delivery failed"}), 502
+    except Exception as e:
+        log_internal_comms('DELIVERY', f'Resend error: {e}')
+        return jsonify({"error": "internal error"}), 500
 
 
 @app.route('/api/storefront-preview', methods=['GET'])
