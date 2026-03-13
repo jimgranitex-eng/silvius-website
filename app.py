@@ -1084,7 +1084,8 @@ def admin_delivery_status():
         api_key = os.environ.get('RESEND_API_KEY')
         sender = os.environ.get('SENDER_EMAIL') or os.environ.get('RESEND_FROM_EMAIL')
         ok = bool(api_key and sender)
-        return jsonify({'configured': ok, 'has_api_key': bool(api_key), 'sender': bool(sender)}), 200
+        provider = 'resend' if api_key else 'none'
+        return jsonify({'ok': ok, 'configured': ok, 'provider': provider, 'has_api_key': bool(api_key), 'sender': bool(sender)}), 200
     except Exception as e:
         log_internal_comms('DELIVERY', f'delivery status error: {e}')
         return jsonify({'error': 'internal error'}), 500

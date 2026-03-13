@@ -77,6 +77,13 @@
                     </div>
                     <button type="button" id="system-mode-btn" onclick="toggleSystemModeUI()" class="px-2 py-1 text-xs rounded bg-gray-800 border border-gray-700 text-slate-200">Mode</button>
                 </div>
+                <div class="mt-2 flex items-center justify-between">
+                    <div class="flex items-center gap-2">
+                        <span id="delivery-pulse" class="w-3 h-3 rounded-full bg-gray-400 inline-block"></span>
+                        <span id="delivery-label" class="text-xs text-slate-300">Delivery: Unknown</span>
+                    </div>
+                    <button type="button" id="delivery-check-btn" onclick="loadDeliveryStatus()" class="px-2 py-1 text-xs rounded bg-gray-800 border border-gray-700 text-slate-200">Check</button>
+                </div>
             </div>
         </aside>
 
@@ -932,6 +939,39 @@
         // Poll manager status periodically
         try { loadManagerStatus(); } catch (e) {}
         setInterval(loadManagerStatus, 15000);
+        // Delivery status poll
+        async function loadDeliveryStatus() {
+            const pulse = document.getElementById('delivery-pulse');
+            const label = document.getElementById('delivery-label');
+            if (!pulse || !label) return;
+            try {
+                if (!hasAdminKey()) {
+                    pulse.className = 'w-3 h-3 rounded-full bg-gray-500 inline-block';
+                    label.innerText = 'Delivery: Locked';
+                    return;
+                }
+                const resp = await fetch(`${BACKEND_URL}/api/admin/delivery-status`, { headers: getAdminHeaders() });
+                if (!resp.ok) {
+                    pulse.className = 'w-3 h-3 rounded-full bg-gray-500 inline-block';
+                    label.innerText = 'Delivery: Unavailable';
+                    return;
+                }
+                const data = await resp.json();
+                const ok = data.ok === true;
+                if (ok) {
+                    pulse.className = 'w-3 h-3 rounded-full bg-green-400 inline-block';
+                    label.innerText = `Delivery: Ready (${data.provider || 'resend'})`;
+                } else {
+                    pulse.className = 'w-3 h-3 rounded-full bg-red-400 inline-block';
+                    label.innerText = `Delivery: Error`;
+                }
+            } catch (e) {
+                pulse.className = 'w-3 h-3 rounded-full bg-gray-400 inline-block';
+                label.innerText = 'Delivery: Error';
+            }
+        }
+        try { loadDeliveryStatus(); } catch (e) {}
+        setInterval(loadDeliveryStatus, 30000);
         window.saveAdminKey = saveAdminKey;
         window.updateTheme = updateTheme;
 
