@@ -1126,6 +1126,38 @@ def health_check():
         return jsonify({'ok': False, 'error': 'health check failed'}), 500
 
 
+@app.route('/api/admin/manual-test', methods=['POST'])
+@require_admin_key
+def admin_manual_test():
+    """Run a manual A/B/C failover test for AI execution.
+
+    Request JSON: { role: str (optional), task: str (optional) }
+    Returns: { ok: bool, text: str, model: str|null, status: str }
+    """
+    try:
+        payload = request.get_json() or {}
+        role = payload.get('role', 'COO')
+        task = payload.get('task', 'Manual test mission: produce a short executive summary.')
+
+        result = execute_with_failover(role, task)
+        if isinstance(result, tuple):
+            text = result[0]
+            model_name = result[1] if len(result) > 1 else None
+            status = result[2] if len(result) > 2 else 'UNKNOWN'
+        else:
+            text = str(result)
+            model_name = None
+            status = 'STATIC'
+
+        return jsonify({'ok': True, 'text': text, 'model': model_name, 'status': status}), 200
+    except Exception as e:
+        try:
+            log_internal_comms('MANUAL_TEST', f'manual test error: {e}')
+        except Exception:
+            pass
+        return jsonify({'error': 'internal error'}), 500
+
+
 def generate_daily_review():
     """CEA reviews recent missions and produces a short executive summary."""
     review_prompt = (

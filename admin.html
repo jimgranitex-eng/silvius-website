@@ -86,7 +86,10 @@
                         <span id="delivery-pulse" class="w-3 h-3 rounded-full bg-gray-400 inline-block"></span>
                         <span id="delivery-label" class="text-xs text-slate-300">Delivery: Unknown</span>
                     </div>
-                    <button type="button" id="delivery-check-btn" onclick="loadDeliveryStatus()" class="px-2 py-1 text-xs rounded bg-gray-800 border border-gray-700 text-slate-200">Check</button>
+                    <div class="flex items-center gap-2">
+                        <button type="button" id="delivery-check-btn" onclick="loadDeliveryStatus()" class="px-2 py-1 text-xs rounded bg-gray-800 border border-gray-700 text-slate-200">Check</button>
+                        <button type="button" id="manual-test-btn" onclick="runManualTest()" class="px-2 py-1 text-xs rounded bg-amber-700 border border-amber-600 text-slate-100">Manual Test</button>
+                    </div>
                 </div>
             </div>
         </aside>
@@ -1005,6 +1008,31 @@
         }
         try { loadDeliveryStatus(); } catch (e) {}
         setInterval(loadDeliveryStatus, 30000);
+        
+        // Manual A/B/C test for exec failover
+        async function runManualTest() {
+            const stream = document.getElementById('thought-stream');
+            if (!hasAdminKey()) {
+                const entered = (prompt('Enter Admin API Key to run Manual Test (will be saved to localStorage):') || '').trim();
+                if (!entered) return alert('Admin key required.');
+                localStorage.setItem('adminApiKey', entered);
+            }
+            if (stream) stream.innerHTML = `<div class="text-blue-400">[SYSTEM]: Running Manual A/B/C failover test...</div>` + stream.innerHTML;
+            try {
+                const resp = await fetch(`${BACKEND_URL}/api/admin/manual-test`, { method: 'POST', headers: getAdminHeaders(true), body: JSON.stringify({ role: 'COO', task: 'Manual failover test: summarize system status.' }) });
+                const data = await resp.json().catch(() => ({}));
+                if (!resp.ok) {
+                    if (stream) stream.innerHTML = `<div class="text-red-500">[TEST FAILED]: ${escapeHtml(data.error || 'Unauthorized or backend unavailable.')}</div>` + stream.innerHTML;
+                    return;
+                }
+                const model = data.model || 'STATIC';
+                const status = data.status || 'UNKNOWN';
+                const text = data.text || '';
+                if (stream) stream.innerHTML = `<div class="text-emerald-400">[TEST RESULT] model=${escapeHtml(String(model))} status=${escapeHtml(String(status))}<br/><pre class="text-xs text-gray-300 whitespace-pre-wrap">${escapeHtml(text)}</pre></div>` + stream.innerHTML;
+            } catch (e) {
+                if (stream) stream.innerHTML = `<div class="text-red-500">[ERROR]: Could not reach backend for manual test. ${escapeHtml(String(e))}</div>` + stream.innerHTML;
+            }
+        }
         // Backend health / wake indicator
         async function loadBackendHealth() {
             const pulse = document.getElementById('backend-wake');
