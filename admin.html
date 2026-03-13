@@ -345,6 +345,8 @@
         </main>
     </div>
 
+    <script src="assets/js/safe-dom.js"></script>
+
     <script>
         function switchTab(id) {
             // Fail-safe tab switch: always show the tab UI even if loaders fail
@@ -374,14 +376,12 @@
                         // If the loader rejects, show a friendly message inside the tab
                         loadSubscribers().catch(err => {
                             console.error('Customer tab failed to load data, but keeping UI visible.', err);
-                            const body = document.getElementById('subscriber-list');
-                            if (body) body.innerHTML = "<tr><td colspan='3' class='text-center p-4 text-gray-500'>Unable to reach subscriber database.</td></tr>";
+                            renderTableMessage('subscriber-list', 'Unable to reach subscriber database.', 'text-center p-4 text-gray-500');
                         });
                     }
                 } catch (e) {
                     console.warn('subscribers loader crashed', e);
-                    const body = document.getElementById('subscriber-list');
-                    if (body) body.innerHTML = "<tr><td colspan='3' class='text-center p-4 text-gray-500'>Unable to reach subscriber database.</td></tr>";
+                    renderTableMessage('subscriber-list', 'Unable to reach subscriber database.', 'text-center p-4 text-gray-500');
                 }
             } catch (err) {
                 console.error('switchTab fatal:', err);
@@ -550,8 +550,33 @@
                     const err = await resp.json().catch(() => ({}));
                     return alert('Login failed: ' + (err.error || resp.statusText));
                 }
+
+                // Verify server accepted our login and can serve protected endpoints.
+                let verified = false;
+                try {
+                    const v = await fetch(`${BACKEND_URL}/api/admin/manager-status`, { credentials: 'include' });
+                    if (v.ok) verified = true;
+                } catch (e) {
+                    // ignore and attempt header fallback
+                }
+
+                // Fallback: if cookie-based verification failed, try header-based (temporary)
+                if (!verified) {
+                    try {
+                        const v2 = await fetch(`${BACKEND_URL}/api/admin/manager-status`, { headers: { 'X-Admin-Key': key } });
+                        if (v2.ok) verified = true;
+                    } catch (e) {
+                        // ignore
+                    }
+                }
+
+                if (!verified) {
+                    alert('Login accepted but verification failed. Check CORS/cookie settings or ADMIN_API_KEY.');
+                    return;
+                }
+
                 window.isAdminAuthenticated = true;
-                alert('Admin login successful.');
+                appendSovereignLog && appendSovereignLog('thought-stream', 'Sovereign Identity Verified. Systems Unlocked.', 'success');
                 loadAnalytics();
                 loadSubscribers();
                 fetchInternalComms();
@@ -621,10 +646,10 @@
             const body = document.getElementById('subscriber-list');
             if (!body) return;
             try {
-                if (!hasAdminKey()) {
+                    if (!hasAdminKey()) {
                     await adminLogin();
                     if (!hasAdminKey()) {
-                        body.innerHTML = '<tr><td colspan="3" class="py-4 text-slate-400 text-xs">Admin login required to load customers.</td></tr>';
+                        renderTableMessage('subscriber-list', 'Admin login required to load customers.', 'py-4 text-slate-400 text-xs');
                         return;
                     }
                 }
@@ -635,18 +660,18 @@
                     headers: getAdminHeaders()
                 });
                 if (!resp.ok) {
-                    body.innerHTML = '<tr><td colspan="3" class="py-4 text-red-400 text-xs">Unable to load customers. Check admin key.</td></tr>';
+                    renderTableMessage('subscriber-list', 'Unable to load customers. Check admin key.', 'py-4 text-red-400 text-xs');
                     return;
                 }
 
                 const rows = await resp.json();
                 if (!Array.isArray(rows) || !rows.length) {
-                    body.innerHTML = '<tr><td colspan="3" class="py-4 text-slate-400 text-xs">No customers yet.</td></tr>';
+                    renderTableMessage('subscriber-list', 'No customers yet.', 'py-4 text-slate-400 text-xs');
                     return;
                 }
                 safeRenderSubscribers(rows);
             } catch (err) {
-                body.innerHTML = '<tr><td colspan="3" class="py-4 text-red-400 text-xs">Customer load failed.</td></tr>';
+                renderTableMessage('subscriber-list', 'Customer load failed.', 'py-4 text-red-400 text-xs');
             }
         }
 
@@ -654,10 +679,10 @@
             const body = document.getElementById('subscriber-list');
             if (!body) return;
             try {
-                if (!hasAdminKey()) {
+                    if (!hasAdminKey()) {
                     await adminLogin();
                     if (!hasAdminKey()) {
-                        body.innerHTML = '<tr><td colspan="3" class="py-4 text-slate-400 text-xs">Admin key required to load customers.</td></tr>';
+                        renderTableMessage('subscriber-list', 'Admin key required to load customers.', 'py-4 text-slate-400 text-xs');
                         return;
                     }
                 }
@@ -668,18 +693,18 @@
                     headers: getAdminHeaders()
                 });
                 if (!resp.ok) {
-                    body.innerHTML = '<tr><td colspan="3" class="py-4 text-red-400 text-xs">Unable to load customers. Check admin key.</td></tr>';
+                    renderTableMessage('subscriber-list', 'Unable to load customers. Check admin key.', 'py-4 text-red-400 text-xs');
                     return;
                 }
 
                 const rows = await resp.json();
                 if (!Array.isArray(rows) || !rows.length) {
-                    body.innerHTML = '<tr><td colspan="3" class="py-4 text-slate-400 text-xs">No customers found for today.</td></tr>';
+                    renderTableMessage('subscriber-list', 'No customers found for today.', 'py-4 text-slate-400 text-xs');
                     return;
                 }
                 safeRenderSubscribers(rows);
             } catch (err) {
-                body.innerHTML = '<tr><td colspan="3" class="py-4 text-red-400 text-xs">Customer load failed.</td></tr>';
+                renderTableMessage('subscriber-list', 'Customer load failed.', 'py-4 text-red-400 text-xs');
             }
         }
 
@@ -692,10 +717,37 @@
             // Immediate UI feedback
             prependStreamMessage(stream, [{ text: '[SYSTEM]: Plan A initiated. Transmitting to COO...', cls: 'text-purple-400 font-bold' }]);
 
-            // Ensure admin session exists; prompt to login if needed
+            // Ensure admin session exists; prompt to login if needed. If login fails,
+            // offer a gated keyless test endpoint for local/dev testing (calls /api/office/issue-order-test).
             if (!hasAdminKey()) {
                 await adminLogin();
-                if (!hasAdminKey()) return prependStreamMessage(stream, [{ text: '[ERROR]: Admin login required to transmit orders.', cls: 'text-red-500' }]);
+                if (!hasAdminKey()) {
+                    const useKeyless = confirm('Admin key not present. Use keyless test endpoint (dev only)?');
+                    if (useKeyless) {
+                        try {
+                            const resp = await fetch(`${BACKEND_URL}/api/office/issue-order-test`, {
+                                method: 'POST',
+                                headers: { 'Content-Type': 'application/json' },
+                                body: JSON.stringify({ command: order })
+                            });
+                            const data = await resp.json().catch(() => ({}));
+                            if (!resp.ok) {
+                                prependStreamMessage(stream, [{ text: `[ERROR]: ${escapeHtml(data.error || resp.statusText || 'Keyless test failed.')}`, cls: 'text-red-500' }]);
+                                return;
+                            }
+                            prependStreamMessage(stream, [{ text: '[COO]: ', cls: 'font-bold text-emerald-400' }, { text: escapeHtml(data.text || data.result || 'No response.'), cls: 'text-emerald-400' }]);
+                            commandInput.value = '';
+                            adjustDepartmentLoad(order);
+                            fetchInternalComms();
+                            return;
+                        } catch (e) {
+                            prependStreamMessage(stream, [{ text: `[ERROR]: Keyless test failed: ${escapeHtml(String(e))}`, cls: 'text-red-500' }]);
+                            return;
+                        }
+                    }
+
+                    return prependStreamMessage(stream, [{ text: '[ERROR]: Admin login required to transmit orders.', cls: 'text-red-500' }]);
+                }
             }
 
             const payload = { command: order };

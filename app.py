@@ -915,6 +915,55 @@ def issue_order():
     }), 200
 
 
+@app.route('/api/office/issue-order-test', methods=['POST'])
+def issue_order_test():
+    """Test-only keyless endpoint.
+
+    Enabled only when environment variable `ALLOW_KEYLESS_TEST` is set to '1'.
+    This exists to allow quick testing from the browser without admin keys.
+    It is intentionally gated and should NOT be enabled in production.
+    """
+    try:
+        if os.environ.get('ALLOW_KEYLESS_TEST', '0') != '1':
+            return jsonify({'error': 'keyless test disabled'}), 403
+
+        data = request.get_json() or {}
+        master_command = (data.get('command') or '').strip() or 'No command provided.'
+
+        # Log the test intent
+        log_internal_comms('SYSTEM-TEST', f'Keyless test invoked: {master_command}')
+
+        # Use COO DNA to build a plan (non-blocking, safe wrapper)
+        try:
+            response_text = delegate_to_ai(STAFF_DNA.get('COO', 'You are a helpful assistant.'), master_command, 'COO')
+        except Exception as e:
+            response_text = f'ERROR: AI generation failed: {e}'
+
+        sent_email = False
+        email_info = None
+        if data.get('send_email') and os.environ.get('RESEND_API_KEY'):
+            target = (data.get('email') or '').strip()
+            if target and '@' in target:
+                sent_email = delivery_agent_send(target, f"Test: {master_command[:40]}", response_text)
+                email_info = target
+
+        log_internal_comms('COO', f'Keyless test produced: {str(response_text)[:200]}')
+
+        return jsonify({
+            'ok': True,
+            'text': str(response_text),
+            'sent_email': bool(sent_email),
+            'email': email_info,
+            'mode': 'KEYLESS_TEST'
+        }), 200
+    except Exception as e:
+        try:
+            log_internal_comms('SYSTEM', f'issue_order_test error: {e}')
+        except Exception:
+            pass
+        return jsonify({'error': str(e)}), 500
+
+
 @app.route('/api/office/comms', methods=['GET'])
 @require_admin_key
 def get_comms():
