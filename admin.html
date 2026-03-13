@@ -51,7 +51,7 @@
         <aside class="w-64 flex-shrink-0 space-y-2">
             <button onclick="switchTab('command')" class="tab-btn w-full text-left px-4 py-3 rounded-xl border border-transparent text-slate-400 hover:text-white transition-all tab-active" data-tab="command"><i class="fas fa-terminal w-5 mr-2"></i> Command Center</button>
             <button onclick="switchTab('financial')" class="tab-btn w-full text-left px-4 py-3 rounded-xl border border-transparent text-slate-400 hover:text-white transition-all" data-tab="financial"><i class="fas fa-chart-line w-5 mr-2"></i> Financial Intelligence</button>
-            <button onclick="switchTab('subscribers')" class="tab-btn w-full text-left px-4 py-3 rounded-xl border border-transparent text-slate-400 hover:text-white transition-all" data-tab="subscribers"><i class="fas fa-users w-5 mr-2"></i> Subscriber Matrix</button>
+            <button onclick="switchTab('subscribers')" class="tab-btn w-full text-left px-4 py-3 rounded-xl border border-transparent text-slate-400 hover:text-white transition-all" data-tab="subscribers"><i class="fas fa-users w-5 mr-2"></i> Customers</button>
             <button onclick="switchTab('satisfaction')" class="tab-btn w-full text-left px-4 py-3 rounded-xl border border-transparent text-slate-400 hover:text-white transition-all" data-tab="satisfaction"><i class="fas fa-smile w-5 mr-2"></i> Satisfaction AI</button>
             <button onclick="switchTab('credentials')" class="tab-btn w-full text-left px-4 py-3 rounded-xl border border-transparent text-slate-400 hover:text-white transition-all" data-tab="credentials"><i class="fas fa-key w-5 mr-2"></i> Credential Vault</button>
             <div class="mt-8 p-4 glass rounded-xl border-slate-700 text-xs">
@@ -273,7 +273,7 @@
 
             <div id="tab-subscribers" class="tab-content hidden space-y-6">
                 <div class="glass rounded-xl p-6">
-                    <h2 class="text-2xl font-bold mb-4">Subscriber Management</h2>
+                    <h2 class="text-2xl font-bold mb-4">Customer Management</h2>
                     <table class="w-full text-sm">
                         <thead class="text-slate-500 border-b border-slate-800"><tr class="text-left"><th class="pb-3">Email</th><th class="pb-3">Plan</th><th class="pb-3">Join Date</th></tr></thead>
                         <tbody id="subscriber-list" class="divide-y divide-slate-800"><tr><td colspan="3" class="py-4 text-slate-400 text-xs">Loading subscribers...</td></tr></tbody>
@@ -284,6 +284,17 @@
             <div id="tab-credentials" class="tab-content hidden space-y-6">
                 <div class="glass rounded-xl p-6">
                     <h3 class="font-bold mb-4">Editorial Mandate</h3>
+                    <div class="mb-6 border-b border-slate-700 pb-5">
+                        <label class="block text-xs text-slate-500 uppercase mb-2">Admin API Key</label>
+                        <div class="flex gap-2">
+                            <input type="password" id="admin-api-key" placeholder="Paste ADMIN_API_KEY"
+                                   class="flex-1 bg-gray-900 border border-gray-700 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:ring-2 focus:ring-blue-500">
+                            <button onclick="saveAdminKey()" class="bg-blue-600 hover:bg-blue-500 text-white px-4 py-2 rounded-lg font-bold text-sm transition-all">
+                                Save Key
+                            </button>
+                        </div>
+                        <p class="text-xs text-slate-400 mt-2">Needed for Customers tab and protected admin APIs.</p>
+                    </div>
                     <div class="mb-4">
                         <label class="block text-xs text-slate-500 uppercase mb-2">Current Theme</label>
                         <input type="text" id="editorial-theme" placeholder="e.g., AI Intelligence, Automation, Growth ..." 
@@ -307,18 +318,24 @@
             document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('tab-active'));
             const tabButton = document.querySelector(`[data-tab="${id}"]`);
             if (tabButton) tabButton.classList.add('tab-active');
-            if(id === 'financial') initChart();
+            if (id === 'financial') loadAnalytics();
+            if (id === 'subscribers') loadSubscribers();
         }
 
-        function initChart() {
+        let correlationChart = null;
+
+        function initChart(labels = [], revenueSeries = [], signupSeries = []) {
             const ctx = document.getElementById('correlationChart').getContext('2d');
-            new Chart(ctx, {
+            if (correlationChart) {
+                correlationChart.destroy();
+            }
+            correlationChart = new Chart(ctx, {
                 type: 'line',
                 data: {
-                    labels: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'],
+                    labels: labels.length ? labels : ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'],
                     datasets: [
-                        { label: 'Revenue', data: [800, 950, 1100, 1050, 1300, 1250, 1400], borderColor: '#10b981', fill: true, backgroundColor: 'rgba(16, 185, 129, 0.1)', tension: 0.4 },
-                        { label: 'Subs', data: [10, 25, 45, 35, 60, 55, 75], borderColor: '#3b82f6', fill: false, tension: 0.4 }
+                        { label: 'Estimated Revenue', data: revenueSeries.length ? revenueSeries : [0, 0, 0, 0, 0, 0, 0], borderColor: '#10b981', fill: true, backgroundColor: 'rgba(16, 185, 129, 0.1)', tension: 0.4 },
+                        { label: 'New Subscribers', data: signupSeries.length ? signupSeries : [0, 0, 0, 0, 0, 0, 0], borderColor: '#3b82f6', fill: false, tension: 0.4 }
                     ]
                 },
                 options: { responsive: true, maintainAspectRatio: false, scales: { y: { grid: { color: '#1e293b' } }, x: { grid: { display: false } } } }
@@ -365,8 +382,7 @@
                     } catch (e) {}
                     return alert('Failed to update theme: ' + errMsg);
                 }
-                
-                const data = await resp.json();
+
                 alert('Editorial Mandate updated successfully');
             } catch (e) {
                 alert('Theme update failed: ' + e.message);
@@ -385,6 +401,19 @@
             return headers;
         }
 
+        function saveAdminKey() {
+            const input = document.getElementById('admin-api-key');
+            const key = input ? input.value.trim() : '';
+            if (!key) {
+                alert('Please enter an admin API key.');
+                return;
+            }
+            localStorage.setItem('adminApiKey', key);
+            alert('Admin key saved for this browser.');
+            loadAnalytics();
+            loadSubscribers();
+        }
+
         async function syncReality() {
             try {
                 const resp = await fetch(`${BACKEND_URL}/api/stats`, { cache: 'no-store' });
@@ -396,14 +425,65 @@
 
                 document.getElementById('real-subs').innerText = data.subscribers || 0;
                 document.getElementById('real-revenue').innerText = `$${((data.subscribers || 0) * 9.99).toFixed(2)}`;
-                document.getElementById('real-leads').innerText = (data.subscribers || 0) * 3;
-
-                const conversionRate = data.subscribers > 0 ? '4.2%' : '0%';
-                document.getElementById('real-conversion').innerText = conversionRate;
+                document.getElementById('real-leads').innerText = data.trial_subscribers || 0;
+                document.getElementById('real-conversion').innerText = `${data.conversion_percent || 0}%`;
 
                 console.log('Reality Sync complete.');
             } catch (err) {
                 console.log('Waiting for Engine to connect...', err.message);
+            }
+        }
+
+        async function loadAnalytics() {
+            try {
+                const resp = await fetch(`${BACKEND_URL}/api/admin/analytics`, {
+                    cache: 'no-store',
+                    headers: getAdminHeaders()
+                });
+                if (!resp.ok) return;
+
+                const data = await resp.json();
+                const totals = data.totals || {};
+
+                document.getElementById('real-subs').innerText = totals.subscribers || 0;
+                document.getElementById('real-revenue').innerText = `$${Number(totals.estimated_revenue || 0).toFixed(2)}`;
+                document.getElementById('real-leads').innerText = totals.trial_subscribers || 0;
+                document.getElementById('real-conversion').innerText = `${totals.conversion_percent || 0}%`;
+
+                initChart(data.labels || [], data.estimated_daily_revenue || [], data.daily_signups || []);
+            } catch (err) {
+                console.log('Analytics load failed:', err.message);
+            }
+        }
+
+        async function loadSubscribers() {
+            const body = document.getElementById('subscriber-list');
+            if (!body) return;
+            try {
+                const resp = await fetch(`${BACKEND_URL}/api/admin/subscribers?limit=200`, {
+                    cache: 'no-store',
+                    headers: getAdminHeaders()
+                });
+                if (!resp.ok) {
+                    body.innerHTML = '<tr><td colspan="3" class="py-4 text-red-400 text-xs">Unable to load customers. Check admin key.</td></tr>';
+                    return;
+                }
+
+                const rows = await resp.json();
+                if (!Array.isArray(rows) || !rows.length) {
+                    body.innerHTML = '<tr><td colspan="3" class="py-4 text-slate-400 text-xs">No customers yet.</td></tr>';
+                    return;
+                }
+
+                body.innerHTML = rows.map(row => `
+                    <tr>
+                        <td class="py-3 text-white">${row.email || ''}</td>
+                        <td class="py-3 text-slate-300">${row.plan || 'Unknown'}</td>
+                        <td class="py-3 text-slate-400">${row.join_date || ''}</td>
+                    </tr>
+                `).join('');
+            } catch (err) {
+                body.innerHTML = '<tr><td colspan="3" class="py-4 text-red-400 text-xs">Customer load failed.</td></tr>';
             }
         }
 
@@ -535,7 +615,7 @@
                     headers: getAdminHeaders(true),
                     body: JSON.stringify({ emails, subject, content })
                 });
-                const data = await resp.json();
+                const data = await resp.json().catch(() => ({}));
 
                 if (!resp.ok) {
                     log.innerHTML += `<br>&gt; <span class="text-red-400">FAILED:</span> ${data.error || 'Unknown error'}`;
@@ -634,14 +714,23 @@
 
         setInterval(syncReality, 10000);
         setInterval(simulateThoughtStream, 15000);
+        setInterval(loadAnalytics, 20000);
+        setInterval(loadSubscribers, 30000);
         // Poll less aggressively and skip hidden-tab cycles to reduce backend load.
         setInterval(() => {
             if (!document.hidden) fetchInternalComms();
         }, 10000);
         syncReality();
+        loadAnalytics();
+        loadSubscribers();
         fetchInternalComms();
         // Load editorial mandate into the control
         loadTheme();
+
+        // Prefill key input from storage (if present)
+        const keyInput = document.getElementById('admin-api-key');
+        const savedKey = localStorage.getItem('adminApiKey');
+        if (keyInput && savedKey) keyInput.value = savedKey;
     </script>
 </body>
 </html>

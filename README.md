@@ -86,6 +86,8 @@ The server listens on port `5000` by default. Required environment variables for
 - `SQUARE_ACCESS_TOKEN` — Square API token
 - `SQUARE_WEBHOOK_SECRET` — required: webhooks are verified and the server will reject unsigned requests
 - `RESEND_API_KEY` — optional, for email delivery
+- `RESEND_FROM_EMAIL` — optional but recommended: verified sender address/domain in Resend (example: `newsletter@silvius.world`)
+- `RESEND_FORCE_ONBOARDING_FROM` — optional temporary test switch (`true`/`1`) to force `onboarding@resend.dev`
 - `OPENAI_API_KEY` / `GROK_API_KEY` — optional, for AI generation
 - `ADMIN_API_KEY` — required for admin endpoints (system fails-closed without this)
 

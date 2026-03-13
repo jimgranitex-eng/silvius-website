@@ -7,6 +7,7 @@ from flask import Flask, request, jsonify
 from flask_cors import CORS
 from square import Square
 import requests
+import base64
 from bs4 import BeautifulSoup
 from sqlalchemy import create_engine, text
 from sqlalchemy.exc import IntegrityError
@@ -214,7 +215,12 @@ def delivery_agent_send(target_email, subject, content, sender_name="newsletter"
             log_internal_comms("DELIVERY", "No RESEND_API_KEY configured.")
             return False
 
-        from_address = f"Silvius Empire <{sender_name}@silvius.world>"
+        # Controlled sender selection:
+        # - RESEND_FORCE_ONBOARDING_FROM=true forces a one-off test sender
+        # - otherwise use RESEND_FROM_EMAIL (recommended verified sender)
+        # - fallback keeps local smoke tests possible
+        force_onboarding = str(os.environ.get("RESEND_FORCE_ONBOARDING_FROM", "")).lower() in {"1", "true", "yes"}
+        from_address = "onboarding@resend.dev" if force_onboarding else os.environ.get("RESEND_FROM_EMAIL", "onboarding@resend.dev")
         response = requests.post(
             "https://api.resend.com/emails",
             headers={
@@ -240,6 +246,23 @@ def delivery_agent_send(target_email, subject, content, sender_name="newsletter"
         log_internal_comms("DELIVERY", f"System error: {e}")
         return False
 
+
+def _daily_series(days=7):
+    labels = []
+    values = []
+    today = datetime.date.today()
+    with engine.connect() as conn:
+        for offset in range(days - 1, -1, -1):
+            day = today - datetime.timedelta(days=offset)
+            day_str = day.isoformat()
+            count = conn.execute(
+                text("SELECT COUNT(*) FROM subscribers WHERE join_date = :d"),
+                {"d": day_str},
+            ).scalar() or 0
+            labels.append(day.strftime("%a"))
+            values.append(int(count))
+    return labels, values
+
 # 3. SQUARE WEBHOOK
 @app.route('/square-webhook', methods=['POST'])
 def square_webhook():
@@ -253,7 +276,6 @@ def square_webhook():
     # Verify HMAC-SHA256 of raw body.
     # Accept common header formats: hex, base64, and optional "sha256=" prefix.
     try:
-        import base64
         body = request.get_data() or b''
         digest = hmac.new(secret.encode('utf-8'), body, hashlib.sha256).digest()
         expected_hex = digest.hex()
@@ -337,13 +359,21 @@ def start_trial():
         except IntegrityError:
             return jsonify({"error": "You've already used your trial, buddy!"}), 400
 
+        email_sent = False
         try:
             welcome_subject = "Welcome to the Silvius Empire"
             welcome_body = "Your 3-day trial is officially active. Our AI agents are currently compiling your first intelligence briefing. Stand by."
-            delivery_agent_send(email, welcome_subject, welcome_body, sender_name="newsletter")
+            email_sent = delivery_agent_send(email, welcome_subject, welcome_body, sender_name="newsletter")
         except Exception as mail_err:
             log_internal_comms("SUCCESS", f"Welcome email failed for {email}: {mail_err}")
-        return jsonify({"status": "Success", "message": "Trial activated! Check your inbox."}), 200
+
+        if email_sent:
+            return jsonify({"status": "Success", "message": "Trial activated! Check your inbox.", "email_sent": True}), 200
+        return jsonify({
+            "status": "Success",
+            "message": "Trial activated, but welcome email could not be sent yet. Please verify RESEND_API_KEY and RESEND_FROM_EMAIL.",
+            "email_sent": False,
+        }), 200
     except Exception as e:
         return jsonify({"error": str(e)}), 500
 
@@ -352,11 +382,71 @@ def start_trial():
 def get_stats():
     with engine.connect() as conn:
         total_subs = conn.execute(text("SELECT COUNT(*) FROM subscribers")).scalar() or 0
+        trial_subs = conn.execute(
+            text("SELECT COUNT(*) FROM subscribers WHERE plan LIKE :p"),
+            {"p": "Free Trial%"},
+        ).scalar() or 0
+
+    paid_subs = max(0, total_subs - trial_subs)
+    conversion = round((paid_subs / total_subs) * 100, 2) if total_subs else 0.0
     return jsonify({
         "subscribers": total_subs,
         "revenue": total_subs * 9.99,
+        "trial_subscribers": int(trial_subs),
+        "paid_subscribers": int(paid_subs),
+        "conversion_percent": conversion,
         "status": "Operational"
     }), 200
+
+
+@app.route('/api/admin/analytics', methods=['GET'])
+@require_admin_key
+def admin_analytics():
+    with engine.connect() as conn:
+        total_subs = conn.execute(text("SELECT COUNT(*) FROM subscribers")).scalar() or 0
+        trial_subs = conn.execute(
+            text("SELECT COUNT(*) FROM subscribers WHERE plan LIKE :p"),
+            {"p": "Free Trial%"},
+        ).scalar() or 0
+        paid_subs = max(0, total_subs - trial_subs)
+
+    labels, daily_signups = _daily_series(days=7)
+    estimated_daily_revenue = [round(v * 9.99, 2) for v in daily_signups]
+
+    conversion = round((paid_subs / total_subs) * 100, 2) if total_subs else 0.0
+    return jsonify({
+        "labels": labels,
+        "daily_signups": daily_signups,
+        "estimated_daily_revenue": estimated_daily_revenue,
+        "totals": {
+            "subscribers": int(total_subs),
+            "trial_subscribers": int(trial_subs),
+            "paid_subscribers": int(paid_subs),
+            "conversion_percent": conversion,
+            "estimated_revenue": round(total_subs * 9.99, 2),
+        },
+    }), 200
+
+
+@app.route('/api/admin/subscribers', methods=['GET'])
+@require_admin_key
+def admin_subscribers():
+    limit = min(max(int(request.args.get('limit', 100)), 1), 500)
+    with engine.connect() as conn:
+        rows = conn.execute(
+            text('''
+                SELECT email, COALESCE(plan, 'Unknown') AS plan, COALESCE(join_date, '') AS join_date
+                FROM subscribers
+                ORDER BY id DESC
+                LIMIT :limit
+            '''),
+            {"limit": limit},
+        ).fetchall()
+
+    return jsonify([
+        {"email": row[0], "plan": row[1], "join_date": row[2]}
+        for row in rows
+    ]), 200
 
 
 @app.route('/api/storefront-preview', methods=['GET'])
