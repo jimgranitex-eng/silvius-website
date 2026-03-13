@@ -109,20 +109,11 @@
                 alert('Please enter a valid email format.');
                 return;
             }
-<<<<<<< HEAD
 
             if (msg) {
                 msg.className = 'text-xs mt-3 text-gray-300';
                 msg.innerText = 'Activating...';
             }
-=======
-
-            if (msg) {
-                msg.className = 'text-xs mt-3 text-gray-300';
-                msg.innerText = 'Activating...';
-            }
-
->>>>>>> e0867e4 (Restore live admin truth: real analytics, customers API, and resilient email sender)
             try {
                 const resp = await fetch(`${BACKEND_URL}/start-trial`, {
                     method: 'POST',

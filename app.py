@@ -665,19 +665,11 @@ def get_comms():
 def manage_theme():
     try:
         if request.method == 'POST':
-<<<<<<< HEAD
             # POST requires admin authentication
-=======
->>>>>>> e0867e4 (Restore live admin truth: real analytics, customers API, and resilient email sender)
             if not os.environ.get("ADMIN_API_KEY"):
                 return jsonify({"error": "Admin system not configured."}), 500
             if not _admin_key_valid(request):
                 return jsonify({"error": "unauthorized"}), 401
-<<<<<<< HEAD
-            
-=======
-
->>>>>>> e0867e4 (Restore live admin truth: real analytics, customers API, and resilient email sender)
             data = request.json or {}
             new_theme = (data.get('theme') or '').strip()
             if not new_theme:

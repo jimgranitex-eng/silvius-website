@@ -270,7 +270,6 @@
                     </div>
                 </div>
             </div>
-<<<<<<< HEAD
 
             <div id="tab-subscribers" class="tab-content hidden space-y-6">
                 <div class="glass rounded-xl p-6">
@@ -307,8 +306,6 @@
                     <p class="text-xs text-slate-400 mt-4">This theme is displayed on the storefront.</p>
                 </div>
             </div>
-=======
->>>>>>> e0867e4 (Restore live admin truth: real analytics, customers API, and resilient email sender)
         </main>
     </div>
 
@@ -321,12 +318,8 @@
             document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('tab-active'));
             const tabButton = document.querySelector(`[data-tab="${id}"]`);
             if (tabButton) tabButton.classList.add('tab-active');
-<<<<<<< HEAD
             if (id === 'financial') loadAnalytics();
             if (id === 'subscribers') loadSubscribers();
-=======
-            if(id === 'financial') initChart();
->>>>>>> e0867e4 (Restore live admin truth: real analytics, customers API, and resilient email sender)
         }
 
         let correlationChart = null;
@@ -721,13 +714,9 @@
 
         setInterval(syncReality, 10000);
         setInterval(simulateThoughtStream, 15000);
-<<<<<<< HEAD
         setInterval(loadAnalytics, 20000);
         setInterval(loadSubscribers, 30000);
         // Poll less aggressively and skip hidden-tab cycles to reduce backend load.
-=======
-        // Poll less aggressively and skip hidden tab cycles to reduce backend load.
->>>>>>> e0867e4 (Restore live admin truth: real analytics, customers API, and resilient email sender)
         setInterval(() => {
             if (!document.hidden) fetchInternalComms();
         }, 10000);
