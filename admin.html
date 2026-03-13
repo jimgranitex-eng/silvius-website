@@ -27,8 +27,8 @@
                 <div class="w-12 h-12 rounded-xl bg-gradient-to-br from-emerald-600 to-blue-600 flex items-center justify-center shadow-lg">
                     <i class="fas fa-crown text-white text-xl"></i>
                 </div>
-                </div>
-            </main>
+                <div>
+                    <h1 class="text-xl font-bold text-white">Newsletter Empire OS</h1>
                     <p class="text-xs text-slate-400"><span class="status-dot w-2 h-2 inline-block bg-emerald-500 rounded-full animate-pulse mr-1"></span> AI Butler Active • 30 Languages</p>
                 </div>
             </div>
@@ -401,6 +401,10 @@
             return headers;
         }
 
+        function hasAdminKey() {
+            return Boolean((localStorage.getItem('adminApiKey') || '').trim());
+        }
+
         function saveAdminKey() {
             const input = document.getElementById('admin-api-key');
             const key = input ? input.value.trim() : '';
@@ -436,6 +440,10 @@
 
         async function loadAnalytics() {
             try {
+                if (!hasAdminKey()) {
+                    return;
+                }
+
                 const resp = await fetch(`${BACKEND_URL}/api/admin/analytics`, {
                     cache: 'no-store',
                     headers: getAdminHeaders()
@@ -460,6 +468,11 @@
             const body = document.getElementById('subscriber-list');
             if (!body) return;
             try {
+                if (!hasAdminKey()) {
+                    body.innerHTML = '<tr><td colspan="3" class="py-4 text-slate-400 text-xs">Add admin key in Credential Vault to load customers.</td></tr>';
+                    return;
+                }
+
                 const resp = await fetch(`${BACKEND_URL}/api/admin/subscribers?limit=200`, {
                     cache: 'no-store',
                     headers: getAdminHeaders()
@@ -674,6 +687,10 @@
             const stream = document.getElementById('thought-stream');
             if (!stream) return;
             try {
+                if (!hasAdminKey()) {
+                    return;
+                }
+
                 const resp = await fetch(`${BACKEND_URL}/api/office/comms`, { cache: 'no-store', headers: getAdminHeaders() });
                 if (!resp.ok) {
                     console.log('Comms fetch returned:', resp.status);
@@ -714,16 +731,24 @@
 
         setInterval(syncReality, 10000);
         setInterval(simulateThoughtStream, 15000);
-        setInterval(loadAnalytics, 20000);
-        setInterval(loadSubscribers, 30000);
+        setInterval(() => {
+            if (!document.hidden && hasAdminKey()) loadAnalytics();
+        }, 20000);
+        setInterval(() => {
+            if (!document.hidden && hasAdminKey()) loadSubscribers();
+        }, 30000);
         // Poll less aggressively and skip hidden-tab cycles to reduce backend load.
         setInterval(() => {
-            if (!document.hidden) fetchInternalComms();
+            if (!document.hidden && hasAdminKey()) fetchInternalComms();
         }, 10000);
         syncReality();
-        loadAnalytics();
-        loadSubscribers();
-        fetchInternalComms();
+        if (hasAdminKey()) {
+            loadAnalytics();
+            loadSubscribers();
+            fetchInternalComms();
+        } else {
+            loadSubscribers();
+        }
         // Load editorial mandate into the control
         loadTheme();
 

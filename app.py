@@ -57,6 +57,7 @@ STAFF_DNA = {
 
 # --- AUTOPILOT STATE ---
 autopilot_active = False
+heartbeat_thread_started = False
 
 
 def _chat_with(api_key, api_base, model, system_prompt, user_prompt):
@@ -129,8 +130,9 @@ def require_admin_key(func):
     @wraps(func)
     def wrapper(*args, **kwargs):
         # If the system is not configured with an ADMIN_API_KEY, fail closed
+        # without surfacing an internal server error to clients.
         if not os.environ.get("ADMIN_API_KEY"):
-            return jsonify({"error": "Admin system not configured."}), 500
+            return jsonify({"error": "unauthorized"}), 401
 
         if not _admin_key_valid(request):
             return jsonify({"error": "unauthorized"}), 401
@@ -667,7 +669,7 @@ def manage_theme():
         if request.method == 'POST':
             # POST requires admin authentication
             if not os.environ.get("ADMIN_API_KEY"):
-                return jsonify({"error": "Admin system not configured."}), 500
+                return jsonify({"error": "unauthorized"}), 401
             if not _admin_key_valid(request):
                 return jsonify({"error": "unauthorized"}), 401
             data = request.json or {}
@@ -766,9 +768,26 @@ def office_heartbeat():
             except Exception as hb_err:
                 log_internal_comms("SYSTEM", f"AUTOPILOT ERROR: {hb_err}")
 
-if __name__ == '__main__':
-    init_db()
+
+def start_heartbeat_if_enabled():
+    global heartbeat_thread_started
+    enabled = str(os.environ.get("ENABLE_AUTOPILOT_HEARTBEAT", "")).lower() in {"1", "true", "yes"}
+    if not enabled or heartbeat_thread_started:
+        return
+
     heartbeat_thread = threading.Thread(target=office_heartbeat, daemon=True)
     heartbeat_thread.start()
-    port = int(os.environ.get("PORT", 5000))
+    heartbeat_thread_started = True
+    log_internal_comms("SYSTEM", "Autopilot heartbeat thread started.")
+
+
+def bootstrap_runtime():
+    init_db()
+    start_heartbeat_if_enabled()
+
+
+bootstrap_runtime()
+
+if __name__ == '__main__':
+    port = int(os.environ.get("PORT", 10000))
     app.run(host='0.0.0.0', port=port)
