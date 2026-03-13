@@ -5,3 +5,4 @@ requests
 squareup>=44.0.0
 SQLAlchemy
 waitress
+beautifulsoup4
