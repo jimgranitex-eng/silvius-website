@@ -1,13 +1,14 @@
-import sqlite3
+import os
 import json
 
-def main():
-    conn = sqlite3.connect('empire_customers.db')
-    cur = conn.cursor()
-    cur.execute("SELECT email, plan, join_date FROM subscribers ORDER BY id DESC LIMIT 500")
-    rows = cur.fetchall()
-    print(json.dumps({'count': len(rows), 'rows': rows}, indent=2))
-    conn.close()
+os.environ['ADMIN_API_KEY'] = os.environ.get('ADMIN_API_KEY', 'testkey')
 
-if __name__ == '__main__':
-    main()
+from app import init_db, app
+
+init_db()
+
+client = app.test_client()
+
+resp = client.get('/api/admin/subscribers/today', headers={'X-Admin-Key': os.environ['ADMIN_API_KEY']})
+print('STATUS', resp.status_code)
+print(json.dumps(resp.get_json() or {}, indent=2))

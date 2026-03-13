@@ -1,0 +1,37 @@
+Set-StrictMode -Version Latest
+$scriptDir = Split-Path -Parent $MyInvocation.MyCommand.Definition
+Set-Location -Path (Join-Path $scriptDir "..")
+Write-Host "Project root: $(Get-Location)"
+
+if (-Not (Test-Path -Path ".\.venv\Scripts\python.exe")) {
+    Write-Host ".venv not found in project root. Creating virtualenv..."
+    python -m venv .venv
+}
+
+$pip = ".\.venv\Scripts\pip.exe"
+$python = ".\.venv\Scripts\python.exe"
+
+if (-Not (Test-Path $pip)) {
+    Write-Error "pip not found at $pip"
+    exit 2
+}
+
+Write-Host "Installing requirements into .venv (this may take a minute)..."
+& $pip install -r requirements.txt
+
+# Ensure ADMIN_API_KEY is set for admin-protected test endpoints
+$env:ADMIN_API_KEY = 'testkey'
+
+Write-Host "Running test_coo.py"
+& $python .\scripts\test_coo.py
+
+Write-Host "Running test_system_status.py"
+& $python .\scripts\test_system_status.py
+
+Write-Host "Running check_subscribers.py"
+& $python .\scripts\check_subscribers.py
+
+Write-Host "Running test_resend.py"
+& $python .\scripts\test_resend.py
+
+Write-Host "All tests complete."

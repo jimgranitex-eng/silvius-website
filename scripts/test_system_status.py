@@ -1,5 +1,6 @@
-from app import init_db, app
 import json
+
+from app import init_db, app
 
 init_db()
 client = app.test_client()

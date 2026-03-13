@@ -13,6 +13,7 @@ from sqlalchemy import create_engine, text
 from sqlalchemy.exc import IntegrityError
 import hmac
 import hashlib
+genai = None  # Initialize genai to None to avoid NameError on import failure
 
 # 1. INITIALIZE ENGINE
 app = Flask(__name__)
@@ -24,6 +25,22 @@ VERSION = os.environ.get("APP_VERSION", "1.0.5 - Stabilization Alpha")
 # Load both AI providers from environment
 OPENAI_KEY = os.environ.get("OPENAI_API_KEY")
 GROK_KEY = os.environ.get("GROK_API_KEY")
+# --- GEMINI (Free) CONFIG ---
+try:
+    import google.generativeai as genai
+    GEMINI_KEY = os.environ.get("GEMINI_API_KEY", "").strip()
+    if GEMINI_KEY:
+        genai.configure(api_key=GEMINI_KEY)
+        # Prefer Gemini 3 Flash for speed and free tier availability
+        gemini_model = genai.GenerativeModel('gemini-3-flash')
+    else:
+        gemini_model = None
+except Exception:
+    gemini_model = None
+
+# --- FAILOVER MATRIX ---
+# Models to try in order (Plan A, Plan B)
+MODELS = ["gemini-3-flash", "gemini-1.5-pro"]
 
 
 def _normalize_database_url(url):
@@ -86,33 +103,98 @@ def _chat_with(api_key, api_base, model, system_prompt, user_prompt):
 
 
 def delegate_to_ai(system_prompt, user_prompt, role="Worker"):
-    """Try Grok first; fallback to OpenAI."""
-    if GROK_KEY:
-        try:
-            return _chat_with(
-                GROK_KEY,
-                "https://api.x.ai/v1",
-                "grok-2-latest",
-                system_prompt,
-                user_prompt,
-            )
-        except Exception as grok_err:
-            log_internal_comms("SYSTEM", f"GROK fallback triggered for {role}: {grok_err}")
+    """Use Google Gemini (free) when available; otherwise report missing key.
 
-    if OPENAI_KEY:
-        fallback_model = "gpt-4o-mini"
-        try:
-            return _chat_with(
-                OPENAI_KEY,
-                "https://api.openai.com/v1",
-                fallback_model,
-                system_prompt,
-                user_prompt,
-            )
-        except Exception as openai_err:
-            return f"CRITICAL FAILURE: Both Grok and OpenAI failed for {role}. ({openai_err})"
+    This replaces previously-paid Grok/OpenAI calls with the free Gemini model.
+    """
+    # Normalize into a single task and use the centralized failover executor so
+    # all AI calls follow the same Plan A/B/C logic.
+    try:
+        task = f"{system_prompt}\n\n{user_prompt}"
+        result = execute_with_failover(system_prompt, user_prompt)
+        if isinstance(result, tuple):
+            return result[0]
+        return str(result)
+    except Exception as e:
+        log_internal_comms("SYSTEM", f"delegate_to_ai error for {role}: {e}")
+        return f"CRITICAL FAILURE: {e}"
 
-    return f"CRITICAL FAILURE: No AI API keys configured for {role}."
+
+def execute_with_failover(role_dna, task):
+    """Execution engine with Plan A/B failover and Plan C static fallback.
+
+    Tries each model name in MODELS (Plan A then Plan B). If all models fail,
+    returns a static emergency message (Plan C).
+    """
+    # If genai is not available, immediately go to static fallback
+    if 'genai' not in globals() or genai is None:
+        log_internal_comms("SYSTEM", "GenAI SDK not available; entering STATIC fallback")
+        return "Emergency: System maintenance. Please try again later.", "STATIC", "FAILOVER"
+
+    for model_name in MODELS:
+        try:
+            log_internal_comms("SYSTEM", f"Attempting model {model_name} for task")
+            model = genai.GenerativeModel(model_name)
+            resp = model.generate_content(f"DNA: {role_dna}\nTASK: {task}")
+            text = getattr(resp, 'text', None) or getattr(resp, 'output', None) or str(resp)
+            log_internal_comms("SYSTEM", f"Model {model_name} succeeded")
+            return text, model_name, "SUCCESS"
+        except Exception as e:
+            log_internal_comms("SYSTEM", f"⚠️ Plan {model_name} Failed: {e}")
+            continue
+
+    # Plan C: Static emergency fallback
+    log_internal_comms("SYSTEM", "All models failed; entering STATIC fallback")
+    return "Emergency: System is currently in maintenance. We will return shortly.", "STATIC", "FAILOVER"
+
+
+def run_ai_task(role_name, task_description):
+    """Wrapper to run a task for a named staff role using `delegate_to_ai`."""
+    dna = STAFF_DNA.get(role_name, "You are a helpful executive assistant.")
+    # Use the failover executor which returns (text, model_name, status)
+    try:
+        result = execute_with_failover(dna, task_description)
+        if isinstance(result, tuple):
+            text = result[0]
+        else:
+            text = str(result)
+        return text
+    except Exception as e:
+        log_internal_comms("SYSTEM", f"run_ai_task error: {e}")
+        return f"ERROR: AI task failed: {e}"
+
+
+def get_editorial_theme():
+    with engine.connect() as conn:
+        row = conn.execute(text('SELECT value FROM settings WHERE key = :k'), {"k": "theme"}).fetchone()
+    return row[0] if row else "General AI Automation"
+
+
+def save_setting(key, value):
+    with engine.begin() as conn:
+        conn.execute(text('DELETE FROM settings WHERE key = :k'), {"k": key})
+        conn.execute(text('INSERT INTO settings (key, value) VALUES (:k, :v)'), {"k": key, "v": value})
+
+
+def get_setting(key, default=None):
+    with engine.connect() as conn:
+        row = conn.execute(text('SELECT value FROM settings WHERE key = :k'), {"k": key}).fetchone()
+    return row[0] if row else default
+
+
+def save_report(key, report_text):
+    # Persist report in settings table under the given key
+    save_setting(key, report_text)
+
+
+def evaluate_work(content, feedback_data=None):
+    """The Manager Agent grades the work from F to A++. Returns Manager's graded output."""
+    feedback_context = feedback_data if feedback_data else "No live user data yet."
+    prompt = (
+        f"ACT AS: Silvius Executive Auditor.\nWORK TO GRADE: {content}\nREAL-WORLD FEEDBACK: {feedback_context}\n\n"
+        "TASK: Grade this work from F to A++. If Grade is below B, provide a RECOVERY PLAN."
+    )
+    return run_ai_task("MANAGER", prompt)
 
 
 def _admin_key_valid(req):
@@ -802,45 +884,125 @@ def generate_intelligence_report():
 
 
 def autonomous_assembly_line():
-    log_internal_comms("SYSTEM", "AUTOPILOT: Initiating 4-Hour Routine Cycle...")
+    """The 3-step engine: Scout -> Write -> Deliver
 
-    coo_plan = delegate_to_ai(
-        STAFF_DNA["COO"],
-        "AUTOPILOT IS ON. Generate a random, highly specific target audience for today's AI newsletter acquisition. Assign the lead generation to the CGO and the writing to the CCO.",
-        "COO",
-    )
-    log_internal_comms("COO", coo_plan)
+    This production-ready loop uses Gemini for ideas and Resend for delivery.
+    It logs progress to `internal_comms` so the admin UI can display the "Thought Stream".
+    """
+    try:
+        log_internal_comms("SYSTEM", "🚀 Starting autonomous production cycle...")
 
-    cgo_execution = delegate_to_ai(
-        STAFF_DNA["CGO"],
-        f"Execute this COO plan: '{coo_plan}'. Find 3 specific lead profiles.",
-        "CGO",
-    )
-    log_internal_comms("CGO", cgo_execution)
+        # STEP 1: CGO scouts a trending topic using the current editorial theme
+        theme = get_editorial_theme()
+        scout_task = f"Identify one trending news story or tip regarding: {theme}. Provide a brief summary."
+        intel = run_ai_task("CGO", scout_task)
+        log_internal_comms("CGO", f"Identified intel: {intel}")
 
-    cco_draft = delegate_to_ai(
-        STAFF_DNA["CCO"],
-        f"The CGO found these leads: '{cgo_execution}'. Write a 2-paragraph newsletter tailored to them.",
-        "CCO",
-    )
-    log_internal_comms("CCO", cco_draft)
+        # STEP 2: CCO writes a short newsletter based on intel
+        write_task = f"Based on this intel: '{intel}', write a short, punchy 2-paragraph newsletter for our subscribers. Include a 'Pro Tip'."
+        newsletter_draft = run_ai_task("CCO", write_task)
+        log_internal_comms("CCO", "Drafted newsletter.")
+
+        # STEP 3: Delivery - gather subscribers and blast via delivery_agent_send
+        with engine.connect() as conn:
+            rows = conn.execute(text('SELECT email FROM subscribers')).fetchall()
+            recipients = [r[0] for r in rows]
+
+        if recipients:
+            subject = f"Daily Dispatch: {theme}"
+            for email in recipients:
+                delivery_agent_send(email, subject, newsletter_draft)
+            log_internal_comms("SYSTEM", f"✅ Cycle Complete. Blasted to {len(recipients)} subscribers.")
+        else:
+            log_internal_comms("SYSTEM", "⚠️ Cycle paused: No subscribers in database yet.")
+
+    except Exception as e:
+        log_internal_comms("ERROR", f"Assembly Line Stalled: {str(e)}")
 
 
 def office_heartbeat():
-    global autopilot_active
+    """Runs every 4 hours to keep the empire moving"""
     while True:
-        time.sleep(14400)
-        if autopilot_active:
-            try:
-                autonomous_assembly_line()
-            except Exception as hb_err:
-                log_internal_comms("SYSTEM", f"AUTOPILOT ERROR: {hb_err}")
+        autonomous_assembly_line()
+        time.sleep(14400)  # 4 hours
+
+
+@app.route('/api/admin/override-grade', methods=['POST'])
+@require_admin_key
+def manual_override():
+    """Manual trigger to ask MANAGER to process a correction/override for a mission."""
+    data = request.json or {}
+    target_id = data.get('mission_id')
+    new_instruction = data.get('instruction')
+    if not target_id or not new_instruction:
+        return jsonify({"error": "mission_id and instruction are required"}), 400
+
+    recovery_action = run_ai_task("MANAGER", f"Manual Override for Mission {target_id}: {new_instruction}")
+    log_internal_comms("MANAGER", f"⚠️ Manual Correction: {recovery_action}")
+
+    return jsonify({"status": "Correction Initiated", "action": recovery_action}), 200
+
+
+@app.route('/api/admin/system-mode', methods=['POST'])
+@require_admin_key
+def toggle_mode():
+    mode = (request.json or {}).get('mode')
+    if mode not in {'AUTO', 'MANUAL'}:
+        return jsonify({"error": "mode must be 'AUTO' or 'MANUAL'"}), 400
+    save_setting('operation_mode', mode)
+    log_internal_comms('SYSTEM', f'Operation mode set to {mode}')
+    return jsonify({"status": f"System switched to {mode}"}), 200
+
+
+@app.route('/api/admin/system-mode', methods=['GET'])
+@require_admin_key
+def get_mode():
+    mode = get_setting('operation_mode', 'AUTO')
+    return jsonify({'mode': mode}), 200
+
+
+@app.route('/api/admin/generate-daily-review', methods=['POST'])
+@require_admin_key
+def admin_generate_daily_review():
+    try:
+        report = generate_daily_review()
+        save_report('DAILY_EXECUTIVE_SUMMARY', report)
+        return jsonify({"status": "ok", "report": report}), 200
+    except Exception as e:
+        log_internal_comms('SYSTEM', f'Daily review failed: {e}')
+        return jsonify({"error": str(e)}), 500
+
+
+@app.route('/api/admin/daily-review', methods=['GET'])
+@require_admin_key
+def admin_get_daily_review():
+    report = get_setting('DAILY_EXECUTIVE_SUMMARY', '')
+    return jsonify({'report': report}), 200
+
+
+def generate_daily_review():
+    """CEA reviews recent missions and produces a short executive summary."""
+    review_prompt = (
+        "Identify trends in the last 10 missions.\n"
+        "- Which agent is underperforming?\n"
+        "- Is the API stable?\n"
+        "- Recommendation for tomorrow's strategy."
+    )
+    report = run_ai_task("CEA", review_prompt)
+    # persist and also log to internal_comms
+    log_internal_comms('CEA', 'Daily executive summary generated')
+    save_report('DAILY_EXECUTIVE_SUMMARY', report)
+    return report
 
 
 def start_heartbeat_if_enabled():
     global heartbeat_thread_started
-    enabled = str(os.environ.get("ENABLE_AUTOPILOT_HEARTBEAT", "")).lower() in {"1", "true", "yes"}
-    if not enabled or heartbeat_thread_started:
+    if heartbeat_thread_started:
+        return
+    # Only start heartbeat when operation_mode is AUTO
+    mode = get_setting('operation_mode', 'AUTO')
+    if mode != 'AUTO':
+        log_internal_comms("SYSTEM", f"Autopilot disabled by operation_mode={mode}")
         return
 
     heartbeat_thread = threading.Thread(target=office_heartbeat, daemon=True)
@@ -854,8 +1016,8 @@ def bootstrap_runtime():
     start_heartbeat_if_enabled()
 
 
-bootstrap_runtime()
-
 if __name__ == '__main__':
+    # Initialize DB and start heartbeat only when running as a server process.
+    bootstrap_runtime()
     port = int(os.environ.get("PORT", 10000))
     app.run(host='0.0.0.0', port=port)
