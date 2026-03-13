@@ -10,6 +10,7 @@ import requests
 import base64
 from bs4 import BeautifulSoup
 import html
+import re
 from sqlalchemy import create_engine, text
 from sqlalchemy.exc import IntegrityError
 import hmac
@@ -45,6 +46,35 @@ except Exception:
 # --- FAILOVER MATRIX ---
 # Models to try in order (Plan A, Plan B)
 MODELS = ["gemini-3-flash", "gemini-1.5-pro"]
+
+
+# --- Executive Manager (runtime overseer) ---
+class ExecutiveManager:
+    def __init__(self):
+        self.operation_mode = get_setting('operation_mode', 'AUTO') if 'get_setting' in globals() else 'AUTO'
+        self.last_model = None
+        self.last_status = None
+        self.last_message = None
+
+    def record(self, model, status, message=None):
+        self.last_model = model
+        self.last_status = status
+        self.last_message = str(message) if message is not None else None
+        try:
+            log_internal_comms('MANAGER', f'Manager recorded: model={model} status={status} msg={self.last_message}')
+        except Exception:
+            pass
+
+    def as_dict(self):
+        return {
+            'operation_mode': get_setting('operation_mode', 'AUTO'),
+            'last_model': self.last_model,
+            'last_status': self.last_status,
+            'last_message': self.last_message,
+        }
+
+
+MANAGER = ExecutiveManager()
 
 
 def _normalize_database_url(url):
@@ -141,10 +171,19 @@ def execute_with_failover(role_dna, task):
             model = genai.GenerativeModel(model_name)
             resp = model.generate_content(f"DNA: {role_dna}\nTASK: {task}")
             text = getattr(resp, 'text', None) or getattr(resp, 'output', None) or str(resp)
+            text = sanitize_ai_output(text)
             log_internal_comms("SYSTEM", f"Model {model_name} succeeded")
+            try:
+                MANAGER.record(model_name, 'SUCCESS', 'Model returned content')
+            except Exception:
+                pass
             return text, model_name, "SUCCESS"
         except Exception as e:
             log_internal_comms("SYSTEM", f"⚠️ Plan {model_name} Failed: {e}")
+            try:
+                MANAGER.record(model_name, 'FAIL', str(e))
+            except Exception:
+                pass
             continue
 
     # Plan C: Static emergency fallback
@@ -310,6 +349,23 @@ def requests_post_with_retries(url, max_retries=3, backoff=1, **kwargs):
             if attempt + 1 >= max_retries:
                 return None
             time.sleep(backoff * (2 ** attempt))
+
+
+def sanitize_ai_output(text, max_len=4000):
+    """Sanitize AI output: strip HTML tags, remove non-printable chars, and truncate."""
+    try:
+        if not isinstance(text, str):
+            text = str(text)
+        # Remove HTML tags
+        text = re.sub(r'<[^>]+>', '', text)
+        # Keep printable characters and common whitespace
+        text = ''.join(ch for ch in text if ch.isprintable() or ch in '\n\r\t')
+        # Trim length
+        if len(text) > max_len:
+            text = text[:max_len] + '...'
+        return text
+    except Exception:
+        return str(text)[:max_len]
 
 
 def executive_review(draft_content, agent_role):
@@ -1009,6 +1065,29 @@ def admin_generate_daily_review():
 def admin_get_daily_review():
     report = get_setting('DAILY_EXECUTIVE_SUMMARY', '')
     return jsonify({'report': report}), 200
+
+
+@app.route('/api/admin/manager-status', methods=['GET'])
+@require_admin_key
+def admin_manager_status():
+    try:
+        return jsonify(MANAGER.as_dict()), 200
+    except Exception as e:
+        log_internal_comms('MANAGER', f'manager status error: {e}')
+        return jsonify({'error': 'internal error'}), 500
+
+
+@app.route('/api/admin/delivery-status', methods=['GET'])
+@require_admin_key
+def admin_delivery_status():
+    try:
+        api_key = os.environ.get('RESEND_API_KEY')
+        sender = os.environ.get('SENDER_EMAIL') or os.environ.get('RESEND_FROM_EMAIL')
+        ok = bool(api_key and sender)
+        return jsonify({'configured': ok, 'has_api_key': bool(api_key), 'sender': bool(sender)}), 200
+    except Exception as e:
+        log_internal_comms('DELIVERY', f'delivery status error: {e}')
+        return jsonify({'error': 'internal error'}), 500
 
 
 def generate_daily_review():

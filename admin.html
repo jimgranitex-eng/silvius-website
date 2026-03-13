@@ -42,7 +42,7 @@
                     <p class="text-xs text-slate-500 uppercase tracking-wider">Active Subscribers</p>
                     <h2 id="real-subs" class="text-2xl font-bold text-white mono">0</h2>
                 </div>
-                <button class="bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2 rounded-lg text-sm font-medium transition-all">+ Quick Subscribe</button>
+                <button type="button" class="bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2 rounded-lg text-sm font-medium transition-all">+ Quick Subscribe</button>
             </div>
         </div>
     </header>
@@ -61,15 +61,22 @@
 
     <div class="flex max-w-[1920px] mx-auto p-6 gap-6">
         <aside class="w-64 flex-shrink-0 space-y-2">
-            <button onclick="switchTab('command')" class="tab-btn w-full text-left px-4 py-3 rounded-xl border border-transparent text-slate-400 hover:text-white transition-all tab-active" data-tab="command"><i class="fas fa-terminal w-5 mr-2"></i> Command Center</button>
-            <button onclick="switchTab('financial')" class="tab-btn w-full text-left px-4 py-3 rounded-xl border border-transparent text-slate-400 hover:text-white transition-all" data-tab="financial"><i class="fas fa-chart-line w-5 mr-2"></i> Financial Intelligence</button>
-            <button onclick="switchTab('subscribers')" class="tab-btn w-full text-left px-4 py-3 rounded-xl border border-transparent text-slate-400 hover:text-white transition-all" data-tab="subscribers"><i class="fas fa-users w-5 mr-2"></i> Customers</button>
-            <button onclick="switchTab('satisfaction')" class="tab-btn w-full text-left px-4 py-3 rounded-xl border border-transparent text-slate-400 hover:text-white transition-all" data-tab="satisfaction"><i class="fas fa-smile w-5 mr-2"></i> Satisfaction AI</button>
-            <button onclick="switchTab('credentials')" class="tab-btn w-full text-left px-4 py-3 rounded-xl border border-transparent text-slate-400 hover:text-white transition-all" data-tab="credentials"><i class="fas fa-key w-5 mr-2"></i> Credential Vault</button>
+            <button type="button" onclick="switchTab('command')" class="tab-btn w-full text-left px-4 py-3 rounded-xl border border-transparent text-slate-400 hover:text-white transition-all tab-active" data-tab="command"><i class="fas fa-terminal w-5 mr-2"></i> Command Center</button>
+            <button type="button" onclick="switchTab('financial')" class="tab-btn w-full text-left px-4 py-3 rounded-xl border border-transparent text-slate-400 hover:text-white transition-all" data-tab="financial"><i class="fas fa-chart-line w-5 mr-2"></i> Financial Intelligence</button>
+            <button type="button" onclick="switchTab('subscribers')" class="tab-btn w-full text-left px-4 py-3 rounded-xl border border-transparent text-slate-400 hover:text-white transition-all" data-tab="subscribers"><i class="fas fa-users w-5 mr-2"></i> Customers</button>
+            <button type="button" onclick="switchTab('satisfaction')" class="tab-btn w-full text-left px-4 py-3 rounded-xl border border-transparent text-slate-400 hover:text-white transition-all" data-tab="satisfaction"><i class="fas fa-smile w-5 mr-2"></i> Satisfaction AI</button>
+            <button type="button" onclick="switchTab('credentials')" class="tab-btn w-full text-left px-4 py-3 rounded-xl border border-transparent text-slate-400 hover:text-white transition-all" data-tab="credentials"><i class="fas fa-key w-5 mr-2"></i> Credential Vault</button>
                 <div class="mt-8 p-4 glass rounded-xl border-slate-700 text-xs">
                 <h4 class="font-bold text-slate-500 uppercase mb-3">AI Butler Status</h4>
                 <div class="flex justify-between mb-1"><span>Tasks</span><span id="tasks-count" class="text-emerald-400">—</span></div>
-                <div class="flex justify-between"><span>Sync</span><span id="sync-status" class="text-emerald-400">—</span></div>
+                <div class="flex justify-between mb-2"><span>Sync</span><span id="sync-status" class="text-emerald-400">—</span></div>
+                <div class="flex items-center justify-between">
+                    <div class="flex items-center gap-2">
+                        <span id="system-pulse" class="w-3 h-3 rounded-full bg-gray-400 inline-block"></span>
+                        <span id="system-pulse-label" class="text-xs text-slate-300">Unknown</span>
+                    </div>
+                    <button type="button" id="system-mode-btn" onclick="toggleSystemModeUI()" class="px-2 py-1 text-xs rounded bg-gray-800 border border-gray-700 text-slate-200">Mode</button>
+                </div>
             </div>
         </aside>
 
@@ -106,7 +113,7 @@
 
                         <div class="flex items-center gap-3 bg-gray-900 p-2 rounded-lg border border-gray-700">
                             <span class="text-xs font-bold text-gray-400 uppercase tracking-wider">Auto-Pilot</span>
-                            <button id="autopilot-btn" onclick="toggleAutopilot()" class="bg-red-900/50 text-red-500 border border-red-500 px-3 py-1 rounded text-xs font-bold transition-all">
+                            <button type="button" id="autopilot-btn" onclick="toggleAutopilot()" class="bg-red-900/50 text-red-500 border border-red-500 px-3 py-1 rounded text-xs font-bold transition-all">
                                 OFF
                             </button>
                         </div>
@@ -209,10 +216,10 @@
                     </div>
 
                     <div class="mt-4 flex gap-3">
-                        <button class="bg-gray-700 hover:bg-gray-600 text-white px-4 py-2 rounded-lg text-xs font-bold transition-all">
+                        <button type="button" class="bg-gray-700 hover:bg-gray-600 text-white px-4 py-2 rounded-lg text-xs font-bold transition-all">
                             Edit Draft
                         </button>
-                        <button class="bg-blue-600 hover:bg-blue-500 text-white px-4 py-2 rounded-lg text-xs font-bold flex items-center gap-2 transition-all cursor-not-allowed opacity-50" title="Coming Soon">
+                        <button type="button" class="bg-blue-600 hover:bg-blue-500 text-white px-4 py-2 rounded-lg text-xs font-bold flex items-center gap-2 transition-all cursor-not-allowed opacity-50" title="Coming Soon">
                             <span>Approve &amp; Broadcast to Subscribers</span>
                         </button>
                     </div>
@@ -228,7 +235,7 @@
                                class="w-full bg-gray-900 border border-gray-700 rounded-lg px-3 py-2 text-sm text-white">
                         <textarea id="test-fire-content" placeholder="Message content"
                                   class="w-full bg-gray-900 border border-gray-700 rounded-lg px-3 py-2 text-sm text-white min-h-[90px]"></textarea>
-                        <button onclick="runTestFire()" class="bg-amber-600 hover:bg-amber-500 text-white px-6 py-2 rounded-lg font-bold transition-all">
+                        <button type="button" onclick="runTestFire()" class="bg-amber-600 hover:bg-amber-500 text-white px-6 py-2 rounded-lg font-bold transition-all">
                             Send Test Batch
                         </button>
                     </div>
@@ -242,7 +249,7 @@
                     <div class="flex gap-2">
                         <input type="text" id="agent-task" placeholder="e.g. Find leads on Reddit..."
                                class="flex-1 bg-gray-900 border border-gray-700 rounded-lg px-3 py-2 text-sm text-white">
-                        <button onclick="deployAgent()" class="bg-blue-600 hover:bg-blue-500 text-white px-6 py-2 rounded-lg font-bold transition-all">
+                        <button type="button" onclick="deployAgent()" class="bg-blue-600 hover:bg-blue-500 text-white px-6 py-2 rounded-lg font-bold transition-all">
                             Deploy Worker
                         </button>
                     </div>
@@ -282,8 +289,8 @@
                     <h2 class="text-2xl font-bold mb-4">Customer Management</h2>
                         <div class="flex items-center justify-between mb-4">
                             <div>
-                                <button onclick="loadSubscribers()" class="px-3 py-1 bg-blue-600 hover:bg-blue-500 rounded text-xs text-white mr-2">Load All</button>
-                                <button onclick="loadTodaySubscribers()" class="px-3 py-1 bg-emerald-600 hover:bg-emerald-500 rounded text-xs text-white">Load Today</button>
+                                <button type="button" onclick="loadSubscribers()" class="px-3 py-1 bg-blue-600 hover:bg-blue-500 rounded text-xs text-white mr-2">Load All</button>
+                                <button type="button" onclick="loadTodaySubscribers()" class="px-3 py-1 bg-emerald-600 hover:bg-emerald-500 rounded text-xs text-white">Load Today</button>
                             </div>
                             <div class="text-xs text-slate-400">Showing latest subscribers from the system</div>
                         </div>
@@ -302,7 +309,7 @@
                         <div class="flex gap-2">
                             <input type="password" id="admin-api-key" placeholder="Paste ADMIN_API_KEY"
                                    class="flex-1 bg-gray-900 border border-gray-700 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:ring-2 focus:ring-blue-500">
-                            <button onclick="saveAdminKey()" class="bg-blue-600 hover:bg-blue-500 text-white px-4 py-2 rounded-lg font-bold text-sm transition-all">
+                            <button type="button" onclick="saveAdminKey()" class="bg-blue-600 hover:bg-blue-500 text-white px-4 py-2 rounded-lg font-bold text-sm transition-all">
                                 Save Key
                             </button>
                         </div>
@@ -312,7 +319,7 @@
                         <label class="block text-xs text-slate-500 uppercase mb-2">Current Theme</label>
                         <input type="text" id="editorial-theme" placeholder="e.g., AI Intelligence, Automation, Growth ..." 
                                class="w-full bg-gray-900 border border-gray-700 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:ring-2 focus:ring-blue-500">
-                        <button onclick="updateTheme()" class="mt-3 bg-emerald-600 hover:bg-emerald-500 text-white px-6 py-2 rounded-lg font-bold text-sm transition-all">
+                        <button type="button" onclick="updateTheme()" class="mt-3 bg-emerald-600 hover:bg-emerald-500 text-white px-6 py-2 rounded-lg font-bold text-sm transition-all">
                             Save Editorial Mandate
                         </button>
                     </div>
@@ -324,15 +331,45 @@
 
     <script>
         function switchTab(id) {
-            document.querySelectorAll('.tab-content').forEach(t => t.classList.add('hidden'));
-            const targetTab = document.getElementById('tab-' + id);
-            if (!targetTab) return;
-            targetTab.classList.remove('hidden');
-            document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('tab-active'));
-            const tabButton = document.querySelector(`[data-tab="${id}"]`);
-            if (tabButton) tabButton.classList.add('tab-active');
-            if (id === 'financial') loadAnalytics();
-            if (id === 'subscribers') loadSubscribers();
+            // Fail-safe tab switch: always show the tab UI even if loaders fail
+            try {
+                document.querySelectorAll('.tab-content').forEach(t => t.classList.add('hidden'));
+                const targetTab = document.getElementById('tab-' + id);
+                if (!targetTab) {
+                    console.error(`Tab not found: ${id}`);
+                    return;
+                }
+                targetTab.classList.remove('hidden');
+                document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('tab-active'));
+                const tabButton = document.querySelector(`[data-tab="${id}"]`);
+                if (tabButton) tabButton.classList.add('tab-active');
+
+                // Call loaders if available, but guard failures so other UI remains responsive
+                try {
+                    if (id === 'financial' && typeof loadAnalytics === 'function') {
+                        loadAnalytics().catch?.(e => console.warn('loadAnalytics failed', e));
+                    }
+                } catch (e) {
+                    console.warn('financial loader crashed', e);
+                }
+
+                try {
+                    if (id === 'subscribers' && typeof loadSubscribers === 'function') {
+                        // If the loader rejects, show a friendly message inside the tab
+                        loadSubscribers().catch(err => {
+                            console.error('Customer tab failed to load data, but keeping UI visible.', err);
+                            const body = document.getElementById('subscriber-list');
+                            if (body) body.innerHTML = "<tr><td colspan='3' class='text-center p-4 text-gray-500'>Unable to reach subscriber database.</td></tr>";
+                        });
+                    }
+                } catch (e) {
+                    console.warn('subscribers loader crashed', e);
+                    const body = document.getElementById('subscriber-list');
+                    if (body) body.innerHTML = "<tr><td colspan='3' class='text-center p-4 text-gray-500'>Unable to reach subscriber database.</td></tr>";
+                }
+            } catch (err) {
+                console.error('switchTab fatal:', err);
+            }
         }
 
         let correlationChart = null;
@@ -420,7 +457,10 @@
             // In production, use server-side session auth or OAuth.
             // To use: localStorage.setItem('adminApiKey', 'your-api-key')
             const keyFromStorage = localStorage.getItem('adminApiKey');
-            if (keyFromStorage) headers['X-Admin-Key'] = keyFromStorage;
+            if (keyFromStorage) {
+                headers['X-Admin-Key'] = keyFromStorage;
+                headers['Authorization'] = 'Bearer ' + keyFromStorage;
+            }
             return headers;
         }
 
@@ -600,10 +640,10 @@
                 });
                 const data = await resp.json().catch(() => ({}));
                 if (!resp.ok) {
-                    stream.innerHTML = `<p class="text-red-500">[ERROR]: ${data.error || 'Unauthorized or backend unavailable.'}</p>` + stream.innerHTML;
+                    stream.innerHTML = `<p class="text-red-500">[ERROR]: ${escapeHtml(data.error || 'Unauthorized or backend unavailable.')}</p>` + stream.innerHTML;
                     return;
                 }
-                stream.innerHTML = `<p class="text-emerald-400"><span class="font-bold">[COO]:</span> ${data.coo_plan || data.error || 'No response.'}</p>` + stream.innerHTML;
+                stream.innerHTML = `<p class="text-emerald-400"><span class="font-bold">[COO]:</span> ${escapeHtml(data.coo_plan || data.error || 'No response.')}</p>` + stream.innerHTML;
                 commandInput.value = '';
                 adjustDepartmentLoad(order);
                 fetchInternalComms();
@@ -658,7 +698,7 @@
             const task = input ? input.value.trim() : '';
             if (!task || !terminal) return;
 
-            terminal.innerHTML += `<br>&gt; Deploying Service Agent to solve: "${task}"...`;
+                    terminal.innerHTML += `<br>&gt; Deploying Service Agent to solve: "${escapeHtml(task)}"...`;
             setTimeout(async () => {
                 try {
                     const resp = await fetch(`${BACKEND_URL}/api/service/deploy`, {
@@ -668,11 +708,11 @@
                     });
                     const data = await resp.json().catch(() => ({}));
                     if (!resp.ok) {
-                        terminal.innerHTML += `<br>&gt; <span class="text-red-400">ERROR:</span> ${data.error || 'Unauthorized or backend unavailable'}`;
+                        terminal.innerHTML += `<br>&gt; <span class="text-red-400">ERROR:</span> ${escapeHtml(data.error || 'Unauthorized or backend unavailable')}`;
                         terminal.scrollTop = terminal.scrollHeight;
                         return;
                     }
-                    terminal.innerHTML += `<br>&gt; <span class="text-blue-400">Agent Response:</span> ${data.agent_response || data.error || 'No response'}`;
+                    terminal.innerHTML += `<br>&gt; <span class="text-blue-400">Agent Response:</span> ${escapeHtml(data.agent_response || data.error || 'No response')}`;
                     terminal.scrollTop = terminal.scrollHeight;
                     input.value = '';
                 } catch (err) {
@@ -725,7 +765,7 @@
                 const data = await resp.json().catch(() => ({}));
 
                 if (!resp.ok) {
-                    log.innerHTML += `<br>&gt; <span class="text-red-400">FAILED:</span> ${data.error || 'Unknown error'}`;
+                    log.innerHTML += `<br>&gt; <span class="text-red-400">FAILED:</span> ${escapeHtml(data.error || 'Unknown error')}`;
                 } else {
                     log.innerHTML += `<br>&gt; <span class="text-emerald-400">COMPLETED:</span> sent=${data.sent_count}, failed=${data.failed_count}`;
                 }
@@ -791,18 +831,20 @@
                     if (msg.sender === 'CCO') color = 'text-blue-400';
                     if (msg.sender === 'CRO') color = 'text-yellow-400';
 
+                    const escSender = escapeHtml(msg.sender || '');
+                    const escMessage = escapeHtml(msg.message || '');
                     const messageHTML = `
                         <div class="mb-3 border-b border-gray-800 pb-2">
                             <span class="text-gray-600 text-[10px]">[${timeStr}]</span>
-                            <span class="${color} font-bold text-[11px]">[${msg.sender}]</span>:
-                            <span class="text-gray-300 text-xs block mt-1 whitespace-pre-wrap">${msg.message}</span>
+                            <span class="${color} font-bold text-[11px]">[${escSender}]</span>:
+                            <span class="text-gray-300 text-xs block mt-1 whitespace-pre-wrap">${escMessage}</span>
                         </div>
                     `;
                     stream.innerHTML += messageHTML;
 
                     if (msg.sender === 'CCO') {
                         const draft = document.getElementById('newsletter-draft');
-                        if (draft) draft.innerText = msg.message;
+                        if (draft) draft.textContent = msg.message || '';
                     }
                 });
             } catch (err) {
@@ -818,6 +860,78 @@
         window.runTestFire = runTestFire;
         window.loadSubscribers = loadSubscribers;
         window.loadTodaySubscribers = loadTodaySubscribers;
+        window.switchTab = switchTab;
+
+        // Manager status poll and UI integration
+        async function loadManagerStatus() {
+            const pulse = document.getElementById('system-pulse');
+            const label = document.getElementById('system-pulse-label');
+            if (!pulse || !label) return;
+            try {
+                if (!hasAdminKey()) {
+                    pulse.className = 'w-3 h-3 rounded-full bg-gray-500 inline-block';
+                    label.innerText = 'Locked';
+                    return;
+                }
+                const resp = await fetch(`${BACKEND_URL}/api/admin/manager-status`, { headers: getAdminHeaders() });
+                if (!resp.ok) {
+                    pulse.className = 'w-3 h-3 rounded-full bg-gray-500 inline-block';
+                    label.innerText = 'Unavailable';
+                    return;
+                }
+                const data = await resp.json();
+                const model = data.last_model || 'none';
+                const status = (data.last_status || 'unknown').toUpperCase();
+                if (status === 'SUCCESS') {
+                    pulse.className = 'w-3 h-3 rounded-full bg-green-400 inline-block';
+                    label.innerText = `${model} (A)`;
+                } else if (status === 'FAIL') {
+                    pulse.className = 'w-3 h-3 rounded-full bg-yellow-400 inline-block';
+                    label.innerText = `${model || 'Plan B'} (B)`;
+                } else {
+                    pulse.className = 'w-3 h-3 rounded-full bg-red-400 inline-block';
+                    label.innerText = 'Plan C';
+                }
+            } catch (e) {
+                pulse.className = 'w-3 h-3 rounded-full bg-gray-400 inline-block';
+                label.innerText = 'Error';
+            }
+        }
+
+        async function toggleSystemModeUI() {
+            // Toggle between AUTO and MANUAL
+            try {
+                if (!hasAdminKey()) {
+                    alert('Admin key required to change system mode.');
+                    return;
+                }
+                const modeResp = await fetch(`${BACKEND_URL}/api/admin/system-mode`, { headers: getAdminHeaders() });
+                let current = 'AUTO';
+                if (modeResp.ok) {
+                    const mdata = await modeResp.json().catch(() => ({}));
+                    current = (mdata.mode || 'AUTO').toUpperCase();
+                }
+                const next = current === 'AUTO' ? 'MANUAL' : 'AUTO';
+                const resp = await fetch(`${BACKEND_URL}/api/admin/system-mode`, {
+                    method: 'POST',
+                    headers: getAdminHeaders(true),
+                    body: JSON.stringify({ mode: next })
+                });
+                if (!resp.ok) {
+                    alert('Failed to update system mode. Check admin key.');
+                    return;
+                }
+                alert('System mode updated: ' + next);
+                await loadManagerStatus();
+            } catch (e) {
+                console.error('toggleSystemModeUI failed', e);
+                alert('Failed to toggle system mode.');
+            }
+        }
+
+        // Poll manager status periodically
+        try { loadManagerStatus(); } catch (e) {}
+        setInterval(loadManagerStatus, 15000);
         window.saveAdminKey = saveAdminKey;
         window.updateTheme = updateTheme;
 
