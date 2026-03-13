@@ -523,7 +523,7 @@
             if (!body) return;
             try {
                 if (!hasAdminKey()) {
-                    const entered = (prompt('Enter Admin API Key to load today's customers (this will be saved to localStorage):') || '').trim();
+                    const entered = (prompt("Enter Admin API Key to load today's customers (this will be saved to localStorage):") || '').trim();
                     if (!entered) {
                         body.innerHTML = '<tr><td colspan="3" class="py-4 text-slate-400 text-xs">Admin key required to load customers.</td></tr>';
                         return;
@@ -795,6 +795,44 @@
                 console.log('Waiting for C-Suite communications...');
             }
         }
+
+        // Ensure functions are available on the global `window` object
+        // and attach safe event-listener fallbacks for elements using inline onclick.
+        window.issueOrder = issueOrder;
+        window.toggleAutopilot = toggleAutopilot;
+        window.deployAgent = deployAgent;
+        window.runTestFire = runTestFire;
+        window.loadSubscribers = loadSubscribers;
+        window.loadTodaySubscribers = loadTodaySubscribers;
+        window.saveAdminKey = saveAdminKey;
+        window.updateTheme = updateTheme;
+
+        function bindInlineOnclick() {
+            const els = Array.from(document.querySelectorAll('[onclick]'));
+            let bound = 0;
+            els.forEach(el => {
+                try {
+                    const attr = el.getAttribute('onclick') || '';
+                    const fnName = attr.split('(')[0].trim();
+                    if (!fnName) return;
+                    const fn = window[fnName];
+                    if (typeof fn === 'function') {
+                        if (!el.__click_bound) {
+                            el.addEventListener('click', fn);
+                            el.__click_bound = true;
+                            bound += 1;
+                        }
+                    }
+                } catch (e) {
+                    // best-effort
+                }
+            });
+            console.log('bindInlineOnclick: bound', bound, 'handlers');
+        }
+
+        // Run immediately (script is at end of body) and also on DOMContentLoaded
+        try { bindInlineOnclick(); } catch (e) {}
+        document.addEventListener('DOMContentLoaded', bindInlineOnclick);
 
         setInterval(syncReality, 10000);
         setInterval(() => {
