@@ -44,6 +44,7 @@ VERSION = os.environ.get("APP_VERSION", "1.0.5 - Stabilization Alpha")
 JWT_SECRET = os.environ.get('JWT_SECRET', os.environ.get('APP_SECRET', 'dev-secret-change-me'))
 JWT_ALGO = 'HS256'
 JWT_EXP_SECONDS = int(os.environ.get('JWT_EXP_SECONDS', 3600))
+JWT_COOKIE_SECURE = os.environ.get('JWT_COOKIE_SECURE', '1') == '1'
 
 # Load both AI providers from environment
 OPENAI_KEY = os.environ.get("OPENAI_API_KEY")
@@ -1186,7 +1187,7 @@ def admin_login():
     token = jwt.encode(payload, JWT_SECRET, algorithm=JWT_ALGO)
     resp = make_response(jsonify({'ok': True}))
     # Set secure cookie (in Render/dev, secure may be required; adjust as needed)
-    resp.set_cookie('admin_token', token, httponly=True, secure=True, samesite='Lax', max_age=JWT_EXP_SECONDS)
+    resp.set_cookie('admin_token', token, httponly=True, secure=JWT_COOKIE_SECURE, samesite='Lax', max_age=JWT_EXP_SECONDS)
     log_internal_comms('SYSTEM', 'Admin login issued JWT')
     return resp
 
@@ -1279,6 +1280,18 @@ def serve_admin():
 def serve_static(filename):
     # Allow serving static assets (css, js, images) from repo root or subfolders.
     return send_from_directory('.', filename)
+
+
+# Ensure the database tables exist when the module is imported by a WSGI server
+# (waitress/gunicorn import the module instead of running __main__). This is
+# idempotent because `CREATE TABLE IF NOT EXISTS` is used in `init_db()`.
+try:
+    init_db()
+except Exception:
+    try:
+        log_internal_comms('SYSTEM', 'init_db() on import failed (continuing)')
+    except Exception:
+        pass
 
 
 def bootstrap_runtime():
