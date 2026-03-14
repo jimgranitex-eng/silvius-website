@@ -120,27 +120,33 @@
                     });
                     clearTimeout(timeout);
                     if (response.ok) {
-                        return { response, base };
+                        return response;
                     }
                     const payload = await response.json().catch(() => ({}));
                     const msg = payload.message || payload.error || response.statusText || `HTTP ${response.status}`;
-                    const err = new Error(msg);
-                    err.tried = candidates;
-                    // If endpoint exists but returned app error, stop trying other hosts.
+                    lastError = new Error(msg);
+                    // If endpoint exists but returned app error, do not continue to other hosts.
                     if (response.status !== 404) {
-                        throw err;
+                        throw lastError;
                     }
-                    lastError = err;
                 } catch (err) {
                     clearTimeout(timeout);
-                    err.tried = candidates;
                     lastError = err;
                 }
             }
-            
-            const final = lastError || new Error('Network unavailable');
-            final.tried = candidates;
-            throw final;
+
+            throw lastError || new Error('Network unavailable');
+        }
+
+        async function activateTrial() {
+            const email = document.getElementById('trial-email')?.value?.trim();
+            const msg = document.getElementById('trial-msg');
+            const formContent = document.getElementById('trial-form-content');
+            const emailOk = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email || '');
+            if (!email) {
+                alert('Please enter a valid email.');
+                return;
+            }
             if (!emailOk) {
                 alert('Please enter a valid email format.');
                 return;
@@ -183,15 +189,11 @@
                 }
             } catch (err) {
                 const errorMessage = err && err.message ? err.message : 'Server unavailable';
-                const origin = window.location.origin;
-                const tried = (err && err.tried) ? err.tried.join(', ') : '';
-                const details = `NetworkError: ${errorMessage}${tried ? ' (tried: ' + tried + ')' : ''}`;
-                console.error('Trial signup failed:', err);
                 if (msg) {
                     msg.className = 'text-xs mt-3 text-red-400';
-                    msg.innerText = 'System busy: ' + details;
+                    msg.innerText = 'System busy: ' + errorMessage;
                 }
-                alert('System busy: ' + details);
+                alert('System busy: ' + errorMessage);
             }
         }
 

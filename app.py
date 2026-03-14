@@ -23,45 +23,43 @@ genai = None  # Initialize genai to None to avoid NameError on import failure
 # 1. INITIALIZE ENGINE
 app = Flask(__name__)
 # CORS configuration: prefer `CORS_ORIGINS` env var, but allow a permissive
-# fallback while diagnosing front-end connectivity.
-# Set `CORS_ALLOW_ALL=1` to disable origin checks entirely (use only for debugging).
-allow_all_cors = str(os.environ.get('CORS_ALLOW_ALL', '')).lower() in {'1', 'true', 'yes'}
-
+# fallback while diagnosing front-end connectivity. REMOVE or restrict the
+# permissive fallback in production by setting `CORS_ORIGINS` in your Render
+# environment to the exact allowed origin(s) (comma-separated).
 cors_env = os.environ.get("CORS_ORIGINS")
-if allow_all_cors:
-    CORS(app, resources={r"/*": {"origins": "*"}}, supports_credentials=True)
-else:
-    if cors_env:
-        allowed_origins = [o.strip() for o in cors_env.split(",") if o.strip()]
-    else:
-        allowed_origins = []
-
-    # Ensure typical deployment domains are always allowed for developer convenience.
-    for origin in (
-        "https://silvius.world",
-        "https://www.silvius.world",
-        "https://silvius-website.onrender.com",
-        "https://www.silvius-website.onrender.com",
-        "http://localhost:10000",
-        "http://127.0.0.1:10000",
-    ):
+if cors_env:
+    allowed_origins = [o.strip() for o in cors_env.split(",") if o.strip()]
+    # Always include primary production domains to avoid accidental lockouts
+    # when CORS_ORIGINS is partially configured.
+    for origin in ("https://silvius.world", "https://www.silvius.world"):
         if origin not in allowed_origins:
             allowed_origins.append(origin)
-
+    # Allow selected API routes and the public start-trial endpoint
+    CORS(app, resources={
+        r"/api/*": {"origins": allowed_origins},
+        r"/start-trial": {"origins": allowed_origins}
+    }, supports_credentials=True)
+else:
+    # Fallback for local development: restrict to common local origins
+    # In production, set the CORS_ORIGINS env var to a comma-separated list
+    # of allowed origins (e.g. https://silvius-website.onrender.com).
+    fallback_origins = [
+        "http://localhost:10000",
+        "http://127.0.0.1:10000",
+        "https://silvius.world",
+        "https://www.silvius.world",
+    ]
     CORS(app, resources={
         r"/api/*": {
-            "origins": allowed_origins,
+            "origins": fallback_origins,
             "methods": ["GET", "POST", "OPTIONS"],
-            "allow_headers": ["Content-Type", "X-Admin-Key", "Authorization"],
+            "allow_headers": ["Content-Type", "X-Admin-Key", "Authorization"]
         },
         r"/start-trial": {
-            "origins": allowed_origins,
+            "origins": fallback_origins,
             "methods": ["POST", "OPTIONS"],
-            "allow_headers": ["Content-Type"],
-        },
-        r"/admin/*": {"origins": allowed_origins},
-        r"/admin": {"origins": allowed_origins},
-        r"/admin.html": {"origins": allowed_origins},
+            "allow_headers": ["Content-Type"]
+        }
     }, supports_credentials=True)
 
 # Application version for frontend visibility
@@ -1636,11 +1634,8 @@ def health_check():
 
 
 # --- ADMIN LOGIN / LOGOUT (session cookie using JWT) ---
-@app.route('/api/admin/login', methods=['POST', 'OPTIONS'])
+@app.route('/api/admin/login', methods=['POST'])
 def admin_login():
-    if request.method == 'OPTIONS':
-        return jsonify({'ok': True}), 200
-
     data = request.get_json() or {}
     key = (data.get('key') or '').strip()
     configured = os.environ.get('ADMIN_API_KEY', '')
@@ -1746,10 +1741,13 @@ def serve_index():
 @app.route('/admin')
 def serve_admin():
     # Canonical admin file is Admin007X$.html.
-    # Keep /admin and /admin.html routes for compatibility without duplicating files.
+    # Keep /admin and /admin.html routes for compatibility.
     canonical = 'Admin007X$.html'
+    alias = 'admin.html'
     if os.path.exists(canonical):
         return send_from_directory('.', canonical)
+    if os.path.exists(alias):
+        return send_from_directory('.', alias)
     # Last resort: return 404-like index
     return jsonify({'error': 'admin dashboard not found'}), 404
 
