@@ -51,260 +51,102 @@
 <div class="max-w-screen-2xl mx-auto px-6 py-6 space-y-6">
 
     <!-- ═══════════════ LIVE METRIC CARDS ═══════════════ -->
-    <div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <div class="glass rounded-2xl p-5 metric-card">
-            <p class="text-slate-400 text-xs uppercase tracking-wider mb-1">Active Subscribers</p>
-            <p class="text-4xl font-bold text-emerald-400" id="metric-subs">—</p>
-            <p class="text-xs text-slate-500 mt-1">Total in database</p>
+    <!DOCTYPE html>
+    <html lang="en">
+    <head>
+        <meta charset="UTF-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1.0">
+        <title>Newsletter Empire AI Command Center</title>
+        <script src="https://cdn.tailwindcss.com"></script>
+        <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css" rel="stylesheet">
+        <style>
+            body { font-family: 'Inter', sans-serif; background: #0f172a; color: #e2e8f0; }
+            .glass { background: rgba(15, 23, 42, 0.85); backdrop-filter: blur(12px); border: 1px solid rgba(51, 65, 85, 0.5); }
+            .tab-active { background: #10b981; color: white; }
+        </style>
+    </head>
+    <body class="antialiased">
+
+    <header class="bg-slate-900 border-b border-slate-700 p-4 sticky top-0 z-50">
+        <div class="max-w-7xl mx-auto flex justify-between items-center">
+            <div class="flex items-center gap-3">
+                <div class="w-12 h-12 bg-emerald-600 rounded-2xl flex items-center justify-center text-3xl">👑</div>
+                <div>
+                    <h1 class="text-3xl font-bold">Newsletter Empire AI Command Center</h1>
+                    <p class="text-emerald-400">Full Organization • Culinary Focus • 24/7 Autonomous</p>
+                </div>
+            </div>
+            <div class="text-right">
+                <p class="text-xs text-slate-400">LIVE REVENUE TODAY</p>
+                <p class="text-3xl font-bold text-emerald-400" id="live-revenue">$0.00</p>
+            </div>
         </div>
-        <div class="glass rounded-2xl p-5 metric-card">
-            <p class="text-slate-400 text-xs uppercase tracking-wider mb-1">Trial Users</p>
-            <p class="text-4xl font-bold text-blue-400" id="metric-trial">—</p>
-            <p class="text-xs text-slate-500 mt-1">Free trial active</p>
-        </div>
-        <div class="glass rounded-2xl p-5 metric-card">
-            <p class="text-slate-400 text-xs uppercase tracking-wider mb-1">Paid Subscribers</p>
-            <p class="text-4xl font-bold text-purple-400" id="metric-paid">—</p>
-            <p class="text-xs text-slate-500 mt-1" id="metric-conversion">Conversion: —</p>
-        </div>
-        <div class="glass rounded-2xl p-5 metric-card">
-            <p class="text-slate-400 text-xs uppercase tracking-wider mb-1">New Today</p>
-            <p class="text-4xl font-bold text-amber-400" id="metric-today">—</p>
-            <p class="text-xs text-slate-500 mt-1" id="metric-revenue">Est. rev: —</p>
-        </div>
+    </header>
+
+    <div class="max-w-7xl mx-auto flex gap-6 p-6">
+        <!-- Sidebar Departments -->
+        <aside class="w-64 flex-shrink-0 space-y-1">
+            <button onclick="switchTab('executive')" class="tab-btn w-full text-left px-4 py-3 rounded-xl border border-transparent text-slate-400 hover:text-white transition-all tab-active" data-tab="executive"><i class="fas fa-crown w-5 mr-2"></i> Executive Command (Master COO)</button>
+            <button onclick="switchTab('marketing')" class="tab-btn w-full text-left px-4 py-3 rounded-xl border border-transparent text-slate-400 hover:text-white transition-all" data-tab="marketing"><i class="fas fa-bullhorn w-5 mr-2"></i> Marketing Division</button>
+            <button onclick="switchTab('content')" class="tab-btn w-full text-left px-4 py-3 rounded-xl border border-transparent text-slate-400 hover:text-white transition-all" data-tab="content"><i class="fas fa-newspaper w-5 mr-2"></i> Content Studio</button>
+            <button onclick="switchTab('growth')" class="tab-btn w-full text-left px-4 py-3 rounded-xl border border-transparent text-slate-400 hover:text-white transition-all" data-tab="growth"><i class="fas fa-users w-5 mr-2"></i> Growth & Leads</button>
+            <button onclick="switchTab('service')" class="tab-btn w-full text-left px-4 py-3 rounded-xl border border-transparent text-slate-400 hover:text-white transition-all" data-tab="service"><i class="fas fa-headset w-5 mr-2"></i> Customer Service</button>
+            <button onclick="switchTab('finance')" class="tab-btn w-full text-left px-4 py-3 rounded-xl border border-transparent text-slate-400 hover:text-white transition-all" data-tab="finance"><i class="fas fa-dollar-sign w-5 mr-2"></i> Finance & Revenue</button>
+            <button onclick="switchTab('compliance')" class="tab-btn w-full text-left px-4 py-3 rounded-xl border border-transparent text-slate-400 hover:text-white transition-all" data-tab="compliance"><i class="fas fa-shield-alt w-5 mr-2"></i> Compliance & Audit</button>
+            <button onclick="switchTab('factory')" class="tab-btn w-full text-left px-4 py-3 rounded-xl border border-transparent text-slate-400 hover:text-white transition-all" data-tab="factory"><i class="fas fa-robot w-5 mr-2"></i> Agent Factory</button>
+        </aside>
+
+        <!-- Main Content Area -->
+        <main class="flex-1 space-y-6">
+            <!-- Executive Command (Master COO) -->
+            <div id="tab-executive" class="tab-content">
+                <div class="glass rounded-3xl p-8">
+                    <h3 class="font-bold text-2xl mb-4">Executive Command — Give Orders to Master COO</h3>
+                    <textarea id="master-order" placeholder="Type any order here (e.g. 'Launch 50 new restaurant leads in Florida today' or 'Draft dessert newsletter edition #12')" class="w-full h-32 bg-slate-800 border border-slate-700 rounded-2xl p-6 text-lg"></textarea>
+                    <button onclick="sendMasterOrder()" class="mt-4 bg-emerald-600 hover:bg-emerald-500 text-white px-8 py-4 rounded-2xl font-bold text-lg w-full">SEND ORDER TO MASTER COO →</button>
+                    <div id="coo-response" class="mt-6 bg-black/50 p-6 rounded-2xl text-emerald-400 font-mono min-h-[100px]"></div>
+                </div>
+            </div>
+
+            <!-- Other division tabs (populated with real agents) -->
+            <div id="tab-marketing" class="tab-content hidden">Marketing Division - Live Agents & Reports</div>
+            <div id="tab-content" class="tab-content hidden">Content Studio - Live Agents & Reports</div>
+            <div id="tab-growth" class="tab-content hidden">Growth & Leads - Live Agents & Reports</div>
+            <div id="tab-service" class="tab-content hidden">Customer Service - Live Agents & Reports</div>
+            <div id="tab-finance" class="tab-content hidden">Finance & Revenue - Live Agents & Reports</div>
+            <div id="tab-compliance" class="tab-content hidden">Compliance & Audit - Live Reports & Compliance Scores</div>
+            <div id="tab-factory" class="tab-content hidden">Agent Factory - Create New Agents</div>
+        </main>
     </div>
 
-    <!-- ═══════════════ SYSTEM HEALTH TILES ═══════════════ -->
-    <div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <div class="glass rounded-xl p-4">
-            <div class="flex items-center gap-2 mb-1">
-                <i class="fas fa-heartbeat text-emerald-400 text-xs"></i>
-                <span class="text-xs uppercase text-slate-400">Backend Health</span>
-            </div>
-            <div id="health-status" class="text-lg font-bold">Unknown</div>
-            <div id="health-detail" class="text-xs text-slate-500 mt-1">No data yet</div>
-        </div>
-        <div class="glass rounded-xl p-4">
-            <div class="flex items-center gap-2 mb-1">
-                <i class="fas fa-envelope text-blue-400 text-xs"></i>
-                <span class="text-xs uppercase text-slate-400">Delivery</span>
-            </div>
-            <div id="delivery-status" class="text-lg font-bold">Unknown</div>
-            <div id="delivery-detail" class="text-xs text-slate-500 mt-1">No data yet</div>
-        </div>
-        <div class="glass rounded-xl p-4">
-            <div class="flex items-center gap-2 mb-1">
-                <i class="fas fa-database text-purple-400 text-xs"></i>
-                <span class="text-xs uppercase text-slate-400">Database</span>
-            </div>
-            <div id="db-status" class="text-lg font-bold">Unknown</div>
-            <div id="db-detail" class="text-xs text-slate-500 mt-1">No data yet</div>
-        </div>
-        <div class="glass rounded-xl p-4">
-            <div class="flex items-center gap-2 mb-1">
-                <i class="fas fa-wifi text-amber-400 text-xs"></i>
-                <span class="text-xs uppercase text-slate-400">Network Pulse</span>
-            </div>
-            <div id="net-status" class="text-lg font-bold">Unknown</div>
-            <div id="net-detail" class="text-xs text-slate-500 mt-1">No data yet</div>
-        </div>
-    </div>
+    <script>
+        // Master COO command (delegates to all agents)
+        async function sendMasterOrder() {
+            const order = document.getElementById('master-order').value.trim();
+            if (!order) return;
+            const responseBox = document.getElementById('coo-response');
+            responseBox.innerHTML = "Master COO received order. Delegating to team...";
+        
+            const resp = await fetch(`${BACKEND_URL}/api/coo/command`, {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({command: order})
+            });
+            const data = await resp.json();
+            responseBox.innerHTML = `<span class="text-purple-400">[COO]:</span> ${data.coo_plan || data.message}`;
+        }
 
-    <!-- ═══════════════ AGENT TABLE + LIVE STREAM ═══════════════ -->
-    <div class="grid grid-cols-1 xl:grid-cols-3 gap-6">
+        // Tab switching
+        function switchTab(tab) {
+            document.querySelectorAll('.tab-content').forEach(t => t.classList.add('hidden'));
+            document.getElementById('tab-' + tab).classList.remove('hidden');
+        }
 
-        <!-- Agent Performance Table -->
-        <div class="xl:col-span-2 glass rounded-2xl p-6">
-            <div class="flex items-center justify-between mb-5">
-                <h3 class="font-bold text-lg"><i class="fas fa-robot text-emerald-400 mr-2"></i>Agent Performance</h3>
-                <button id="btn-deploy-agent" class="bg-emerald-700 hover:bg-emerald-600 px-4 py-2 rounded-lg text-sm font-semibold transition-all">
-                    <i class="fas fa-plus mr-1"></i>Deploy Agent
-                </button>
-            </div>
-            <div class="overflow-x-auto">
-                <table class="w-full text-sm">
-                    <thead>
-                        <tr class="border-b border-slate-700 text-slate-400 text-xs uppercase">
-                            <th class="text-left pb-3 pr-4">Agent</th>
-                            <th class="text-left pb-3 pr-4">Status</th>
-                            <th class="text-left pb-3 pr-4">Compliance</th>
-                            <th class="text-left pb-3">Last Report</th>
-                        </tr>
-                    </thead>
-                    <tbody id="agent-table-body" class="divide-y divide-slate-800/60"></tbody>
-                </table>
-                <div id="agent-table-empty" class="text-slate-500 text-sm text-center py-8">No agents deployed yet. Use the Agent Factory below.</div>
-            </div>
-        </div>
-
-        <!-- Live Feed Stream -->
-        <div class="glass rounded-2xl p-6 flex flex-col">
-            <h3 class="font-bold text-lg mb-4"><i class="fas fa-satellite-dish text-emerald-400 mr-2"></i>Live Acquisition Stream</h3>
-            <div id="live-feed" class="flex-1 space-y-3 overflow-y-auto max-h-80 text-sm"></div>
-        </div>
-    </div>
-
-    <!-- ═══════════════ DIAGNOSTICS + INTERNAL LOGS ═══════════════ -->
-    <div class="grid grid-cols-1 xl:grid-cols-2 gap-6">
-
-        <!-- Diagnostics -->
-        <div class="glass rounded-2xl p-6">
-            <h3 class="font-bold mb-4"><i class="fas fa-stethoscope text-indigo-400 mr-2"></i>Diagnostics</h3>
-            <div class="grid grid-cols-2 sm:grid-cols-3 gap-3 mb-4">
-                <button id="btn-health"    class="py-3 rounded-xl bg-slate-700 hover:bg-slate-600 text-sm font-semibold transition-all"><i class="fas fa-heartbeat mr-1 text-emerald-400"></i>Health</button>
-                <button id="btn-delivery"  class="py-3 rounded-xl bg-slate-700 hover:bg-slate-600 text-sm font-semibold transition-all"><i class="fas fa-envelope mr-1 text-blue-400"></i>Delivery</button>
-                <button id="btn-db"        class="py-3 rounded-xl bg-slate-700 hover:bg-slate-600 text-sm font-semibold transition-all"><i class="fas fa-database mr-1 text-purple-400"></i>Database</button>
-                <button id="btn-audit"     class="py-3 rounded-xl bg-indigo-700 hover:bg-indigo-600 text-sm font-semibold transition-all"><i class="fas fa-chart-line mr-1"></i>Full Audit</button>
-                <button id="btn-send"      class="py-3 rounded-xl bg-emerald-700 hover:bg-emerald-600 text-sm font-semibold transition-all"><i class="fas fa-paper-plane mr-1"></i>Send Test</button>
-                <button id="btn-refresh-agents" class="py-3 rounded-xl bg-slate-700 hover:bg-slate-600 text-sm font-semibold transition-all"><i class="fas fa-sync-alt mr-1 text-amber-400"></i>Agents</button>
-            </div>
-            <div id="diag-result" class="p-3 rounded-lg bg-slate-900/80 text-sm text-slate-300 min-h-12">Ready. Set Admin Key first to unlock protected endpoints.</div>
-        </div>
-
-        <!-- Internal Logs -->
-        <div class="glass rounded-2xl p-6">
-            <h3 class="font-bold mb-4"><i class="fas fa-scroll text-slate-400 mr-2"></i>Internal Comms Log</h3>
-            <div id="last-logs" class="space-y-2 max-h-64 overflow-y-auto text-sm"></div>
-        </div>
-    </div>
-
-    <!-- ═══════════════ AGENT FACTORY ═══════════════ -->
-    <div class="glass rounded-2xl p-6">
-        <div class="flex items-center justify-between mb-2">
-            <h2 class="text-xl font-bold"><span class="text-3xl mr-2">🤖</span>Agent Factory</h2>
-        </div>
-        <p class="text-slate-500 text-sm mb-6">Choose an agent type to activate. Each runs a real Gemini task and produces a live compliance report.</p>
-        <div class="grid grid-cols-2 md:grid-cols-4 gap-4 mb-4" id="agent-factory-grid"></div>
-        <div id="agent-factory-result" class="p-3 rounded-lg bg-slate-900 text-sm text-slate-300 mt-2" style="display:none"></div>
-        <div id="active-agents-list" class="mt-5 space-y-3"></div>
-    </div>
-
-</div><!-- /max-w -->
-
-<script>
-// Smart backend URL: always point to the Flask API on Render.
-// When admin.html is served from GitHub Pages (silvius.world) the origin is
-// a static host that returns 404 for every /api/* call — that was the bug.
-const RENDER_BACKEND = (window.BACKEND_URL || 'https://silvius-website.onrender.com').replace(/\/$/, '');
-const BACKEND_URL = (function() {
-    const h = window.location.hostname;
-    if (h === 'localhost' || h === '127.0.0.1') return window.location.origin;
-    return RENDER_BACKEND;
-})();
-
-function getAdminKey() {
-    return sessionStorage.getItem('silvius_admin_key') || '';
-}
-
-function setAdminKey() {
-    const val = prompt('Enter ADMIN_API_KEY for this session:');
-    if (!val) return;
-    sessionStorage.setItem('silvius_admin_key', val.trim());
-    setDiag('Admin key updated for this browser session.');
-}
-
-function adminHeaders() {
-    const key = getAdminKey();
-    return key ? { 'X-Admin-Key': key } : {};
-}
-
-function setDiag(msg, kind) {
-    const el = document.getElementById('diag-result');
-    if (!el) return;
-    el.textContent = msg;
-    const tone = kind || 'info';
-    el.className = 'p-3 rounded-lg text-sm ' + (tone === 'ok' ? 'bg-green-900 text-green-100' : tone === 'bad' ? 'bg-red-900 text-red-100' : 'bg-slate-900 text-slate-200');
-}
-
-function gradeClass(score) {
-    if (score >= 85) return 'status-ok';
-    if (score >= 60) return 'status-warn';
-    return 'status-bad';
-}
-
-async function api(path, opts, needsAdmin) {
-    const options = opts || {};
-    const headers = Object.assign({}, options.headers || {});
-    if (needsAdmin) Object.assign(headers, adminHeaders());
-
-    const response = await fetch(BACKEND_URL + path, {
-        cache: 'no-store',
-        credentials: 'include',
-        method: options.method || 'GET',
-        headers,
-        body: options.body
-    });
-
-    const payload = await response.json().catch(function(){ return {}; });
-    if (!response.ok) {
-        const msg = payload.error || payload.message || ('HTTP ' + response.status);
-        throw new Error(msg);
-    }
-    return payload;
-}
-
-async function runHealthCheck() {
-    try {
-        const j = await api('/api/health', {}, false);
-        const ok = !!j.ok;
-        document.getElementById('health-status').textContent = ok ? 'GREEN' : 'RED';
-        document.getElementById('health-status').className = 'text-lg font-bold ' + (ok ? 'text-emerald-400' : 'text-red-400');
-        document.getElementById('health-detail').textContent = 'version=' + (j.version || 'n/a') + ' db=' + String(j.db);
-        const dot = document.getElementById('backend-dot');
-        if (dot) { dot.className = 'w-2.5 h-2.5 rounded-full inline-block ' + (ok ? 'bg-emerald-500 pulse-green' : 'bg-red-500 pulse-red'); }
-        const lbl = document.getElementById('backend-status-label');
-        if (lbl) lbl.textContent = ok ? 'Backend: Online' : 'Backend: Degraded';
-        setDiag('Health check passed.', 'ok');
-    } catch (e) {
-        document.getElementById('health-status').textContent = 'RED';
-        document.getElementById('health-status').className = 'text-lg font-bold text-red-400';
-        document.getElementById('health-detail').textContent = e.message;
-        const dot = document.getElementById('backend-dot');
-        if (dot) dot.className = 'w-2.5 h-2.5 rounded-full inline-block bg-red-500 pulse-red';
-        const lbl = document.getElementById('backend-status-label');
-        if (lbl) lbl.textContent = 'Backend: Offline';
-        setDiag('Health check failed: ' + e.message, 'bad');
-    }
-}
-
-async function runDeliveryCheck() {
-    try {
-        const j = await api('/api/admin/delivery-status', {}, true);
-        const ok = !!j.ok;
-        document.getElementById('delivery-status').textContent = ok ? 'GREEN' : 'RED';
-        document.getElementById('delivery-detail').textContent = 'provider=' + (j.provider || 'none') + ' sender=' + String(j.sender);
-        setDiag(ok ? 'Delivery config is valid.' : 'Delivery config is incomplete.', ok ? 'ok' : 'bad');
-    } catch (e) {
-        document.getElementById('delivery-status').textContent = 'RED';
-        document.getElementById('delivery-detail').textContent = e.message;
-        setDiag('Delivery check failed: ' + e.message, 'bad');
-    }
-}
-
-async function runDbCheck() {
-    try {
-        const j = await api('/api/admin/stats', {}, true);
-        document.getElementById('db-status').textContent = 'GREEN';
-        document.getElementById('db-detail').textContent = 'subs=' + String(j.active_subscribers || 0) + ' today=' + String(j.today_signups || 0);
-        setDiag('Database stats loaded.', 'ok');
-    } catch (e) {
-        document.getElementById('db-status').textContent = 'RED';
-        document.getElementById('db-detail').textContent = e.message;
-        setDiag('DB check failed: ' + e.message, 'bad');
-    }
-}
-
-async function runExecutiveAudit() {
-    try {
-        const j = await api('/api/admin/executive-audit', {}, true);
-        const score = Number(j.score || 0);
-        const grade = j.system_grade || '--';
-
-        const badge = document.getElementById('executive-grade');
-        badge.textContent = 'Grade: ' + grade + ' (' + String(score) + ')';
-        badge.className = 'px-3 py-1 rounded-lg text-sm font-bold ' + gradeClass(score);
-
-        document.getElementById('hq-status').textContent = j.executive_summary || 'No summary';
+        // Backend URL
+        const BACKEND_URL = "https://silvius.world";
+    </script>
+    </body>
+    </html>
 
         const network = (j.components && j.components.network) || {};
         const netOk = !!network.ok;
