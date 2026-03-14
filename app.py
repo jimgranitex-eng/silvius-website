@@ -1740,14 +1740,14 @@ def serve_index():
 @app.route('/admin.html')
 @app.route('/admin')
 def serve_admin():
-    # Canonical admin file is Admin007X$.html.
-    # Keep /admin and /admin.html routes for compatibility.
-    canonical = 'Admin007X$.html'
-    alias = 'admin.html'
-    if os.path.exists(canonical):
-        return send_from_directory('.', canonical)
-    if os.path.exists(alias):
-        return send_from_directory('.', alias)
+    # Prefer the canonical admin.html if present, but fall back to the
+    # obfuscated Admin007X$.html file (keeps the repo secure-by-obscurity).
+    admin_path = 'admin.html'
+    alt = 'Admin007X$.html'
+    if os.path.exists(admin_path):
+        return send_from_directory('.', admin_path)
+    if os.path.exists(alt):
+        return send_from_directory('.', alt)
     # Last resort: return 404-like index
     return jsonify({'error': 'admin dashboard not found'}), 404
 
