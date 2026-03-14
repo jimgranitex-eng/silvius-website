@@ -1,7 +1,7 @@
 """
 Query the local SQLite DB for recent internal_comms rows.
 Usage:
-  python .\scripts\query_internal_comms.py [--db empire_customers.db] [--limit 20]
+    python ./scripts/query_internal_comms.py [--db empire_customers.db] [--limit 20]
 """
 import sqlite3
 import argparse
