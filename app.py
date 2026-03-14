@@ -517,8 +517,14 @@ def delivery_agent_send(target_email, subject, content, sender_name="newsletter"
         )
 
         if resp and getattr(resp, 'ok', False):
-            # Legacy human-readable log
-            log_internal_comms("DELIVERY", f"Dispatched email from {from_address} to {target_email}")
+            try:
+                snippet = (resp.text or '')[:1000]
+            except Exception:
+                snippet = ''
+            log_internal_comms(
+                "DELIVERY",
+                f"Dispatched email from {from_address} to {target_email} (status={getattr(resp, 'status_code', None)}) {snippet}"
+            )
             # Structured recovery record with version/timestamp/title
             try:
                 now = datetime.datetime.now().isoformat()
@@ -529,6 +535,7 @@ def delivery_agent_send(target_email, subject, content, sender_name="newsletter"
                     "to": target_email,
                     "sender": sender_name,
                     "timestamp": now,
+                    "resend_status": getattr(resp, 'status_code', None),
                 }
                 log_internal_comms("DELIVERY", json.dumps(rec))
             except Exception:
@@ -1379,6 +1386,32 @@ def admin_live_feed():
     except Exception as e:
         log_internal_comms('SYSTEM', f'live-feed error: {e}')
         return jsonify({'status': 'Error', 'message': str(e)}), 500
+
+
+@app.route('/api/admin/last-emails', methods=['GET'])
+@require_admin_key
+def admin_last_emails():
+    """Return the last N rows from `internal_comms` for recovery and inspection.
+
+    Query params:
+    - n: number of rows (default 25, max 200)
+    """
+    try:
+        n = min(max(int(request.args.get('n', 25)), 1), 200)
+    except Exception:
+        n = 25
+    try:
+        with engine.connect() as conn:
+            rows = conn.execute(
+                text('SELECT id, timestamp, sender, message FROM internal_comms ORDER BY id DESC LIMIT :lim'),
+                {"lim": n}
+            ).fetchall()
+        return jsonify([
+            {"id": r[0], "timestamp": r[1], "sender": r[2], "message": r[3]} for r in rows
+        ]), 200
+    except Exception as e:
+        log_internal_comms('DELIVERY', f'last-emails error: {e}')
+        return jsonify({'error': 'internal error'}), 500
 
 
 @app.route('/api/health', methods=['GET'])
