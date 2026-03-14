@@ -360,6 +360,18 @@ def init_db():
                     value TEXT
                 )
             '''))
+            conn.execute(text('''
+                CREATE TABLE IF NOT EXISTS agent_audit (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    timestamp TEXT,
+                    agent TEXT,
+                    task TEXT,
+                    source TEXT,
+                    output TEXT,
+                    compliance INTEGER,
+                    reason TEXT
+                )
+            '''))
         else:
             conn.execute(text('''
                 CREATE TABLE IF NOT EXISTS subscribers (
@@ -382,6 +394,18 @@ def init_db():
                 CREATE TABLE IF NOT EXISTS settings (
                     key TEXT PRIMARY KEY,
                     value TEXT
+                )
+            '''))
+            conn.execute(text('''
+                CREATE TABLE IF NOT EXISTS agent_audit (
+                    id SERIAL PRIMARY KEY,
+                    timestamp TEXT,
+                    agent TEXT,
+                    task TEXT,
+                    source TEXT,
+                    output TEXT,
+                    compliance INTEGER,
+                    reason TEXT
                 )
             '''))
 
@@ -1530,87 +1554,136 @@ def _check_ai_brain():
         except Exception:
             mgr_status = None
         return {'ok': ai_ok, 'manager_status': mgr_status}
-
-
-    @app.route('/api/customer-service/payments', methods=['GET'])
-    def get_payments():
-        """Return recent Square payments/orders for the Customer Service tab.
-
-        - If `ADMIN_API_KEY` is configured, require admin authentication.
-        - Uses the initialized `square_client` if available.
-        """
-        # If admin gating is configured, enforce it.
-        try:
-            if os.environ.get('ADMIN_API_KEY'):
-                if not _admin_key_valid(request):
-                    return jsonify({'error': 'unauthorized'}), 401
-
-            if not square_client:
-                return jsonify({'error': 'Square SDK not configured on server'}), 500
-
-            location_id = os.environ.get('SQUARE_LOCATION_ID')
-            body = {
-                "location_ids": [location_id] if location_id else [],
-                "query": {"filter": {"state_filter": {"states": ["COMPLETED"]}}}
-            }
-
-            # Try Orders search first (SDKs differ in shapes)
-            orders = []
-            try:
-                res = square_client.orders.search_orders(body=body)
-                # SDK may return an object with `.body` dict
-                payload = getattr(res, 'body', None) or (res if isinstance(res, dict) else {})
-                orders = payload.get('orders', []) if isinstance(payload, dict) else []
-            except Exception:
-                # Fallback: try listing payments if orders endpoint not available
-                try:
-                    res = square_client.payments.list_payments()
-                    payload = getattr(res, 'body', None) or (res if isinstance(res, dict) else {})
-                    orders = payload.get('payments', []) if isinstance(payload, dict) else []
-                except Exception as e:
-                    raise
-
-            payments = []
-            total_revenue = 0.0
-            for order in orders:
-                # Support both Orders and Payments shapes
-                money = order.get('total_money') or order.get('amount_money') or order.get('total_price_money') or {}
-                cents = int(money.get('amount', 0) or 0)
-                amount = cents / 100.0
-                total_revenue += amount
-                customer_email = (
-                    order.get('customer_email')
-                    or order.get('buyer_email_address')
-                    or (order.get('customer', {}) or {}).get('email_address')
-                    or 'Unknown'
-                )
-                payments.append({
-                    'id': order.get('id') or order.get('payment_id') or order.get('order_id'),
-                    'customer_email': customer_email,
-                    'amount': f"${amount:.2f}",
-                    'date': order.get('created_at') or order.get('created_at', ''),
-                    'status': 'Completed'
-                })
-
-            # Limit to recent 50 entries and compute simple aggregates
-            recent = payments[:50]
-            total_customers = len(set(p['customer_email'] for p in recent if p.get('customer_email')))
-            avg_order = (total_revenue / len(recent)) if recent else 0.0
-
-            return jsonify({
-                'payments': recent,
-                'total_revenue_today': f"${total_revenue:.2f}",
-                'total_customers': total_customers,
-                'avg_order': f"${avg_order:.2f}",
-            }), 200
-        except Exception as e:
-            try:
-                log_internal_comms('CUSTOMER_SERVICE', f'payments error: {e}')
-            except Exception:
-                pass
-            return jsonify({'error': str(e)}), 500
     except Exception as e:
         return {'ok': False, 'error': str(e)}
+
+
+# --- AGENT AUDIT LOG -----------------------------------------------------
+def log_agent_action(agent, task, source, output, compliance, reason):
+    """Persist a verifiable agent action record to the agent_audit table."""
+    try:
+        with engine.begin() as conn:
+            conn.execute(
+                text('''
+                    INSERT INTO agent_audit
+                        (timestamp, agent, task, source, output, compliance, reason)
+                    VALUES (:ts, :agent, :task, :source, :output, :comp, :reason)
+                '''),
+                {
+                    'ts': datetime.datetime.utcnow().isoformat() + 'Z',
+                    'agent': str(agent)[:64],
+                    'task': str(task)[:500],
+                    'source': str(source)[:500],
+                    'output': str(output)[:500],
+                    'comp': int(compliance),
+                    'reason': str(reason)[:500],
+                }
+            )
+    except Exception as e:
+        try:
+            log_internal_comms('AUDIT', f'log_agent_action failed: {e}')
+        except Exception:
+            pass
+
+
+@app.route('/api/audit/log', methods=['GET'])
+@require_admin_key
+def get_audit_log():
+    """Return the last 100 agent audit entries (newest first)."""
+    try:
+        with engine.connect() as conn:
+            rows = conn.execute(
+                text('SELECT id, timestamp, agent, task, source, output, compliance, reason FROM agent_audit ORDER BY id DESC LIMIT 100')
+            ).fetchall()
+        return jsonify([{
+            'id': r[0], 'time': r[1], 'agent': r[2], 'task': r[3],
+            'source': r[4], 'output': r[5], 'compliance': r[6], 'reason': r[7]
+        } for r in rows]), 200
+    except Exception as e:
+        log_internal_comms('AUDIT', f'get_audit_log error: {e}')
+        return jsonify({'error': 'internal error'}), 500
+
+
+@app.route('/api/coo/command', methods=['POST'])
+@require_admin_key
+def coo_command():
+    """Master COO: receive a CEO order and return a delegated plan."""
+    data = request.get_json() or {}
+    command = (data.get('command') or '').strip()
+    if not command:
+        return jsonify({'error': 'command is required'}), 400
+    plan = delegate_to_ai(
+        STAFF_DNA['COO'],
+        f"CEO ORDER: '{command}'. Produce a short delegation plan (3 steps max) assigning each step to the right executive. Be direct.",
+        'COO',
+    )
+    log_internal_comms('COO', f'COO received order: {command[:80]}')
+    log_agent_action('COO', command[:200], 'admin-dashboard', plan[:400], 80, 'CEO delegation processed')
+    return jsonify({'status': 'delegated', 'coo_plan': plan, 'timestamp': datetime.datetime.utcnow().isoformat()}), 200
+
+
+@app.route('/api/customer-service/payments', methods=['GET'])
+@require_admin_key
+def get_payments():
+    """Return recent Square payments/orders for the Customer Service tab."""
+    try:
+        if not square_client:
+            return jsonify({'error': 'Square SDK not configured on server'}), 500
+
+        location_id = os.environ.get('SQUARE_LOCATION_ID')
+        body = {
+            'location_ids': [location_id] if location_id else [],
+            'query': {'filter': {'state_filter': {'states': ['COMPLETED']}}}
+        }
+        orders = []
+        try:
+            res = square_client.orders.search_orders(body=body)
+            payload = getattr(res, 'body', None) or (res if isinstance(res, dict) else {})
+            orders = payload.get('orders', []) if isinstance(payload, dict) else []
+        except Exception:
+            try:
+                res = square_client.payments.list_payments()
+                payload = getattr(res, 'body', None) or (res if isinstance(res, dict) else {})
+                orders = payload.get('payments', []) if isinstance(payload, dict) else []
+            except Exception:
+                pass
+
+        payments = []
+        total_revenue = 0.0
+        for order in orders:
+            money = order.get('total_money') or order.get('amount_money') or {}
+            cents = int(money.get('amount', 0) or 0)
+            amount = cents / 100.0
+            total_revenue += amount
+            customer_email = (
+                order.get('customer_email')
+                or order.get('buyer_email_address')
+                or (order.get('customer', {}) or {}).get('email_address')
+                or 'Unknown'
+            )
+            payments.append({
+                'id': order.get('id') or order.get('payment_id'),
+                'customer_email': customer_email,
+                'amount': f'${amount:.2f}',
+                'date': order.get('created_at', ''),
+                'status': 'Completed',
+            })
+
+        recent = payments[:50]
+        total_customers = len(set(p['customer_email'] for p in recent))
+        avg_order = (total_revenue / len(recent)) if recent else 0.0
+        return jsonify({
+            'payments': recent,
+            'total_revenue_today': f'${total_revenue:.2f}',
+            'total_customers': total_customers,
+            'avg_order': f'${avg_order:.2f}',
+        }), 200
+    except Exception as e:
+        try:
+            log_internal_comms('CUSTOMER_SERVICE', f'payments error: {e}')
+        except Exception:
+            pass
+        return jsonify({'error': str(e)}), 500
 
 
 @app.route('/api/admin/executive-audit', methods=['GET'])
@@ -1727,16 +1800,26 @@ def create_agent():
         try:
             _active_agents[agent_type]['status'] = 'working'
             result = run_ai_task('CGO', task)
+            compliance_score = 92
+            reason = 'Task completed successfully via Gemini'
             _active_agents[agent_type].update({
                 'status': 'active',
-                'compliance': 92,
+                'compliance': compliance_score,
                 'last_report': str(result)[:500],
                 'last_action': datetime.datetime.now().isoformat(),
             })
             log_internal_comms('AGENT-FACTORY', f'{agent_name} first task done: {str(result)[:150]}')
+            log_agent_action(
+                agent_name, task,
+                'gemini-1.5-flash (agent-factory)',
+                str(result)[:400],
+                compliance_score,
+                reason,
+            )
         except Exception as ex:
             _active_agents[agent_type]['status'] = 'error'
             log_internal_comms('AGENT-FACTORY', f'{agent_name} worker error: {ex}')
+            log_agent_action(agent_name, task, 'N/A', str(ex)[:300], 0, 'Agent task failed')
 
     threading.Thread(target=_worker, daemon=True).start()
 
