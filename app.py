@@ -23,36 +23,45 @@ genai = None  # Initialize genai to None to avoid NameError on import failure
 # 1. INITIALIZE ENGINE
 app = Flask(__name__)
 # CORS configuration: prefer `CORS_ORIGINS` env var, but allow a permissive
-# fallback while diagnosing front-end connectivity. REMOVE or restrict the
-# permissive fallback in production by setting `CORS_ORIGINS` in your Render
-# environment to the exact allowed origin(s) (comma-separated).
+# fallback while diagnosing front-end connectivity.
+# Set `CORS_ALLOW_ALL=1` to disable origin checks entirely (use only for debugging).
+allow_all_cors = str(os.environ.get('CORS_ALLOW_ALL', '')).lower() in {'1', 'true', 'yes'}
+
 cors_env = os.environ.get("CORS_ORIGINS")
-if cors_env:
-    allowed_origins = [o.strip() for o in cors_env.split(",") if o.strip()]
-    # Allow selected API routes and the public start-trial endpoint
-    CORS(app, resources={
-        r"/api/*": {"origins": allowed_origins},
-        r"/start-trial": {"origins": allowed_origins}
-    }, supports_credentials=True)
+if allow_all_cors:
+    CORS(app, resources={r"/*": {"origins": "*"}}, supports_credentials=True)
 else:
-    # Fallback for local development: restrict to common local origins
-    # In production, set the CORS_ORIGINS env var to a comma-separated list
-    # of allowed origins (e.g. https://silvius-website.onrender.com).
-    fallback_origins = [
+    if cors_env:
+        allowed_origins = [o.strip() for o in cors_env.split(",") if o.strip()]
+    else:
+        allowed_origins = []
+
+    # Ensure typical deployment domains are always allowed for developer convenience.
+    for origin in (
+        "https://silvius.world",
+        "https://www.silvius.world",
+        "https://silvius-website.onrender.com",
+        "https://www.silvius-website.onrender.com",
         "http://localhost:10000",
         "http://127.0.0.1:10000",
-    ]
+    ):
+        if origin not in allowed_origins:
+            allowed_origins.append(origin)
+
     CORS(app, resources={
         r"/api/*": {
-            "origins": fallback_origins,
+            "origins": allowed_origins,
             "methods": ["GET", "POST", "OPTIONS"],
-            "allow_headers": ["Content-Type", "X-Admin-Key", "Authorization"]
+            "allow_headers": ["Content-Type", "X-Admin-Key", "Authorization"],
         },
         r"/start-trial": {
-            "origins": fallback_origins,
+            "origins": allowed_origins,
             "methods": ["POST", "OPTIONS"],
-            "allow_headers": ["Content-Type"]
-        }
+            "allow_headers": ["Content-Type"],
+        },
+        r"/admin/*": {"origins": allowed_origins},
+        r"/admin": {"origins": allowed_origins},
+        r"/admin.html": {"origins": allowed_origins},
     }, supports_credentials=True)
 
 # Application version for frontend visibility
@@ -506,12 +515,14 @@ def delivery_agent_send(target_email, subject, content, sender_name="newsletter"
             headers={
                 "Authorization": f"Bearer {api_key}",
                 "Content-Type": "application/json",
+                "Accept": "application/json",
             },
             json={
                 "from": from_field,
-                "to": [target_email],
+                "to": [{"email": target_email}],
                 "subject": subject,
                 "html": safe_html,
+                "text": str(content),
             },
             timeout=20,
         )
@@ -631,9 +642,13 @@ def square_webhook():
     return jsonify({"status": "received"}), 200
 
 # 4. FREE TRIAL HELPER
-@app.route('/start-trial', methods=['POST'])
+@app.route('/start-trial', methods=['POST', 'OPTIONS'])
 def start_trial():
     try:
+        if request.method == 'OPTIONS':
+            # Explicit preflight response for strict browsers/CDN edges.
+            return jsonify({"ok": True}), 200
+
         data = request.json or {}
         email = (data.get('email') or '').strip().lower()
         if not email:
@@ -1414,6 +1429,168 @@ def admin_last_emails():
         return jsonify({'error': 'internal error'}), 500
 
 
+@app.route('/api/admin/run-diagnostics', methods=['GET'])
+@require_admin_key
+def admin_run_diagnostics():
+    """Run quick diagnostics: env gates, DB connectivity, and Resend reachability."""
+    try:
+        diagnostics = {}
+        diagnostics['RESEND_API_KEY_set'] = bool(os.environ.get('RESEND_API_KEY'))
+        diagnostics['SENDER_EMAIL_set'] = bool(os.environ.get('SENDER_EMAIL') or os.environ.get('RESEND_FROM_EMAIL'))
+        diagnostics['SIMULATE_DELIVERY'] = str(os.environ.get('SIMULATE_DELIVERY', '')).lower() in {'1','true','yes'}
+
+        # DB connectivity: simple count
+        try:
+            with engine.connect() as conn:
+                total = conn.execute(text('SELECT COUNT(*) FROM subscribers')).scalar() or 0
+            diagnostics['db_ok'] = True
+            diagnostics['subscribers_count'] = int(total)
+        except Exception as e:
+            diagnostics['db_ok'] = False
+            diagnostics['db_error'] = str(e)
+
+        # Network reachability: ping Resend base URL
+        try:
+            r = requests.head('https://api.resend.com', timeout=5)
+            diagnostics['resend_reachable'] = getattr(r, 'status_code', None) in (200,301,302)
+            diagnostics['resend_status_code'] = getattr(r, 'status_code', None)
+        except Exception as e:
+            diagnostics['resend_reachable'] = False
+            diagnostics['resend_error'] = str(e)
+
+        return jsonify(diagnostics), 200
+    except Exception as e:
+        log_internal_comms('STATS', f'diagnostics error: {e}')
+        return jsonify({'error': 'internal error'}), 500
+
+
+def _check_network_pulse():
+    ok = False
+    status = None
+    try:
+        r = requests.head('https://api.resend.com', timeout=5)
+        status = getattr(r, 'status_code', None)
+        ok = status in (200, 301, 302)
+    except Exception as e:
+        return {'ok': False, 'error': str(e)}
+    return {'ok': ok, 'status_code': status}
+
+
+def _check_last_dispatch_metrics(limit=50):
+    # returns success rate in percent based on recent internal_comms entries
+    try:
+        with engine.connect() as conn:
+            rows = conn.execute(text("SELECT message FROM internal_comms ORDER BY id DESC LIMIT :l"), {"l": limit}).fetchall()
+        succ = 0
+        fail = 0
+        for r in rows:
+            m = (r[0] or '').lower()
+            if 'email_success' in m or 'dispatched email' in m:
+                succ += 1
+            if 'delivery failed' in m or 'delivery failed:' in m:
+                fail += 1
+        total = succ + fail
+        if total == 0:
+            return {'has_data': False, 'success_rate': 50, 'succ': succ, 'fail': fail}
+        rate = int((succ / total) * 100)
+        return {'has_data': True, 'success_rate': rate, 'succ': succ, 'fail': fail}
+    except Exception as e:
+        return {'error': str(e), 'has_data': False, 'success_rate': 0}
+
+
+def _check_db_integrity():
+    try:
+        with engine.connect() as conn:
+            total = conn.execute(text('SELECT COUNT(*) FROM subscribers')).scalar() or 0
+            today = str(datetime.date.today())
+            today_subs = conn.execute(text('SELECT COUNT(*) FROM subscribers WHERE join_date = :d'), {"d": today}).scalar() or 0
+        cognitive_load = min(100, int((today_subs / max(total, 1)) * 100))
+        return {'ok': True, 'subscribers': int(total), 'today_signups': int(today_subs), 'cognitive_load': cognitive_load}
+    except Exception as e:
+        return {'ok': False, 'error': str(e)}
+
+
+def _check_ai_brain():
+    # Quick check for availability of genai and recent manager status
+    try:
+        ai_ok = genai is not None
+        mgr_status = None
+        try:
+            mgr_status = MANAGER.as_dict().get('last_status')
+        except Exception:
+            mgr_status = None
+        return {'ok': ai_ok, 'manager_status': mgr_status}
+    except Exception as e:
+        return {'ok': False, 'error': str(e)}
+
+
+@app.route('/api/admin/executive-audit', methods=['GET'])
+@require_admin_key
+def admin_executive_audit():
+    try:
+        net = _check_network_pulse()
+        dispatch = _check_last_dispatch_metrics()
+        db = _check_db_integrity()
+        ai = _check_ai_brain()
+
+        # Numeric scores (0-100)
+        H = 100 if net.get('ok') and bool(os.environ.get('RESEND_API_KEY')) else 0
+        D = int(dispatch.get('success_rate', 50)) if isinstance(dispatch, dict) else 50
+        if dispatch.get('has_data') is False and 'error' not in dispatch:
+            D = 50
+        B = 0
+        if db.get('ok'):
+            # Backend integrity: penalize based on cognitive_load
+            cognitive = int(db.get('cognitive_load', 0))
+            B = max(20, 100 - cognitive)  # more load => lower score
+        else:
+            B = 0
+
+        # Weighted grade
+        G = (H * 0.2) + (D * 0.5) + (B * 0.3)
+        G_round = int(round(G))
+
+        # Map numeric grade to letter
+        if G_round >= 95:
+            grade = 'A++'
+        elif G_round >= 85:
+            grade = 'A+'
+        elif G_round >= 75:
+            grade = 'A'
+        elif G_round >= 60:
+            grade = 'B'
+        elif G_round >= 45:
+            grade = 'C'
+        elif G_round >= 30:
+            grade = 'D'
+        else:
+            grade = 'F'
+
+        # Simple executive summary
+        if G_round >= 85:
+            summary = 'Empire operational at peak efficiency. All lines clear.'
+        elif G_round >= 60:
+            summary = 'Minor friction in a sector. Monitor and remediate.'
+        else:
+            summary = 'Critical issues detected. Manual intervention recommended.'
+
+        return jsonify({
+            'system_grade': grade,
+            'score': G_round,
+            'executive_summary': summary,
+            'components': {
+                'network': net,
+                'delivery': dispatch,
+                'database': db,
+                'ai_brain': ai,
+                'H': H, 'D': D, 'B': B
+            }
+        }), 200
+    except Exception as e:
+        log_internal_comms('STATS', f'exec-audit error: {e}')
+        return jsonify({'error': 'internal error'}), 500
+
+
 @app.route('/api/health', methods=['GET'])
 def health_check():
     """Lightweight health endpoint used by the admin UI to show wake/ready state.
@@ -1459,8 +1636,11 @@ def health_check():
 
 
 # --- ADMIN LOGIN / LOGOUT (session cookie using JWT) ---
-@app.route('/api/admin/login', methods=['POST'])
+@app.route('/api/admin/login', methods=['POST', 'OPTIONS'])
 def admin_login():
+    if request.method == 'OPTIONS':
+        return jsonify({'ok': True}), 200
+
     data = request.get_json() or {}
     key = (data.get('key') or '').strip()
     configured = os.environ.get('ADMIN_API_KEY', '')
@@ -1565,14 +1745,11 @@ def serve_index():
 @app.route('/admin.html')
 @app.route('/admin')
 def serve_admin():
-    # Prefer the canonical admin.html if present, but fall back to the
-    # obfuscated Admin007X$.html file (keeps the repo secure-by-obscurity).
-    admin_path = 'admin.html'
-    alt = 'Admin007X$.html'
-    if os.path.exists(admin_path):
-        return send_from_directory('.', admin_path)
-    if os.path.exists(alt):
-        return send_from_directory('.', alt)
+    # Canonical admin file is Admin007X$.html.
+    # Keep /admin and /admin.html routes for compatibility without duplicating files.
+    canonical = 'Admin007X$.html'
+    if os.path.exists(canonical):
+        return send_from_directory('.', canonical)
     # Last resort: return 404-like index
     return jsonify({'error': 'admin dashboard not found'}), 404
 

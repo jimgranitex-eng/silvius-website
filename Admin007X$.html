@@ -3,1319 +3,226 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Newsletter Empire OS - Master Dashboard</title>
+    <title>Silvius Admin Console</title>
     <script src="https://cdn.tailwindcss.com"></script>
-    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
-    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" rel="stylesheet">
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono&display=swap" rel="stylesheet">
-    <style>
-        body { font-family: 'Inter', sans-serif; background: #020617; color: #e2e8f0; overflow-x: hidden; }
-        .mono { font-family: 'JetBrains Mono', monospace; }
-        .glass { background: rgba(15, 23, 42, 0.8); backdrop-filter: blur(16px); border: 1px solid rgba(51, 65, 85, 0.5); }
-        .tab-active { background: rgba(16, 185, 129, 0.15); border-color: #10b981; color: #10b981; }
-        .metric-card { background: linear-gradient(145deg, rgba(30, 41, 59, 0.9) 0%, rgba(15, 23, 42, 0.95) 100%); border: 1px solid rgba(51, 65, 85, 0.5); border-radius: 0.75rem; padding: 1.25rem; }
-        ::-webkit-scrollbar { width: 6px; height: 6px; }
-        ::-webkit-scrollbar-track { background: #0f172a; }
-        ::-webkit-scrollbar-thumb { background: #334155; border-radius: 3px; }
-    </style>
 </head>
-<body class="antialiased">
+<body class="bg-slate-950 text-slate-100 min-h-screen">
+    <div class="max-w-6xl mx-auto p-6 space-y-6">
+        <header class="rounded-2xl border border-slate-800 bg-slate-900/80 p-6">
+            <h1 class="text-2xl font-bold">Silvius Executive Console</h1>
+            <p class="text-sm text-slate-400 mt-1">Login, audit, and network diagnostics</p>
+        </header>
 
-    <header class="glass sticky top-0 z-50 px-6 py-4 border-b border-slate-700/50">
-        <div class="max-w-[1920px] mx-auto flex justify-between items-center">
-            <div class="flex items-center gap-4">
-                <div class="w-12 h-12 rounded-xl bg-gradient-to-br from-emerald-600 to-blue-600 flex items-center justify-center shadow-lg">
-                    <i class="fas fa-crown text-white text-xl"></i>
-                </div>
-                <div>
-                    <h1 class="text-xl font-bold text-white">Newsletter Empire OS</h1>
-                    <p class="text-xs text-slate-400"><span class="status-dot w-2 h-2 inline-block bg-emerald-500 rounded-full animate-pulse mr-1"></span> AI Butler Active • 30 Languages</p>
-                </div>
+        <section class="rounded-2xl border border-slate-800 bg-slate-900/80 p-6 space-y-4">
+            <h2 class="text-lg font-semibold">Admin Login</h2>
+            <div class="grid grid-cols-1 md:grid-cols-4 gap-3">
+                <input id="admin-key" type="password" placeholder="Admin API Key" class="md:col-span-2 bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm">
+                <button id="btn-login" class="bg-emerald-600 hover:bg-emerald-500 rounded-lg px-4 py-2 font-semibold">Login</button>
+                <button id="btn-logout" class="bg-slate-700 hover:bg-slate-600 rounded-lg px-4 py-2 font-semibold">Logout</button>
             </div>
-            <div class="flex items-center gap-6">
-                <div class="text-right">
-                    <p class="text-xs text-slate-500 uppercase tracking-wider">Live Revenue Today</p>
-                    <h2 id="real-revenue" class="text-2xl font-bold text-emerald-400 mono">$0.00</h2>
-                </div>
-                <div class="h-8 w-px bg-slate-700"></div>
-                <div class="text-right">
-                    <p class="text-xs text-slate-500 uppercase tracking-wider">Active Subscribers</p>
-                    <h2 id="real-subs" class="text-2xl font-bold text-white mono">0</h2>
-                </div>
-                <button type="button" class="bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2 rounded-lg text-sm font-medium transition-all">+ Quick Subscribe</button>
-            </div>
-        </div>
-    </header>
+            <p id="login-status" class="text-sm text-slate-300">Status: Not authenticated</p>
+        </section>
 
-    <div class="max-w-[1920px] mx-auto px-6 mt-4">
-        <div class="bg-black/50 border-b border-gray-800 p-2 flex justify-between items-center text-[10px] font-mono tracking-tighter rounded-md">
-            <div class="flex gap-4">
-                <span class="text-blue-500">SYS_VER: <span id="sys-version" class="text-white">---</span></span>
-                <span class="text-emerald-500">HEARTBEAT: <span id="sys-clock" class="text-white">00:00:00</span></span>
+        <section class="rounded-2xl border border-slate-800 bg-slate-900/80 p-6">
+            <h2 class="text-lg font-semibold mb-4">Big Button Diagnostics</h2>
+            <div class="grid grid-cols-1 md:grid-cols-4 gap-3">
+                <button id="btn-health" class="h-16 rounded-xl bg-cyan-600 hover:bg-cyan-500 font-bold">HEALTH</button>
+                <button id="btn-audit" class="h-16 rounded-xl bg-indigo-600 hover:bg-indigo-500 font-bold">EXEC AUDIT</button>
+                <button id="btn-delivery" class="h-16 rounded-xl bg-amber-600 hover:bg-amber-500 font-bold">DELIVERY</button>
+                <button id="btn-db" class="h-16 rounded-xl bg-fuchsia-600 hover:bg-fuchsia-500 font-bold">DB STATS</button>
             </div>
-            <div class="text-gray-500 flex items-center gap-3">
-                <div>STATUS: <span class="text-emerald-400">ACTIVE_EMPIRE</span></div>
-                <div class="flex items-center gap-2">
-                    <span id="backend-wake" class="w-3 h-3 rounded-full bg-gray-400 inline-block"></span>
-                    <span id="backend-wake-label" class="text-xs text-slate-300">Backend: Unknown</span>
-                    <span id="system-pulse-indicator" class="w-3 h-3 rounded-full bg-purple-500 inline-block ml-3"></span>
-                    <span id="hq-status-text" class="text-xs text-slate-300 ml-2">PULSE: YIELD</span>
-                </div>
+            <pre id="diag-output" class="mt-4 bg-slate-950 border border-slate-800 rounded-lg p-4 text-xs overflow-auto h-64"></pre>
+        </section>
+
+        <section class="rounded-2xl border border-slate-800 bg-slate-900/80 p-6">
+            <h2 class="text-lg font-semibold mb-3">Quick Checklist</h2>
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-3 text-sm">
+                <div id="check-api" class="rounded-lg border border-slate-700 p-3">API: pending</div>
+                <div id="check-login" class="rounded-lg border border-slate-700 p-3">Login: pending</div>
+                <div id="check-delivery" class="rounded-lg border border-slate-700 p-3">Delivery: pending</div>
+                <div id="check-db" class="rounded-lg border border-slate-700 p-3">DB: pending</div>
             </div>
-        </div>
+        </section>
     </div>
-
-    <div class="flex max-w-[1920px] mx-auto p-6 gap-6">
-        <aside class="w-64 flex-shrink-0 space-y-2">
-            <button type="button" onclick="switchTab('command')" class="tab-btn w-full text-left px-4 py-3 rounded-xl border border-transparent text-slate-400 hover:text-white transition-all tab-active" data-tab="command"><i class="fas fa-terminal w-5 mr-2"></i> Command Center</button>
-            <button type="button" onclick="switchTab('financial')" class="tab-btn w-full text-left px-4 py-3 rounded-xl border border-transparent text-slate-400 hover:text-white transition-all" data-tab="financial"><i class="fas fa-chart-line w-5 mr-2"></i> Financial Intelligence</button>
-            <button type="button" onclick="switchTab('subscribers')" class="tab-btn w-full text-left px-4 py-3 rounded-xl border border-transparent text-slate-400 hover:text-white transition-all" data-tab="subscribers"><i class="fas fa-users w-5 mr-2"></i> Customers</button>
-            <button type="button" onclick="switchTab('satisfaction')" class="tab-btn w-full text-left px-4 py-3 rounded-xl border border-transparent text-slate-400 hover:text-white transition-all" data-tab="satisfaction"><i class="fas fa-smile w-5 mr-2"></i> Satisfaction AI</button>
-            <button type="button" onclick="switchTab('credentials')" class="tab-btn w-full text-left px-4 py-3 rounded-xl border border-transparent text-slate-400 hover:text-white transition-all" data-tab="credentials"><i class="fas fa-key w-5 mr-2"></i> Credential Vault</button>
-                <div class="mt-8 p-4 glass rounded-xl border-slate-700 text-xs">
-                <h4 class="font-bold text-slate-500 uppercase mb-3">AI Butler Status</h4>
-                <div class="flex justify-between mb-1"><span>Tasks</span><span id="tasks-count" class="text-emerald-400">—</span></div>
-                <div class="flex justify-between mb-2"><span>Sync</span><span id="sync-status" class="text-emerald-400">—</span></div>
-                <div class="flex items-center justify-between">
-                    <div class="flex items-center gap-2">
-                        <span id="system-pulse" class="w-3 h-3 rounded-full bg-gray-400 inline-block"></span>
-                        <span id="system-pulse-label" class="text-xs text-slate-300">Unknown</span>
-                    </div>
-                    <button type="button" id="system-mode-btn" onclick="toggleSystemModeUI()" class="px-2 py-1 text-xs rounded bg-gray-800 border border-gray-700 text-slate-200">Mode</button>
-                </div>
-                <div class="mt-2 flex items-center justify-between">
-                    <div class="flex items-center gap-2">
-                        <span id="delivery-pulse" class="w-3 h-3 rounded-full bg-gray-400 inline-block"></span>
-                        <span id="delivery-label" class="text-xs text-slate-300">Delivery: Unknown</span>
-                    </div>
-                    <div class="flex items-center gap-2">
-                        <button type="button" id="delivery-check-btn" onclick="loadDeliveryStatus()" class="px-2 py-1 text-xs rounded bg-gray-800 border border-gray-700 text-slate-200">Check</button>
-                        <button type="button" id="manual-test-btn" onclick="runManualTest()" class="px-2 py-1 text-xs rounded bg-amber-700 border border-amber-600 text-slate-100">Manual Test</button>
-                    </div>
-                </div>
-            </div>
-        </aside>
-
-        <main class="flex-1 space-y-6">
-            <div id="tab-command" class="tab-content space-y-6">
-                    <div class="grid grid-cols-4 gap-4">
-                    <div class="metric-card"><p class="text-xs text-slate-500 uppercase mb-1">Leads (AI)</p><h3 id="real-leads" class="text-2xl font-bold text-emerald-400">—</h3><p class="text-xs text-emerald-400 mt-1">Live from subscriber base</p></div>
-                    <div class="metric-card"><p class="text-xs text-slate-500 uppercase mb-1">Conversion</p><h3 id="real-conversion" class="text-2xl font-bold text-blue-400">—</h3></div>
-                    <div class="metric-card"><p class="text-xs text-slate-500 uppercase mb-1">CAC</p><h3 class="text-2xl font-bold text-purple-400">—</h3></div>
-                    <div class="metric-card"><p class="text-xs text-slate-500 uppercase mb-1">Campaigns</p><h3 id="campaign-count" class="text-2xl font-bold text-amber-400">—</h3></div>
-                </div>
-                <div class="grid grid-cols-3 gap-6">
-                    <div class="col-span-2 glass rounded-xl p-6">
-                        <h3 class="font-bold mb-4">Marketing AI Agents Performance</h3>
-                        <table class="w-full text-sm">
-                            <thead class="text-slate-500 border-b border-slate-800"><tr class="text-left"><th class="pb-3">Agent</th><th class="pb-3">Channel</th><th class="pb-3">Status</th><th class="pb-3">Leads</th></tr></thead>
-                            <tbody class="divide-y divide-slate-800">
-                                <tr><td colspan="4" class="py-6 text-slate-400 text-sm">Live agent metrics appear here when available.</td></tr>
-                            </tbody>
-                        </table>
-                    </div>
-                    <div class="glass rounded-xl p-6">
-                        <h3 class="font-bold mb-4">Live Acquisition</h3>
-                        <div id="acquisition-stream" class="space-y-3 text-sm"></div>
-                    </div>
-                </div>
-
-                <!-- Live Intel Stream: real-time feed for new subscribers and delivery logs -->
-                <div class="bg-slate-800 p-6 rounded-xl border border-slate-700 shadow-lg mt-6">
-                    <div class="flex items-center justify-between mb-4">
-                        <h3 class="text-slate-400 text-xs font-bold uppercase">Live Intel Stream</h3>
-                        <div class="flex items-center space-x-2">
-                            <div class="w-2 h-2 bg-green-500 rounded-full animate-pulse"></div>
-                            <span class="text-[10px] text-green-500 font-mono">LIVE</span>
-                        </div>
-                    </div>
-                    <div id="live-feed-body" class="space-y-3 h-48 overflow-y-auto font-mono text-xs">
-                        <div class="text-slate-500">Awaiting live events...</div>
-                    </div>
-                </div>
-
-                <div class="bg-gradient-to-b from-gray-800 to-black p-6 rounded-2xl border border-purple-500/40 shadow-[0_0_20px_rgba(168,85,247,0.2)] mb-8">
-                    <div class="flex items-center justify-between mb-4">
-                        <div class="flex items-center gap-2">
-                            <div class="h-3 w-3 rounded-full bg-purple-500 animate-pulse"></div>
-                            <h3 class="text-purple-400 font-bold uppercase tracking-widest text-xs">COO Direct Terminal</h3>
-                        </div>
-
-                        <div class="flex items-center gap-3 bg-gray-900 p-2 rounded-lg border border-gray-700">
-                            <span class="text-xs font-bold text-gray-400 uppercase tracking-wider">Auto-Pilot</span>
-                            <button type="button" id="autopilot-btn" onclick="toggleAutopilot()" class="bg-red-900/50 text-red-500 border border-red-500 px-3 py-1 rounded text-xs font-bold transition-all">
-                                OFF
-                            </button>
-                        </div>
-                    </div>
-
-                        <div class="relative">
-                        <textarea id="coo-command"
-                                  placeholder="Enter commands for the COO (requires admin key to execute)."
-                                  class="w-full bg-black/50 border border-gray-700 rounded-xl p-4 text-sm text-emerald-400 font-mono focus:border-purple-500 focus:outline-none h-24 transition-all"></textarea>
-
-                        <button type="button" onclick="issueOrder()"
-                            class="absolute bottom-4 right-4 bg-purple-600 hover:bg-purple-500 text-white px-4 py-2 rounded-lg text-xs font-bold flex items-center gap-2 transition-all">
-                            <span>TRANSMIT ORDER</span>
-                        </button>
-                    </div>
-                </div>
-
-                <div class="mb-8">
-                    <h3 class="text-white font-bold tracking-widest uppercase mb-4 text-sm border-b border-gray-700 pb-2">Silvius Executive Board</h3>
-                    <div class="grid grid-cols-1 md:grid-cols-4 gap-4">
-                        <div class="bg-gradient-to-br from-gray-800 to-gray-900 border border-purple-500/50 p-4 rounded-xl">
-                            <div class="flex justify-between items-start mb-2">
-                                <span class="bg-purple-900 text-purple-300 text-[10px] px-2 py-1 rounded font-bold">COO</span>
-                                <span class="flex h-2 w-2 relative"><span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-purple-400 opacity-75"></span><span class="relative inline-flex rounded-full h-2 w-2 bg-purple-500"></span></span>
-                            </div>
-                            <h4 class="text-white font-bold">Operations</h4>
-                            <p class="text-xs text-gray-400 mt-1">Status: Routing directives...</p>
-                        </div>
-
-                        <div class="bg-gradient-to-br from-gray-800 to-gray-900 border border-blue-500/50 p-4 rounded-xl">
-                            <div class="flex justify-between items-start mb-2">
-                                <span class="bg-blue-900 text-blue-300 text-[10px] px-2 py-1 rounded font-bold">CCO</span>
-                                <span class="h-2 w-2 rounded-full bg-blue-500"></span>
-                            </div>
-                            <h4 class="text-white font-bold">Content</h4>
-                            <p class="text-xs text-gray-400 mt-1">Status: Drafting daily brief...</p>
-                        </div>
-
-                        <div class="bg-gradient-to-br from-gray-800 to-gray-900 border border-emerald-500/50 p-4 rounded-xl">
-                            <div class="flex justify-between items-start mb-2">
-                                <span class="bg-emerald-900 text-emerald-300 text-[10px] px-2 py-1 rounded font-bold">CGO</span>
-                                <span class="h-2 w-2 rounded-full bg-emerald-500"></span>
-                            </div>
-                            <h4 class="text-white font-bold">Growth</h4>
-                            <p class="text-xs text-gray-400 mt-1">Status: Scouting leads...</p>
-                        </div>
-
-                        <div class="bg-gradient-to-br from-gray-800 to-gray-900 border border-yellow-500/50 p-4 rounded-xl">
-                            <div class="flex justify-between items-start mb-2">
-                                <span class="bg-yellow-900 text-yellow-300 text-[10px] px-2 py-1 rounded font-bold">CRO</span>
-                                <span class="h-2 w-2 rounded-full bg-yellow-500"></span>
-                            </div>
-                            <h4 class="text-white font-bold">Revenue</h4>
-                            <p class="text-xs text-gray-400 mt-1">Status: Analyzing funnels...</p>
-                        </div>
-                    </div>
-                </div>
-
-                <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
-                    <div class="bg-gray-800 p-6 rounded-2xl">
-                        <h4 class="text-gray-400 text-xs font-bold mb-4">DEPARTMENT COGNITIVE LOAD</h4>
-                        <div class="space-y-4">
-                            <div>
-                                <div class="flex justify-between text-[10px] mb-1"><span class="text-blue-400">SCOUT</span><span id="load-scout">—</span></div>
-                                <div class="w-full bg-gray-900 h-1.5 rounded-full"><div id="load-scout-bar" class="bg-blue-500 h-full rounded-full" style="width: 0%"></div></div>
-                            </div>
-                            <div>
-                                <div class="flex justify-between text-[10px] mb-1"><span class="text-emerald-400">SUCCESS</span><span id="load-success">—</span></div>
-                                <div class="w-full bg-gray-900 h-1.5 rounded-full"><div id="load-success-bar" class="bg-emerald-500 h-full rounded-full" style="width: 0%"></div></div>
-                            </div>
-                        </div>
-                    </div>
-
-                    <div class="bg-gray-800 p-6 rounded-2xl overflow-hidden">
-                        <h4 class="text-gray-400 text-xs font-bold mb-4">CURRENT MISSIONS</h4>
-                        <ul class="text-[11px] space-y-2 font-mono text-gray-300" id="mission-list">
-                            <li class="text-slate-500 text-sm">No active missions. Live missions will appear here when the system generates them.</li>
-                        </ul>
-                    </div>
-                </div>
-
-                <div class="bg-black border border-gray-700 p-4 rounded-xl font-mono text-xs mt-6">
-                    <h3 class="text-gray-500 mb-3 uppercase tracking-tighter">Internal Thought Stream (Live)</h3>
-                    <div id="thought-stream" class="space-y-2 h-48 overflow-y-auto text-gray-400">
-                        <p class="text-slate-500 text-xs">Internal thought stream will populate here from live internal communications.</p>
-                    </div>
-                </div>
-
-                <div class="bg-gradient-to-br from-gray-900 to-black p-6 rounded-2xl mb-8 border border-blue-500/30 shadow-[0_0_15px_rgba(59,130,246,0.1)]">
-                    <div class="flex items-center justify-between mb-4">
-                        <div class="flex items-center gap-2">
-                            <span class="h-3 w-3 rounded-full bg-blue-500 animate-pulse"></span>
-                            <h3 class="text-blue-400 font-bold uppercase tracking-widest text-xs">CCO Content Studio: Latest Draft</h3>
-                        </div>
-                        <span class="bg-blue-900/50 text-blue-300 text-[10px] px-2 py-1 rounded border border-blue-500/50">Worker: Active</span>
-                    </div>
-
-                    <div id="newsletter-draft" class="bg-gray-800/80 p-5 rounded-xl text-sm text-gray-200 whitespace-pre-wrap font-serif leading-relaxed border-l-4 border-blue-500 min-h-[150px]">
-                        Awaiting CCO to draft the next edition...
-                    </div>
-
-                    <div class="mt-4 flex gap-3">
-                        <button type="button" class="bg-gray-700 hover:bg-gray-600 text-white px-4 py-2 rounded-lg text-xs font-bold transition-all">
-                            Edit Draft
-                        </button>
-                        <button type="button" class="bg-blue-600 hover:bg-blue-500 text-white px-4 py-2 rounded-lg text-xs font-bold flex items-center gap-2 transition-all cursor-not-allowed opacity-50" title="Coming Soon">
-                            <span>Approve &amp; Broadcast to Subscribers</span>
-                        </button>
-                    </div>
-                </div>
-
-                <div class="bg-gray-800 p-6 rounded-2xl mt-6 border border-amber-500/30">
-                    <h3 class="text-amber-400 font-bold mb-4">Targeted Test Fire</h3>
-                    <p class="text-xs text-gray-400 mb-3">Send a controlled warm-up batch before full broadcast. Use comma-separated emails.</p>
-                    <div class="space-y-3">
-                        <input type="text" id="test-fire-emails" placeholder="founder@example.com, ops@example.com"
-                               class="w-full bg-gray-900 border border-gray-700 rounded-lg px-3 py-2 text-sm text-white">
-                        <input type="text" id="test-fire-subject" placeholder="Subject"
-                               class="w-full bg-gray-900 border border-gray-700 rounded-lg px-3 py-2 text-sm text-white">
-                        <textarea id="test-fire-content" placeholder="Message content"
-                                  class="w-full bg-gray-900 border border-gray-700 rounded-lg px-3 py-2 text-sm text-white min-h-[90px]"></textarea>
-                        <button type="button" onclick="runTestFire()" class="bg-amber-600 hover:bg-amber-500 text-white px-6 py-2 rounded-lg font-bold transition-all">
-                            Send Test Batch
-                        </button>
-                    </div>
-                    <div id="test-fire-log" class="mt-4 p-3 bg-black rounded font-mono text-xs text-amber-300 h-32 overflow-y-auto">
-                        &gt; Awaiting test-fire command...
-                    </div>
-                </div>
-
-                <div class="bg-gray-800 p-6 rounded-2xl mt-6 border border-blue-500/30">
-                    <h3 class="text-blue-400 font-bold mb-4">Manual Agent Deployment</h3>
-                    <div class="flex gap-2">
-                        <input type="text" id="agent-task" placeholder="e.g. Find leads on Reddit..."
-                               class="flex-1 bg-gray-900 border border-gray-700 rounded-lg px-3 py-2 text-sm text-white">
-                        <button type="button" onclick="deployAgent()" class="bg-blue-600 hover:bg-blue-500 text-white px-6 py-2 rounded-lg font-bold transition-all">
-                            Deploy Worker
-                        </button>
-                    </div>
-                    <div id="agent-terminal" class="mt-4 p-3 bg-black rounded font-mono text-xs text-green-400 h-32 overflow-y-auto">
-                        &gt; System Idle. Waiting for orders...
-                    </div>
-                </div>
-            </div>
-
-            <div id="tab-financial" class="tab-content hidden space-y-6">
-                <div class="glass rounded-xl p-6">
-                    <h3 class="font-bold mb-4">Revenue ↔ Subscriber Correlation</h3>
-                    <canvas id="correlationChart" height="250"></canvas>
-                </div>
-                <div class="glass rounded-xl p-6">
-                    <h3 class="font-bold mb-4">Live Transaction Stream</h3>
-                    <table class="w-full text-sm text-left">
-                        <thead class="text-slate-500 border-b border-slate-800"><tr><th class="pb-2">Time</th><th class="pb-2">Subscriber</th><th class="pb-2">Amount</th><th class="pb-2">Status</th></tr></thead>
-                        <tbody id="transaction-stream" class="divide-y divide-slate-800"></tbody>
-                    </table>
-                </div>
-            </div>
-
-            <div id="tab-satisfaction" class="tab-content hidden space-y-6">
-                <div class="glass rounded-xl p-6">
-                    <h2 class="text-2xl font-bold mb-6">Satisfaction AI Engine</h2>
-                    <div class="grid grid-cols-3 gap-6 mb-8">
-                        <div class="bg-emerald-900/20 border border-emerald-500/30 p-6 rounded-xl text-center"><p id="sat-high" class="text-3xl font-bold text-emerald-400">—</p><p class="text-xs text-slate-400">High Satisfaction</p></div>
-                        <div class="bg-amber-900/20 border border-amber-500/30 p-6 rounded-xl text-center"><p id="sat-neutral" class="text-3xl font-bold text-amber-400">—</p><p class="text-xs text-slate-400">Neutral</p></div>
-                        <div class="bg-red-900/20 border border-red-500/30 p-6 rounded-xl text-center"><p id="sat-at-risk" class="text-3xl font-bold text-red-400">—</p><p class="text-xs text-slate-400">At Risk</p></div>
-                    </div>
-                </div>
-            </div>
-
-            <div id="tab-subscribers" class="tab-content hidden space-y-6">
-                <div class="glass rounded-xl p-6">
-                    <h2 class="text-2xl font-bold mb-4">Customer Management</h2>
-                        <div class="flex items-center justify-between mb-4">
-                            <div>
-                                <button type="button" onclick="loadSubscribers()" class="px-3 py-1 bg-blue-600 hover:bg-blue-500 rounded text-xs text-white mr-2">Load All</button>
-                                <button type="button" onclick="loadTodaySubscribers()" class="px-3 py-1 bg-emerald-600 hover:bg-emerald-500 rounded text-xs text-white">Load Today</button>
-                            </div>
-                            <div class="text-xs text-slate-400">Showing latest subscribers from the system</div>
-                        </div>
-                        <table class="w-full text-sm">
-                            <thead class="text-slate-500 border-b border-slate-800"><tr class="text-left"><th class="pb-3">Email</th><th class="pb-3">Plan</th><th class="pb-3">Join Date</th></tr></thead>
-                            <tbody id="subscriber-list" class="divide-y divide-slate-800"><tr><td colspan="3" class="py-4 text-slate-400 text-xs">Loading subscribers...</td></tr></tbody>
-                        </table>
-                </div>
-            </div>
-
-            <div id="tab-credentials" class="tab-content hidden space-y-6">
-                <div class="glass rounded-xl p-6">
-                    <h3 class="font-bold mb-4">Editorial Mandate</h3>
-                    <div class="mb-6 border-b border-slate-700 pb-5">
-                        <label class="block text-xs text-slate-500 uppercase mb-2">Admin API Key</label>
-                        <div class="flex gap-2">
-                            <input type="password" id="admin-api-key" placeholder="Paste ADMIN_API_KEY"
-                                   class="flex-1 bg-gray-900 border border-gray-700 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:ring-2 focus:ring-blue-500">
-                            <button type="button" onclick="adminLogin()" class="bg-blue-600 hover:bg-blue-500 text-white px-4 py-2 rounded-lg font-bold text-sm transition-all">
-                                Login
-                            </button>
-                        </div>
-                        <p class="text-xs text-slate-400 mt-2">Needed for Customers tab and protected admin APIs.</p>
-                    </div>
-                    <div class="mb-4">
-                        <label class="block text-xs text-slate-500 uppercase mb-2">Current Theme</label>
-                        <input type="text" id="editorial-theme" placeholder="e.g., AI Intelligence, Automation, Growth ..." 
-                               class="w-full bg-gray-900 border border-gray-700 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:ring-2 focus:ring-blue-500">
-                        <button type="button" onclick="updateTheme()" class="mt-3 bg-emerald-600 hover:bg-emerald-500 text-white px-6 py-2 rounded-lg font-bold text-sm transition-all">
-                            Save Editorial Mandate
-                        </button>
-                    </div>
-                    <p class="text-xs text-slate-400 mt-4">This theme is displayed on the storefront.</p>
-                </div>
-            </div>
-        </main>
-    </div>
-
-    <script src="assets/js/safe-dom.js"></script>
 
     <script>
-        function switchTab(id) {
-            // Fail-safe tab switch: always show the tab UI even if loaders fail
-            try {
-                document.querySelectorAll('.tab-content').forEach(t => t.classList.add('hidden'));
-                const targetTab = document.getElementById('tab-' + id);
-                if (!targetTab) {
-                    console.error(`Tab not found: ${id}`);
-                    return;
-                }
-                targetTab.classList.remove('hidden');
-                document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('tab-active'));
-                const tabButton = document.querySelector(`[data-tab="${id}"]`);
-                if (tabButton) tabButton.classList.add('tab-active');
+        const PRIMARY_BACKEND_URL = (window.BACKEND_URL || window.location.origin).replace(/\/$/, '');
+        const FALLBACK_BACKEND_URL = 'https://silvius-website.onrender.com';
 
-                // Call loaders if available, but guard failures so other UI remains responsive
+        function candidateBackends() {
+            const list = [PRIMARY_BACKEND_URL];
+            if (FALLBACK_BACKEND_URL !== PRIMARY_BACKEND_URL) list.push(FALLBACK_BACKEND_URL);
+            return list;
+        }
+
+        function setCheck(id, ok, text) {
+            const el = document.getElementById(id);
+            if (!el) return;
+            el.textContent = text;
+            el.className = `rounded-lg border p-3 ${ok ? 'border-emerald-600 bg-emerald-950/30 text-emerald-300' : 'border-red-700 bg-red-950/30 text-red-300'}`;
+        }
+
+        async function fetchWithFailover(path, options = {}) {
+            let lastError = null;
+            for (const base of candidateBackends()) {
+                const controller = new AbortController();
+                const timeoutId = setTimeout(() => controller.abort(), 12000);
                 try {
-                    if (id === 'financial' && typeof loadAnalytics === 'function') {
-                        loadAnalytics().catch?.(e => console.warn('loadAnalytics failed', e));
-                    }
-                } catch (e) {
-                    console.warn('financial loader crashed', e);
+                    const res = await fetch(`${base}${path}`, {
+                        ...options,
+                        mode: 'cors',
+                        credentials: 'include',
+                        signal: controller.signal,
+                    });
+                    clearTimeout(timeoutId);
+                    return { res, base };
+                } catch (err) {
+                    clearTimeout(timeoutId);
+                    lastError = err;
                 }
-
-                try {
-                    if (id === 'subscribers' && typeof loadSubscribers === 'function') {
-                        // If the loader rejects, show a friendly message inside the tab
-                        loadSubscribers().catch(err => {
-                            console.error('Customer tab failed to load data, but keeping UI visible.', err);
-                            renderTableMessage('subscriber-list', 'Unable to reach subscriber database.', 'text-center p-4 text-gray-500');
-                        });
-                    }
-                } catch (e) {
-                    console.warn('subscribers loader crashed', e);
-                    renderTableMessage('subscriber-list', 'Unable to reach subscriber database.', 'text-center p-4 text-gray-500');
-                }
-            } catch (err) {
-                console.error('switchTab fatal:', err);
             }
+            throw lastError || new Error('Network unavailable');
         }
 
-        let correlationChart = null;
-
-        function initChart(labels = [], revenueSeries = [], signupSeries = []) {
-            const ctx = document.getElementById('correlationChart').getContext('2d');
-            if (correlationChart) {
-                correlationChart.destroy();
-            }
-            correlationChart = new Chart(ctx, {
-                type: 'line',
-                data: {
-                    labels: labels.length ? labels : ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'],
-                    datasets: [
-                        { label: 'Estimated Revenue', data: revenueSeries.length ? revenueSeries : [0, 0, 0, 0, 0, 0, 0], borderColor: '#10b981', fill: true, backgroundColor: 'rgba(16, 185, 129, 0.1)', tension: 0.4 },
-                        { label: 'New Subscribers', data: signupSeries.length ? signupSeries : [0, 0, 0, 0, 0, 0, 0], borderColor: '#3b82f6', fill: false, tension: 0.4 }
-                    ]
-                },
-                options: { responsive: true, maintainAspectRatio: false, scales: { y: { grid: { color: '#1e293b' } }, x: { grid: { display: false } } } }
-            });
+        function getStoredKey() {
+            return sessionStorage.getItem('silvius_admin_key') || '';
         }
 
-        const BACKEND_URL = window.BACKEND_URL || "https://silvius-website.onrender.com";
-
-        // Escape user / AI strings before injecting into HTML to prevent XSS
-        function escapeHtml(str) {
-            return String(str || '')
-                .replace(/&/g, '&amp;')
-                .replace(/</g, '&lt;')
-                .replace(/>/g, '&gt;')
-                .replace(/"/g, '&quot;')
-                .replace(/'/g, '&#39;');
+        function setStoredKey(key) {
+            if (key) sessionStorage.setItem('silvius_admin_key', key);
         }
 
-        // Safe DOM logging helpers to avoid unsafe innerHTML concatenation
-        function clearContainer(container) {
-            if (!container) return;
-            container.textContent = '';
+        function clearStoredKey() {
+            sessionStorage.removeItem('silvius_admin_key');
         }
 
-        function prependStreamMessage(container, textParts, extraClass) {
-            if (!container) return;
-            const d = document.createElement('div');
-            if (extraClass) d.className = extraClass;
-            textParts.forEach(p => {
-                const span = document.createElement('span');
-                if (p.cls) span.className = p.cls;
-                span.textContent = p.text;
-                d.appendChild(span);
-            });
-            container.prepend(d);
+        function adminHeaders() {
+            const key = getStoredKey();
+            return key ? { 'X-Admin-Key': key } : {};
         }
 
-        function appendTerminalLine(container, parts) {
-            if (!container) return;
-            const row = document.createElement('div');
-            const lead = document.createElement('span');
-            lead.textContent = '> ';
-            row.appendChild(lead);
-            parts.forEach(p => {
-                const span = document.createElement('span');
-                if (p.cls) span.className = p.cls;
-                span.textContent = p.text;
-                row.appendChild(span);
-            });
-            container.appendChild(row);
-            container.scrollTop = container.scrollHeight;
+        function printOutput(title, payload) {
+            const el = document.getElementById('diag-output');
+            if (!el) return;
+            const text = typeof payload === 'string' ? payload : JSON.stringify(payload, null, 2);
+            el.textContent = `${title}\n${text}`;
         }
 
-        function appendLogLine(container, parts) {
-            if (!container) return;
-            const row = document.createElement('div');
-            const lead = document.createElement('span');
-            lead.textContent = '> ';
-            row.appendChild(lead);
-            parts.forEach(p => {
-                const span = document.createElement('span');
-                if (p.cls) span.className = p.cls;
-                span.textContent = p.text;
-                row.appendChild(span);
-            });
-            container.appendChild(row);
-            container.scrollTop = container.scrollHeight;
-        }
-
-        // --- Editorial Mandate load/save ---
-        async function loadTheme() {
-            try {
-                const resp = await fetch(`${BACKEND_URL}/api/office/theme`, { cache: 'no-store' });
-                if (!resp.ok) {
-                    console.log(`Theme load failed: ${resp.status}`);
-                    return;
-                }
-                const data = await resp.json();
-                const el = document.getElementById('editorial-theme');
-                if (el && data.theme) el.value = data.theme;
-            } catch (e) {
-                console.log('Theme load error:', e.message);
-            }
-        }
-
-        async function updateTheme() {
-            try {
-                const el = document.getElementById('editorial-theme');
-                if (!el) return alert('No theme input found');
-                const newTheme = el.value.trim();
-                if (!newTheme) return alert('Theme cannot be empty');
-                
-                const payload = { theme: newTheme };
-                const resp = await fetch(`${BACKEND_URL}/api/office/theme`, {
-                    method: 'POST',
-                    credentials: 'include',
-                    headers: getAdminHeaders(true),
-                    body: JSON.stringify(payload)
-                });
-                
-                if (!resp.ok) {
-                    let errMsg = resp.statusText;
-                    try {
-                        const err = await resp.json();
-                        errMsg = err.error || errMsg;
-                    } catch (e) {}
-                    return alert('Failed to update theme: ' + errMsg);
-                }
-
-                alert('Editorial Mandate updated successfully');
-            } catch (e) {
-                alert('Theme update failed: ' + e.message);
-            }
-        }
-
-        // Admin auth: use server-issued HttpOnly JWT cookie instead of localStorage
-        window.isAdminAuthenticated = false;
-
-        function getAdminHeaders(includeJson = false) {
-            const headers = {};
-            if (includeJson) headers['Content-Type'] = 'application/json';
-            return headers;
-        }
-
-        function hasAdminKey() {
-            return !!window.isAdminAuthenticated;
-        }
-
-        async function adminLogin() {
-            const input = document.getElementById('admin-api-key');
-            let key = input ? input.value.trim() : '';
+        async function loginAdmin() {
+            const keyInput = document.getElementById('admin-key');
+            const status = document.getElementById('login-status');
+            const key = (keyInput && keyInput.value || '').trim();
             if (!key) {
-                key = prompt('Enter Admin API Key (will not be stored in localStorage):') || '';
+                if (status) status.textContent = 'Status: Enter admin key first';
+                setCheck('check-login', false, 'Login: missing key');
+                return;
             }
-            key = (key || '').trim();
-            if (!key) return alert('Admin key required to login.');
 
             try {
-                const resp = await fetch(`${BACKEND_URL}/api/admin/login`, {
+                const { res, base } = await fetchWithFailover('/api/admin/login', {
                     method: 'POST',
-                    credentials: 'include',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ key })
                 });
-                if (!resp.ok) {
-                    const err = await resp.json().catch(() => ({}));
-                    return alert('Login failed: ' + (err.error || resp.statusText));
-                }
-
-                // Verify server accepted our login and can serve protected endpoints.
-                let verified = false;
-                try {
-                    const v = await fetch(`${BACKEND_URL}/api/admin/manager-status`, { credentials: 'include' });
-                    if (v.ok) verified = true;
-                } catch (e) {
-                    // ignore and attempt header fallback
-                }
-
-                // Fallback: if cookie-based verification failed, try header-based (temporary)
-                if (!verified) {
-                    try {
-                        const v2 = await fetch(`${BACKEND_URL}/api/admin/manager-status`, { headers: { 'X-Admin-Key': key } });
-                        if (v2.ok) verified = true;
-                    } catch (e) {
-                        // ignore
-                    }
-                }
-
-                if (!verified) {
-                    alert('Login accepted but verification failed. Check CORS/cookie settings or ADMIN_API_KEY.');
+                const data = await res.json().catch(() => ({}));
+                if (!res.ok) {
+                    if (status) status.textContent = `Status: Login failed (${data.error || res.statusText})`;
+                    setCheck('check-login', false, `Login: FAIL via ${base}`);
+                    printOutput('LOGIN FAIL', data.error || res.statusText);
                     return;
                 }
-
-                window.isAdminAuthenticated = true;
-                appendSovereignLog && appendSovereignLog('thought-stream', 'Sovereign Identity Verified. Systems Unlocked.', 'success');
-                loadAnalytics();
-                loadSubscribers();
-                fetchInternalComms();
-                loadManagerStatus();
-            } catch (e) {
-                alert('Login error: ' + e.message);
-            }
-        }
-
-        async function adminLogout() {
-            try {
-                await fetch(`${BACKEND_URL}/api/admin/logout`, { method: 'POST', credentials: 'include' });
-            } catch (e) {}
-            window.isAdminAuthenticated = false;
-            alert('Logged out.');
-            loadManagerStatus();
-        }
-
-        async function syncReality() {
-            try {
-                const resp = await fetch(`${BACKEND_URL}/api/stats`, { cache: 'no-store' });
-                if (!resp.ok) {
-                    console.log('Stats endpoint returned:', resp.status);
-                    return;
-                }
-                const data = await resp.json();
-
-                document.getElementById('real-subs').innerText = data.subscribers || 0;
-                document.getElementById('real-revenue').innerText = `$${((data.subscribers || 0) * 9.99).toFixed(2)}`;
-                document.getElementById('real-leads').innerText = data.trial_subscribers || 0;
-                document.getElementById('real-conversion').innerText = `${data.conversion_percent || 0}%`;
-
-                console.log('Reality Sync complete.');
+                setStoredKey(key);
+                if (status) status.textContent = `Status: Authenticated via ${base}`;
+                setCheck('check-login', true, `Login: OK via ${base}`);
+                printOutput('LOGIN OK', data);
             } catch (err) {
-                console.log('Waiting for Engine to connect...', err.message);
+                if (status) status.textContent = `Status: Network error (${err.message || 'unknown'})`;
+                setCheck('check-login', false, 'Login: NetworkError');
+                printOutput('LOGIN NETWORK ERROR', String(err));
             }
         }
 
-        async function loadAnalytics() {
+        async function logoutAdmin() {
             try {
-                if (!hasAdminKey()) {
-                    return;
-                }
+                const { res } = await fetchWithFailover('/api/admin/logout', { method: 'POST' });
+                await res.json().catch(() => ({}));
+            } catch (_) {}
+            clearStoredKey();
+            const status = document.getElementById('login-status');
+            if (status) status.textContent = 'Status: Logged out';
+            setCheck('check-login', false, 'Login: logged out');
+        }
 
-                const resp = await fetch(`${BACKEND_URL}/api/admin/analytics`, {
+        async function checkHealth() {
+            try {
+                const { res, base } = await fetchWithFailover('/api/health', { cache: 'no-store' });
+                const data = await res.json().catch(() => ({}));
+                const ok = res.ok && !!data.ok;
+                setCheck('check-api', ok, ok ? `API: OK via ${base}` : `API: FAIL via ${base}`);
+                printOutput('HEALTH', data);
+            } catch (err) {
+                setCheck('check-api', false, 'API: NetworkError');
+                printOutput('HEALTH ERROR', String(err));
+            }
+        }
+
+        async function checkAudit() {
+            try {
+                const { res, base } = await fetchWithFailover('/api/admin/executive-audit', {
                     cache: 'no-store',
-                    credentials: 'include',
-                    headers: getAdminHeaders()
+                    headers: adminHeaders()
                 });
-                if (!resp.ok) return;
-
-                const data = await resp.json();
-                const totals = data.totals || {};
-
-                document.getElementById('real-subs').innerText = totals.subscribers || 0;
-                document.getElementById('real-revenue').innerText = `$${Number(totals.estimated_revenue || 0).toFixed(2)}`;
-                document.getElementById('real-leads').innerText = totals.trial_subscribers || 0;
-                document.getElementById('real-conversion').innerText = `${totals.conversion_percent || 0}%`;
-
-                initChart(data.labels || [], data.estimated_daily_revenue || [], data.daily_signups || []);
-                loadEmpireStats().catch(() => {});
+                const data = await res.json().catch(() => ({}));
+                const ok = res.ok;
+                printOutput('EXECUTIVE AUDIT', data);
+                setCheck('check-api', ok, ok ? `API: OK via ${base}` : `API: FAIL via ${base}`);
             } catch (err) {
-                console.log('Analytics load failed:', err.message);
+                printOutput('EXECUTIVE AUDIT ERROR', String(err));
+                setCheck('check-api', false, 'API: NetworkError');
             }
         }
 
-        async function loadEmpireStats() {
-            if (!hasAdminKey()) return;
+        async function checkDelivery() {
             try {
-                const resp = await fetch(`${BACKEND_URL}/api/admin/stats`, {
+                const { res, base } = await fetchWithFailover('/api/admin/delivery-status', {
                     cache: 'no-store',
-                    credentials: 'include',
-                    headers: getAdminHeaders()
+                    headers: adminHeaders()
                 });
-                if (!resp.ok) return;
-                const data = await resp.json();
-
-                // Populate recent missions list
-                const missionEl = document.getElementById('mission-list');
-                if (missionEl && Array.isArray(data.recent_missions) && data.recent_missions.length) {
-                    missionEl.innerHTML = '';
-                    data.recent_missions.forEach(m => {
-                        const li = document.createElement('li');
-                        const tag = document.createElement('span');
-                        tag.className = 'text-emerald-400';
-                        tag.textContent = `[${m.agent || ''}]`;
-                        li.appendChild(tag);
-                        li.appendChild(document.createTextNode(` ${m.status || ''} `));
-                        const ts = document.createElement('span');
-                        ts.className = 'text-slate-500';
-                        ts.textContent = m.time || '';
-                        li.appendChild(ts);
-                        missionEl.appendChild(li);
-                    });
-                }
-
-                // Update cognitive load bar (SUCCESS channel — driven by today's signup rate)
-                const loadPct = parseInt(data.cognitive_load) || 0;
-                const loadEl = document.getElementById('load-success');
-                const loadBar = document.getElementById('load-success-bar');
-                if (loadEl) loadEl.textContent = data.cognitive_load || '0%';
-                if (loadBar) loadBar.style.width = `${loadPct}%`;
+                const data = await res.json().catch(() => ({}));
+                const ok = res.ok && !!data.ok;
+                setCheck('check-delivery', ok, ok ? `Delivery: OK via ${base}` : `Delivery: FAIL via ${base}`);
+                printOutput('DELIVERY STATUS', data);
             } catch (err) {
-                console.log('Empire stats failed:', err.message);
+                setCheck('check-delivery', false, 'Delivery: NetworkError');
+                printOutput('DELIVERY ERROR', String(err));
             }
         }
 
-        async function loadSubscribers() {
-            const body = document.getElementById('subscriber-list');
-            if (!body) return;
+        async function checkDb() {
             try {
-                    if (!hasAdminKey()) {
-                    await adminLogin();
-                    if (!hasAdminKey()) {
-                        renderTableMessage('subscriber-list', 'Admin login required to load customers.', 'py-4 text-slate-400 text-xs');
-                        return;
-                    }
-                }
-
-                const resp = await fetch(`${BACKEND_URL}/api/admin/subscribers?limit=200`, {
+                const { res, base } = await fetchWithFailover('/api/admin/stats', {
                     cache: 'no-store',
-                    credentials: 'include',
-                    headers: getAdminHeaders()
+                    headers: adminHeaders()
                 });
-                if (!resp.ok) {
-                    renderTableMessage('subscriber-list', 'Unable to load customers. Check admin key.', 'py-4 text-red-400 text-xs');
-                    return;
-                }
-
-                const rows = await resp.json();
-                if (!Array.isArray(rows) || !rows.length) {
-                    renderTableMessage('subscriber-list', 'No customers yet.', 'py-4 text-slate-400 text-xs');
-                    return;
-                }
-                safeRenderSubscribers(rows);
+                const data = await res.json().catch(() => ({}));
+                const ok = res.ok;
+                setCheck('check-db', ok, ok ? `DB: OK via ${base}` : `DB: FAIL via ${base}`);
+                printOutput('DB STATS', data);
             } catch (err) {
-                renderTableMessage('subscriber-list', 'Customer load failed.', 'py-4 text-red-400 text-xs');
+                setCheck('check-db', false, 'DB: NetworkError');
+                printOutput('DB ERROR', String(err));
             }
         }
 
-        async function loadTodaySubscribers() {
-            const body = document.getElementById('subscriber-list');
-            if (!body) return;
-            try {
-                    if (!hasAdminKey()) {
-                    await adminLogin();
-                    if (!hasAdminKey()) {
-                        renderTableMessage('subscriber-list', 'Admin key required to load customers.', 'py-4 text-slate-400 text-xs');
-                        return;
-                    }
-                }
+        document.getElementById('btn-login')?.addEventListener('click', loginAdmin);
+        document.getElementById('btn-logout')?.addEventListener('click', logoutAdmin);
+        document.getElementById('btn-health')?.addEventListener('click', checkHealth);
+        document.getElementById('btn-audit')?.addEventListener('click', checkAudit);
+        document.getElementById('btn-delivery')?.addEventListener('click', checkDelivery);
+        document.getElementById('btn-db')?.addEventListener('click', checkDb);
 
-                const resp = await fetch(`${BACKEND_URL}/api/admin/subscribers/today?limit=500`, {
-                    cache: 'no-store',
-                    credentials: 'include',
-                    headers: getAdminHeaders()
-                });
-                if (!resp.ok) {
-                    renderTableMessage('subscriber-list', 'Unable to load customers. Check admin key.', 'py-4 text-red-400 text-xs');
-                    return;
-                }
-
-                const rows = await resp.json();
-                if (!Array.isArray(rows) || !rows.length) {
-                    renderTableMessage('subscriber-list', 'No customers found for today.', 'py-4 text-slate-400 text-xs');
-                    return;
-                }
-                safeRenderSubscribers(rows);
-            } catch (err) {
-                renderTableMessage('subscriber-list', 'Customer load failed.', 'py-4 text-red-400 text-xs');
-            }
-        }
-
-        // Live Feed poller: fetch /api/admin/live-feed every 5s and render
-        async function loadLiveFeed() {
-            try {
-                const headers = (typeof getAdminHeaders === 'function') ? getAdminHeaders() : {};
-                // include credentials so cookie-based JWT works
-                const resp = await fetch(`${BACKEND_URL}/api/admin/live-feed`, { cache: 'no-store', credentials: 'include', headers });
-                if (!resp.ok) return;
-                const data = await resp.json().catch(() => ({}));
-                if (data.status !== 'Success' || !Array.isArray(data.feed)) return;
-
-                let html = '';
-                data.feed.forEach(item => {
-                    const color = item.type === 'NEW_LEAD' ? 'text-green-400' : 'text-blue-400';
-                    const icon = item.type === 'NEW_LEAD' ? '[+]' : '[>]';
-                    const timeStr = (item.time || '').includes(' ') ? (item.time || '').split(' ')[1] : (item.time || '');
-                    html += `\n                <div class="border-b border-slate-700 pb-2 mb-2">\n                    <span class="text-slate-500">[${escapeHtml(timeStr)}]</span> \n                    <span class="${color} font-bold">${icon}</span> \n                    <span class="text-slate-300 ml-1">${escapeHtml(item.text || '')}</span>\n                </div>`;
-                });
-
-                if (window.SafeDOM && typeof SafeDOM.update === 'function') {
-                    SafeDOM.update('live-feed-body', html);
-                } else {
-                    const el = document.getElementById('live-feed-body');
-                    if (el) el.innerHTML = html;
-                }
-            } catch (err) {
-                console.error('Live Feed Sync Error:', err);
-            }
-        }
-
-        // Start the live feed ticker
-        setInterval(loadLiveFeed, 5000);
-        setTimeout(loadLiveFeed, 1000);
-
-        async function issueOrder() {
-            const commandInput = document.getElementById('coo-command');
-            const order = commandInput ? commandInput.value.trim() : '';
-            const stream = document.getElementById('thought-stream');
-            if (!order || !stream) return;
-
-            // Immediate UI feedback
-            prependStreamMessage(stream, [{ text: '[SYSTEM]: Plan A initiated. Transmitting to COO...', cls: 'text-purple-400 font-bold' }]);
-
-            // Ensure admin session exists; prompt to login if needed. If login fails,
-            // offer a gated keyless test endpoint for local/dev testing (calls /api/office/issue-order-test).
-            if (!hasAdminKey()) {
-                await adminLogin();
-                if (!hasAdminKey()) {
-                    const useKeyless = confirm('Admin key not present. Use keyless test endpoint (dev only)?');
-                    if (useKeyless) {
-                        try {
-                            const resp = await fetch(`${BACKEND_URL}/api/office/issue-order-test`, {
-                                method: 'POST',
-                                headers: { 'Content-Type': 'application/json' },
-                                body: JSON.stringify({ command: order })
-                            });
-                            const data = await resp.json().catch(() => ({}));
-                            if (!resp.ok) {
-                                prependStreamMessage(stream, [{ text: `[ERROR]: ${escapeHtml(data.error || resp.statusText || 'Keyless test failed.')}`, cls: 'text-red-500' }]);
-                                return;
-                            }
-                            prependStreamMessage(stream, [{ text: '[COO]: ', cls: 'font-bold text-emerald-400' }, { text: escapeHtml(data.text || data.result || 'No response.'), cls: 'text-emerald-400' }]);
-                            commandInput.value = '';
-                            adjustDepartmentLoad(order);
-                            fetchInternalComms();
-                            return;
-                        } catch (e) {
-                            prependStreamMessage(stream, [{ text: `[ERROR]: Keyless test failed: ${escapeHtml(String(e))}`, cls: 'text-red-500' }]);
-                            return;
-                        }
-                    }
-
-                    return prependStreamMessage(stream, [{ text: '[ERROR]: Admin login required to transmit orders.', cls: 'text-red-500' }]);
-                }
-            }
-
-            const payload = { command: order };
-            const headers = getAdminHeaders(true);
-
-            // Helper: try fetch with single retry on network failures
-            async function postWithRetry(url, opts, retries = 1, delayMs = 1500) {
-                try {
-                    const r = await fetch(url, opts);
-                    return r;
-                } catch (e) {
-                    if (retries > 0) {
-                        await new Promise(res => setTimeout(res, delayMs));
-                        return postWithRetry(url, opts, retries - 1, delayMs * 1.5);
-                    }
-                    throw e;
-                }
-            }
-
-            try {
-                const resp = await postWithRetry(`${BACKEND_URL}/api/office/issue-order`, { method: 'POST', headers, body: JSON.stringify(payload) }, 1);
-                const data = await resp.json().catch(() => ({}));
-                if (!resp.ok) {
-                    prependStreamMessage(stream, [{ text: `[ERROR]: ${escapeHtml(data.error || 'Unauthorized or backend unavailable.')}`, cls: 'text-red-500' }]);
-                    return;
-                }
-
-                prependStreamMessage(stream, [ { text: '[COO]: ', cls: 'font-bold text-emerald-400' }, { text: escapeHtml(data.coo_plan || data.result || 'No response.'), cls: 'text-emerald-400' } ]);
-                commandInput.value = '';
-                adjustDepartmentLoad(order);
-                fetchInternalComms();
-                return;
-            } catch (err) {
-                console.warn('Plan A failed:', err);
-                prependStreamMessage(stream, [{ text: '[SYSTEM]: Plan A failed (network). Attempting Plan B fallback...', cls: 'text-yellow-400' }]);
-
-                // PLAN B: queue locally for later sending and notify operator
-                    try {
-                        const queueKey = 'offlineOrders';
-                        // Use sessionStorage for transient offline queue (avoids persisting across browser sessions)
-                        const raw = sessionStorage.getItem(queueKey) || '[]';
-                        const arr = JSON.parse(raw);
-                        arr.unshift({ command: order, time: new Date().toISOString() });
-                        sessionStorage.setItem(queueKey, JSON.stringify(arr.slice(0, 50)));
-                        prependStreamMessage(stream, [{ text: '[SYSTEM]: Order saved to offline queue (sessionStorage). Will retry when connection restores.', cls: 'text-amber-400' }]);
-                        alert('HQ unreachable. Order saved locally (offline queue). Check Render and ensure BACKEND_URL is correct.');
-                    } catch (qerr) {
-                        console.error('Failed to queue offline order', qerr);
-                        prependStreamMessage(stream, [{ text: `[ERROR]: Failed to queue offline order. ${escapeHtml(String(qerr))}`, cls: 'text-red-500' }]);
-                    }
-            }
-        }
-
-        let isAutopilotOn = false;
-
-        async function toggleAutopilot() {
-            isAutopilotOn = !isAutopilotOn;
-            const btn = document.getElementById('autopilot-btn');
-            const cmd = document.getElementById('coo-command');
-
-            try {
-                const resp = await fetch(`${BACKEND_URL}/api/office/autopilot`, {
-                    method: 'POST',
-                    headers: getAdminHeaders(true),
-                    body: JSON.stringify({ active: isAutopilotOn })
-                });
-                if (!resp.ok) {
-                    isAutopilotOn = !isAutopilotOn;
-                    alert('Autopilot update failed: unauthorized or backend unavailable.');
-                    return;
-                }
-
-                if (isAutopilotOn) {
-                    btn.innerText = 'ENGAGED';
-                    btn.className = 'bg-green-900/50 text-green-400 border border-green-500 px-3 py-1 rounded text-xs font-bold transition-all animate-pulse';
-                    if (cmd) {
-                        cmd.placeholder = 'AUTOPILOT ENGAGED. COO is running the agency...';
-                        cmd.disabled = true;
-                    }
-                } else {
-                    btn.innerText = 'OFF';
-                    btn.className = 'bg-red-900/50 text-red-500 border border-red-500 px-3 py-1 rounded text-xs font-bold transition-all';
-                    if (cmd) {
-                        cmd.placeholder = 'Master, give your orders (e.g., \'Aggressively find 50 leads in the next hour\')...';
-                        cmd.disabled = false;
-                    }
-                }
-            } catch (err) {
-                console.error('Failed to toggle Autopilot.', err);
-                isAutopilotOn = !isAutopilotOn;
-            }
-        }
-
-        async function deployAgent() {
-            const input = document.getElementById('agent-task');
-            const terminal = document.getElementById('agent-terminal');
-            const task = input ? input.value.trim() : '';
-            if (!task || !terminal) return;
-
-                    appendTerminalLine(terminal, [{ text: `Deploying Service Agent to solve: "${escapeHtml(task)}"...` }]);
-            setTimeout(async () => {
-                try {
-                    const resp = await fetch(`${BACKEND_URL}/api/service/deploy`, {
-                        method: 'POST',
-                        headers: getAdminHeaders(true),
-                        body: JSON.stringify({ issue: task })
-                    });
-                    const data = await resp.json().catch(() => ({}));
-                    if (!resp.ok) {
-                        appendTerminalLine(terminal, [{ cls: 'text-red-400', text: 'ERROR: ' }, { text: escapeHtml(data.error || 'Unauthorized or backend unavailable') }]);
-                        return;
-                    }
-                    appendTerminalLine(terminal, [{ cls: 'text-blue-400', text: 'Agent Response: ' }, { text: escapeHtml(data.agent_response || data.error || 'No response') }]);
-                    input.value = '';
-                } catch (err) {
-                    appendTerminalLine(terminal, [{ cls: 'text-red-400', text: 'ERROR: ' }, { text: 'Backend unavailable' }]);
-                }
-            }, 2000);
-        }
-
-        async function runTestFire() {
-            const emailsRaw = document.getElementById('test-fire-emails')?.value || '';
-            const subjectInput = document.getElementById('test-fire-subject')?.value || '';
-            const contentInput = document.getElementById('test-fire-content')?.value || '';
-            const log = document.getElementById('test-fire-log');
-            if (!log) return;
-
-            const ccoDraft = document.getElementById('newsletter-draft')?.innerText?.trim() || '';
-            const subject = subjectInput.trim() || 'Silvius Empire Test Fire';
-            const content = contentInput.trim() || ccoDraft || 'Controlled test send from the command center.';
-
-            const emails = emailsRaw
-                .split(',')
-                .map(e => e.trim())
-                .filter(Boolean);
-
-            if (!emails.length) {
-                appendLogLine(log, [{ cls: 'text-red-400', text: 'ERROR: ' }, { text: 'Provide at least one target email.' }]);
-                return;
-            }
-
-            appendLogLine(log, [{ text: `Executing test fire for ${emails.length} recipient(s)...` }]);
-
-            try {
-                if (!hasAdminKey()) {
-                    await adminLogin();
-                    if (!hasAdminKey()) {
-                        appendLogLine(log, [{ cls: 'text-red-400', text: 'ERROR: ' }, { text: 'Admin login required.' }]);
-                        return;
-                    }
-                }
-
-                const resp = await fetch(`${BACKEND_URL}/api/office/test-fire`, {
-                    method: 'POST',
-                    credentials: 'include',
-                    headers: getAdminHeaders(true),
-                    body: JSON.stringify({ emails, subject, content })
-                });
-                const data = await resp.json().catch(() => ({}));
-
-                if (!resp.ok) {
-                    appendLogLine(log, [{ cls: 'text-red-400', text: 'FAILED: ' }, { text: escapeHtml(data.error || 'Unknown error') }]);
-                } else {
-                    appendLogLine(log, [{ cls: 'text-emerald-400', text: `COMPLETED: sent=${data.sent_count}, failed=${data.failed_count}` }]);
-                }
-            } catch (err) {
-                appendLogLine(log, [{ cls: 'text-red-400', text: 'ERROR: ' }, { text: 'Could not reach backend.' }]);
-            }
-        }
-
-        // simulateThoughtStream removed to avoid simulated or misleading internal messages.
-
-        function adjustDepartmentLoad(orderText) {
-            const scoutLabel = document.getElementById('load-scout');
-            const successLabel = document.getElementById('load-success');
-            const scoutBar = document.getElementById('load-scout-bar');
-            const successBar = document.getElementById('load-success-bar');
-
-            if (!scoutLabel || !successLabel || !scoutBar || !successBar) return;
-
-            const text = orderText.toLowerCase();
-            let scout = 50;
-            let success = 50;
-
-            if (text.includes('reddit') || text.includes('lead') || text.includes('scout')) {
-                scout = 88;
-                success = 12;
-            } else if (text.includes('trial') || text.includes('welcome') || text.includes('success')) {
-                scout = 25;
-                success = 75;
-            }
-
-            scoutLabel.innerText = `${scout}%`;
-            successLabel.innerText = `${success}%`;
-            scoutBar.style.width = `${scout}%`;
-            successBar.style.width = `${success}%`;
-        }
-
-        async function fetchInternalComms() {
-            const stream = document.getElementById('thought-stream');
-            if (!stream) return;
-            try {
-                if (!hasAdminKey()) {
-                    return;
-                }
-
-                const resp = await fetch(`${BACKEND_URL}/api/office/comms`, { cache: 'no-store', credentials: 'include', headers: getAdminHeaders() });
-                if (!resp.ok) {
-                    console.log('Comms fetch returned:', resp.status);
-                    return;
-                }
-                const rows = await resp.json();
-                if (!Array.isArray(rows)) return;
-
-                clearContainer(stream);
-                rows.forEach(msg => {
-                    const date = new Date(msg.time);
-                    const timeStr = isNaN(date.getTime()) ? '--:--' : date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-
-                    let color = 'text-gray-400';
-                    if (msg.sender === 'COO') color = 'text-purple-400';
-                    if (msg.sender === 'CGO') color = 'text-emerald-400';
-                    if (msg.sender === 'CCO') color = 'text-blue-400';
-                    if (msg.sender === 'CRO') color = 'text-yellow-400';
-
-                    const escSender = escapeHtml(msg.sender || '');
-                    const escMessage = escapeHtml(msg.message || '');
-                    const msgDiv = document.createElement('div');
-                    msgDiv.className = 'mb-3 border-b border-gray-800 pb-2';
-                    const timeSpan = document.createElement('span');
-                    timeSpan.className = 'text-gray-600 text-[10px]';
-                    timeSpan.textContent = `[${timeStr}]`;
-                    msgDiv.appendChild(timeSpan);
-                    const senderSpan = document.createElement('span');
-                    senderSpan.className = color + ' font-bold text-[11px]';
-                    senderSpan.textContent = `[${escSender}]`;
-                    msgDiv.appendChild(senderSpan);
-                    msgDiv.appendChild(document.createTextNode(':'));
-                    const bodySpan = document.createElement('span');
-                    bodySpan.className = 'text-gray-300 text-xs block mt-1 whitespace-pre-wrap';
-                    bodySpan.textContent = escMessage;
-                    msgDiv.appendChild(bodySpan);
-                    stream.appendChild(msgDiv);
-
-                    if (msg.sender === 'CCO') {
-                        const draft = document.getElementById('newsletter-draft');
-                        if (draft) draft.textContent = msg.message || '';
-                    }
-                });
-            } catch (err) {
-                console.log('Waiting for C-Suite communications...');
-            }
-        }
-
-        // Ensure functions are available on the global `window` object
-        // and attach safe event-listener fallbacks for elements using inline onclick.
-        window.issueOrder = issueOrder;
-        window.toggleAutopilot = toggleAutopilot;
-        window.deployAgent = deployAgent;
-        window.runTestFire = runTestFire;
-        window.loadSubscribers = loadSubscribers;
-        window.loadTodaySubscribers = loadTodaySubscribers;
-        window.switchTab = switchTab;
-
-        // Manager status poll and UI integration
-        async function loadManagerStatus() {
-            const pulse = document.getElementById('system-pulse');
-            const label = document.getElementById('system-pulse-label');
-            if (!pulse || !label) return;
-            try {
-                if (!hasAdminKey()) {
-                    pulse.className = 'w-3 h-3 rounded-full bg-gray-500 inline-block';
-                    label.innerText = 'Locked';
-                    return;
-                }
-                const resp = await fetch(`${BACKEND_URL}/api/admin/manager-status`, { credentials: 'include', headers: getAdminHeaders() });
-                if (!resp.ok) {
-                    pulse.className = 'w-3 h-3 rounded-full bg-gray-500 inline-block';
-                    label.innerText = 'Unavailable';
-                    return;
-                }
-                const data = await resp.json();
-                const model = data.last_model || 'none';
-                const status = (data.last_status || 'unknown').toUpperCase();
-                if (status === 'SUCCESS') {
-                    pulse.className = 'w-3 h-3 rounded-full bg-green-400 inline-block';
-                    label.innerText = `${model} (A)`;
-                } else if (status === 'FAIL') {
-                    pulse.className = 'w-3 h-3 rounded-full bg-yellow-400 inline-block';
-                    label.innerText = `${model || 'Plan B'} (B)`;
-                } else {
-                    pulse.className = 'w-3 h-3 rounded-full bg-red-400 inline-block';
-                    label.innerText = 'Plan C';
-                }
-            } catch (e) {
-                pulse.className = 'w-3 h-3 rounded-full bg-gray-400 inline-block';
-                label.innerText = 'Error';
-            }
-        }
-
-        async function toggleSystemModeUI() {
-            // Toggle between AUTO and MANUAL
-            try {
-                if (!hasAdminKey()) {
-                    alert('Admin key required to change system mode.');
-                    return;
-                }
-                const modeResp = await fetch(`${BACKEND_URL}/api/admin/system-mode`, { credentials: 'include', headers: getAdminHeaders() });
-                let current = 'AUTO';
-                if (modeResp.ok) {
-                    const mdata = await modeResp.json().catch(() => ({}));
-                    current = (mdata.mode || 'AUTO').toUpperCase();
-                }
-                const next = current === 'AUTO' ? 'MANUAL' : 'AUTO';
-                const resp = await fetch(`${BACKEND_URL}/api/admin/system-mode`, {
-                    method: 'POST',
-                    credentials: 'include',
-                    headers: getAdminHeaders(true),
-                    body: JSON.stringify({ mode: next })
-                });
-                if (!resp.ok) {
-                    alert('Failed to update system mode. Check admin key.');
-                    return;
-                }
-                alert('System mode updated: ' + next);
-                await loadManagerStatus();
-            } catch (e) {
-                console.error('toggleSystemModeUI failed', e);
-                alert('Failed to toggle system mode.');
-            }
-        }
-
-        // Poll manager status periodically
-        try { loadManagerStatus(); } catch (e) {}
-        setInterval(loadManagerStatus, 15000);
-        // Delivery status poll
-        async function loadDeliveryStatus() {
-            const pulse = document.getElementById('delivery-pulse');
-            const label = document.getElementById('delivery-label');
-            if (!pulse || !label) return;
-            try {
-                if (!hasAdminKey()) {
-                    pulse.className = 'w-3 h-3 rounded-full bg-gray-500 inline-block';
-                    label.innerText = 'Delivery: Locked';
-                    return;
-                }
-                const resp = await fetch(`${BACKEND_URL}/api/admin/delivery-status`, { credentials: 'include', headers: getAdminHeaders() });
-                if (!resp.ok) {
-                    pulse.className = 'w-3 h-3 rounded-full bg-gray-500 inline-block';
-                    label.innerText = 'Delivery: Unavailable';
-                    return;
-                }
-                const data = await resp.json();
-                const ok = data.ok === true;
-                if (ok) {
-                    pulse.className = 'w-3 h-3 rounded-full bg-green-400 inline-block';
-                    label.innerText = `Delivery: Ready (${data.provider || 'resend'})`;
-                } else {
-                    pulse.className = 'w-3 h-3 rounded-full bg-red-400 inline-block';
-                    label.innerText = `Delivery: Error`;
-                }
-            } catch (e) {
-                pulse.className = 'w-3 h-3 rounded-full bg-gray-400 inline-block';
-                label.innerText = 'Delivery: Error';
-            }
-        }
-        try { loadDeliveryStatus(); } catch (e) {}
-        setInterval(loadDeliveryStatus, 30000);
-        
-        // Manual A/B/C test for exec failover
-        async function runManualTest() {
-            const stream = document.getElementById('thought-stream');
-            if (!hasAdminKey()) {
-                await adminLogin();
-                if (!hasAdminKey()) return alert('Admin login required.');
-            }
-            if (stream) prependStreamMessage(stream, [{ text: '[SYSTEM]: Running Manual A/B/C failover test...', cls: 'text-blue-400' }]);
-            try {
-                const resp = await fetch(`${BACKEND_URL}/api/admin/manual-test`, { method: 'POST', credentials: 'include', headers: getAdminHeaders(true), body: JSON.stringify({ role: 'COO', task: 'Manual failover test: summarize system status.' }) });
-                const data = await resp.json().catch(() => ({}));
-                if (!resp.ok) {
-                    if (stream) prependStreamMessage(stream, [{ text: `[TEST FAILED]: ${escapeHtml(data.error || 'Unauthorized or backend unavailable.')}`, cls: 'text-red-500' }]);
-                    return;
-                }
-                const model = data.model || 'STATIC';
-                const status = data.status || 'UNKNOWN';
-                const text = data.text || '';
-                if (stream) prependStreamMessage(stream, [{ text: `[TEST RESULT] model=${escapeHtml(String(model))} status=${escapeHtml(String(status))}`, cls: 'text-emerald-400' }, { text: escapeHtml(text), cls: 'text-xs text-gray-300 whitespace-pre-wrap' }]);
-            } catch (e) {
-                if (stream) prependStreamMessage(stream, [{ text: `[ERROR]: Could not reach backend for manual test. ${escapeHtml(String(e))}`, cls: 'text-red-500' }]);
-            }
-        }
-        // Backend health / wake indicator
-        async function loadBackendHealth() {
-            const pulse = document.getElementById('backend-wake');
-            const label = document.getElementById('backend-wake-label');
-            if (!pulse || !label) return;
-            try {
-                const resp = await fetch(`${BACKEND_URL}/api/health`, { cache: 'no-store' });
-                if (!resp.ok) {
-                    pulse.className = 'w-3 h-3 rounded-full bg-gray-400 inline-block';
-                    label.innerText = 'Backend: Unavailable';
-                    return;
-                }
-                const data = await resp.json();
-                if (data.ok) {
-                    pulse.className = 'w-3 h-3 rounded-full bg-green-400 inline-block';
-                    label.innerText = `Backend: Ready (${data.version || ''})`;
-                } else {
-                    // If server responds but DB is not ready, show warming
-                    if (data.db === false) {
-                        pulse.className = 'w-3 h-3 rounded-full bg-yellow-400 inline-block';
-                        label.innerText = 'Backend: Warming';
-                    } else {
-                        pulse.className = 'w-3 h-3 rounded-full bg-red-400 inline-block';
-                        label.innerText = 'Backend: Error';
-                    }
-                }
-            } catch (e) {
-                pulse.className = 'w-3 h-3 rounded-full bg-gray-400 inline-block';
-                label.innerText = 'Backend: Offline';
-            }
-        }
-        try { loadBackendHealth(); } catch (e) {}
-        setInterval(loadBackendHealth, 5000);
-        window.adminLogin = adminLogin;
-        window.adminLogout = adminLogout;
-        window.updateTheme = updateTheme;
-
-        function bindInlineOnclick() {
-            const els = Array.from(document.querySelectorAll('[onclick]'));
-            let bound = 0;
-            els.forEach(el => {
-                try {
-                    const attr = el.getAttribute('onclick') || '';
-                    const fnName = attr.split('(')[0].trim();
-                    if (!fnName) return;
-                    const fn = window[fnName];
-                    if (typeof fn === 'function') {
-                        if (!el.__click_bound) {
-                            el.addEventListener('click', fn);
-                            el.__click_bound = true;
-                            bound += 1;
-                        }
-                    }
-                } catch (e) {
-                    // best-effort
-                }
-            });
-            console.log('bindInlineOnclick: bound', bound, 'handlers');
-        }
-
-        // Run immediately (script is at end of body) and also on DOMContentLoaded
-        try { bindInlineOnclick(); } catch (e) {}
-        document.addEventListener('DOMContentLoaded', bindInlineOnclick);
-
-        setInterval(syncReality, 10000);
-        setInterval(() => {
-            if (!document.hidden && hasAdminKey()) loadAnalytics();
-        }, 20000);
-        setInterval(() => {
-            if (!document.hidden && hasAdminKey()) loadSubscribers();
-        }, 30000);
-        // Poll less aggressively and skip hidden-tab cycles to reduce backend load.
-        setInterval(() => {
-            if (!document.hidden && hasAdminKey()) fetchInternalComms();
-        }, 10000);
-        syncReality();
-        if (hasAdminKey()) {
-            loadAnalytics();
-            loadSubscribers();
-            fetchInternalComms();
-        } else {
-            loadSubscribers();
-        }
-        // Load editorial mandate into the control
-        loadTheme();
-
-        // Prefill key input is disabled for security (do not store admin API key client-side)
+        // Initial checks
+        checkHealth();
     </script>
 </body>
 </html>

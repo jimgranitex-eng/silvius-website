@@ -94,17 +94,53 @@
     </footer>
 
     <script>
-        const BACKEND_URL = window.BACKEND_URL || 'https://silvius-website.onrender.com';
+        const PRIMARY_BACKEND_URL = (window.BACKEND_URL || 'https://silvius-website.onrender.com').replace(/\/$/, '');
+        const SAME_ORIGIN_BACKEND = window.location.origin.replace(/\/$/, '');
 
-        async function activateTrial() {
-            const email = document.getElementById('trial-email')?.value?.trim();
-            const msg = document.getElementById('trial-msg');
-            const formContent = document.getElementById('trial-form-content');
-            const emailOk = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email || '');
-            if (!email) {
-                alert('Please enter a valid email.');
-                return;
+        function backendCandidates() {
+            const list = [PRIMARY_BACKEND_URL];
+            if (SAME_ORIGIN_BACKEND && SAME_ORIGIN_BACKEND !== PRIMARY_BACKEND_URL) {
+                list.push(SAME_ORIGIN_BACKEND);
             }
+            return list;
+        }
+
+        async function fetchWithFailover(path, options = {}) {
+            const candidates = backendCandidates();
+            let lastError = null;
+
+            for (const base of candidates) {
+                const controller = new AbortController();
+                const timeout = setTimeout(() => controller.abort(), 12000);
+                try {
+                    const response = await fetch(`${base}${path}`, {
+                        ...options,
+                        mode: 'cors',
+                        signal: controller.signal,
+                    });
+                    clearTimeout(timeout);
+                    if (response.ok) {
+                        return { response, base };
+                    }
+                    const payload = await response.json().catch(() => ({}));
+                    const msg = payload.message || payload.error || response.statusText || `HTTP ${response.status}`;
+                    const err = new Error(msg);
+                    err.tried = candidates;
+                    // If endpoint exists but returned app error, stop trying other hosts.
+                    if (response.status !== 404) {
+                        throw err;
+                    }
+                    lastError = err;
+                } catch (err) {
+                    clearTimeout(timeout);
+                    err.tried = candidates;
+                    lastError = err;
+                }
+            }
+            
+            const final = lastError || new Error('Network unavailable');
+            final.tried = candidates;
+            throw final;
             if (!emailOk) {
                 alert('Please enter a valid email format.');
                 return;
@@ -115,7 +151,7 @@
                 msg.innerText = 'Activating...';
             }
             try {
-                const resp = await fetch(`${BACKEND_URL}/start-trial`, {
+                const resp = await fetchWithFailover(`/start-trial`, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ email: email })
@@ -147,11 +183,15 @@
                 }
             } catch (err) {
                 const errorMessage = err && err.message ? err.message : 'Server unavailable';
+                const origin = window.location.origin;
+                const tried = (err && err.tried) ? err.tried.join(', ') : '';
+                const details = `NetworkError: ${errorMessage}${tried ? ' (tried: ' + tried + ')' : ''}`;
+                console.error('Trial signup failed:', err);
                 if (msg) {
                     msg.className = 'text-xs mt-3 text-red-400';
-                    msg.innerText = 'System busy: ' + errorMessage;
+                    msg.innerText = 'System busy: ' + details;
                 }
-                alert('System busy: ' + errorMessage);
+                alert('System busy: ' + details);
             }
         }
 
@@ -159,7 +199,7 @@
             try {
                 const params = new URLSearchParams(window.location.search);
                 const topic = params.get('topic') || 'AI Intelligence';
-                const resp = await fetch(`${BACKEND_URL}/api/storefront-preview?topic=${encodeURIComponent(topic)}`, { cache: 'no-store' });
+                const resp = await fetchWithFailover(`/api/storefront-preview?topic=${encodeURIComponent(topic)}`, { cache: 'no-store' });
                 if (!resp.ok) return;
                 const data = await resp.json();
                 const headline = document.getElementById('storefront-headline');
@@ -173,7 +213,7 @@
 
         async function loadSocialProof() {
             try {
-                const resp = await fetch(`${BACKEND_URL}/api/stats`, { cache: 'no-store' });
+                const resp = await fetchWithFailover('/api/stats', { cache: 'no-store' });
                 if (!resp.ok) return;
                 const data = await resp.json();
                 const el = document.getElementById('live-social-proof');
@@ -183,7 +223,7 @@
 
         async function syncFrontDoor() {
             try {
-                const resp = await fetch(`${BACKEND_URL}/api/office/theme`, { cache: 'no-store' });
+                const resp = await fetchWithFailover('/api/office/theme', { cache: 'no-store' });
                 if (!resp.ok) return;
                 const data = await resp.json();
                 const fd = document.getElementById('front-door-headline');
