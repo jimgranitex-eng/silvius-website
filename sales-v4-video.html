@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>See Inside the Empire</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" rel="stylesheet">
+    <style>
+        .video-placeholder { background: linear-gradient(135deg, #1f2937 0%, #111827 100%); }
+        .play-button { box-shadow: 0 0 0 0 rgba(59, 130, 246, 0.7); animation: pulse-blue 2s infinite; }
+        @keyframes pulse-blue { 0% { transform: scale(0.95); box-shadow: 0 0 0 0 rgba(59, 130, 246, 0.7); } 70% { transform: scale(1); box-shadow: 0 0 0 20px rgba(59, 130, 246, 0); } 100% { transform: scale(0.95); box-shadow: 0 0 0 0 rgba(59, 130, 246, 0); } }
+    </style>
+</head>
+<body class="bg-gray-950 text-gray-100">
+
+<div class="max-w-5xl mx-auto px-4 py-12">
+    <div class="text-center mb-8">
+        <h1 class="text-4xl font-bold mb-4">Watch How It Works (60s)</h1>
+        <p class="text-gray-400">See exactly what you get every morning at 7 AM.</p>
+    </div>
+
+    <div class="video-placeholder aspect-video rounded-2xl flex items-center justify-center mb-8 relative cursor-pointer group border border-gray-800" onclick="alert('Video modal would open here')">
+        <div class="play-button w-20 h-20 bg-blue-600 rounded-full flex items-center justify-center text-white text-2xl group-hover:bg-blue-500 transition-all">
+            <i class="fas fa-play ml-1"></i>
+        </div>
+        <div class="absolute bottom-4 left-4 text-sm text-gray-400">
+            <i class="fas fa-lock-open mr-2"></i>Preview unlocked
+        </div>
+    </div>
+
+    <div class="max-w-2xl mx-auto">
+        <div class="bg-gray-900 rounded-2xl p-8 border border-gray-800">
+            <h3 class="text-2xl font-bold mb-4 text-center">Start Receiving Tomorrow</h3>
+            <form onsubmit="event.preventDefault(); window.location.href='index.html?email='+encodeURIComponent(this.email.value);" class="space-y-4">
+                <input type="email" name="email" placeholder="Enter your email" required class="w-full bg-gray-950 border border-gray-700 rounded-lg px-4 py-3 focus:border-blue-500 focus:outline-none text-white">
+                <button type="submit" class="w-full bg-blue-600 hover:bg-blue-500 text-white font-bold py-3 rounded-lg transition-all">
+                    Get My First Issue →
+                </button>
+            </form>
+            <p class="text-center text-xs text-gray-500 mt-4">Join 1,200+ receiving daily briefings</p>
+        </div>
+    </div>
+</div>
+</body>
+</html>

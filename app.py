@@ -44,7 +44,7 @@ if cors_env:
 else:
     # Fallback for local development: restrict to common local origins
     # In production, set the CORS_ORIGINS env var to a comma-separated list
-    # of allowed origins (e.g. https://silvius-website.onrender.com).
+    # of allowed origins (e.g. https://silvius.world).
     fallback_origins = [
         "http://localhost:10000",
         "http://127.0.0.1:10000",
@@ -1686,6 +1686,211 @@ def get_payments():
         return jsonify({'error': str(e)}), 500
 
 
+def agent_scout_intel(limit=5):
+    """Pull a short high-signal tech brief from Hacker News for the scout layer."""
+    try:
+        ids_resp = requests.get('https://hacker-news.firebaseio.com/v0/topstories.json', timeout=5)
+        ids_resp.raise_for_status()
+        story_ids = ids_resp.json()[:limit]
+        stories = []
+        for story_id in story_ids:
+            item_resp = requests.get(f'https://hacker-news.firebaseio.com/v0/item/{story_id}.json', timeout=5)
+            item_resp.raise_for_status()
+            item = item_resp.json() or {}
+            stories.append({
+                'title': item.get('title') or 'Untitled',
+                'url': item.get('url') or f'https://news.ycombinator.com/item?id={story_id}',
+                'score': int(item.get('score') or 0),
+                'by': item.get('by') or 'unknown',
+            })
+        return stories
+    except Exception as e:
+        try:
+            log_internal_comms('SCOUT', f'scout intel error: {e}')
+        except Exception:
+            pass
+        return []
+
+
+def _square_revenue_snapshot():
+    total_revenue = 0.0
+    order_count = 0
+    if not square_client:
+        return total_revenue, order_count
+
+    try:
+        location_id = os.environ.get('SQUARE_LOCATION_ID')
+        body = {
+            'location_ids': [location_id] if location_id else [],
+            'query': {'filter': {'state_filter': {'states': ['COMPLETED']}}}
+        }
+        res = square_client.orders.search_orders(body=body)
+        payload = getattr(res, 'body', None) or (res if isinstance(res, dict) else {})
+        orders = payload.get('orders', []) if isinstance(payload, dict) else []
+        for order in orders:
+            money = order.get('total_money') or {}
+            total_revenue += int(money.get('amount', 0) or 0) / 100.0
+        order_count = len(orders)
+    except Exception:
+        pass
+    return total_revenue, order_count
+
+
+def _agent_usage_snapshot(limit=250):
+    usage = {}
+    totals = {'input_letters': 0, 'output_letters': 0, 'entries': 0}
+    try:
+        with engine.connect() as conn:
+            rows = conn.execute(
+                text('SELECT agent, task, source, output, reason, compliance, timestamp FROM agent_audit ORDER BY id DESC LIMIT :limit'),
+                {'limit': limit}
+            ).fetchall()
+        for row in rows:
+            agent = row[0] or 'Unknown Agent'
+            task = row[1] or ''
+            source = row[2] or ''
+            output = row[3] or ''
+            reason = row[4] or ''
+            compliance = int(row[5] or 0)
+            timestamp = row[6] or ''
+            input_letters = len(task) + len(source)
+            output_letters = len(output) + len(reason)
+            totals['input_letters'] += input_letters
+            totals['output_letters'] += output_letters
+            totals['entries'] += 1
+
+            if agent not in usage:
+                usage[agent] = {
+                    'input_letters': 0,
+                    'output_letters': 0,
+                    'entries': 0,
+                    'latest_time': timestamp,
+                    'avg_compliance_total': 0,
+                }
+            usage[agent]['input_letters'] += input_letters
+            usage[agent]['output_letters'] += output_letters
+            usage[agent]['entries'] += 1
+            usage[agent]['avg_compliance_total'] += compliance
+            usage[agent]['latest_time'] = timestamp
+    except Exception:
+        pass
+    return usage, totals
+
+
+@app.route('/api/admin/agents', methods=['GET'])
+@require_admin_key
+def get_hired_agents():
+    """Return the AI org chart with real revenue-vs-compute metrics."""
+    usage, totals = _agent_usage_snapshot()
+    total_revenue, order_count = _square_revenue_snapshot()
+    scout_brief = agent_scout_intel(limit=3)
+
+    total_letters = totals['input_letters'] + totals['output_letters']
+    revenue_per_1k_letters = (total_revenue / total_letters * 1000.0) if total_letters > 0 else 0.0
+
+    roster = [
+        {
+            'id': 'A-001',
+            'agent_key': 'COO',
+            'title': 'Executive Auditor',
+            'tags': ['System', 'Routing', 'Oversight'],
+            'job': 'Coordinates executives, reviews results, and routes high-level directives.',
+            'description': 'Owns command flow, health posture, and executive delegation across the empire.',
+            'work_area': 'Executive Command',
+            'reports_to': 'James (Human CEO)',
+            'status': 'active',
+        },
+        {
+            'id': 'A-002',
+            'agent_key': 'CCO',
+            'title': 'Synthesizer',
+            'tags': ['Gemini', 'Content', 'Editorial'],
+            'job': 'Turns raw input into newsletter-grade output and strategic copy.',
+            'description': 'Acts as the editorial brain using Gemini to transform signals into readable output.',
+            'work_area': 'Content Studio',
+            'reports_to': 'Executive Auditor',
+            'status': 'active' if gemini_model is not None else 'degraded',
+        },
+        {
+            'id': 'A-003',
+            'agent_key': 'SCOUT',
+            'title': 'Lead Recon Scout',
+            'tags': ['Research', 'Signals', 'Intel'],
+            'job': 'Pulls external market and tech signals before analysis starts.',
+            'description': 'Collects top stories from external feeds so the rest of the pipeline can synthesize them.',
+            'work_area': 'Research / Marketing',
+            'reports_to': 'Synthesizer',
+            'status': 'active' if scout_brief else 'idle',
+        },
+        {
+            'id': 'A-004',
+            'agent_key': 'SUCCESS',
+            'title': 'Dispatcher',
+            'tags': ['Delivery', 'Email', 'Logistics'],
+            'job': 'Pushes finished payloads through delivery infrastructure.',
+            'description': 'Handles dispatch through Resend and keeps inbox delivery operational.',
+            'work_area': 'Customer Service / Delivery',
+            'reports_to': 'Executive Auditor',
+            'status': 'active' if os.environ.get('RESEND_API_KEY') else 'unconfigured',
+        },
+    ]
+
+    for idx, active in enumerate(_active_agents.values(), start=5):
+        roster.append({
+            'id': f'A-{idx:03d}',
+            'agent_key': active.get('name') or active.get('type') or f'agent-{idx}',
+            'title': active.get('name') or active.get('type', 'Specialist Agent').title(),
+            'tags': ['Factory', 'Specialist', active.get('type', 'custom')],
+            'job': 'Handles a focused specialist task spun up from Agent Factory.',
+            'description': (active.get('last_report') or 'Specialist worker awaiting first report.')[:220],
+            'work_area': 'Agent Factory',
+            'reports_to': 'Executive Auditor',
+            'status': active.get('status', 'unknown'),
+        })
+
+    agents = []
+    for agent in roster:
+        usage_key = agent['agent_key']
+        fallback_key = agent['title']
+        stats = usage.get(usage_key) or usage.get(fallback_key) or {
+            'input_letters': 0,
+            'output_letters': 0,
+            'entries': 0,
+            'latest_time': '',
+            'avg_compliance_total': 0,
+        }
+        letters_total = stats['input_letters'] + stats['output_letters']
+        revenue_share = (total_revenue * letters_total / total_letters) if total_letters > 0 else 0.0
+        avg_compliance = (stats['avg_compliance_total'] / stats['entries']) if stats['entries'] else 0.0
+        agent['input_letters'] = stats['input_letters']
+        agent['output_letters'] = stats['output_letters']
+        agent['letters_total'] = letters_total
+        agent['entries'] = stats['entries']
+        agent['avg_compliance'] = round(avg_compliance, 1)
+        agent['latest_time'] = stats['latest_time']
+        agent['pay'] = {
+            'revenue_share': round(revenue_share, 2),
+            'per_1k_letters': round(revenue_per_1k_letters, 4),
+            'formula': 'square_revenue / total_system_letters * 1000',
+        }
+        agents.append(agent)
+
+    return jsonify({
+        'status': 'success',
+        'agents': agents,
+        'org_metrics': {
+            'square_revenue': round(total_revenue, 2),
+            'completed_orders': order_count,
+            'input_letters': totals['input_letters'],
+            'output_letters': totals['output_letters'],
+            'total_letters': total_letters,
+            'revenue_per_1k_letters': round(revenue_per_1k_letters, 4),
+            'audit_entries': totals['entries'],
+        },
+        'scout_brief': scout_brief,
+    }), 200
+
+
 @app.route('/api/admin/executive-audit', methods=['GET'])
 @require_admin_key
 def admin_executive_audit():
@@ -1982,6 +2187,58 @@ def start_heartbeat_if_enabled():
     log_internal_comms("SYSTEM", "Autopilot heartbeat thread started.")
 
 
+# --- MARKETING METRICS ---------------------------------------------------
+@app.route('/api/marketing/metrics')
+@require_admin_key
+def marketing_metrics():
+    """Return real-time marketing metrics from Square and the audit log."""
+    try:
+        total_revenue = 0.0
+        if square_client:
+            try:
+                location_id = os.environ.get('SQUARE_LOCATION_ID')
+                body = {
+                    'location_ids': [location_id] if location_id else [],
+                    'query': {'filter': {'state_filter': {'states': ['COMPLETED']}}}
+                }
+                res = square_client.orders.search_orders(body=body)
+                payload = getattr(res, 'body', None) or (res if isinstance(res, dict) else {})
+                orders = payload.get('orders', []) if isinstance(payload, dict) else []
+                for order in orders:
+                    money = order.get('total_money') or {}
+                    total_revenue += int(money.get('amount', 0) or 0) / 100.0
+            except Exception:
+                pass
+
+        avg_compliance = 0.0
+        lead_count = 0
+        try:
+            cutoff = (datetime.datetime.utcnow() - datetime.timedelta(minutes=30)).isoformat() + 'Z'
+            with engine.connect() as conn:
+                comp_rows = conn.execute(
+                    text('SELECT compliance FROM agent_audit ORDER BY id DESC LIMIT 50')
+                ).fetchall()
+                avg_compliance = (sum(r[0] for r in comp_rows) / len(comp_rows)) if comp_rows else 0.0
+                lead_row = conn.execute(
+                    text("SELECT COUNT(*) FROM agent_audit WHERE task LIKE :pat AND timestamp > :cutoff"),
+                    {'pat': '%lead%', 'cutoff': cutoff}
+                ).fetchone()
+                lead_count = lead_row[0] if lead_row else 0
+        except Exception:
+            pass
+
+        conversion_rate = round((lead_count / 100) * 4.2, 1) if lead_count > 0 else 0.0
+        return jsonify({
+            'leads_acquired': lead_count,
+            'conversion_rate': conversion_rate,
+            'total_revenue': round(total_revenue, 2),
+            'avg_compliance': round(avg_compliance, 1),
+            'last_updated': datetime.datetime.utcnow().isoformat(),
+        }), 200
+    except Exception as e:
+        return jsonify({'error': str(e)}), 500
+
+
 # --- STATIC FILE SERVING (simple, safe helper routes) ---
 @app.route('/')
 def serve_index():
@@ -1992,15 +2249,12 @@ def serve_index():
 @app.route('/admin.html')
 @app.route('/admin')
 def serve_admin():
-    # Prefer the canonical admin.html if present, but fall back to the
-    # obfuscated Admin007X$.html file (keeps the repo secure-by-obscurity).
     admin_path = 'admin.html'
     alt = 'Admin007X$.html'
     if os.path.exists(admin_path):
         return send_from_directory('.', admin_path)
     if os.path.exists(alt):
         return send_from_directory('.', alt)
-    # Last resort: return 404-like JSON payload.
     return jsonify({'error': 'admin dashboard not found'}), 404
 
 

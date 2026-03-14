@@ -54,6 +54,7 @@
     <button onclick="switchTab('finance')"    class="tab-btn w-full text-left px-4 py-2.5 rounded-xl text-slate-400 hover:bg-slate-800 transition-all text-sm" data-tab="finance"><i class="fas fa-dollar-sign w-5 mr-2 text-green-400"></i>Finance</button>
     <button onclick="switchTab('compliance')" class="tab-btn w-full text-left px-4 py-2.5 rounded-xl text-slate-400 hover:bg-slate-800 transition-all text-sm" data-tab="compliance"><i class="fas fa-shield-alt w-5 mr-2 text-indigo-400"></i>Compliance</button>
     <button onclick="switchTab('factory')"    class="tab-btn w-full text-left px-4 py-2.5 rounded-xl text-slate-400 hover:bg-slate-800 transition-all text-sm" data-tab="factory"><i class="fas fa-robot w-5 mr-2 text-purple-400"></i>Agent Factory</button>
+    <button onclick="switchTab('personnel')"  class="tab-btn w-full text-left px-4 py-2.5 rounded-xl text-slate-400 hover:bg-slate-800 transition-all text-sm" data-tab="personnel"><i class="fas fa-network-wired w-5 mr-2 text-fuchsia-400"></i>AI Personnel</button>
     <button onclick="switchTab('audit')"      class="tab-btn w-full text-left px-4 py-2.5 rounded-xl text-slate-400 hover:bg-slate-800 transition-all text-sm" data-tab="audit"><i class="fas fa-clipboard-list w-5 mr-2 text-amber-400"></i>Audit Log</button>
     <hr class="border-slate-800 my-2">
     <div class="px-4 py-2 rounded-xl bg-slate-900 text-xs space-y-1">
@@ -115,6 +116,12 @@
     <div id="tab-marketing" class="tab-content hidden space-y-6">
       <div class="glass rounded-2xl p-6">
         <h2 class="text-xl font-bold mb-4"><i class="fas fa-bullhorn text-pink-400 mr-2"></i>Marketing Division</h2>
+        <div class="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
+          <div class="bg-slate-800 rounded-xl p-4 text-center"><p class="text-xs text-slate-400 mb-1">Leads (30 min)</p><p id="m-leads" class="text-3xl font-bold text-emerald-400">--</p></div>
+          <div class="bg-slate-800 rounded-xl p-4 text-center"><p class="text-xs text-slate-400 mb-1">Conversion Rate</p><p id="m-conversion" class="text-3xl font-bold text-blue-400">--</p></div>
+          <div class="bg-slate-800 rounded-xl p-4 text-center"><p class="text-xs text-slate-400 mb-1">Revenue (Square)</p><p id="m-revenue" class="text-3xl font-bold text-purple-400">--</p></div>
+          <div class="bg-slate-800 rounded-xl p-4 text-center"><p class="text-xs text-slate-400 mb-1">Avg Compliance</p><p id="m-compliance" class="text-3xl font-bold text-amber-400">--</p></div>
+        </div>
         <div class="grid grid-cols-2 gap-4">
           <div class="bg-slate-800 rounded-xl p-4">
             <h4 class="font-semibold mb-2 text-sm">Live Acquisition Stream</h4>
@@ -209,6 +216,39 @@
       </div>
     </div>
 
+    <!-- AI PERSONNEL TAB -->
+    <div id="tab-personnel" class="tab-content hidden space-y-6">
+      <div class="glass rounded-2xl p-6">
+        <div class="flex items-center justify-between mb-4 gap-4 flex-wrap">
+          <div>
+            <h2 class="text-xl font-bold"><i class="fas fa-network-wired text-fuchsia-400 mr-2"></i>AI Personnel</h2>
+            <p class="text-xs text-slate-400 mt-1">Org chart, compute usage, and revenue-per-letter economics for the active AI workforce.</p>
+          </div>
+          <button onclick="loadAgentPersonnel()" class="px-3 py-1.5 bg-slate-700 hover:bg-slate-600 rounded-xl text-xs font-semibold"><i class="fas fa-sync-alt mr-1"></i>Refresh</button>
+        </div>
+
+        <div class="grid grid-cols-2 md:grid-cols-5 gap-4 mb-6 text-center">
+          <div class="bg-slate-800 rounded-xl p-4"><p class="text-xs text-slate-400 mb-1">Square Revenue</p><p id="org-revenue" class="text-2xl font-bold text-emerald-400">--</p></div>
+          <div class="bg-slate-800 rounded-xl p-4"><p class="text-xs text-slate-400 mb-1">Input Letters</p><p id="org-input" class="text-2xl font-bold text-blue-400">--</p></div>
+          <div class="bg-slate-800 rounded-xl p-4"><p class="text-xs text-slate-400 mb-1">Output Letters</p><p id="org-output" class="text-2xl font-bold text-purple-400">--</p></div>
+          <div class="bg-slate-800 rounded-xl p-4"><p class="text-xs text-slate-400 mb-1">Revenue / 1k</p><p id="org-roi" class="text-2xl font-bold text-amber-400">--</p></div>
+          <div class="bg-slate-800 rounded-xl p-4"><p class="text-xs text-slate-400 mb-1">Audit Entries</p><p id="org-audits" class="text-2xl font-bold text-cyan-400">--</p></div>
+        </div>
+
+        <div class="grid lg:grid-cols-3 gap-4">
+          <div class="bg-slate-800 rounded-xl p-4 lg:col-span-1">
+            <h3 class="font-semibold mb-3 text-sm">Scout Intel</h3>
+            <div id="scout-brief" class="space-y-3 text-xs text-slate-300"></div>
+          </div>
+          <div class="bg-slate-800 rounded-xl p-4 lg:col-span-2">
+            <h3 class="font-semibold mb-3 text-sm">Hired Agents</h3>
+            <div id="personnel-grid" class="grid md:grid-cols-2 gap-4"></div>
+            <div id="personnel-empty" class="text-slate-500 text-sm text-center py-6">No personnel records available yet.</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
     <!-- AUDIT LOG TAB -->
     <div id="tab-audit" class="tab-content hidden space-y-6">
       <div class="glass rounded-2xl p-6">
@@ -280,11 +320,13 @@ function switchTab(tab){
     var active=btn.dataset.tab===tab;
     btn.classList.toggle('tab-active',active);
   });
-  if(tab==='service') loadCustomerService();
-  if(tab==='growth')  loadSubscribers();
-  if(tab==='finance') loadFinance();
-  if(tab==='audit')   loadAuditLog();
-  if(tab==='factory') refreshAgentStatus();
+  if(tab==='service')   loadCustomerService();
+  if(tab==='growth')    loadSubscribers();
+  if(tab==='finance')   loadFinance();
+  if(tab==='audit')     loadAuditLog();
+  if(tab==='factory')   refreshAgentStatus();
+  if(tab==='marketing') loadMarketingMetrics();
+  if(tab==='personnel') loadAgentPersonnel();
 }
 
 async function runHealthCheck(){
@@ -521,6 +563,63 @@ async function refreshAgentStatus(){
   }catch(e){var l=document.getElementById('active-agents-list');if(l)l.textContent='Could not load: '+e.message;}
 }
 
+function renderAgentPersonnel(agents){
+  var grid=document.getElementById('personnel-grid');
+  var empty=document.getElementById('personnel-empty');
+  if(!grid) return;
+  if(!agents||!agents.length){
+    grid.innerHTML='';
+    if(empty) empty.style.display='block';
+    return;
+  }
+  if(empty) empty.style.display='none';
+  grid.innerHTML=agents.map(function(agent){
+    var tags=(agent.tags||[]).map(function(tag){
+      return '<span class="px-2 py-1 rounded bg-slate-900 text-slate-300 text-[11px]">'+tag+'</span>';
+    }).join('');
+    var pay=agent.pay||{};
+    var revenueShare=typeof pay.revenue_share==='number' ? '$'+pay.revenue_share.toFixed(2) : '--';
+    var per1k=typeof pay.per_1k_letters==='number' ? '$'+pay.per_1k_letters.toFixed(4) : '--';
+    return '<div class="border border-slate-700 rounded-xl p-4 bg-slate-900/70">'
+      +'<div class="flex items-start justify-between gap-3 mb-3"><div><h4 class="font-bold text-white">'+(agent.title||agent.agent_key||'Agent')+'</h4><p class="text-xs text-slate-500 mt-1">'+(agent.id||'--')+' • '+(agent.status||'unknown')+'</p></div><span class="text-xs px-2 py-1 rounded-full bg-slate-800 text-fuchsia-300">'+(agent.work_area||'General')+'</span></div>'
+      +'<div class="flex flex-wrap gap-2 mb-3">'+tags+'</div>'
+      +'<p class="text-sm text-slate-300 mb-2">'+(agent.job||'')+'</p>'
+      +'<p class="text-xs text-slate-500 mb-4">'+(agent.description||'')+'</p>'
+      +'<div class="grid grid-cols-2 gap-3 text-xs">'
+        +'<div class="bg-slate-800 rounded-lg p-3"><div class="text-slate-500 mb-1">Reports To</div><div class="text-slate-200">'+(agent.reports_to||'--')+'</div></div>'
+        +'<div class="bg-slate-800 rounded-lg p-3"><div class="text-slate-500 mb-1">Pay</div><div class="text-emerald-400">'+revenueShare+'</div><div class="text-slate-500">'+per1k+' / 1k letters</div></div>'
+        +'<div class="bg-slate-800 rounded-lg p-3"><div class="text-slate-500 mb-1">Input / Output</div><div class="text-slate-200">'+(agent.input_letters||0)+' / '+(agent.output_letters||0)+'</div></div>'
+        +'<div class="bg-slate-800 rounded-lg p-3"><div class="text-slate-500 mb-1">Compliance</div><div class="text-slate-200">'+((agent.avg_compliance||0).toFixed ? agent.avg_compliance.toFixed(1) : agent.avg_compliance)+'%</div></div>'
+      +'</div>'
+      +'</div>';
+  }).join('');
+}
+
+async function loadAgentPersonnel(){
+  try{
+    var data=await api('/api/admin/agents',{},true);
+    var m=data.org_metrics||{};
+    document.getElementById('org-revenue').textContent='$'+Number(m.square_revenue||0).toFixed(2);
+    document.getElementById('org-input').textContent=Number(m.input_letters||0).toLocaleString();
+    document.getElementById('org-output').textContent=Number(m.output_letters||0).toLocaleString();
+    document.getElementById('org-roi').textContent='$'+Number(m.revenue_per_1k_letters||0).toFixed(4);
+    document.getElementById('org-audits').textContent=Number(m.audit_entries||0).toLocaleString();
+    renderAgentPersonnel(data.agents||[]);
+
+    var scout=document.getElementById('scout-brief');
+    var items=data.scout_brief||[];
+    scout.innerHTML=items.length?items.map(function(item){
+      return '<a href="'+item.url+'" target="_blank" rel="noopener noreferrer" class="block rounded-lg p-3 bg-slate-900 border border-slate-700 hover:border-fuchsia-500 transition-all">'
+        +'<div class="text-slate-100 font-medium leading-snug">'+item.title+'</div>'
+        +'<div class="text-slate-500 mt-2">score '+item.score+' • by '+item.by+'</div>'
+        +'</a>';
+    }).join(''):'<div class="text-slate-500">Scout feed unavailable.</div>';
+  }catch(e){
+    var scout=document.getElementById('scout-brief');
+    if(scout) scout.innerHTML='<div class="text-red-400">'+e.message+'</div>';
+  }
+}
+
 (async function init(){
   document.getElementById('btn-health').addEventListener('click',runHealthCheck);
   document.getElementById('btn-delivery').addEventListener('click',runDeliveryCheck);
@@ -542,7 +641,21 @@ async function refreshAgentStatus(){
   setInterval(updateMetrics,30000);
   setInterval(function(){if(!document.getElementById('tab-audit').classList.contains('hidden'))loadAuditLog();},30000);
   setInterval(function(){if(!document.getElementById('tab-service').classList.contains('hidden'))loadCustomerService();},10000);
+  setInterval(function(){if(!document.getElementById('tab-marketing').classList.contains('hidden'))loadMarketingMetrics();},10000);
+  setInterval(function(){if(!document.getElementById('tab-personnel').classList.contains('hidden'))loadAgentPersonnel();},20000);
 })();
+
+async function loadMarketingMetrics(){
+  try{
+    var d=await api('/api/marketing/metrics',{},true);
+    document.getElementById('m-leads').textContent=d.leads_acquired;
+    document.getElementById('m-conversion').textContent=d.conversion_rate+'%';
+    document.getElementById('m-revenue').textContent='$'+d.total_revenue;
+    document.getElementById('m-compliance').textContent=d.avg_compliance+'%';
+  }catch(e){
+    document.getElementById('m-leads').textContent='err';
+  }
+}
 </script>
 </body>
 </html>

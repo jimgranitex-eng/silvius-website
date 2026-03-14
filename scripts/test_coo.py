@@ -15,6 +15,6 @@ init_db()
 
 client = app.test_client()
 
-resp = client.post('/api/office/issue-order', headers={'X-Admin-Key': os.environ['ADMIN_API_KEY'], 'Content-Type': 'application/json'}, json={'command': 'Run a small lead gen test'})
+resp = client.post('/api/coo/command', headers={'X-Admin-Key': os.environ['ADMIN_API_KEY'], 'Content-Type': 'application/json'}, json={'command': 'Run a small lead gen test'})
 print('STATUS', resp.status_code)
 print(json.dumps(resp.get_json() or {}, indent=2))
