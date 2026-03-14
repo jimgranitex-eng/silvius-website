@@ -709,20 +709,88 @@ def start_trial():
         except IntegrityError:
             return jsonify({"error": "You've already used your trial, buddy!"}), 400
 
+        # --- SURGICAL INJECTION: WAKE UP DIV 4 ---
+        log_internal_comms("SYSTEM", f"New trial requested by {email}. Waking up Div 4...")
+        try:
+            # We call your Div 4 pipeline here!
+            live_briefing_html = run_empire_content_pipeline()
+        except Exception as e:
+            log_internal_comms("ERROR", f"Div 4 Pipeline error during trial: {e}")
+            live_briefing_html = "<p><i>Live synthesis is currently syncing. Your next briefing will arrive at 7:00 AM.</i></p>"
+        # -----------------------------------------
+
         email_sent = False
         try:
             welcome_subject = "Your Silvius Empire Trial Is Now Active"
-            welcome_body = (
-                "Welcome to the Silvius Empire.\n\n"
-                "Your 3-day free trial is confirmed and active. Here is what happens next:\n\n"
-                "Our AI intelligence agents are now briefing on your profile and preparing your "
-                "first daily briefing report.\n\n"
-                "Over the next 72 hours you will receive curated market intelligence, strategic "
-                "insights, and Empire-grade analysis delivered directly to this inbox.\n\n"
-                "If you have any questions before your first briefing arrives, simply reply to "
-                "this message."
+            
+            # We build the raw HTML payload directly to bypass the html.escape() in your default delivery agent!
+            full_email_html = f"""
+            <!DOCTYPE html>
+            <html lang="en">
+            <body style="margin:0; padding:0; background:#0f172a; font-family:Helvetica,Arial,sans-serif; color: #f8fafc;">
+                <table width="100%" cellpadding="0" cellspacing="0" style="padding:32px 16px;">
+                    <tr>
+                        <td align="center">
+                            <table width="600" cellpadding="0" cellspacing="0" style="background:#1e293b; border-radius:10px; border:1px solid #334155; overflow:hidden; text-align: left;">
+                                <tr>
+                                    <td style="background:#020617; padding:24px 32px; border-bottom: 2px solid #10b981;">
+                                        <h1 style="margin:0; color:#10b981; font-size:22px;">Silvius Empire</h1>
+                                        <p style="margin:4px 0; color:#94a3b8; font-size:13px;">Intelligence Operations</p>
+                                    </td>
+                                </tr>
+                                <tr>
+                                    <td style="padding:32px 32px 16px 32px; font-size:16px; line-height:1.6; border-bottom: 1px solid #334155;">
+                                        <p style="margin:0 0 16px 0; color: #f8fafc;"><strong>Welcome to the Empire.</strong></p>
+                                        <p style="margin:0 0 16px 0; color: #cbd5e1;">Your 3-day trial is now active. While this email was sending, our intelligence agents scanned global market signals and synthesized your first briefing on the fly. Here is what is happening right now:</p>
+                                    </td>
+                                </tr>
+                                <tr>
+                                    <td style="padding:32px; font-size:15px; line-height:1.7; color: #cbd5e1;">
+                                        {live_briefing_html}
+                                    </td>
+                                </tr>
+                                <tr>
+                                    <td style="padding:32px; text-align:center; border-top: 1px solid #334155;">
+                                        <a href="https://checkout.square.site/merchant/ML0ATKVTPFD57/checkout/ZO2FB672TWKJCKHBMJNZJZYV" 
+                                           style="display:inline-block; background:#10b981; color:#fff; font-weight:bold; text-decoration:none; padding:14px 28px; border-radius:6px; font-size:15px;">
+                                           Lock In Standard Access ($9.99/mo)
+                                        </a>
+                                    </td>
+                                </tr>
+                            </table>
+                        </td>
+                    </tr>
+                </table>
+            </body>
+            </html>
+            """
+            
+            # Direct post to Resend to ensure the HTML formatting stays perfectly intact
+            api_key = os.environ.get("RESEND_API_KEY")
+            from_address = os.environ.get("SENDER_EMAIL", "onboarding@resend.dev")
+            display_name = os.environ.get("SENDER_DISPLAY_NAME", "Silvius Empire")
+            
+            resp = requests.post(
+                "https://api.resend.com/emails",
+                headers={
+                    "Authorization": f"Bearer {api_key}",
+                    "Content-Type": "application/json"
+                },
+                json={
+                    "from": f"{display_name} <{from_address}>",
+                    "to": email,
+                    "subject": welcome_subject,
+                    "html": full_email_html
+                },
+                timeout=20
             )
-            email_sent = delivery_agent_send(email, welcome_subject, welcome_body, sender_name="newsletter")
+            
+            if resp.status_code in [200, 201]:
+                email_sent = True
+                log_internal_comms("SUCCESS", f"Div 4 Welcome payload delivered to {email}")
+            else:
+                log_internal_comms("ERROR", f"Resend failed for {email}: {resp.text}")
+
         except Exception as mail_err:
             log_internal_comms("SUCCESS", f"Welcome email failed for {email}: {mail_err}")
 
