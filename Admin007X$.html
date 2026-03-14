@@ -2,123 +2,17 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
+    <meta http-equiv="refresh" content="0; url=/admin.html">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Newsletter Empire OS - Master Dashboard</title>
-    <script src="https://cdn.tailwindcss.com"></script>
-    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
-    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" rel="stylesheet">
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono&display=swap" rel="stylesheet">
-    <style>
-        body { font-family: 'Inter', sans-serif; background: #020617; color: #e2e8f0; overflow-x: hidden; }
-        .mono { font-family: 'JetBrains Mono', monospace; }
-        .glass { background: rgba(15, 23, 42, 0.8); backdrop-filter: blur(16px); border: 1px solid rgba(51, 65, 85, 0.5); }
-        .tab-active { background: rgba(16, 185, 129, 0.15); border-color: #10b981; color: #10b981; }
-        .metric-card { background: linear-gradient(145deg, rgba(30, 41, 59, 0.9) 0%, rgba(15, 23, 42, 0.95) 100%); border: 1px solid rgba(51, 65, 85, 0.5); border-radius: 0.75rem; padding: 1.25rem; }
-        ::-webkit-scrollbar { width: 6px; height: 6px; }
-        ::-webkit-scrollbar-track { background: #0f172a; }
-        ::-webkit-scrollbar-thumb { background: #334155; border-radius: 3px; }
-    </style>
+    <title>Redirecting to Admin</title>
+    <script>
+        window.location.replace('/admin.html');
+    </script>
 </head>
-<body class="antialiased">
-
-    <header class="glass sticky top-0 z-50 px-6 py-4 border-b border-slate-700/50">
-        <div class="max-w-[1920px] mx-auto flex justify-between items-center">
-        
-        // Diagnostics helpers (big buttons)
-        function showDiag(text) {
-            const el = document.getElementById('diag-result');
-            if (!el) return;
-            el.textContent = 'Status: ' + text;
-        }
-
-        async function runHealthCheck() {
-            showDiag('checking health...');
-            try {
-                const r = await fetch(`${BACKEND_URL}/api/health`, {cache:'no-store'});
-                if (!r.ok) return showDiag('health: FAIL');
-                const j = await r.json().catch(()=>({}));
-                return showDiag('health: OK (' + (j.version||'') + ')');
-            } catch (e) { showDiag('health: ERROR'); }
-        }
-
-            async function loadExecutiveAudit() {
-                try {
-                    const resp = await fetch(`${BACKEND_URL}/api/admin/executive-audit`, { cache: 'no-store', credentials: 'include', headers: getAdminHeaders() });
-                    if (!resp.ok) return;
-                    const j = await resp.json().catch(()=>({}));
-                    const grade = j.system_grade || '--';
-                    const score = j.score || 0;
-                    const badge = document.getElementById('executive-grade');
-                    const pulse = document.getElementById('system-pulse-indicator');
-                    const hq = document.getElementById('hq-status-text');
-                    if (badge) {
-                        badge.textContent = `Grade: ${grade} (${score})`;
-                        if (j.score >= 85) {
-                            badge.className = 'ml-3 px-2 py-0.5 rounded text-xs font-mono bg-green-700 text-white';
-                        } else if (j.score >= 60) {
-                            badge.className = 'ml-3 px-2 py-0.5 rounded text-xs font-mono bg-amber-600 text-white';
-                        } else {
-                            badge.className = 'ml-3 px-2 py-0.5 rounded text-xs font-mono bg-red-700 text-white';
-                        }
-                    }
-                    if (pulse) {
-                        if (j.score >= 60) pulse.className = 'w-3 h-3 rounded-full bg-green-400 inline-block ml-3';
-                        else if (j.score >= 30) pulse.className = 'w-3 h-3 rounded-full bg-amber-400 inline-block ml-3';
-                        else pulse.className = 'w-3 h-3 rounded-full bg-red-400 inline-block ml-3';
-                    }
-                    if (hq) hq.textContent = j.executive_summary || 'Executive audit unavailable';
-                } catch (e) {
-                    // ignore
-                }
-            }
-
-            try { loadExecutiveAudit(); } catch (e) {}
-            setInterval(loadExecutiveAudit, 20000);
-
-        async function runDeliveryCheck() {
-            showDiag('checking delivery...');
-            try {
-                const r = await fetch(`${BACKEND_URL}/api/admin/delivery-status`, {cache:'no-store'});
-                if (!r.ok) return showDiag('delivery: FAIL');
-                const j = await r.json().catch(()=>({}));
-                return showDiag('delivery: ' + (j.ok ? 'OK' : 'ERROR') + ' (' + (j.provider||'') + ')');
-            } catch (e) { showDiag('delivery: ERROR'); }
-        }
-
-        async function runDbCheck() {
-            showDiag('checking DB...');
-            try {
-                const r = await fetch(`${BACKEND_URL}/api/admin/stats`, {cache:'no-store'});
-                if (!r.ok) return showDiag('db: FAIL');
-                const j = await r.json().catch(()=>({}));
-                return showDiag('db: OK (subs=' + (j.active_subscribers||0) + ')');
-            } catch (e) { showDiag('db: ERROR'); }
-        }
-
-        async function runSendCheck() {
-            const target = prompt('Target email for test-send: (example you@example.com)');
-            if (!target) return showDiag('send: cancelled');
-            const key = prompt('Admin API Key (temporary for this test) — will not be stored');
-            if (!key) return showDiag('send: no admin key');
-            showDiag('sending test...');
-            try {
-                const resp = await fetch(`${BACKEND_URL}/api/office/test-fire`, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json', 'X-Admin-Key': key },
-                    body: JSON.stringify({ emails: [target], subject: 'Diagnostics: Silvius test', content: 'Diagnostics test email.' })
-                });
-                const j = await resp.json().catch(()=>({}));
-                if (!resp.ok) return showDiag('send: FAIL (' + (j.error||resp.statusText) + ')');
-                return showDiag('send: queued (sent=' + (j.sent_count||0) + ')');
-            } catch (e) { showDiag('send: ERROR'); }
-        }
-            <div class="flex items-center gap-4">
-                <div class="w-12 h-12 rounded-xl bg-gradient-to-br from-emerald-600 to-blue-600 flex items-center justify-center shadow-lg">
-                    <i class="fas fa-crown text-white text-xl"></i>
-                </div>
-                <div>
-                    <h1 class="text-xl font-bold text-white">Newsletter Empire OS</h1>
-                    <p class="text-xs text-slate-400"><span class="status-dot w-2 h-2 inline-block bg-emerald-500 rounded-full animate-pulse mr-1"></span> AI Butler Active • 30 Languages</p>
+<body>
+    <p>Redirecting to <a href="/admin.html">admin dashboard</a>...</p>
+</body>
+</html>
                 </div>
             </div>
 

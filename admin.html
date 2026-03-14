@@ -3,449 +3,275 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Newsletter Empire OS - Master Dashboard</title>
+    <title>Silvius Admin Console</title>
     <script src="https://cdn.tailwindcss.com"></script>
-    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
     <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" rel="stylesheet">
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono&display=swap" rel="stylesheet">
     <style>
-        body { font-family: 'Inter', sans-serif; background: #020617; color: #e2e8f0; overflow-x: hidden; }
-        .mono { font-family: 'JetBrains Mono', monospace; }
-        .glass { background: rgba(15, 23, 42, 0.8); backdrop-filter: blur(16px); border: 1px solid rgba(51, 65, 85, 0.5); }
-        .tab-active { background: rgba(16, 185, 129, 0.15); border-color: #10b981; color: #10b981; }
-        .metric-card { background: linear-gradient(145deg, rgba(30, 41, 59, 0.9) 0%, rgba(15, 23, 42, 0.95) 100%); border: 1px solid rgba(51, 65, 85, 0.5); border-radius: 0.75rem; padding: 1.25rem; }
-        ::-webkit-scrollbar { width: 6px; height: 6px; }
-        ::-webkit-scrollbar-track { background: #0f172a; }
-        ::-webkit-scrollbar-thumb { background: #334155; border-radius: 3px; }
+        body { background: radial-gradient(circle at 12% 16%, #0f172a 0%, #020617 60%, #000 100%); }
+        .glass { background: rgba(15, 23, 42, 0.78); backdrop-filter: blur(14px); border: 1px solid rgba(51, 65, 85, 0.55); }
+        .status-ok { background: #166534; color: #dcfce7; }
+        .status-warn { background: #92400e; color: #fef3c7; }
+        .status-bad { background: #991b1b; color: #fee2e2; }
     </style>
 </head>
-<body class="antialiased">
-
-    <header class="glass sticky top-0 z-50 px-6 py-4 border-b border-slate-700/50">
-        <div class="max-w-[1920px] mx-auto flex justify-between items-center">
-        
-        // Diagnostics helpers (big buttons)
-        function showDiag(text) {
-            const el = document.getElementById('diag-result');
-            if (!el) return;
-            el.textContent = 'Status: ' + text;
-        }
-
-        async function runHealthCheck() {
-            showDiag('checking health...');
-            try {
-                const r = await fetch(`${BACKEND_URL}/api/health`, {cache:'no-store'});
-                if (!r.ok) return showDiag('health: FAIL');
-                const j = await r.json().catch(()=>({}));
-                return showDiag('health: OK (' + (j.version||'') + ')');
-            } catch (e) { showDiag('health: ERROR'); }
-        }
-
-            async function loadExecutiveAudit() {
-                try {
-                    const resp = await fetch(`${BACKEND_URL}/api/admin/executive-audit`, { cache: 'no-store', credentials: 'include', headers: getAdminHeaders() });
-                    if (!resp.ok) return;
-                    const j = await resp.json().catch(()=>({}));
-                    const grade = j.system_grade || '--';
-                    const score = j.score || 0;
-                    const badge = document.getElementById('executive-grade');
-                    const pulse = document.getElementById('system-pulse-indicator');
-                    const hq = document.getElementById('hq-status-text');
-                    if (badge) {
-                        badge.textContent = `Grade: ${grade} (${score})`;
-                        if (j.score >= 85) {
-                            badge.className = 'ml-3 px-2 py-0.5 rounded text-xs font-mono bg-green-700 text-white';
-                        } else if (j.score >= 60) {
-                            badge.className = 'ml-3 px-2 py-0.5 rounded text-xs font-mono bg-amber-600 text-white';
-                        } else {
-                            badge.className = 'ml-3 px-2 py-0.5 rounded text-xs font-mono bg-red-700 text-white';
-                        }
-                    }
-                    if (pulse) {
-                        if (j.score >= 60) pulse.className = 'w-3 h-3 rounded-full bg-green-400 inline-block ml-3';
-                        else if (j.score >= 30) pulse.className = 'w-3 h-3 rounded-full bg-amber-400 inline-block ml-3';
-                        else pulse.className = 'w-3 h-3 rounded-full bg-red-400 inline-block ml-3';
-                    }
-                    if (hq) hq.textContent = j.executive_summary || 'Executive audit unavailable';
-                } catch (e) {
-                    // ignore
-                }
-            }
-
-            try { loadExecutiveAudit(); } catch (e) {}
-            setInterval(loadExecutiveAudit, 20000);
-
-        async function runDeliveryCheck() {
-            showDiag('checking delivery...');
-            try {
-                const r = await fetch(`${BACKEND_URL}/api/admin/delivery-status`, {cache:'no-store'});
-                if (!r.ok) return showDiag('delivery: FAIL');
-                const j = await r.json().catch(()=>({}));
-                return showDiag('delivery: ' + (j.ok ? 'OK' : 'ERROR') + ' (' + (j.provider||'') + ')');
-            } catch (e) { showDiag('delivery: ERROR'); }
-        }
-
-        async function runDbCheck() {
-            showDiag('checking DB...');
-            try {
-                const r = await fetch(`${BACKEND_URL}/api/admin/stats`, {cache:'no-store'});
-                if (!r.ok) return showDiag('db: FAIL');
-                const j = await r.json().catch(()=>({}));
-                return showDiag('db: OK (subs=' + (j.active_subscribers||0) + ')');
-            } catch (e) { showDiag('db: ERROR'); }
-        }
-
-        async function runSendCheck() {
-            const target = prompt('Target email for test-send: (example you@example.com)');
-            if (!target) return showDiag('send: cancelled');
-            const key = prompt('Admin API Key (temporary for this test) — will not be stored');
-            if (!key) return showDiag('send: no admin key');
-            showDiag('sending test...');
-            try {
-                const resp = await fetch(`${BACKEND_URL}/api/office/test-fire`, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json', 'X-Admin-Key': key },
-                    body: JSON.stringify({ emails: [target], subject: 'Diagnostics: Silvius test', content: 'Diagnostics test email.' })
-                });
-                const j = await resp.json().catch(()=>({}));
-                if (!resp.ok) return showDiag('send: FAIL (' + (j.error||resp.statusText) + ')');
-                return showDiag('send: queued (sent=' + (j.sent_count||0) + ')');
-            } catch (e) { showDiag('send: ERROR'); }
-        }
-            <div class="flex items-center gap-4">
-                <div class="w-12 h-12 rounded-xl bg-gradient-to-br from-emerald-600 to-blue-600 flex items-center justify-center shadow-lg">
-                    <i class="fas fa-crown text-white text-xl"></i>
-                </div>
-                <div>
-                    <h1 class="text-xl font-bold text-white">Newsletter Empire OS</h1>
-                    <p class="text-xs text-slate-400"><span class="status-dot w-2 h-2 inline-block bg-emerald-500 rounded-full animate-pulse mr-1"></span> AI Butler Active • 30 Languages</p>
-                </div>
+<body class="min-h-screen text-slate-100">
+    <div class="max-w-7xl mx-auto px-4 py-6 space-y-6">
+        <header class="glass rounded-2xl p-5 flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+            <div>
+                <h1 class="text-2xl font-bold tracking-wide">Silvius Admin Console</h1>
+                <p class="text-slate-400 text-sm">Executive audit, network diagnostics, delivery controls, and internal logs.</p>
             </div>
+            <div class="flex items-center gap-3">
+                <span id="executive-grade" class="px-3 py-1 rounded-lg text-sm font-bold bg-slate-700">Grade: --</span>
+                <span id="hq-status" class="px-3 py-1 rounded-lg text-xs bg-slate-800">Awaiting audit...</span>
+                <button id="admin-key-btn" class="px-3 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-600 text-sm font-semibold">Set Admin Key</button>
+            </div>
+        </header>
 
-                <div class="max-w-[1920px] mx-auto px-6 mt-2">
-                    <div class="p-4 glass rounded-xl border border-slate-700 flex gap-4 items-center">
-                        <div class="flex-1">
-                            <h4 class="text-sm text-slate-300 font-bold mb-1">Diagnostics</h4>
-                            <p class="text-xs text-slate-500">Run quick health checks for backend, DB, and delivery.</p>
-                        </div>
-                        <div class="flex gap-3">
-                            <button id="diag-health" onclick="runHealthCheck()" class="px-4 py-2 bg-gray-800 text-white rounded-lg">Health</button>
-                            <button id="diag-delivery" onclick="runDeliveryCheck()" class="px-4 py-2 bg-gray-800 text-white rounded-lg">Delivery</button>
-                            <button id="diag-db" onclick="runDbCheck()" class="px-4 py-2 bg-gray-800 text-white rounded-lg">DB</button>
-                            <button id="diag-send" onclick="runSendCheck()" class="px-4 py-2 bg-emerald-600 text-white rounded-lg">Send Test</button>
-                        </div>
-                        <div id="diag-result" class="ml-6 text-sm font-mono text-slate-400">Status: idle</div>
-                    </div>
-                </div>
-            <div class="flex items-center gap-6">
-                <div class="text-right">
-                    <p class="text-xs text-slate-500 uppercase tracking-wider">Live Revenue Today</p>
-                    <h2 id="real-revenue" class="text-2xl font-bold text-emerald-400 mono">$0.00</h2>
-                </div>
-                <div class="h-8 w-px bg-slate-700"></div>
-                <div class="text-right">
-                    <p class="text-xs text-slate-500 uppercase tracking-wider">Active Subscribers</p>
-                    <h2 id="real-subs" class="text-2xl font-bold text-white mono">0</h2>
-                </div>
-                <button type="button" class="bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2 rounded-lg text-sm font-medium transition-all">+ Quick Subscribe</button>
+        <section class="grid grid-cols-1 lg:grid-cols-4 gap-4">
+            <div class="glass rounded-xl p-4">
+                <div class="text-xs uppercase text-slate-400">Backend Health</div>
+                <div id="health-status" class="mt-2 text-lg font-bold">Unknown</div>
+                <div id="health-detail" class="text-xs text-slate-400 mt-1">No data yet</div>
             </div>
-        </div>
-    </header>
+            <div class="glass rounded-xl p-4">
+                <div class="text-xs uppercase text-slate-400">Delivery</div>
+                <div id="delivery-status" class="mt-2 text-lg font-bold">Unknown</div>
+                <div id="delivery-detail" class="text-xs text-slate-400 mt-1">No data yet</div>
+            </div>
+            <div class="glass rounded-xl p-4">
+                <div class="text-xs uppercase text-slate-400">Database</div>
+                <div id="db-status" class="mt-2 text-lg font-bold">Unknown</div>
+                <div id="db-detail" class="text-xs text-slate-400 mt-1">No data yet</div>
+            </div>
+            <div class="glass rounded-xl p-4">
+                <div class="text-xs uppercase text-slate-400">Network Pulse</div>
+                <div id="net-status" class="mt-2 text-lg font-bold">Unknown</div>
+                <div id="net-detail" class="text-xs text-slate-400 mt-1">No data yet</div>
+            </div>
+        </section>
 
-    <div class="max-w-[1920px] mx-auto px-6 mt-4">
-        <div class="bg-black/50 border-b border-gray-800 p-2 flex justify-between items-center text-[10px] font-mono tracking-tighter rounded-md">
-            <div class="flex gap-4">
-                <span class="text-blue-500">SYS_VER: <span id="sys-version" class="text-white">---</span></span>
-                <span class="text-emerald-500">HEARTBEAT: <span id="sys-clock" class="text-white">00:00:00</span></span>
+        <section class="glass rounded-2xl p-5">
+            <h2 class="text-sm uppercase tracking-wider text-slate-300 mb-3">Big Button Diagnostics</h2>
+            <div class="grid grid-cols-1 md:grid-cols-5 gap-3">
+                <button id="btn-health" class="py-3 rounded-xl bg-slate-700 hover:bg-slate-600 font-semibold">Health Check</button>
+                <button id="btn-delivery" class="py-3 rounded-xl bg-slate-700 hover:bg-slate-600 font-semibold">Delivery Check</button>
+                <button id="btn-db" class="py-3 rounded-xl bg-slate-700 hover:bg-slate-600 font-semibold">DB Check</button>
+                <button id="btn-audit" class="py-3 rounded-xl bg-indigo-700 hover:bg-indigo-600 font-semibold">Executive Audit</button>
+                <button id="btn-send" class="py-3 rounded-xl bg-emerald-700 hover:bg-emerald-600 font-semibold">Send Test Email</button>
             </div>
-            <div class="text-gray-500 flex items-center gap-3">
-                <div>STATUS: <span class="text-emerald-400">ACTIVE_EMPIRE</span></div>
-                <div class="flex items-center gap-2">
-                    <span id="backend-wake" class="w-3 h-3 rounded-full bg-gray-400 inline-block"></span>
-                    <span id="backend-wake-label" class="text-xs text-slate-300">Backend: Unknown</span>
-                    <span id="system-pulse-indicator" class="w-3 h-3 rounded-full bg-purple-500 inline-block ml-3"></span>
-                    <span id="hq-status-text" class="text-xs text-slate-300 ml-2">PULSE: YIELD</span>
-                    <span id="executive-grade" class="ml-3 px-2 py-0.5 rounded text-xs font-mono bg-gray-800 text-slate-300">Grade: --</span>
-                </div>
+            <div id="diag-result" class="mt-4 p-3 rounded-lg bg-slate-900 text-sm text-slate-200">Ready.</div>
+        </section>
+
+        <section class="grid grid-cols-1 xl:grid-cols-2 gap-4">
+            <div class="glass rounded-2xl p-5">
+                <h3 class="text-sm uppercase tracking-wider text-slate-300 mb-3">Live Feed</h3>
+                <div id="live-feed" class="space-y-2 max-h-80 overflow-y-auto text-sm"></div>
             </div>
-        </div>
+            <div class="glass rounded-2xl p-5">
+                <h3 class="text-sm uppercase tracking-wider text-slate-300 mb-3">Last Internal Logs</h3>
+                <div id="last-logs" class="space-y-2 max-h-80 overflow-y-auto text-sm"></div>
+            </div>
+        </section>
     </div>
 
-    <div class="flex max-w-[1920px] mx-auto p-6 gap-6">
-        <aside class="w-64 flex-shrink-0 space-y-2">
-            <button type="button" onclick="switchTab('command')" class="tab-btn w-full text-left px-4 py-3 rounded-xl border border-transparent text-slate-400 hover:text-white transition-all tab-active" data-tab="command"><i class="fas fa-terminal w-5 mr-2"></i> Command Center</button>
-            <button type="button" onclick="switchTab('financial')" class="tab-btn w-full text-left px-4 py-3 rounded-xl border border-transparent text-slate-400 hover:text-white transition-all" data-tab="financial"><i class="fas fa-chart-line w-5 mr-2"></i> Financial Intelligence</button>
-            <button type="button" onclick="switchTab('subscribers')" class="tab-btn w-full text-left px-4 py-3 rounded-xl border border-transparent text-slate-400 hover:text-white transition-all" data-tab="subscribers"><i class="fas fa-users w-5 mr-2"></i> Customers</button>
-            <button type="button" onclick="switchTab('satisfaction')" class="tab-btn w-full text-left px-4 py-3 rounded-xl border border-transparent text-slate-400 hover:text-white transition-all" data-tab="satisfaction"><i class="fas fa-smile w-5 mr-2"></i> Satisfaction AI</button>
-            <button type="button" onclick="switchTab('credentials')" class="tab-btn w-full text-left px-4 py-3 rounded-xl border border-transparent text-slate-400 hover:text-white transition-all" data-tab="credentials"><i class="fas fa-key w-5 mr-2"></i> Credential Vault</button>
-                <div class="mt-8 p-4 glass rounded-xl border-slate-700 text-xs">
-                <h4 class="font-bold text-slate-500 uppercase mb-3">AI Butler Status</h4>
-                <div class="flex justify-between mb-1"><span>Tasks</span><span id="tasks-count" class="text-emerald-400">—</span></div>
-                <div class="flex justify-between mb-2"><span>Sync</span><span id="sync-status" class="text-emerald-400">—</span></div>
-                <div class="flex items-center justify-between">
-                    <div class="flex items-center gap-2">
-                        <span id="system-pulse" class="w-3 h-3 rounded-full bg-gray-400 inline-block"></span>
-                        <span id="system-pulse-label" class="text-xs text-slate-300">Unknown</span>
-                    </div>
-                    <button type="button" id="system-mode-btn" onclick="toggleSystemModeUI()" class="px-2 py-1 text-xs rounded bg-gray-800 border border-gray-700 text-slate-200">Mode</button>
-                </div>
-                <div class="mt-2 flex items-center justify-between">
-                    <div class="flex items-center gap-2">
-                        <span id="delivery-pulse" class="w-3 h-3 rounded-full bg-gray-400 inline-block"></span>
-                        <span id="delivery-label" class="text-xs text-slate-300">Delivery: Unknown</span>
-                    </div>
-                    <div class="flex items-center gap-2">
-                        <button type="button" id="delivery-check-btn" onclick="loadDeliveryStatus()" class="px-2 py-1 text-xs rounded bg-gray-800 border border-gray-700 text-slate-200">Check</button>
-                        <button type="button" id="manual-test-btn" onclick="runManualTest()" class="px-2 py-1 text-xs rounded bg-amber-700 border border-amber-600 text-slate-100">Manual Test</button>
-                    </div>
-                </div>
-            </div>
-        </aside>
-
-        <main class="flex-1 space-y-6">
-            <div id="tab-command" class="tab-content space-y-6">
-                    <div class="grid grid-cols-4 gap-4">
-                    <div class="metric-card"><p class="text-xs text-slate-500 uppercase mb-1">Leads (AI)</p><h3 id="real-leads" class="text-2xl font-bold text-emerald-400">—</h3><p class="text-xs text-emerald-400 mt-1">Live from subscriber base</p></div>
-                    <div class="metric-card"><p class="text-xs text-slate-500 uppercase mb-1">Conversion</p><h3 id="real-conversion" class="text-2xl font-bold text-blue-400">—</h3></div>
-                    <div class="metric-card"><p class="text-xs text-slate-500 uppercase mb-1">CAC</p><h3 class="text-2xl font-bold text-purple-400">—</h3></div>
-                    <div class="metric-card"><p class="text-xs text-slate-500 uppercase mb-1">Campaigns</p><h3 id="campaign-count" class="text-2xl font-bold text-amber-400">—</h3></div>
-                </div>
-                <div class="grid grid-cols-3 gap-6">
-                    <div class="col-span-2 glass rounded-xl p-6">
-                        <h3 class="font-bold mb-4">Marketing AI Agents Performance</h3>
-                        <table class="w-full text-sm">
-                            <thead class="text-slate-500 border-b border-slate-800"><tr class="text-left"><th class="pb-3">Agent</th><th class="pb-3">Channel</th><th class="pb-3">Status</th><th class="pb-3">Leads</th></tr></thead>
-                            <tbody class="divide-y divide-slate-800">
-                                <tr><td colspan="4" class="py-6 text-slate-400 text-sm">Live agent metrics appear here when available.</td></tr>
-                            </tbody>
-                        </table>
-                    </div>
-                    <div class="glass rounded-xl p-6">
-                        <h3 class="font-bold mb-4">Live Acquisition</h3>
-                        <div id="acquisition-stream" class="space-y-3 text-sm"></div>
-                    </div>
-                </div>
-
-                <!-- Live Intel Stream: real-time feed for new subscribers and delivery logs -->
-                <div class="bg-slate-800 p-6 rounded-xl border border-slate-700 shadow-lg mt-6">
-                    <div class="flex items-center justify-between mb-4">
-                        <h3 class="text-slate-400 text-xs font-bold uppercase">Live Intel Stream</h3>
-                        <div class="flex items-center space-x-2">
-                            <div class="w-2 h-2 bg-green-500 rounded-full animate-pulse"></div>
-                            <span class="text-[10px] text-green-500 font-mono">LIVE</span>
-                        </div>
-                    </div>
-                    <div id="live-feed-body" class="space-y-3 h-48 overflow-y-auto font-mono text-xs">
-                        <div class="text-slate-500">Awaiting live events...</div>
-                    </div>
-                </div>
-
-                <div class="bg-gradient-to-b from-gray-800 to-black p-6 rounded-2xl border border-purple-500/40 shadow-[0_0_20px_rgba(168,85,247,0.2)] mb-8">
-                    <div class="flex items-center justify-between mb-4">
-                        <div class="flex items-center gap-2">
-                            <div class="h-3 w-3 rounded-full bg-purple-500 animate-pulse"></div>
-                            <h3 class="text-purple-400 font-bold uppercase tracking-widest text-xs">COO Direct Terminal</h3>
-                        </div>
-
-                        <div class="flex items-center gap-3 bg-gray-900 p-2 rounded-lg border border-gray-700">
-                            <span class="text-xs font-bold text-gray-400 uppercase tracking-wider">Auto-Pilot</span>
-                            <button type="button" id="autopilot-btn" onclick="toggleAutopilot()" class="bg-red-900/50 text-red-500 border border-red-500 px-3 py-1 rounded text-xs font-bold transition-all">
-                                OFF
-                            </button>
-                        </div>
-                    </div>
-
-                        <div class="relative">
-                        <textarea id="coo-command"
-                                  placeholder="Enter commands for the COO (requires admin key to execute)."
-                                  class="w-full bg-black/50 border border-gray-700 rounded-xl p-4 text-sm text-emerald-400 font-mono focus:border-purple-500 focus:outline-none h-24 transition-all"></textarea>
-
-                        <button type="button" onclick="issueOrder()"
-                            class="absolute bottom-4 right-4 bg-purple-600 hover:bg-purple-500 text-white px-4 py-2 rounded-lg text-xs font-bold flex items-center gap-2 transition-all">
-                            <span>TRANSMIT ORDER</span>
-                        </button>
-                    </div>
-                </div>
-
-                <div class="mb-8">
-                    <h3 class="text-white font-bold tracking-widest uppercase mb-4 text-sm border-b border-gray-700 pb-2">Silvius Executive Board</h3>
-                    <div class="grid grid-cols-1 md:grid-cols-4 gap-4">
-                        <div class="bg-gradient-to-br from-gray-800 to-gray-900 border border-purple-500/50 p-4 rounded-xl">
-                            <div class="flex justify-between items-start mb-2">
-                                <span class="bg-purple-900 text-purple-300 text-[10px] px-2 py-1 rounded font-bold">COO</span>
-                                <span class="flex h-2 w-2 relative"><span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-purple-400 opacity-75"></span><span class="relative inline-flex rounded-full h-2 w-2 bg-purple-500"></span></span>
-                            </div>
-                            <h4 class="text-white font-bold">Operations</h4>
-                            <p class="text-xs text-gray-400 mt-1">Status: Routing directives...</p>
-                        </div>
-
-                        <div class="bg-gradient-to-br from-gray-800 to-gray-900 border border-blue-500/50 p-4 rounded-xl">
-                            <div class="flex justify-between items-start mb-2">
-                                <span class="bg-blue-900 text-blue-300 text-[10px] px-2 py-1 rounded font-bold">CCO</span>
-                                <span class="h-2 w-2 rounded-full bg-blue-500"></span>
-                            </div>
-                            <h4 class="text-white font-bold">Content</h4>
-                            <p class="text-xs text-gray-400 mt-1">Status: Drafting daily brief...</p>
-                        </div>
-
-                        <div class="bg-gradient-to-br from-gray-800 to-gray-900 border border-emerald-500/50 p-4 rounded-xl">
-                            <div class="flex justify-between items-start mb-2">
-                                <span class="bg-emerald-900 text-emerald-300 text-[10px] px-2 py-1 rounded font-bold">CGO</span>
-                                <span class="h-2 w-2 rounded-full bg-emerald-500"></span>
-                            </div>
-                            <h4 class="text-white font-bold">Growth</h4>
-                            <p class="text-xs text-gray-400 mt-1">Status: Scouting leads...</p>
-                        </div>
-
-                        <div class="bg-gradient-to-br from-gray-800 to-gray-900 border border-yellow-500/50 p-4 rounded-xl">
-                            <div class="flex justify-between items-start mb-2">
-                                <span class="bg-yellow-900 text-yellow-300 text-[10px] px-2 py-1 rounded font-bold">CRO</span>
-                                <span class="h-2 w-2 rounded-full bg-yellow-500"></span>
-                            </div>
-                            <h4 class="text-white font-bold">Revenue</h4>
-                            <p class="text-xs text-gray-400 mt-1">Status: Analyzing funnels...</p>
-                        </div>
-                    </div>
-                </div>
-
-                <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
-                    <div class="bg-gray-800 p-6 rounded-2xl">
-                        <h4 class="text-gray-400 text-xs font-bold mb-4">DEPARTMENT COGNITIVE LOAD</h4>
-                        <div class="space-y-4">
-                            <div>
-                                <div class="flex justify-between text-[10px] mb-1"><span class="text-blue-400">SCOUT</span><span id="load-scout">—</span></div>
-                                <div class="w-full bg-gray-900 h-1.5 rounded-full"><div id="load-scout-bar" class="bg-blue-500 h-full rounded-full" style="width: 0%"></div></div>
-                            </div>
-                            <div>
-                                <div class="flex justify-between text-[10px] mb-1"><span class="text-emerald-400">SUCCESS</span><span id="load-success">—</span></div>
-                                <div class="w-full bg-gray-900 h-1.5 rounded-full"><div id="load-success-bar" class="bg-emerald-500 h-full rounded-full" style="width: 0%"></div></div>
-                            </div>
-                        </div>
-                    </div>
-
-                    <div class="bg-gray-800 p-6 rounded-2xl overflow-hidden">
-                        <h4 class="text-gray-400 text-xs font-bold mb-4">CURRENT MISSIONS</h4>
-                        <ul class="text-[11px] space-y-2 font-mono text-gray-300" id="mission-list">
-                            <li class="text-slate-500 text-sm">No active missions. Live missions will appear here when the system generates them.</li>
-                        </ul>
-                    </div>
-                </div>
-
-                <div class="bg-black border border-gray-700 p-4 rounded-xl font-mono text-xs mt-6">
-                    <h3 class="text-gray-500 mb-3 uppercase tracking-tighter">Internal Thought Stream (Live)</h3>
-                    <div id="thought-stream" class="space-y-2 h-48 overflow-y-auto text-gray-400">
-                        <p class="text-slate-500 text-xs">Internal thought stream will populate here from live internal communications.</p>
-                    </div>
-                </div>
-
-                <div class="bg-gradient-to-br from-gray-900 to-black p-6 rounded-2xl mb-8 border border-blue-500/30 shadow-[0_0_15px_rgba(59,130,246,0.1)]">
-                    <div class="flex items-center justify-between mb-4">
-                        <div class="flex items-center gap-2">
-                            <span class="h-3 w-3 rounded-full bg-blue-500 animate-pulse"></span>
-                            <h3 class="text-blue-400 font-bold uppercase tracking-widest text-xs">CCO Content Studio: Latest Draft</h3>
-                        </div>
-                        <span class="bg-blue-900/50 text-blue-300 text-[10px] px-2 py-1 rounded border border-blue-500/50">Worker: Active</span>
-                    </div>
-
-<!-- Appendix: Robust diagnostics and helper wiring (avoids relying on broken inline JS) -->
 <script>
-// Backend base — default to same origin so the UI works when served from the app
-const BACKEND_URL = (typeof BACKEND_URL !== 'undefined' && BACKEND_URL) || window.location.origin;
+const BACKEND_URL = window.location.origin;
 
-function getAdminHeaders() {
-    // Prefer session storage (ephemeral) to avoid persisting secrets in localStorage
-    let key = sessionStorage.getItem('silvius_admin_key') || '';
-    if (!key) {
-        // Prompt once per session when an admin action is attempted
-        key = prompt('Enter Admin API Key for this session (will be kept in session only):');
-        if (key && key.trim()) sessionStorage.setItem('silvius_admin_key', key.trim());
-    }
+function getAdminKey() {
+    return sessionStorage.getItem('silvius_admin_key') || '';
+}
+
+function setAdminKey() {
+    const val = prompt('Enter ADMIN_API_KEY for this session:');
+    if (!val) return;
+    sessionStorage.setItem('silvius_admin_key', val.trim());
+    setDiag('Admin key updated for this browser session.');
+}
+
+function adminHeaders() {
+    const key = getAdminKey();
     return key ? { 'X-Admin-Key': key } : {};
 }
 
-function showDiag(text) {
+function setDiag(msg, kind) {
     const el = document.getElementById('diag-result');
     if (!el) return;
-    el.textContent = text;
+    el.textContent = msg;
+    const tone = kind || 'info';
+    el.className = 'mt-4 p-3 rounded-lg text-sm ' + (tone === 'ok' ? 'bg-green-900 text-green-100' : tone === 'bad' ? 'bg-red-900 text-red-100' : 'bg-slate-900 text-slate-200');
+}
+
+function gradeClass(score) {
+    if (score >= 85) return 'status-ok';
+    if (score >= 60) return 'status-warn';
+    return 'status-bad';
+}
+
+async function api(path, opts, needsAdmin) {
+    const options = opts || {};
+    const headers = Object.assign({}, options.headers || {});
+    if (needsAdmin) Object.assign(headers, adminHeaders());
+
+    const response = await fetch(BACKEND_URL + path, {
+        cache: 'no-store',
+        credentials: 'include',
+        method: options.method || 'GET',
+        headers,
+        body: options.body
+    });
+
+    const payload = await response.json().catch(function(){ return {}; });
+    if (!response.ok) {
+        const msg = payload.error || payload.message || ('HTTP ' + response.status);
+        throw new Error(msg);
+    }
+    return payload;
 }
 
 async function runHealthCheck() {
-    showDiag('Health: checking...');
     try {
-        const r = await fetch(`${BACKEND_URL}/api/health`, { cache: 'no-store' });
-        if (!r.ok) return showDiag('Health: FAIL');
-        const j = await r.json().catch(()=>({}));
-        return showDiag('Health: OK (' + (j.version||'') + ')');
-    } catch (e) { showDiag('Health: ERROR'); }
+        const j = await api('/api/health', {}, false);
+        document.getElementById('health-status').textContent = j.ok ? 'GREEN' : 'RED';
+        document.getElementById('health-detail').textContent = 'version=' + (j.version || 'n/a') + ' db=' + String(j.db);
+        setDiag('Health check passed.', 'ok');
+    } catch (e) {
+        document.getElementById('health-status').textContent = 'RED';
+        document.getElementById('health-detail').textContent = e.message;
+        setDiag('Health check failed: ' + e.message, 'bad');
+    }
 }
 
 async function runDeliveryCheck() {
-    showDiag('Delivery: checking...');
     try {
-        const resp = await fetch(`${BACKEND_URL}/api/admin/delivery-status`, { cache: 'no-store', headers: getAdminHeaders() });
-        if (!resp.ok) return showDiag('Delivery: FAIL (auth?)');
-        const j = await resp.json().catch(()=>({}));
-        return showDiag('Delivery: ' + (j.ok ? 'OK' : 'ERROR') + ' (' + (j.provider||'') + ')');
-    } catch (e) { showDiag('Delivery: ERROR'); }
+        const j = await api('/api/admin/delivery-status', {}, true);
+        const ok = !!j.ok;
+        document.getElementById('delivery-status').textContent = ok ? 'GREEN' : 'RED';
+        document.getElementById('delivery-detail').textContent = 'provider=' + (j.provider || 'none') + ' sender=' + String(j.sender);
+        setDiag(ok ? 'Delivery config is valid.' : 'Delivery config is incomplete.', ok ? 'ok' : 'bad');
+    } catch (e) {
+        document.getElementById('delivery-status').textContent = 'RED';
+        document.getElementById('delivery-detail').textContent = e.message;
+        setDiag('Delivery check failed: ' + e.message, 'bad');
+    }
 }
 
 async function runDbCheck() {
-    showDiag('DB: checking...');
     try {
-        const r = await fetch(`${BACKEND_URL}/api/admin/stats`, { cache: 'no-store', headers: getAdminHeaders() });
-        if (!r.ok) return showDiag('DB: FAIL (auth?)');
-        const j = await r.json().catch(()=>({}));
-        return showDiag('DB: OK (subs=' + (j.active_subscribers||0) + ')');
-    } catch (e) { showDiag('DB: ERROR'); }
+        const j = await api('/api/admin/stats', {}, true);
+        document.getElementById('db-status').textContent = 'GREEN';
+        document.getElementById('db-detail').textContent = 'subs=' + String(j.active_subscribers || 0) + ' today=' + String(j.today_signups || 0);
+        setDiag('Database stats loaded.', 'ok');
+    } catch (e) {
+        document.getElementById('db-status').textContent = 'RED';
+        document.getElementById('db-detail').textContent = e.message;
+        setDiag('DB check failed: ' + e.message, 'bad');
+    }
+}
+
+async function runExecutiveAudit() {
+    try {
+        const j = await api('/api/admin/executive-audit', {}, true);
+        const score = Number(j.score || 0);
+        const grade = j.system_grade || '--';
+
+        const badge = document.getElementById('executive-grade');
+        badge.textContent = 'Grade: ' + grade + ' (' + String(score) + ')';
+        badge.className = 'px-3 py-1 rounded-lg text-sm font-bold ' + gradeClass(score);
+
+        document.getElementById('hq-status').textContent = j.executive_summary || 'No summary';
+
+        const network = (j.components && j.components.network) || {};
+        const netOk = !!network.ok;
+        document.getElementById('net-status').textContent = netOk ? 'GREEN' : 'RED';
+        document.getElementById('net-detail').textContent = netOk ? 'status=' + String(network.status_code || 'ok') : String(network.error || 'network issue');
+
+        setDiag('Executive audit completed.', score >= 60 ? 'ok' : 'bad');
+    } catch (e) {
+        setDiag('Executive audit failed: ' + e.message, 'bad');
+    }
 }
 
 async function runSendCheck() {
-    const target = prompt('Target email for test-send (example you@example.com):');
-    if (!target) return showDiag('Send: cancelled');
-    const key = sessionStorage.getItem('silvius_admin_key') || prompt('Admin API Key (for this send)');
-    if (!key) return showDiag('Send: no admin key');
-    showDiag('Send: sending test...');
+    const email = prompt('Target test email:');
+    if (!email) return;
+
     try {
-        const resp = await fetch(`${BACKEND_URL}/api/office/test-fire`, {
+        const j = await api('/api/office/test-fire', {
             method: 'POST',
-            headers: Object.assign({'Content-Type':'application/json'}, {'X-Admin-Key': key}),
-            body: JSON.stringify({ emails: [target], subject: 'Diagnostics: Silvius test', content: 'Diagnostics test email.' })
-        });
-        const j = await resp.json().catch(()=>({}));
-        if (!resp.ok) return showDiag('Send: FAIL (' + (j.error||resp.statusText) + ')');
-        return showDiag('Send: queued (sent=' + (j.sent_count||0) + ')');
-    } catch (e) { showDiag('Send: ERROR'); }
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                emails: [email],
+                subject: 'Silvius Diagnostics Test',
+                content: 'Diagnostics pipeline test from admin console.'
+            })
+        }, true);
+
+        const sent = Number(j.sent_count || 0);
+        const failed = Number(j.failed_count || 0);
+        setDiag('Send test completed: sent=' + String(sent) + ' failed=' + String(failed), sent > 0 ? 'ok' : 'bad');
+    } catch (e) {
+        setDiag('Send test failed: ' + e.message, 'bad');
+    }
 }
 
-// Executive audit polling
-async function loadExecutiveAudit() {
+function renderList(elId, rows, format) {
+    const host = document.getElementById(elId);
+    if (!host) return;
+    host.innerHTML = '';
+
+    if (!rows || !rows.length) {
+        host.innerHTML = '<div class="text-slate-500">No data.</div>';
+        return;
+    }
+
+    rows.forEach(function(row){
+        const div = document.createElement('div');
+        div.className = 'p-2 rounded bg-slate-900 border border-slate-800';
+        div.textContent = format(row);
+        host.appendChild(div);
+    });
+}
+
+async function refreshLivePanels() {
     try {
-        const resp = await fetch(`${BACKEND_URL}/api/admin/executive-audit`, { cache: 'no-store', headers: getAdminHeaders() });
-        if (!resp.ok) return;
-        const j = await resp.json().catch(()=>({}));
-        const grade = j.system_grade || '--';
-        const score = j.score || 0;
-        const badge = document.getElementById('executive-grade');
-        const pulse = document.getElementById('system-pulse-indicator');
-        const hq = document.getElementById('hq-status-text');
-        if (badge) {
-            badge.textContent = `Grade: ${grade} (${score})`;
-            badge.className = score >= 85 ? 'ml-3 px-2 py-0.5 rounded text-xs font-mono bg-green-700 text-white' : (score >= 60 ? 'ml-3 px-2 py-0.5 rounded text-xs font-mono bg-amber-600 text-white' : 'ml-3 px-2 py-0.5 rounded text-xs font-mono bg-red-700 text-white');
-        }
-        if (pulse) {
-            pulse.className = score >= 60 ? 'w-3 h-3 rounded-full bg-green-400 inline-block ml-3' : (score >= 30 ? 'w-3 h-3 rounded-full bg-amber-400 inline-block ml-3' : 'w-3 h-3 rounded-full bg-red-400 inline-block ml-3');
-        }
-        if (hq) hq.textContent = j.executive_summary || 'Executive audit unavailable';
-    } catch (e) { /* ignore */ }
+        const feed = await api('/api/admin/live-feed', {}, true);
+        renderList('live-feed', feed.feed || [], function(r){
+            return (r.time || '') + ' | ' + (r.type || 'EVENT') + ' | ' + (r.text || '');
+        });
+    } catch (e) {
+        renderList('live-feed', [{ text: e.message }], function(r){ return 'ERROR | ' + r.text; });
+    }
+
+    try {
+        const logs = await api('/api/admin/last-emails?n=12', {}, true);
+        renderList('last-logs', logs || [], function(r){
+            const msg = String(r.message || '').slice(0, 180);
+            return (r.timestamp || '') + ' | ' + (r.sender || 'SYS') + ' | ' + msg;
+        });
+    } catch (e) {
+        renderList('last-logs', [{ text: e.message }], function(r){ return 'ERROR | ' + r.text; });
+    }
 }
 
-// Wire existing buttons (in case inline definitions were broken)
-document.addEventListener('DOMContentLoaded', function(){
-    const h = document.getElementById('diag-health'); if (h) h.onclick = runHealthCheck;
-    const d = document.getElementById('diag-delivery'); if (d) d.onclick = runDeliveryCheck;
-    const db = document.getElementById('diag-db'); if (db) db.onclick = runDbCheck;
-    const s = document.getElementById('diag-send'); if (s) s.onclick = runSendCheck;
-    // start executive audit polling
-    try { loadExecutiveAudit(); setInterval(loadExecutiveAudit, 20000); } catch(e){}
-});
+function wireButtons() {
+    document.getElementById('admin-key-btn').addEventListener('click', setAdminKey);
+    document.getElementById('btn-health').addEventListener('click', runHealthCheck);
+    document.getElementById('btn-delivery').addEventListener('click', runDeliveryCheck);
+    document.getElementById('btn-db').addEventListener('click', runDbCheck);
+    document.getElementById('btn-audit').addEventListener('click', runExecutiveAudit);
+    document.getElementById('btn-send').addEventListener('click', runSendCheck);
+}
+
+(async function init(){
+    wireButtons();
+    if (!getAdminKey()) setDiag('Set Admin Key to unlock admin endpoints.');
+    await runHealthCheck();
+    await runExecutiveAudit();
+    await refreshLivePanels();
+    setInterval(refreshLivePanels, 20000);
+    setInterval(runExecutiveAudit, 20000);
+})();
 </script>
+</body>
+</html>

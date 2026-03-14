@@ -99,7 +99,12 @@
 
         function backendCandidates() {
             const list = [PRIMARY_BACKEND_URL];
-            if (SAME_ORIGIN_BACKEND && SAME_ORIGIN_BACKEND !== PRIMARY_BACKEND_URL) {
+            // Only add same-origin as fallback when running locally (localhost/127.0.0.1).
+            // On GitHub Pages (silvius.world), same-origin is a static host that
+            // returns HTTP 405 for every POST request — adding it causes the
+            // "System busy: HTTP 405" error after the Render cold-start timeout.
+            const isLocal = ['localhost', '127.0.0.1'].includes(window.location.hostname);
+            if (isLocal && SAME_ORIGIN_BACKEND && SAME_ORIGIN_BACKEND !== PRIMARY_BACKEND_URL) {
                 list.push(SAME_ORIGIN_BACKEND);
             }
             return list;
@@ -111,7 +116,10 @@
 
             for (const base of candidates) {
                 const controller = new AbortController();
-                const timeout = setTimeout(() => controller.abort(), 12000);
+                // 45s timeout: Render free-tier cold boot takes up to 30s.
+                // 12s was too short — it aborted before the backend woke up,
+                // then fell through to the static-site fallback which 405'd.
+                const timeout = setTimeout(() => controller.abort(), 45000);
                 try {
                     const response = await fetch(`${base}${path}`, {
                         ...options,
@@ -125,7 +133,6 @@
                     const payload = await response.json().catch(() => ({}));
                     const msg = payload.message || payload.error || response.statusText || `HTTP ${response.status}`;
                     lastError = new Error(msg);
-                    // If endpoint exists but returned app error, do not continue to other hosts.
                     if (response.status !== 404) {
                         throw lastError;
                     }
@@ -154,10 +161,10 @@
 
             if (msg) {
                 msg.className = 'text-xs mt-3 text-gray-300';
-                msg.innerText = 'Activating...';
+                msg.innerText = 'Activating... (first launch may take up to 30s)';
             }
             try {
-                const resp = await fetchWithFailover(`/start-trial`, {
+                const resp = await fetchWithFailover('/start-trial', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ email: email })

@@ -5,7 +5,10 @@ import time
 from functools import wraps
 from flask import Flask, request, jsonify, send_from_directory, make_response
 from flask_cors import CORS
-from square import Square
+try:
+    from square import Square
+except ImportError:
+    Square = None
 import requests
 import json
 import base64
@@ -29,8 +32,7 @@ app = Flask(__name__)
 cors_env = os.environ.get("CORS_ORIGINS")
 if cors_env:
     allowed_origins = [o.strip() for o in cors_env.split(",") if o.strip()]
-    # Always include primary production domains to avoid accidental lockouts
-    # when CORS_ORIGINS is partially configured.
+    # Always include the primary production frontend domains to avoid partial CORS misconfiguration.
     for origin in ("https://silvius.world", "https://www.silvius.world"):
         if origin not in allowed_origins:
             allowed_origins.append(origin)
@@ -80,8 +82,8 @@ try:
     GEMINI_KEY = os.environ.get("GEMINI_API_KEY", "").strip()
     if GEMINI_KEY:
         genai.configure(api_key=GEMINI_KEY)
-        # Prefer Gemini 3 Flash for speed and free tier availability
-        gemini_model = genai.GenerativeModel('gemini-3-flash')
+        # gemini-1.5-flash is the current free-tier fast model
+        gemini_model = genai.GenerativeModel('gemini-1.5-flash')
     else:
         gemini_model = None
 except Exception:
@@ -89,7 +91,7 @@ except Exception:
 
 # --- FAILOVER MATRIX ---
 # Models to try in order (Plan A, Plan B)
-MODELS = ["gemini-3-flash", "gemini-1.5-pro"]
+MODELS = ["gemini-1.5-flash", "gemini-1.5-pro"]
 
 
 # --- Executive Manager (runtime overseer) ---
@@ -134,14 +136,20 @@ DATABASE_URL = _normalize_database_url(
 )
 engine = create_engine(DATABASE_URL, pool_pre_ping=True, future=True)
 
-# Initialize Square Client
-from square.environment import SquareEnvironment
-
-square_env = os.environ.get("SQUARE_ENV", "sandbox").lower()
-square_client = Square(
-    token=os.environ.get('SQUARE_ACCESS_TOKEN'),
-    environment=SquareEnvironment.PRODUCTION if square_env == "production" else SquareEnvironment.SANDBOX
-)
+# Initialize Square Client (optional; safe if SDK not installed)
+try:
+    from square.environment import SquareEnvironment
+    square_env = os.environ.get("SQUARE_ENV", "sandbox").lower()
+    square_client = None
+    if Square is not None:
+        square_client = Square(
+            token=os.environ.get('SQUARE_ACCESS_TOKEN'),
+            environment=SquareEnvironment.PRODUCTION if square_env == "production" else SquareEnvironment.SANDBOX
+        )
+    else:
+        square_client = None
+except ImportError:
+    square_client = None
 
 # --- THE SILVIUS EXECUTIVE BOARD (C-SUITE) ---
 STAFF_DNA = {
@@ -517,7 +525,7 @@ def delivery_agent_send(target_email, subject, content, sender_name="newsletter"
             },
             json={
                 "from": from_field,
-                "to": [{"email": target_email}],
+                "to": target_email,
                 "subject": subject,
                 "html": safe_html,
                 "text": str(content),
@@ -644,7 +652,6 @@ def square_webhook():
 def start_trial():
     try:
         if request.method == 'OPTIONS':
-            # Explicit preflight response for strict browsers/CDN edges.
             return jsonify({"ok": True}), 200
 
         data = request.json or {}
@@ -928,27 +935,32 @@ def deploy_service_agent():
 
 
 @app.route('/api/scout/reddit', methods=['GET'])
+@require_admin_key
 def reddit_scout():
-    search_url = "https://www.google.com/search?q=site:reddit.com+best+ai+newsletter+2026"
-    headers = {'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)'}
+    try:
+        search_url = "https://www.google.com/search?q=site:reddit.com+best+ai+newsletter+2026"
+        headers = {'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)'}
 
-    response = requests.get(search_url, headers=headers, timeout=20)
-    soup = BeautifulSoup(response.text, 'html.parser')
+        response = requests.get(search_url, headers=headers, timeout=20)
+        soup = BeautifulSoup(response.text, 'html.parser')
 
-    leads = []
-    for result in soup.find_all('div', class_='tF2Cxc')[:3]:
-        title_el = result.find('h3')
-        link_el = result.find('a')
-        if not title_el or not link_el:
-            continue
-        leads.append({
-            "title": title_el.get_text(strip=True),
-            "link": link_el.get('href'),
-            "status": "Hot Lead"
-        })
+        leads = []
+        for result in soup.find_all('div', class_='tF2Cxc')[:3]:
+            title_el = result.find('h3')
+            link_el = result.find('a')
+            if not title_el or not link_el:
+                continue
+            leads.append({
+                "title": html.escape(title_el.get_text(strip=True)),
+                "link": link_el.get('href', ''),
+                "status": "Hot Lead"
+            })
 
-    log_internal_comms("SCOUT", f"Reddit scout found {len(leads)} lead(s)")
-    return jsonify(leads), 200
+        log_internal_comms("SCOUT", f"Reddit scout found {len(leads)} lead(s)")
+        return jsonify(leads), 200
+    except Exception as e:
+        log_internal_comms("SCOUT", f"Reddit scout error: {e}")
+        return jsonify({"error": "scout unavailable"}), 503
 
 
 @app.route('/api/internal/send-mail', methods=['POST'])
@@ -1700,14 +1712,14 @@ def admin_manual_test():
 
 
 def generate_daily_review():
-    """CEA reviews recent missions and produces a short executive summary."""
+    """COO reviews recent missions and produces a short executive summary."""
     review_prompt = (
         "Identify trends in the last 10 missions.\n"
         "- Which agent is underperforming?\n"
         "- Is the API stable?\n"
         "- Recommendation for tomorrow's strategy."
     )
-    report = run_ai_task("CEA", review_prompt)
+    report = run_ai_task("COO", review_prompt)
     # persist and also log to internal_comms
     log_internal_comms('CEA', 'Daily executive summary generated')
     save_report('DAILY_EXECUTIVE_SUMMARY', report)
@@ -1754,7 +1766,15 @@ def serve_admin():
 
 @app.route('/<path:filename>')
 def serve_static(filename):
-    # Allow serving static assets (css, js, images) from repo root or subfolders.
+    # Restrict to safe static asset extensions to prevent source-code disclosure.
+    _ALLOWED_EXTS = {
+        '.html', '.css', '.js', '.ico', '.png', '.jpg', '.jpeg',
+        '.gif', '.svg', '.webp', '.txt', '.xml', '.woff', '.woff2',
+        '.ttf', '.eot', '.map',
+    }
+    _, ext = os.path.splitext(filename)
+    if ext.lower() not in _ALLOWED_EXTS:
+        return jsonify({'error': 'not found'}), 404
     return send_from_directory('.', filename)
 
 

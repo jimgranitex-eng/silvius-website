@@ -33,7 +33,7 @@ if __name__ == '__main__':
     url = 'https://api.resend.com/emails'
     payload = {
         'from': from_field,
-        'to': [{'email': target}],
+        'to': target,
         'subject': subject,
         'text': text,
         'html': html,
