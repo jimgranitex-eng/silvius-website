@@ -2000,19 +2000,7 @@ def serve_admin():
         return send_from_directory('.', admin_path)
     if os.path.exists(alt):
         return send_from_directory('.', alt)
-    
-
-@app.route('/api/coo/command', methods=['POST'])
-def coo_command():
-    try:
-        data = request.get_json(force=True) or {}
-        command = data.get('command', '')
-        # Minimal delegator: record the command and return a simple plan.
-        coo_plan = f"Order received: '{command}'. Delegating to Marketing, Content, Growth, and Service teams..."
-        return jsonify({"coo_plan": coo_plan, "status": "delegated"})
-    except Exception as e:
-        return jsonify({"error": str(e)}), 500
-    # Last resort: return 404-like index
+    # Last resort: return 404-like JSON payload.
     return jsonify({'error': 'admin dashboard not found'}), 404
 
 
