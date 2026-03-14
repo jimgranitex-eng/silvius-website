@@ -1530,6 +1530,85 @@ def _check_ai_brain():
         except Exception:
             mgr_status = None
         return {'ok': ai_ok, 'manager_status': mgr_status}
+
+
+    @app.route('/api/customer-service/payments', methods=['GET'])
+    def get_payments():
+        """Return recent Square payments/orders for the Customer Service tab.
+
+        - If `ADMIN_API_KEY` is configured, require admin authentication.
+        - Uses the initialized `square_client` if available.
+        """
+        # If admin gating is configured, enforce it.
+        try:
+            if os.environ.get('ADMIN_API_KEY'):
+                if not _admin_key_valid(request):
+                    return jsonify({'error': 'unauthorized'}), 401
+
+            if not square_client:
+                return jsonify({'error': 'Square SDK not configured on server'}), 500
+
+            location_id = os.environ.get('SQUARE_LOCATION_ID')
+            body = {
+                "location_ids": [location_id] if location_id else [],
+                "query": {"filter": {"state_filter": {"states": ["COMPLETED"]}}}
+            }
+
+            # Try Orders search first (SDKs differ in shapes)
+            orders = []
+            try:
+                res = square_client.orders.search_orders(body=body)
+                # SDK may return an object with `.body` dict
+                payload = getattr(res, 'body', None) or (res if isinstance(res, dict) else {})
+                orders = payload.get('orders', []) if isinstance(payload, dict) else []
+            except Exception:
+                # Fallback: try listing payments if orders endpoint not available
+                try:
+                    res = square_client.payments.list_payments()
+                    payload = getattr(res, 'body', None) or (res if isinstance(res, dict) else {})
+                    orders = payload.get('payments', []) if isinstance(payload, dict) else []
+                except Exception as e:
+                    raise
+
+            payments = []
+            total_revenue = 0.0
+            for order in orders:
+                # Support both Orders and Payments shapes
+                money = order.get('total_money') or order.get('amount_money') or order.get('total_price_money') or {}
+                cents = int(money.get('amount', 0) or 0)
+                amount = cents / 100.0
+                total_revenue += amount
+                customer_email = (
+                    order.get('customer_email')
+                    or order.get('buyer_email_address')
+                    or (order.get('customer', {}) or {}).get('email_address')
+                    or 'Unknown'
+                )
+                payments.append({
+                    'id': order.get('id') or order.get('payment_id') or order.get('order_id'),
+                    'customer_email': customer_email,
+                    'amount': f"${amount:.2f}",
+                    'date': order.get('created_at') or order.get('created_at', ''),
+                    'status': 'Completed'
+                })
+
+            # Limit to recent 50 entries and compute simple aggregates
+            recent = payments[:50]
+            total_customers = len(set(p['customer_email'] for p in recent if p.get('customer_email')))
+            avg_order = (total_revenue / len(recent)) if recent else 0.0
+
+            return jsonify({
+                'payments': recent,
+                'total_revenue_today': f"${total_revenue:.2f}",
+                'total_customers': total_customers,
+                'avg_order': f"${avg_order:.2f}",
+            }), 200
+        except Exception as e:
+            try:
+                log_internal_comms('CUSTOMER_SERVICE', f'payments error: {e}')
+            except Exception:
+                pass
+            return jsonify({'error': str(e)}), 500
     except Exception as e:
         return {'ok': False, 'error': str(e)}
 

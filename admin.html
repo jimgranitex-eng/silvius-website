@@ -7,6 +7,131 @@
     <script src="https://cdn.tailwindcss.com"></script>
     <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css" rel="stylesheet">
     <style>
+        body { font-family: 'Inter', sans-serif; background: #0f172a; color: #e2e8f0; }
+        .glass { background: rgba(15, 23, 42, 0.85); backdrop-filter: blur(12px); border: 1px solid rgba(51, 65, 85, 0.5); }
+    </style>
+</head>
+<body class="antialiased">
+
+<header class="bg-slate-900 p-6">
+    <div class="max-w-7xl mx-auto flex justify-between">
+        <h1 class="text-3xl font-bold">Newsletter Empire AI Command</h1>
+        <div class="flex gap-8 text-sm">
+            <div>Revenue Today <span class="text-emerald-400 font-mono" id="hdr-rev">$0.00</span></div>
+            <div>Active Subscribers <span class="font-mono" id="hdr-subs">0</span></div>
+        </div>
+    </div>
+</header>
+
+<div class="max-w-7xl mx-auto p-6 flex gap-6">
+    <!-- Sidebar -->
+    <aside class="w-64 space-y-2">
+        <button onclick="switchTab('service')" class="tab-btn w-full text-left px-4 py-3 rounded-xl border border-transparent text-slate-400 hover:text-white tab-active" data-tab="service">
+            <i class="fas fa-headset w-5 mr-2"></i> Customer Service
+        </button>
+    </aside>
+
+    <!-- Customer Service Tab -->
+    <main id="tab-service" class="flex-1 space-y-6">
+        <h2 class="text-2xl font-bold">Customer Service Center</h2>
+        
+        <!-- Square Money Log -->
+        <div class="glass rounded-2xl p-6">
+            <h3 class="font-bold mb-4">Square Payment Log (Live)</h3>
+            <div id="payment-log" class="space-y-3 text-sm">Loading…</div>
+        </div>
+
+        <!-- Customer Details -->
+        <div class="glass rounded-2xl p-6">
+            <h3 class="font-bold mb-4">Recent Customers</h3>
+            <div id="customer-list" class="space-y-3">Loading…</div>
+        </div>
+
+        <!-- Stats -->
+        <div class="grid grid-cols-3 gap-4">
+            <div class="glass p-6 rounded-2xl text-center">
+                <p class="text-slate-400 text-xs">Total Revenue (Square)</p>
+                <p id="square-revenue" class="text-4xl font-bold text-emerald-400">$0.00</p>
+            </div>
+            <div class="glass p-6 rounded-2xl text-center">
+                <p class="text-slate-400 text-xs">Avg Order Value</p>
+                <p id="avg-order" class="text-4xl font-bold text-blue-400">$0.00</p>
+            </div>
+            <div class="glass p-6 rounded-2xl text-center">
+                <p class="text-slate-400 text-xs">Active Customers</p>
+                <p id="active-customers" class="text-4xl font-bold text-purple-400">0</p>
+            </div>
+        </div>
+    </main>
+</div>
+
+<script>
+    const BACKEND_URL = "https://silvius.world";
+
+    function switchTab(tab) {
+        // lightweight tab handling — only one tab in this minimal view
+        document.querySelectorAll('[id^="tab-"]') .forEach(el => el.style.display = 'none');
+        const target = document.getElementById('tab-' + tab);
+        if (target) target.style.display = 'block';
+    }
+
+    async function loadCustomerService() {
+        try {
+            const res = await fetch(`${BACKEND_URL}/api/customer-service/payments`);
+            const data = await res.json();
+            const payments = Array.isArray(data.payments) ? data.payments : [];
+
+            document.getElementById('payment-log').innerHTML = payments.map(p => `
+                <div class="flex justify-between bg-slate-800 p-4 rounded-xl">
+                    <div>
+                        <span class="text-emerald-400">${p.customer_email}</span><br>
+                        <span class="text-xs text-slate-400">${p.date}</span>
+                    </div>
+                    <div class="text-right">
+                        <span class="text-2xl font-bold">${p.amount}</span>
+                    </div>
+                </div>
+            `).join('') || '<div class="text-slate-400">No recent payments found.</div>';
+
+            // customer list: unique emails limited
+            const uniqueCustomers = [...new Map(payments.map(p => [p.customer_email, p])).values()].slice(0, 20);
+            document.getElementById('customer-list').innerHTML = uniqueCustomers.map(c => `
+                <div class="flex justify-between items-center bg-slate-800 p-3 rounded-lg">
+                    <div>
+                        <div class="text-sm text-emerald-300">${c.customer_email}</div>
+                        <div class="text-xs text-slate-400">Joined: ${c.date}</div>
+                    </div>
+                    <div>
+                        <button onclick="alert('Open profile: ${c.customer_email}')" class="px-3 py-1 bg-slate-700 rounded text-xs">Profile</button>
+                    </div>
+                </div>
+            `).join('') || '<div class="text-slate-400">No customers yet.</div>';
+
+            document.getElementById('square-revenue').textContent = data.total_revenue_today || '$0.00';
+            document.getElementById('avg-order').textContent = data.avg_order || '$0.00';
+            document.getElementById('active-customers').textContent = data.total_customers || '0';
+            document.getElementById('hdr-rev').textContent = data.total_revenue_today || '$0.00';
+            document.getElementById('hdr-subs').textContent = data.total_customers || '0';
+        } catch (err) {
+            document.getElementById('payment-log').innerHTML = '<div class="text-red-400">Error loading payments</div>';
+            console.error('customer service load error', err);
+        }
+    }
+
+    // Refresh every 10s
+    setInterval(loadCustomerService, 10000);
+    loadCustomerService();
+</script>
+</body>
+</html><!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Newsletter Empire AI Command</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css" rel="stylesheet">
+    <style>
         body { background: #0a0f1e; font-family: 'Inter', -apple-system, sans-serif; }
         .glass { background: rgba(15,23,42,0.82); backdrop-filter: blur(14px); border: 1px solid rgba(51,65,85,0.5); }
         .metric-card { transition: transform 0.2s, border-color 0.2s; }
@@ -22,34 +147,40 @@
         ::-webkit-scrollbar { width: 4px; } ::-webkit-scrollbar-track { background:#1e293b; } ::-webkit-scrollbar-thumb { background:#475569; border-radius:2px; }
     </style>
 </head>
-<body class="min-h-screen text-slate-100">
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Newsletter Empire AI Command</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css" rel="stylesheet">
+    <style>
+        body { font-family: 'Inter', sans-serif; background: #0f172a; color: #e2e8f0; }
+        .glass { background: rgba(15, 23, 42, 0.85); backdrop-filter: blur(12px); border: 1px solid rgba(51, 65, 85, 0.5); }
+    </style>
+</head>
+<body class="antialiased">
 
-<!-- ═══════════════ HEADER ═══════════════ -->
-<header class="bg-slate-900 border-b border-slate-700/60 px-6 py-4">
-    <div class="max-w-screen-2xl mx-auto flex flex-col md:flex-row md:items-center md:justify-between gap-3">
-        <div class="flex items-center gap-4">
-            <div class="w-11 h-11 bg-emerald-600 rounded-xl flex items-center justify-center text-2xl">🍽️</div>
-            <div>
-                <h1 class="text-2xl font-bold tracking-tight">Newsletter Empire AI Command</h1>
-                <p class="text-emerald-400 text-xs mt-0.5" id="agent-count-label">Loading agents...</p>
-            </div>
-        </div>
-        <div class="flex flex-wrap items-center gap-4 text-sm">
-            <div class="flex items-center gap-2">
-                <span class="w-2.5 h-2.5 rounded-full bg-emerald-500 pulse-green inline-block" id="backend-dot"></span>
-                <span id="backend-status-label" class="text-slate-300">Backend: checking...</span>
-            </div>
-            <span id="executive-grade" class="px-3 py-1 rounded-lg text-sm font-bold bg-slate-700">Grade: --</span>
-            <span id="hq-status" class="px-3 py-1 rounded-lg text-xs bg-slate-800 max-w-xs truncate">Awaiting audit...</span>
-            <button id="admin-key-btn" class="px-4 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-600 text-sm font-semibold transition-all">
-                <i class="fas fa-key mr-1"></i>Set Admin Key
-            </button>
+<header class="bg-slate-900 p-6">
+    <div class="max-w-7xl mx-auto flex justify-between">
+        <h1 class="text-3xl font-bold">Newsletter Empire AI Command</h1>
+        <div class="flex gap-8 text-sm">
+            <div>Revenue Today <span class="text-emerald-400 font-mono" id="hdr-rev">$0.00</span></div>
+            <div>Active Subscribers <span class="font-mono" id="hdr-subs">0</span></div>
         </div>
     </div>
 </header>
 
-<div class="max-w-screen-2xl mx-auto px-6 py-6 space-y-6">
+<div class="max-w-7xl mx-auto p-6 flex gap-6">
+    <!-- Sidebar -->
+    <aside class="w-64 space-y-2">
+        <button onclick="switchTab('service')" class="tab-btn w-full text-left px-4 py-3 rounded-xl border border-transparent text-slate-400 hover:text-white tab-active" data-tab="service">
+            <i class="fas fa-headset w-5 mr-2"></i> Customer Service
+        </button>
+    </aside>
 
+<<<<<<< HEAD
     <!-- ═══════════════ LIVE METRIC CARDS ═══════════════ -->
     <!DOCTYPE html>
     <html lang="en">
@@ -147,6 +278,288 @@
     </script>
     </body>
     </html>
+=======
+    <!-- Customer Service Tab -->
+    <main id="tab-service" class="flex-1 space-y-6">
+        <h2 class="text-2xl font-bold">Customer Service Center</h2>
+        
+        <!-- Square Money Log -->
+        <div class="glass rounded-2xl p-6">
+            <h3 class="font-bold mb-4">Square Payment Log (Live)</h3>
+            <div id="payment-log" class="space-y-3 text-sm">Loading…</div>
+        </div>
+
+        <!-- Customer Details -->
+        <div class="glass rounded-2xl p-6">
+            <h3 class="font-bold mb-4">Recent Customers</h3>
+            <div id="customer-list" class="space-y-3">Loading…</div>
+        </div>
+
+        <!-- Stats -->
+        <div class="grid grid-cols-3 gap-4">
+            <div class="glass p-6 rounded-2xl text-center">
+                <p class="text-slate-400 text-xs">Total Revenue (Square)</p>
+                <p id="square-revenue" class="text-4xl font-bold text-emerald-400">$0.00</p>
+            </div>
+            <div class="glass p-6 rounded-2xl text-center">
+                <p class="text-slate-400 text-xs">Avg Order Value</p>
+                <p id="avg-order" class="text-4xl font-bold text-blue-400">$0.00</p>
+            </div>
+            <div class="glass p-6 rounded-2xl text-center">
+                <p class="text-slate-400 text-xs">Active Customers</p>
+                <p id="active-customers" class="text-4xl font-bold text-purple-400">0</p>
+            </div>
+        </div>
+    </main>
+</div>
+
+<script>
+    const BACKEND_URL = "https://silvius.world";
+
+    function switchTab(tab) {
+        // lightweight tab handling — only one tab in this minimal view
+        document.querySelectorAll('[id^="tab-"]').forEach(el => el.style.display = 'none');
+        const target = document.getElementById('tab-' + tab);
+        if (target) target.style.display = 'block';
+    }
+
+    async function loadCustomerService() {
+        try {
+            const res = await fetch(`${BACKEND_URL}/api/customer-service/payments`);
+            const data = await res.json();
+            const payments = Array.isArray(data.payments) ? data.payments : [];
+
+            document.getElementById('payment-log').innerHTML = payments.map(p => `
+                <div class="flex justify-between bg-slate-800 p-4 rounded-xl">
+                    <div>
+                        <span class="text-emerald-400">${p.customer_email}</span><br>
+                        <span class="text-xs text-slate-400">${p.date}</span>
+                    </div>
+                    <div class="text-right">
+                        <span class="text-2xl font-bold">${p.amount}</span>
+                    </div>
+                </div>
+            `).join('') || '<div class="text-slate-400">No recent payments found.</div>';
+
+            // customer list: unique emails limited
+            const uniqueCustomers = [...new Map(payments.map(p => [p.customer_email, p])).values()].slice(0, 20);
+            document.getElementById('customer-list').innerHTML = uniqueCustomers.map(c => `
+                <div class="flex justify-between items-center bg-slate-800 p-3 rounded-lg">
+                    <div>
+                        <div class="text-sm text-emerald-300">${c.customer_email}</div>
+                        <div class="text-xs text-slate-400">Joined: ${c.date}</div>
+                    </div>
+                    <div>
+                        <button onclick="alert('Open profile: ${c.customer_email}')" class="px-3 py-1 bg-slate-700 rounded text-xs">Profile</button>
+                    </div>
+                </div>
+            `).join('') || '<div class="text-slate-400">No customers yet.</div>';
+
+            document.getElementById('square-revenue').textContent = data.total_revenue_today || '$0.00';
+            document.getElementById('avg-order').textContent = data.avg_order || '$0.00';
+            document.getElementById('active-customers').textContent = data.total_customers || '0';
+            document.getElementById('hdr-rev').textContent = data.total_revenue_today || '$0.00';
+            document.getElementById('hdr-subs').textContent = data.total_customers || '0';
+        } catch (err) {
+            document.getElementById('payment-log').innerHTML = '<div class="text-red-400">Error loading payments</div>';
+            console.error('customer service load error', err);
+        }
+    }
+
+    // Refresh every 10s
+    setInterval(loadCustomerService, 10000);
+    loadCustomerService();
+</script>
+</body>
+</html>
+                    <i class="fas fa-plus mr-1"></i>Deploy Agent
+                </button>
+            </div>
+            <div class="overflow-x-auto">
+                <table class="w-full text-sm">
+                    <thead>
+                        <tr class="border-b border-slate-700 text-slate-400 text-xs uppercase">
+                            <th class="text-left pb-3 pr-4">Agent</th>
+                            <th class="text-left pb-3 pr-4">Status</th>
+                            <th class="text-left pb-3 pr-4">Compliance</th>
+                            <th class="text-left pb-3">Last Report</th>
+                        </tr>
+                    </thead>
+                    <tbody id="agent-table-body" class="divide-y divide-slate-800/60"></tbody>
+                </table>
+                <div id="agent-table-empty" class="text-slate-500 text-sm text-center py-8">No agents deployed yet. Use the Agent Factory below.</div>
+            </div>
+        </div>
+
+        <!-- Live Feed Stream -->
+        <div class="glass rounded-2xl p-6 flex flex-col">
+            <h3 class="font-bold text-lg mb-4"><i class="fas fa-satellite-dish text-emerald-400 mr-2"></i>Live Acquisition Stream</h3>
+            <div id="live-feed" class="flex-1 space-y-3 overflow-y-auto max-h-80 text-sm"></div>
+        </div>
+    </div>
+
+    <!-- ═══════════════ DIAGNOSTICS + INTERNAL LOGS ═══════════════ -->
+    <div class="grid grid-cols-1 xl:grid-cols-2 gap-6">
+
+        <!-- Diagnostics -->
+        <div class="glass rounded-2xl p-6">
+            <h3 class="font-bold mb-4"><i class="fas fa-stethoscope text-indigo-400 mr-2"></i>Diagnostics</h3>
+            <div class="grid grid-cols-2 sm:grid-cols-3 gap-3 mb-4">
+                <button id="btn-health"    class="py-3 rounded-xl bg-slate-700 hover:bg-slate-600 text-sm font-semibold transition-all"><i class="fas fa-heartbeat mr-1 text-emerald-400"></i>Health</button>
+                <button id="btn-delivery"  class="py-3 rounded-xl bg-slate-700 hover:bg-slate-600 text-sm font-semibold transition-all"><i class="fas fa-envelope mr-1 text-blue-400"></i>Delivery</button>
+                <button id="btn-db"        class="py-3 rounded-xl bg-slate-700 hover:bg-slate-600 text-sm font-semibold transition-all"><i class="fas fa-database mr-1 text-purple-400"></i>Database</button>
+                <button id="btn-audit"     class="py-3 rounded-xl bg-indigo-700 hover:bg-indigo-600 text-sm font-semibold transition-all"><i class="fas fa-chart-line mr-1"></i>Full Audit</button>
+                <button id="btn-send"      class="py-3 rounded-xl bg-emerald-700 hover:bg-emerald-600 text-sm font-semibold transition-all"><i class="fas fa-paper-plane mr-1"></i>Send Test</button>
+                <button id="btn-refresh-agents" class="py-3 rounded-xl bg-slate-700 hover:bg-slate-600 text-sm font-semibold transition-all"><i class="fas fa-sync-alt mr-1 text-amber-400"></i>Agents</button>
+            </div>
+            <div id="diag-result" class="p-3 rounded-lg bg-slate-900/80 text-sm text-slate-300 min-h-12">Ready. Set Admin Key first to unlock protected endpoints.</div>
+        </div>
+
+        <!-- Internal Logs -->
+        <div class="glass rounded-2xl p-6">
+            <h3 class="font-bold mb-4"><i class="fas fa-scroll text-slate-400 mr-2"></i>Internal Comms Log</h3>
+            <div id="last-logs" class="space-y-2 max-h-64 overflow-y-auto text-sm"></div>
+        </div>
+    </div>
+
+    <!-- ═══════════════ AGENT FACTORY ═══════════════ -->
+    <div class="glass rounded-2xl p-6">
+        <div class="flex items-center justify-between mb-2">
+            <h2 class="text-xl font-bold"><span class="text-3xl mr-2">🤖</span>Agent Factory</h2>
+        </div>
+        <p class="text-slate-500 text-sm mb-6">Choose an agent type to activate. Each runs a real Gemini task and produces a live compliance report.</p>
+        <div class="grid grid-cols-2 md:grid-cols-4 gap-4 mb-4" id="agent-factory-grid"></div>
+        <div id="agent-factory-result" class="p-3 rounded-lg bg-slate-900 text-sm text-slate-300 mt-2" style="display:none"></div>
+        <div id="active-agents-list" class="mt-5 space-y-3"></div>
+    </div>
+
+</div><!-- /max-w -->
+
+<script>
+// Smart backend URL: always point to the Flask API on Render.
+// When admin.html is served from GitHub Pages (silvius.world) the origin is
+// a static host that returns 404 for every /api/* call — that was the bug.
+const RENDER_BACKEND = (window.BACKEND_URL || 'https://silvius-website.onrender.com').replace(/\/$/, '');
+const BACKEND_URL = (function() {
+    const h = window.location.hostname;
+    if (h === 'localhost' || h === '127.0.0.1') return window.location.origin;
+    return RENDER_BACKEND;
+})();
+
+function getAdminKey() {
+    return sessionStorage.getItem('silvius_admin_key') || '';
+}
+
+function setAdminKey() {
+    const val = prompt('Enter ADMIN_API_KEY for this session:');
+    if (!val) return;
+    sessionStorage.setItem('silvius_admin_key', val.trim());
+    setDiag('Admin key updated for this browser session.');
+}
+
+function adminHeaders() {
+    const key = getAdminKey();
+    return key ? { 'X-Admin-Key': key } : {};
+}
+
+function setDiag(msg, kind) {
+    const el = document.getElementById('diag-result');
+    if (!el) return;
+    el.textContent = msg;
+    const tone = kind || 'info';
+    el.className = 'p-3 rounded-lg text-sm ' + (tone === 'ok' ? 'bg-green-900 text-green-100' : tone === 'bad' ? 'bg-red-900 text-red-100' : 'bg-slate-900 text-slate-200');
+}
+
+function gradeClass(score) {
+    if (score >= 85) return 'status-ok';
+    if (score >= 60) return 'status-warn';
+    return 'status-bad';
+}
+
+async function api(path, opts, needsAdmin) {
+    const options = opts || {};
+    const headers = Object.assign({}, options.headers || {});
+    if (needsAdmin) Object.assign(headers, adminHeaders());
+
+    const response = await fetch(BACKEND_URL + path, {
+        cache: 'no-store',
+        credentials: 'include',
+        method: options.method || 'GET',
+        headers,
+        body: options.body
+    });
+
+    const payload = await response.json().catch(function(){ return {}; });
+    if (!response.ok) {
+        const msg = payload.error || payload.message || ('HTTP ' + response.status);
+        throw new Error(msg);
+    }
+    return payload;
+}
+
+async function runHealthCheck() {
+    try {
+        const j = await api('/api/health', {}, false);
+        const ok = !!j.ok;
+        document.getElementById('health-status').textContent = ok ? 'GREEN' : 'RED';
+        document.getElementById('health-status').className = 'text-lg font-bold ' + (ok ? 'text-emerald-400' : 'text-red-400');
+        document.getElementById('health-detail').textContent = 'version=' + (j.version || 'n/a') + ' db=' + String(j.db);
+        const dot = document.getElementById('backend-dot');
+        if (dot) { dot.className = 'w-2.5 h-2.5 rounded-full inline-block ' + (ok ? 'bg-emerald-500 pulse-green' : 'bg-red-500 pulse-red'); }
+        const lbl = document.getElementById('backend-status-label');
+        if (lbl) lbl.textContent = ok ? 'Backend: Online' : 'Backend: Degraded';
+        setDiag('Health check passed.', 'ok');
+    } catch (e) {
+        document.getElementById('health-status').textContent = 'RED';
+        document.getElementById('health-status').className = 'text-lg font-bold text-red-400';
+        document.getElementById('health-detail').textContent = e.message;
+        const dot = document.getElementById('backend-dot');
+        if (dot) dot.className = 'w-2.5 h-2.5 rounded-full inline-block bg-red-500 pulse-red';
+        const lbl = document.getElementById('backend-status-label');
+        if (lbl) lbl.textContent = 'Backend: Offline';
+        setDiag('Health check failed: ' + e.message, 'bad');
+    }
+}
+
+async function runDeliveryCheck() {
+    try {
+        const j = await api('/api/admin/delivery-status', {}, true);
+        const ok = !!j.ok;
+        document.getElementById('delivery-status').textContent = ok ? 'GREEN' : 'RED';
+        document.getElementById('delivery-detail').textContent = 'provider=' + (j.provider || 'none') + ' sender=' + String(j.sender);
+        setDiag(ok ? 'Delivery config is valid.' : 'Delivery config is incomplete.', ok ? 'ok' : 'bad');
+    } catch (e) {
+        document.getElementById('delivery-status').textContent = 'RED';
+        document.getElementById('delivery-detail').textContent = e.message;
+        setDiag('Delivery check failed: ' + e.message, 'bad');
+    }
+}
+
+async function runDbCheck() {
+    try {
+        const j = await api('/api/admin/stats', {}, true);
+        document.getElementById('db-status').textContent = 'GREEN';
+        document.getElementById('db-detail').textContent = 'subs=' + String(j.active_subscribers || 0) + ' today=' + String(j.today_signups || 0);
+        setDiag('Database stats loaded.', 'ok');
+    } catch (e) {
+        document.getElementById('db-status').textContent = 'RED';
+        document.getElementById('db-detail').textContent = e.message;
+        setDiag('DB check failed: ' + e.message, 'bad');
+    }
+}
+
+async function runExecutiveAudit() {
+    try {
+        const j = await api('/api/admin/executive-audit', {}, true);
+        const score = Number(j.score || 0);
+        const grade = j.system_grade || '--';
+
+        const badge = document.getElementById('executive-grade');
+        badge.textContent = 'Grade: ' + grade + ' (' + String(score) + ')';
+        badge.className = 'px-3 py-1 rounded-lg text-sm font-bold ' + gradeClass(score);
+
+        document.getElementById('hq-status').textContent = j.executive_summary || 'No summary';
+>>>>>>> 044125e (Add Customer Service tab + Square payments API)
 
         const network = (j.components && j.components.network) || {};
         const netOk = !!network.ok;
