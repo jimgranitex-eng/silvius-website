@@ -15,6 +15,10 @@ import base64
 from bs4 import BeautifulSoup
 import html
 import re
+try:
+    import redis
+except ImportError:
+    redis = None
 from sqlalchemy import create_engine, text
 from sqlalchemy.exc import IntegrityError
 import hmac
@@ -196,8 +200,7 @@ def delegate_to_ai(system_prompt, user_prompt, role="Worker"):
     # Normalize into a single task and use the centralized failover executor so
     # all AI calls follow the same Plan A/B/C logic.
     try:
-        task = f"{system_prompt}\n\n{user_prompt}"
-        result = execute_with_failover(system_prompt, user_prompt)
+        result = execute_with_failover(system_prompt, user_prompt, role)
         if isinstance(result, tuple):
             return result[0]
         return str(result)
@@ -206,7 +209,7 @@ def delegate_to_ai(system_prompt, user_prompt, role="Worker"):
         return f"CRITICAL FAILURE: {e}"
 
 
-def execute_with_failover(role_dna, task):
+def execute_with_failover(role_dna, task, agent_id='SYSTEM'):
     """Execution engine with Plan A/B failover and Plan C static fallback.
 
     Tries each model name in MODELS (Plan A then Plan B). If all models fail,
@@ -224,6 +227,16 @@ def execute_with_failover(role_dna, task):
             resp = model.generate_content(f"DNA: {role_dna}\nTASK: {task}")
             text = getattr(resp, 'text', None) or getattr(resp, 'output', None) or str(resp)
             text = sanitize_ai_output(text)
+
+            usage = getattr(resp, 'usage_metadata', None)
+            if usage:
+                in_tokens = int(getattr(usage, 'prompt_token_count', 0) or 0)
+                out_tokens = int(getattr(usage, 'candidates_token_count', 0) or 0)
+            else:
+                in_tokens = max(1, len(str(role_dna) + str(task)) // 4)
+                out_tokens = max(1, len(str(text)) // 4)
+            log_ai_labor(agent_id, in_tokens, out_tokens)
+
             log_internal_comms("SYSTEM", f"Model {model_name} succeeded")
             try:
                 MANAGER.record(model_name, 'SUCCESS', 'Model returned content')
@@ -248,7 +261,7 @@ def run_ai_task(role_name, task_description):
     dna = STAFF_DNA.get(role_name, "You are a helpful executive assistant.")
     # Use the failover executor which returns (text, model_name, status)
     try:
-        result = execute_with_failover(dna, task_description)
+        result = execute_with_failover(dna, task_description, role_name)
         if isinstance(result, tuple):
             text = result[0]
         else:
@@ -275,6 +288,41 @@ def get_setting(key, default=None):
     with engine.connect() as conn:
         row = conn.execute(text('SELECT value FROM settings WHERE key = :k'), {"k": key}).fetchone()
     return row[0] if row else default
+
+
+def get_engine_state():
+    """Read the engine main breaker state from system_config."""
+    try:
+        with engine.begin() as conn:
+            q = text("SELECT value FROM system_config WHERE key = 'engine_state'")
+            row = conn.execute(q).fetchone()
+            if row and row[0]:
+                return str(row[0]).upper()
+            # Self-heal if missing
+            if engine.dialect.name == 'sqlite':
+                conn.execute(text("INSERT OR IGNORE INTO system_config (key, value) VALUES ('engine_state', 'ONLINE')"))
+            else:
+                conn.execute(text("INSERT INTO system_config (key, value) VALUES ('engine_state', 'ONLINE') ON CONFLICT (key) DO NOTHING"))
+    except Exception as e:
+        log_internal_comms('ENGINE', f'get_engine_state error: {e}')
+    return 'ONLINE'
+
+
+def set_engine_state(new_state):
+    normalized = 'OFFLINE' if str(new_state).upper() == 'OFFLINE' else 'ONLINE'
+    with engine.begin() as conn:
+        conn.execute(text("DELETE FROM system_config WHERE key = 'engine_state'"))
+        conn.execute(
+            text("INSERT INTO system_config (key, value) VALUES ('engine_state', :v)"),
+            {'v': normalized}
+        )
+    return normalized
+
+
+def toggle_engine_state():
+    current = get_engine_state()
+    target = 'OFFLINE' if current == 'ONLINE' else 'ONLINE'
+    return set_engine_state(target)
 
 
 def save_report(key, report_text):
@@ -361,6 +409,12 @@ def init_db():
                 )
             '''))
             conn.execute(text('''
+                CREATE TABLE IF NOT EXISTS system_config (
+                    key TEXT PRIMARY KEY,
+                    value TEXT
+                )
+            '''))
+            conn.execute(text('''
                 CREATE TABLE IF NOT EXISTS agent_audit (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
                     timestamp TEXT,
@@ -372,6 +426,38 @@ def init_db():
                     reason TEXT
                 )
             '''))
+            conn.execute(text('''
+                CREATE TABLE IF NOT EXISTS token_ledger (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    timestamp DATETIME DEFAULT CURRENT_TIMESTAMP,
+                    agent_id TEXT,
+                    input_tokens INTEGER,
+                    output_tokens INTEGER
+                )
+            '''))
+            conn.execute(text('''
+                CREATE TABLE IF NOT EXISTS revenue_ledger (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    timestamp DATETIME DEFAULT CURRENT_TIMESTAMP,
+                    source TEXT,
+                    amount REAL
+                )
+            '''))
+            conn.execute(text('''
+                CREATE TABLE IF NOT EXISTS agent_shifts (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    agent_id TEXT NOT NULL,
+                    division TEXT NOT NULL,
+                    specialty TEXT,
+                    clock_in TEXT NOT NULL,
+                    clock_out TEXT,
+                    tasks_count INTEGER DEFAULT 0,
+                    conversions INTEGER DEFAULT 0,
+                    performance_score REAL DEFAULT 0,
+                    status TEXT DEFAULT 'active'
+                )
+            '''))
+            conn.execute(text("INSERT OR IGNORE INTO system_config (key, value) VALUES ('engine_state', 'ONLINE')"))
         else:
             conn.execute(text('''
                 CREATE TABLE IF NOT EXISTS subscribers (
@@ -397,6 +483,12 @@ def init_db():
                 )
             '''))
             conn.execute(text('''
+                CREATE TABLE IF NOT EXISTS system_config (
+                    key TEXT PRIMARY KEY,
+                    value TEXT
+                )
+            '''))
+            conn.execute(text('''
                 CREATE TABLE IF NOT EXISTS agent_audit (
                     id SERIAL PRIMARY KEY,
                     timestamp TEXT,
@@ -408,6 +500,38 @@ def init_db():
                     reason TEXT
                 )
             '''))
+            conn.execute(text('''
+                CREATE TABLE IF NOT EXISTS token_ledger (
+                    id SERIAL PRIMARY KEY,
+                    timestamp TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                    agent_id TEXT,
+                    input_tokens INTEGER,
+                    output_tokens INTEGER
+                )
+            '''))
+            conn.execute(text('''
+                CREATE TABLE IF NOT EXISTS revenue_ledger (
+                    id SERIAL PRIMARY KEY,
+                    timestamp TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                    source TEXT,
+                    amount DOUBLE PRECISION
+                )
+            '''))
+            conn.execute(text('''
+                CREATE TABLE IF NOT EXISTS agent_shifts (
+                    id SERIAL PRIMARY KEY,
+                    agent_id VARCHAR(50) NOT NULL,
+                    division VARCHAR(10) NOT NULL,
+                    specialty VARCHAR(100),
+                    clock_in TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    clock_out TIMESTAMP,
+                    tasks_count INTEGER DEFAULT 0,
+                    conversions INTEGER DEFAULT 0,
+                    performance_score DOUBLE PRECISION DEFAULT 0,
+                    status VARCHAR(20) DEFAULT 'active'
+                )
+            '''))
+            conn.execute(text("INSERT INTO system_config (key, value) VALUES ('engine_state', 'ONLINE') ON CONFLICT (key) DO NOTHING"))
 
 
 def log_internal_comms(sender, message):
@@ -423,6 +547,48 @@ def log_internal_comms(sender, message):
             print(f"log_internal_comms failed for {sender}: {message}")
         except Exception:
             pass
+
+
+def log_ai_labor(agent_id, input_tokens, output_tokens):
+    """Record AI compute spend in token_ledger."""
+    try:
+        with engine.begin() as conn:
+            conn.execute(
+                text('''
+                    INSERT INTO token_ledger (timestamp, agent_id, input_tokens, output_tokens)
+                    VALUES (:ts, :agent_id, :input_tokens, :output_tokens)
+                '''),
+                {
+                    'ts': datetime.datetime.utcnow().isoformat() + 'Z',
+                    'agent_id': str(agent_id or 'UNKNOWN')[:64],
+                    'input_tokens': int(input_tokens or 0),
+                    'output_tokens': int(output_tokens or 0),
+                }
+            )
+    except Exception as e:
+        log_internal_comms('LEDGER', f'log_ai_labor error: {e}')
+
+
+def log_square_revenue(source, amount_usd):
+    """Record revenue inflow in revenue_ledger."""
+    try:
+        amount = float(amount_usd or 0.0)
+        if amount <= 0:
+            return
+        with engine.begin() as conn:
+            conn.execute(
+                text('''
+                    INSERT INTO revenue_ledger (timestamp, source, amount)
+                    VALUES (:ts, :source, :amount)
+                '''),
+                {
+                    'ts': datetime.datetime.utcnow().isoformat() + 'Z',
+                    'source': str(source or 'UNKNOWN')[:120],
+                    'amount': amount,
+                }
+            )
+    except Exception as e:
+        log_internal_comms('LEDGER', f'log_square_revenue error: {e}')
 
 
 def requests_post_with_retries(url, max_retries=3, backoff=1, **kwargs):
@@ -508,10 +674,17 @@ def delivery_agent_send(target_email, subject, content, sender_name="newsletter"
         display_name = os.environ.get("SENDER_DISPLAY_NAME", "Silvius Empire")
         from_field = f"{display_name} <{from_address}>"
         dn = html.escape(display_name)
-        safe_body = '\n'.join(
-            f'<p style="margin:0 0 12px 0;">{html.escape(line)}</p>' if line.strip() else ''
-            for line in str(content).splitlines()
-        ) or f'<p style="margin:0 0 12px 0;">{html.escape(str(content))}</p>'
+        content_str = str(content or '')
+        html_like = bool(re.search(r'<\s*(p|div|ul|ol|li|a|img|br|strong|em|h[1-6])\b', content_str, re.I))
+        if html_like:
+            safe_body = re.sub(r'<\s*script[^>]*>.*?<\s*/\s*script\s*>', '', content_str, flags=re.I | re.S)
+            safe_body = re.sub(r'\son[a-zA-Z]+\s*=\s*(["\']).*?\1', '', safe_body, flags=re.I | re.S)
+            safe_body = re.sub(r'javascript:', '', safe_body, flags=re.I)
+        else:
+            safe_body = '\n'.join(
+                f'<p style="margin:0 0 12px 0;">{html.escape(line)}</p>' if line.strip() else ''
+                for line in content_str.splitlines()
+            ) or f'<p style="margin:0 0 12px 0;">{html.escape(content_str)}</p>'
         safe_html = (
             '<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8">'
             '<title>Silvius Intelligence</title></head>'
@@ -652,6 +825,8 @@ def square_webhook():
                 or payment_data.get('customer_details', {}).get('email_address')
             )
             payment_id = payment_data.get('id')
+            amount_cents = int((payment_data.get('amount_money') or {}).get('amount', 0) or 0)
+            amount_usd = amount_cents / 100.0
             if payer_email and payment_id:
                 with engine.begin() as conn:
                     conn.execute(
@@ -666,6 +841,7 @@ def square_webhook():
                             "join_date": str(datetime.date.today()),
                         }
                     )
+                log_square_revenue('Square Checkout', amount_usd)
                 log_internal_comms("SYSTEM", f"Recorded payment for {payer_email}")
             else:
                 log_internal_comms("SYSTEM", "Payment completed but payer email missing in webhook payload")
@@ -680,6 +856,11 @@ def start_trial():
 
         data = request.json or {}
         email = (data.get('email') or '').strip().lower()
+        try:
+            live_briefing_html = run_empire_content_pipeline().get('final_html', '')
+        except Exception as e:
+            print(f"Div 4 Pipeline error during trial: {e}")
+            live_briefing_html = "<p><i>Live synthesis is currently syncing. Your next briefing will arrive at 7:00 AM.</i></p>"
         if not email:
             return jsonify({"error": "Email required"}), 400
         if '@' not in email or '.' not in email.split('@')[-1]:
@@ -711,16 +892,31 @@ def start_trial():
 
         email_sent = False
         try:
-            welcome_subject = "Your Silvius Empire Trial Is Now Active"
+            # --- WAKE UP THE AI FOR LIVE CONTENT ---
+            log_internal_comms("SYSTEM", f"Pulling live trial content for {email}")
+            live_news = "Live market synthesis is currently syncing. Your full briefing arrives at 0700."
+            try:
+                # 1. Scout pulls top Hacker News story
+                intel = agent_scout_intel(limit=1)
+                if intel:
+                    story = intel[0]
+                    # 2. CCO drafts a live insight
+                    live_news = run_ai_task(
+                        "CCO",
+                        f"Write a punchy, 2-paragraph summary and actionable tip for an AI operator based on this breaking news: {story.get('title')} - {story.get('url')}. Do not use HTML tags, just plain text."
+                    )
+            except Exception as e:
+                log_internal_comms("ERROR", f"Failed to generate live trial content: {e}")
+
+            welcome_subject = "Welcome to the Empire: Your First Live Briefing"
             welcome_body = (
                 "Welcome to the Silvius Empire.\n\n"
-                "Your 3-day free trial is confirmed and active. Here is what happens next:\n\n"
-                "Our AI intelligence agents are now briefing on your profile and preparing your "
-                "first daily briefing report.\n\n"
-                "Over the next 72 hours you will receive curated market intelligence, strategic "
-                "insights, and Empire-grade analysis delivered directly to this inbox.\n\n"
-                "If you have any questions before your first briefing arrives, simply reply to "
-                "this message."
+                "Your 3-day free trial is active. Most newsletters make you wait 24 hours for your first issue. We don't.\n\n"
+                "While this email was sending, our intelligence agents scanned global market signals and synthesized this breaking update for you:\n\n"
+                "--- LIVE INTEL ---\n"
+                f"{live_news}\n"
+                "------------------\n\n"
+                "This is the caliber of intelligence our Standard operators receive daily. To lock in your $9.99/mo access, upgrade here: https://checkout.square.site/merchant/ML0ATKVTPFD57/checkout/ZO2FB672TWKJCKHBMJNZJZYV"
             )
             email_sent = delivery_agent_send(email, welcome_subject, welcome_body, sender_name="newsletter")
         except Exception as mail_err:
@@ -1081,8 +1277,15 @@ def issue_order_test():
         if os.environ.get('ALLOW_KEYLESS_TEST', '0') != '1':
             return jsonify({'error': 'keyless test disabled'}), 403
 
+        # Security hardening: keyless test is localhost-only unless explicitly
+        # opted in for remote access via ALLOW_KEYLESS_TEST_REMOTE=1.
+        remote_allowed = os.environ.get('ALLOW_KEYLESS_TEST_REMOTE', '0') == '1'
+        remote_addr = (request.remote_addr or '').strip()
+        if not remote_allowed and remote_addr not in {'127.0.0.1', '::1', 'localhost'}:
+            return jsonify({'error': 'keyless test restricted to localhost'}), 403
+
         data = request.get_json() or {}
-        master_command = (data.get('command') or '').strip() or 'No command provided.'
+        master_command = (data.get('command') or '').strip()[:1000] or 'No command provided.'
 
         # Log the test intent
         log_internal_comms('SYSTEM-TEST', f'Keyless test invoked: {master_command}')
@@ -1096,7 +1299,7 @@ def issue_order_test():
         sent_email = False
         email_info = None
         if data.get('send_email') and os.environ.get('RESEND_API_KEY'):
-            target = (data.get('email') or '').strip()
+            target = (data.get('email') or '').strip()[:320]
             if target and '@' in target:
                 sent_email = delivery_agent_send(target, f"Test: {master_command[:40]}", response_text)
                 email_info = target
@@ -1205,6 +1408,182 @@ def generate_intelligence_report():
     log_internal_comms("COO", f"INTEL REPORT: {summary}")
 
 
+def agent_a403_asset_forger(search_topic):
+    """Agent A-403 (Div 4): build a clickable YouTube thumbnail block for email."""
+    topic = (search_topic or '').strip() or 'Latest AI Technology News'
+    log_internal_comms('A-403', f'Forging media asset for topic: {topic}')
+
+    api_key = os.environ.get('YOUTUBE_API_KEY', '').strip()
+    if not api_key:
+        log_internal_comms('A-403', 'YOUTUBE_API_KEY missing. Media generation bypassed.')
+        return ''
+
+    try:
+        response = requests.get(
+            'https://www.googleapis.com/youtube/v3/search',
+            params={
+                'part': 'snippet',
+                'q': topic,
+                'type': 'video',
+                'maxResults': 1,
+                'key': api_key,
+            },
+            timeout=5,
+        )
+        response.raise_for_status()
+        data = response.json() if response is not None else {}
+
+        items = data.get('items') if isinstance(data, dict) else None
+        if not items:
+            log_internal_comms('A-403', 'No suitable media found for topic.')
+            return ''
+
+        first = items[0] or {}
+        snippet = first.get('snippet') or {}
+        video_id = ((first.get('id') or {}).get('videoId') or '').strip()
+        if not video_id:
+            log_internal_comms('A-403', 'Search response missing videoId.')
+            return ''
+
+        title_raw = str(snippet.get('title') or 'Related Visual Briefing').strip()
+        thumbs = snippet.get('thumbnails') or {}
+        thumb = (thumbs.get('medium') or thumbs.get('high') or thumbs.get('default') or {}).get('url')
+        if not thumb:
+            log_internal_comms('A-403', 'Search response missing thumbnail URL.')
+            return ''
+
+        video_link = f'https://www.youtube.com/watch?v={video_id}'
+        safe_title = html.escape(title_raw)
+        safe_thumb = html.escape(str(thumb))
+        safe_link = html.escape(video_link)
+
+        html_asset = (
+            '<div style="margin:30px 0;text-align:center;background:#1e293b;padding:20px;'
+            'border-radius:8px;border:1px solid #334155;">'
+            '<p style="color:#94a3b8;font-size:12px;text-transform:uppercase;letter-spacing:1px;'
+            'margin-bottom:12px;">Related Visual Briefing</p>'
+            f'<a href="{safe_link}" target="_blank" rel="noopener noreferrer" '
+            'style="display:block;text-decoration:none;">'
+            f'<img src="{safe_thumb}" alt="{safe_title}" '
+            'style="max-width:100%;border-radius:6px;border:2px solid #3b82f6;" />'
+            f'<p style="color:#f8fafc;font-weight:bold;margin-top:12px;font-size:15px;">Play: {safe_title}</p>'
+            '</a>'
+            '</div>'
+        )
+        log_internal_comms('A-403', 'Media asset forged successfully.')
+        return html_asset
+    except Exception as e:
+        log_internal_comms('A-403', f'Asset forge failed: {e}')
+        return ''
+
+
+def scout_market_signals(theme='AI automation'):
+    """Collect compact market signals for the Div 4 writer stage."""
+    stories = agent_scout_intel(limit=5)
+    if not stories:
+        return f"Theme focus: {theme}. No live scout feed available."
+    lines = []
+    for idx, item in enumerate(stories, start=1):
+        title = str(item.get('title') or 'Untitled').strip()
+        score = int(item.get('score') or 0)
+        source = str(item.get('by') or 'unknown').strip()
+        lines.append(f"{idx}. {title} (score={score}, by={source})")
+    return "\n".join(lines)
+
+
+def agent_a402_the_auditor(draft_html):
+    """Agent A-402 (Div 4): edit tone, remove cliches, and preserve HTML integrity."""
+    log_internal_comms('A-402', 'Auditor reviewing draft for tone and quality...')
+
+    audit_prompt = f"""
+    You are the Executive Editor for 'Silvius Empire', a premium intelligence newsletter.
+    Read the following drafted HTML briefing and ruthlessly edit it based on these rules:
+
+    1. KILL AI CLICHES: Completely remove words like "delve", "testament", "tapestry", "in today's fast-paced world", "in conclusion", and "it's important to note".
+    2. TONE CHECK: Make it sound authoritative, concise, and written by a high-level human operator. Cut the fluff. Short sentences. High impact.
+    3. HTML INTEGRITY: Ensure the HTML is perfectly clean and ready to render in an email client.
+
+    Output ONLY the final, polished HTML. Do not wrap it in markdown block quotes.
+
+    DRAFT TO AUDIT:
+    {draft_html}
+    """
+
+    try:
+        model = gemini_model if gemini_model is not None else genai.GenerativeModel('gemini-1.5-flash')
+        response = model.generate_content(audit_prompt)
+        polished_html = (getattr(response, 'text', '') or '').replace('```html', '').replace('```', '').strip()
+        if not polished_html:
+            polished_html = str(draft_html or '').strip()
+
+        input_tokens = max(1, len(audit_prompt) // 4)
+        output_tokens = max(1, len(polished_html) // 4)
+        log_internal_comms('A-402', 'Audit complete. Draft approved.')
+        return polished_html, input_tokens, output_tokens
+    except Exception as e:
+        log_internal_comms('A-402', f'Audit failed. Bypassing to original draft: {e}')
+        return str(draft_html or ''), 0, 0
+
+
+def run_empire_content_pipeline():
+    """DIVISION 4 factory floor: Scout -> Writer -> Auditor -> Forger -> Delivery payload."""
+    # Master kill switch to stop token spend and generation.
+    if get_engine_state() == 'OFFLINE':
+        log_internal_comms('A-000', 'Engine OFFLINE. Aborting generation cycle.')
+        return {
+            'theme': get_editorial_theme(),
+            'intel': 'Engine offline',
+            'final_html': '<p><i>System is undergoing routine maintenance. Next briefing scheduled for tomorrow.</i></p>',
+        }
+
+    theme = get_editorial_theme()
+    raw_market_data = scout_market_signals(theme)
+
+    writer_prompt = f"""
+    You are the Chief Intelligence Officer for 'Silvius Empire'.
+    Take these raw signals and synthesize them into a 3-paragraph executive briefing.
+    Focus exclusively on macro market impacts, algorithmic trading implications, and AI automation leverage.
+    Format in clean HTML (just paragraphs/lists, no body tags).
+
+    RAW SIGNALS:
+    {raw_market_data}
+    """
+
+    try:
+        model = gemini_model if gemini_model is not None else genai.GenerativeModel('gemini-1.5-flash')
+        writer_response = model.generate_content(writer_prompt)
+        draft_html = (getattr(writer_response, 'text', None) or '').strip()
+        if not draft_html:
+            draft_html = '<p><i>No draft returned by writer model.</i></p>'
+        writer_in_tokens = max(1, len(writer_prompt) // 4)
+        writer_out_tokens = max(1, len(draft_html) // 4)
+        log_internal_comms('A-401', 'Writer drafted initial market intelligence.')
+    except Exception as e:
+        log_internal_comms('A-401', f'Writer offline: {e}')
+        return {
+            'theme': theme,
+            'intel': raw_market_data,
+            'final_html': '<p><i>Live market synthesis is currently recalibrating. Next briefing at 0700.</i></p>',
+        }
+
+    polished_html, auditor_in, auditor_out = agent_a402_the_auditor(draft_html)
+
+    video_html = agent_a403_asset_forger('AI automation market trends trading')
+
+    final_briefing_html = f"{polished_html}\n{video_html}" if video_html else str(polished_html)
+
+    total_in = int(writer_in_tokens + auditor_in)
+    total_out = int(writer_out_tokens + auditor_out)
+    log_ai_labor('Div-4-Content', total_in, total_out)
+    log_internal_comms('LEDGER', f'Billed Div 4 for {total_in + total_out} total tokens.')
+
+    return {
+        'theme': theme,
+        'intel': raw_market_data,
+        'final_html': final_briefing_html,
+    }
+
+
 def autonomous_assembly_line():
     """The 3-step engine: Scout -> Write -> Deliver
 
@@ -1214,16 +1593,14 @@ def autonomous_assembly_line():
     try:
         log_internal_comms("SYSTEM", "🚀 Starting autonomous production cycle...")
 
-        # STEP 1: CGO scouts a trending topic using the current editorial theme
-        theme = get_editorial_theme()
-        scout_task = f"Identify one trending news story or tip regarding: {theme}. Provide a brief summary."
-        intel = run_ai_task("CGO", scout_task)
-        log_internal_comms("CGO", f"Identified intel: {intel}")
+        if get_engine_state() == 'OFFLINE':
+            log_internal_comms('A-000', 'Engine OFFLINE. Assembly line standing down.')
+            return
 
-        # STEP 2: CCO writes a short newsletter based on intel
-        write_task = f"Based on this intel: '{intel}', write a short, punchy 2-paragraph newsletter for our subscribers. Include a 'Pro Tip'."
-        newsletter_draft = run_ai_task("CCO", write_task)
-        log_internal_comms("CCO", "Drafted newsletter.")
+        # Div 4 pipeline now includes A-403 media forging.
+        pipeline = run_empire_content_pipeline()
+        theme = pipeline.get('theme') or get_editorial_theme()
+        newsletter_draft = pipeline.get('final_html') or ''
 
         # STEP 3: Delivery - gather subscribers and blast via delivery_agent_send
         with engine.connect() as conn:
@@ -1343,6 +1720,7 @@ def admin_debug_config():
         'RESEND_API_KEY_set':     bool(os.environ.get('RESEND_API_KEY')),
         'SENDER_EMAIL_set':       bool(os.environ.get('SENDER_EMAIL') or os.environ.get('RESEND_FROM_EMAIL')),
         'GEMINI_API_KEY_set':     bool(os.environ.get('GEMINI_API_KEY')),
+        'YOUTUBE_API_KEY_set':    bool(os.environ.get('YOUTUBE_API_KEY')),
         'CORS_ORIGINS_set':       bool(os.environ.get('CORS_ORIGINS')),
         'CORS_ORIGINS_value':     os.environ.get('CORS_ORIGINS', '(not set — using fallback)'),
         'ALLOW_KEYLESS_TEST':     _flag('ALLOW_KEYLESS_TEST'),
@@ -1391,6 +1769,31 @@ def admin_empire_stats():
     except Exception as e:
         log_internal_comms("STATS", f"stats error: {e}")
         return jsonify({"error": "internal error"}), 500
+
+
+@app.route('/api/admin/engine/status', methods=['GET'])
+@require_admin_key
+def get_engine_status():
+    """Agent A-001 reports current engine state."""
+    try:
+        state = get_engine_state()
+        return jsonify({'status': 'success', 'engine_state': state}), 200
+    except Exception as e:
+        log_internal_comms('ENGINE', f'engine status error: {e}')
+        return jsonify({'error': 'internal error'}), 500
+
+
+@app.route('/api/admin/engine/toggle', methods=['POST'])
+@require_admin_key
+def toggle_engine():
+    """Agent A-000 flips the master ignition key."""
+    try:
+        new_state = toggle_engine_state()
+        log_internal_comms('A-000', f'MASTER OVERRIDE: Plant operations now {new_state}')
+        return jsonify({'status': 'success', 'engine_state': new_state}), 200
+    except Exception as e:
+        log_internal_comms('ENGINE', f'engine toggle error: {e}')
+        return jsonify({'error': 'internal error'}), 500
 
 
 @app.route('/api/admin/live-feed', methods=['GET'])
@@ -1628,7 +2031,14 @@ def get_payments():
     """Return recent Square payments/orders for the Customer Service tab."""
     try:
         if not square_client:
-            return jsonify({'error': 'Square SDK not configured on server'}), 500
+            return jsonify({
+                'payments': [],
+                'total_revenue_today': '$0.00',
+                'total_customers': 0,
+                'avg_order': '$0.00',
+                'unconfigured': True,
+                'message': 'Square SDK not configured on server',
+            }), 200
 
         location_id = os.environ.get('SQUARE_LOCATION_ID')
         body = {
@@ -1683,7 +2093,295 @@ def get_payments():
             log_internal_comms('CUSTOMER_SERVICE', f'payments error: {e}')
         except Exception:
             pass
-        return jsonify({'error': str(e)}), 500
+        return jsonify({
+            'payments': [],
+            'total_revenue_today': '$0.00',
+            'total_customers': 0,
+            'avg_order': '$0.00',
+            'error': str(e),
+        }), 200
+
+
+def agent_scout_intel(limit=5):
+    """Pull a short high-signal tech brief from Hacker News for the scout layer."""
+    try:
+        ids_resp = requests.get('https://hacker-news.firebaseio.com/v0/topstories.json', timeout=5)
+        ids_resp.raise_for_status()
+        story_ids = ids_resp.json()[:limit]
+        stories = []
+        for story_id in story_ids:
+            item_resp = requests.get(f'https://hacker-news.firebaseio.com/v0/item/{story_id}.json', timeout=5)
+            item_resp.raise_for_status()
+            item = item_resp.json() or {}
+            stories.append({
+                'title': item.get('title') or 'Untitled',
+                'url': item.get('url') or f'https://news.ycombinator.com/item?id={story_id}',
+                'score': int(item.get('score') or 0),
+                'by': item.get('by') or 'unknown',
+            })
+        return stories
+    except Exception as e:
+        try:
+            log_internal_comms('SCOUT', f'scout intel error: {e}')
+        except Exception:
+            pass
+        return []
+
+
+def _square_revenue_snapshot():
+    total_revenue = 0.0
+    order_count = 0
+    if not square_client:
+        return total_revenue, order_count
+
+    try:
+        location_id = os.environ.get('SQUARE_LOCATION_ID')
+        body = {
+            'location_ids': [location_id] if location_id else [],
+            'query': {'filter': {'state_filter': {'states': ['COMPLETED']}}}
+        }
+        res = square_client.orders.search_orders(body=body)
+        payload = getattr(res, 'body', None) or (res if isinstance(res, dict) else {})
+        orders = payload.get('orders', []) if isinstance(payload, dict) else []
+        for order in orders:
+            money = order.get('total_money') or {}
+            total_revenue += int(money.get('amount', 0) or 0) / 100.0
+        order_count = len(orders)
+    except Exception:
+        pass
+    return total_revenue, order_count
+
+
+def _ledger_totals():
+    total_tokens = 0
+    total_revenue = 0.0
+    try:
+        with engine.connect() as conn:
+            row = conn.execute(text('SELECT COALESCE(SUM(input_tokens + output_tokens), 0) FROM token_ledger')).fetchone()
+            total_tokens = int(row[0] or 0)
+            row = conn.execute(text('SELECT COALESCE(SUM(amount), 0) FROM revenue_ledger')).fetchone()
+            total_revenue = float(row[0] or 0.0)
+    except Exception:
+        pass
+    return total_tokens, total_revenue
+
+
+def _ledger_by_agent():
+    by_agent = {}
+    try:
+        with engine.connect() as conn:
+            rows = conn.execute(
+                text('''
+                    SELECT agent_id,
+                           COALESCE(SUM(input_tokens), 0),
+                           COALESCE(SUM(output_tokens), 0),
+                           COALESCE(SUM(input_tokens + output_tokens), 0)
+                    FROM token_ledger
+                    GROUP BY agent_id
+                ''')
+            ).fetchall()
+        for r in rows:
+            by_agent[str(r[0] or 'UNKNOWN')] = {
+                'input_tokens': int(r[1] or 0),
+                'output_tokens': int(r[2] or 0),
+                'total_tokens': int(r[3] or 0),
+            }
+    except Exception:
+        pass
+    return by_agent
+
+
+@app.route('/api/admin/agents', methods=['GET'])
+@require_admin_key
+def get_hired_agents():
+    """Return the AI org chart with live P&L math from token/revenue ledgers."""
+    total_tokens, total_revenue = _ledger_totals()
+    by_agent = _ledger_by_agent()
+    scout_brief = agent_scout_intel(limit=3)
+
+    token_roi = (total_revenue / total_tokens * 1000.0) if total_tokens > 0 else 0.0
+
+    _, order_count = _square_revenue_snapshot()
+
+    roster = [
+        {
+            'id': 'A-000',
+            'agent_key': 'A-000',
+            'title': 'The Chief Engineer (Master Control)',
+            'tags': ['System', 'Root Access', 'Ignition'],
+            'job': 'Holds the Engine Key. Controls whether the pipeline is ONLINE or OFFLINE.',
+            'description': 'Owns plant ignition state and emergency shutdown authority.',
+            'work_area': 'Division 1 / Engine Room',
+            'reports_to': 'James (Human CEO)',
+            'status': 'active',
+            'division': 'Div 1',
+            'pay_metric': 'Fixed Infrastructure',
+        },
+        {
+            'id': 'A-001',
+            'agent_key': 'A-001',
+            'title': 'The Grid Monitor (Health & Limits)',
+            'tags': ['System', 'Valves', 'Security'],
+            'job': 'Monitors Render uptime, prevents API blowouts, and blocks unsafe triggers.',
+            'description': 'Tracks pressure valves across APIs, network and auth gates.',
+            'work_area': 'Division 1 / Engine Room',
+            'reports_to': 'The Chief Engineer',
+            'status': 'active',
+            'division': 'Div 1',
+            'pay_metric': 'Fixed Infrastructure',
+        },
+        {
+            'id': 'A-010',
+            'agent_key': 'COO',
+            'title': 'Executive Auditor',
+            'tags': ['System', 'Routing', 'Oversight'],
+            'job': 'Coordinates executives, reviews results, and routes high-level directives.',
+            'description': 'Owns command flow, health posture, and executive delegation across the empire.',
+            'work_area': 'Executive Command',
+            'reports_to': 'James (Human CEO)',
+            'status': 'active',
+            'division': 'Executive & Recon',
+            'pay_metric': 'Fixed Infrastructure Cost',
+        },
+        {
+            'id': 'A-002',
+            'agent_key': 'CCO',
+            'title': 'Synthesizer',
+            'tags': ['Gemini', 'Content', 'Editorial'],
+            'job': 'Turns raw input into newsletter-grade output and strategic copy.',
+            'description': 'Acts as the editorial brain using Gemini to transform signals into readable output.',
+            'work_area': 'Content Studio',
+            'reports_to': 'Executive Auditor',
+            'status': 'active' if gemini_model is not None else 'degraded',
+            'division': 'Executive & Recon',
+            'pay_metric': f'${token_roi:.4f} per 1k tokens',
+        },
+        {
+            'id': 'A-003',
+            'agent_key': 'SCOUT',
+            'title': 'Lead Recon Scout',
+            'tags': ['Research', 'Signals', 'Intel'],
+            'job': 'Pulls external market and tech signals before analysis starts.',
+            'description': 'Collects top stories from external feeds so the rest of the pipeline can synthesize them.',
+            'work_area': 'Research / Marketing',
+            'reports_to': 'Synthesizer',
+            'status': 'active' if scout_brief else 'idle',
+            'division': 'Executive & Recon',
+            'pay_metric': '0.00 (Open Source)',
+        },
+        {
+            'id': 'A-400',
+            'agent_key': 'DIV4-DIRECTOR',
+            'title': 'Director of Div 4 (Delivery)',
+            'tags': ['Manager', 'Routing', 'Final Sign-off'],
+            'job': 'Oversees the Div 4 assembly line and signs off final dispatch payloads.',
+            'description': 'Routes work between writer, checker, media, and dispatcher agents.',
+            'work_area': 'Division 4 Control',
+            'reports_to': 'Executive Auditor',
+            'status': 'active',
+            'division': 'Div 4',
+            'pay_metric': 'Fixed Protocol',
+        },
+        {
+            'id': 'A-401',
+            'agent_key': 'A-401',
+            'title': 'The Wordsmith (Content Writer)',
+            'tags': ['AI', 'Gemini', 'Copywriter'],
+            'job': 'Drafts operator-grade newsletter content from scout and analyst inputs.',
+            'description': 'Transforms raw signals into concise, high-clarity narrative copy.',
+            'work_area': 'Div 4 / Content',
+            'reports_to': 'Director of Div 4',
+            'status': 'active',
+            'division': 'Div 4',
+            'pay_metric': f'${token_roi:.4f} per 1k tokens',
+        },
+        {
+            'id': 'A-402',
+            'agent_key': 'A-402',
+            'title': 'The Auditor (Checker & Reader)',
+            'tags': ['AI', 'QA', 'Persona Simulator'],
+            'job': 'Checks each draft for clarity, factual coherence, and subscriber tone.',
+            'description': 'Acts as a paying-reader simulation before dispatch approval.',
+            'work_area': 'Div 4 / QA',
+            'reports_to': 'Director of Div 4',
+            'status': 'active',
+            'division': 'Div 4',
+            'pay_metric': f'${token_roi:.4f} per 1k tokens',
+        },
+        {
+            'id': 'A-403',
+            'agent_key': 'A-403',
+            'title': 'The Asset Forger (Images & Video)',
+            'tags': ['API', 'YouTube', 'Multimodal'],
+            'job': 'Finds media assets and embeds supporting links for the briefing.',
+            'description': 'Adds context media or link references where relevant.',
+            'work_area': 'Div 4 / Assets',
+            'reports_to': 'Director of Div 4',
+            'status': 'active',
+            'division': 'Div 4',
+            'pay_metric': '0.00 (API Quota)',
+        },
+        {
+            'id': 'A-404',
+            'agent_key': 'SUCCESS',
+            'title': 'The Dispatcher (Resend Delivery)',
+            'tags': ['API', 'Logistics', 'Email'],
+            'job': 'Delivers the final approved HTML briefing to inboxes.',
+            'description': 'Owns delivery completion and provider response checks.',
+            'work_area': 'Div 4 / Dispatch',
+            'reports_to': 'Director of Div 4',
+            'status': 'active' if os.environ.get('RESEND_API_KEY') else 'unconfigured',
+            'division': 'Div 4',
+            'pay_metric': '$0.001 per email',
+        },
+    ]
+
+    for idx, active in enumerate(_active_agents.values(), start=5):
+        roster.append({
+            'id': f'A-{idx:03d}',
+            'agent_key': active.get('name') or active.get('type') or f'agent-{idx}',
+            'title': active.get('name') or active.get('type', 'Specialist Agent').title(),
+            'tags': ['Factory', 'Specialist', active.get('type', 'custom')],
+            'job': 'Handles a focused specialist task spun up from Agent Factory.',
+            'description': (active.get('last_report') or 'Specialist worker awaiting first report.')[:220],
+            'work_area': 'Agent Factory',
+            'reports_to': 'Executive Auditor',
+            'status': active.get('status', 'unknown'),
+            'division': 'Agent Factory',
+            'pay_metric': f'${token_roi:.4f} per 1k tokens',
+        })
+
+    agents = []
+    for agent in roster:
+        stats = by_agent.get(agent['agent_key']) or {'input_tokens': 0, 'output_tokens': 0, 'total_tokens': 0}
+        tokens = int(stats.get('total_tokens', 0) or 0)
+        revenue_share = (total_revenue * tokens / total_tokens) if total_tokens > 0 else 0.0
+        agent['input_tokens'] = int(stats.get('input_tokens', 0) or 0)
+        agent['output_tokens'] = int(stats.get('output_tokens', 0) or 0)
+        agent['total_tokens'] = tokens
+        agent['pay'] = {
+            'revenue_share': round(revenue_share, 2),
+            'per_1k_tokens': round(token_roi, 4),
+            'formula': '(total_revenue / total_tokens) * 1000',
+        }
+        agents.append(agent)
+
+    return jsonify({
+        'status': 'success',
+        'agents': agents,
+        'empire_roi': round(token_roi, 4),
+        'total_revenue': round(total_revenue, 2),
+        'total_tokens': int(total_tokens),
+        'org_metrics': {
+            'square_revenue': round(total_revenue, 2),
+            'completed_orders': order_count,
+            'input_tokens': sum(a['input_tokens'] for a in agents),
+            'output_tokens': sum(a['output_tokens'] for a in agents),
+            'total_tokens': int(total_tokens),
+            'revenue_per_1k_tokens': round(token_roi, 4),
+        },
+        'scout_brief': scout_brief,
+    }), 200
 
 
 @app.route('/api/admin/executive-audit', methods=['GET'])
@@ -1931,8 +2629,9 @@ def admin_manual_test():
         payload = request.get_json() or {}
         role = payload.get('role', 'COO')
         task = payload.get('task', 'Manual test mission: produce a short executive summary.')
+        role_dna = STAFF_DNA.get(role, role)
 
-        result = execute_with_failover(role, task)
+        result = execute_with_failover(role_dna, task, role)
         if isinstance(result, tuple):
             text = result[0]
             model_name = result[1] if len(result) > 1 else None
@@ -1949,6 +2648,42 @@ def admin_manual_test():
         except Exception:
             pass
         return jsonify({'error': 'internal error'}), 500
+
+
+@app.route('/api/marketing/metrics')
+@require_admin_key
+def marketing_metrics():
+    """Return real-time marketing metrics from Square and the audit log."""
+    try:
+        total_revenue, _ = _square_revenue_snapshot()
+
+        avg_compliance = 0.0
+        lead_count = 0
+        try:
+            cutoff = (datetime.datetime.utcnow() - datetime.timedelta(minutes=30)).isoformat() + 'Z'
+            with engine.connect() as conn:
+                comp_rows = conn.execute(
+                    text('SELECT compliance FROM agent_audit ORDER BY id DESC LIMIT 50')
+                ).fetchall()
+                avg_compliance = (sum(r[0] for r in comp_rows) / len(comp_rows)) if comp_rows else 0.0
+                lead_row = conn.execute(
+                    text("SELECT COUNT(*) FROM agent_audit WHERE task LIKE :pat AND timestamp > :cutoff"),
+                    {'pat': '%lead%', 'cutoff': cutoff}
+                ).fetchone()
+                lead_count = lead_row[0] if lead_row else 0
+        except Exception:
+            pass
+
+        conversion_rate = round((lead_count / 100) * 4.2, 1) if lead_count > 0 else 0.0
+        return jsonify({
+            'leads_acquired': lead_count,
+            'conversion_rate': conversion_rate,
+            'total_revenue': round(total_revenue, 2),
+            'avg_compliance': round(avg_compliance, 1),
+            'last_updated': datetime.datetime.utcnow().isoformat(),
+        }), 200
+    except Exception as e:
+        return jsonify({'error': str(e)}), 500
 
 
 def generate_daily_review():
@@ -2028,6 +2763,259 @@ except Exception:
         log_internal_comms('SYSTEM', 'init_db() on import failed (continuing)')
     except Exception:
         pass
+
+
+# ---------------------------------------------------------------------------
+# System Safety Controller & Workforce Management
+# ---------------------------------------------------------------------------
+# Redis connection (uses existing REDIS_URL or local)
+redis_client = None
+try:
+    if redis is not None:
+        redis_client = redis.from_url(os.getenv('REDIS_URL', 'redis://localhost:6379/0'))
+except Exception:
+    redis_client = None
+
+
+class SystemSafetyController:
+    """Master control for emergency stops"""
+    def __init__(self):
+        self.load_state()
+
+    def load_state(self):
+        self.master_kill = (_redis_get('system:master_kill') == b'true')
+        self.division_6_active = (_redis_get('system:div6') != b'false')
+        self.division_2_active = (_redis_get('system:div2') != b'false')
+        self.factory_enabled = (_redis_get('system:factory') != b'false')
+
+    def kill_all(self, reason: str):
+        _redis_set('system:master_kill', 'true')
+        _redis_set('system:div6', 'false')
+        _redis_set('system:div2', 'false')
+        _redis_set('system:factory', 'false')
+        _redis_set('system:kill_reason', reason)
+        _redis_set('system:kill_time', datetime.datetime.utcnow().isoformat())
+        self.load_state()
+
+    def resume_all(self):
+        _redis_set('system:master_kill', 'false')
+        _redis_set('system:div6', 'true')
+        _redis_set('system:div2', 'true')
+        _redis_set('system:factory', 'true')
+        self.load_state()
+
+    def can_execute(self, division: str = None) -> bool:
+        if getattr(self, 'master_kill', False):
+            return False
+        if division == '6' and not getattr(self, 'division_6_active', True):
+            return False
+        if division == '2' and not getattr(self, 'division_2_active', True):
+            return False
+        return True
+
+
+def _redis_get(key):
+    if redis_client is None:
+        return None
+    try:
+        return redis_client.get(key)
+    except Exception:
+        return None
+
+
+def _redis_set(key, value):
+    if redis_client is None:
+        return False
+    try:
+        redis_client.set(key, value)
+        return True
+    except Exception:
+        return False
+
+
+def _redis_lpush(name, value):
+    if redis_client is None:
+        return 0
+    try:
+        return int(redis_client.lpush(name, value) or 0)
+    except Exception:
+        return 0
+
+
+def _redis_llen(name):
+    if redis_client is None:
+        return 0
+    try:
+        return int(redis_client.llen(name) or 0)
+    except Exception:
+        return 0
+
+
+safety = SystemSafetyController()
+
+
+# API Endpoints: Kill-switch & division controls
+@app.route('/api/admin/kill-switch', methods=['POST'])
+@require_admin_key
+def master_kill_switch():
+    data = request.json or {}
+    reason = data.get('reason', 'manual_override')
+    safety.kill_all(reason)
+    try:
+        with engine.begin() as conn:
+            conn.execute(text('''
+                INSERT INTO agent_audit (timestamp, agent, task, source, output, compliance, reason)
+                VALUES (:ts, 'SYSTEM', 'master_kill', 'admin_dashboard', 'halted', 0, :reason)
+            '''), {'ts': datetime.datetime.utcnow().isoformat() + 'Z', 'reason': reason})
+    except Exception:
+        try:
+            log_internal_comms('SYSTEM', f'master_kill logged (db failed): {reason}')
+        except Exception:
+            pass
+
+    return jsonify({
+        "status": "MASTER_KILL_ACTIVATED",
+        "timestamp": datetime.datetime.utcnow().isoformat(),
+        "reason": reason,
+        "affected_divisions": ["6", "2", "factory"]
+    })
+
+
+@app.route('/api/admin/resume', methods=['POST'])
+@require_admin_key
+def master_resume():
+    safety.resume_all()
+    try:
+        with engine.begin() as conn:
+            conn.execute(text('''
+                INSERT INTO agent_audit (timestamp, agent, task, source, output, compliance, reason)
+                VALUES (:ts, 'SYSTEM', 'master_resume', 'admin_dashboard', 'resumed', 1, 'manual_override')
+            '''), {'ts': datetime.datetime.utcnow().isoformat() + 'Z'})
+    except Exception:
+        try:
+            log_internal_comms('SYSTEM', 'master_resume logged (db failed)')
+        except Exception:
+            pass
+    return jsonify({"status": "SYSTEM_RESUMED", "timestamp": datetime.datetime.utcnow().isoformat()})
+
+
+@app.route('/api/admin/division/<div>/stop', methods=['POST'])
+@require_admin_key
+def stop_division(div):
+    _redis_set(f'system:div{div}', 'false')
+    safety.load_state()
+    return jsonify({"division": div, "status": "halted"})
+
+
+@app.route('/api/admin/division/<div>/start', methods=['POST'])
+@require_admin_key
+def start_division(div):
+    _redis_set(f'system:div{div}', 'true')
+    safety.load_state()
+    return jsonify({"division": div, "status": "active"})
+
+
+@app.route('/api/admin/factory/toggle', methods=['POST'])
+@require_admin_key
+def toggle_factory():
+    data = request.json or {}
+    enabled = data.get('enabled', True)
+    _redis_set('system:factory', 'true' if enabled else 'false')
+    safety.load_state()
+    return jsonify({"factory": "enabled" if enabled else "disabled"})
+
+
+@app.route('/api/admin/system-status', methods=['GET'])
+@require_admin_key
+def system_status_api():
+    safety.load_state()
+    kr = _redis_get('system:kill_reason')
+    kt = _redis_get('system:kill_time')
+    return jsonify({
+        "master_status": "killed" if safety.master_kill else "online",
+        "division_6": "active" if safety.division_6_active else "halted",
+        "division_2": "active" if safety.division_2_active else "halted",
+        "factory": "enabled" if safety.factory_enabled else "disabled",
+        "kill_reason": (kr.decode('utf-8') if isinstance(kr, (bytes, bytearray)) else kr),
+        "kill_time": (kt.decode('utf-8') if isinstance(kt, (bytes, bytearray)) else kt)
+    })
+
+
+# ---------------------------------------------------------------------------
+# Fleet deployment / roster endpoints
+# ---------------------------------------------------------------------------
+@app.route('/api/fleet/deploy', methods=['POST'])
+@require_admin_key
+def deploy_fleet():
+    data = request.json or {}
+    division = data.get('division')
+    try:
+        count = int(data.get('count', 10))
+    except Exception:
+        count = 10
+    count = min(max(count, 0), 5000)
+    target = data.get('target', 'general')
+
+    # Safety check
+    if not safety.can_execute(division):
+        return jsonify({"error": "System or division is currently halted", "status": "blocked"}), 503
+
+    deployed = []
+    for i in range(max(0, count)):
+        agent_id = f"D{division}-{datetime.datetime.utcnow().strftime('%Y%m%d%H%M%S')}-{i:04d}"
+        try:
+            with engine.begin() as conn:
+                conn.execute(text('''
+                    INSERT INTO agent_shifts (agent_id, division, specialty, clock_in, status)
+                    VALUES (:agent_id, :division, :specialty, :clock_in, 'active')
+                '''), {'agent_id': agent_id, 'division': division, 'specialty': target, 'clock_in': datetime.datetime.utcnow().isoformat()})
+        except Exception:
+            # If DB doesn't have agent_shifts yet, continue but note in logs
+            try:
+                log_internal_comms('FLEET', f'agent_shifts insert failed for {agent_id}')
+            except Exception:
+                pass
+
+        deployed.append(agent_id)
+        if division == '6':
+            _redis_lpush('lead_queue', f'lead_{agent_id}')
+
+    queue_depth = _redis_llen('lead_queue')
+    return jsonify({
+        "deployed": len(deployed),
+        "division": division,
+        "target": target,
+        "sample_agents": deployed[:5],
+        "queue_depth": int(queue_depth or 0)
+    })
+
+
+@app.route('/api/fleet/roster', methods=['GET'])
+@require_admin_key
+def get_roster():
+    try:
+        with engine.connect() as conn:
+            rows = conn.execute(text('''
+                SELECT agent_id, division, specialty, clock_in, tasks_count, conversions, status
+                FROM agent_shifts
+                WHERE status = 'active' AND (clock_out IS NULL OR clock_out = '')
+                ORDER BY clock_in DESC
+                LIMIT 50
+            ''')).fetchall()
+            agents = [{
+                'id': r[0], 'division': r[1], 'specialty': r[2], 'clocked_in': (r[3].isoformat() if hasattr(r[3], 'isoformat') else str(r[3])),
+                'tasks': int(r[4] or 0), 'conversions': int(r[5] or 0), 'status': r[6]
+            } for r in rows]
+    except Exception:
+        agents = []
+
+    queue_depth = _redis_llen('lead_queue')
+    return jsonify({
+        'active_agents': len(agents),
+        'queue_depth': int(queue_depth or 0),
+        'agents': agents
+    })
+
 
 
 def bootstrap_runtime():

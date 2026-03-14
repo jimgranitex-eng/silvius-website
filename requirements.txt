@@ -7,3 +7,4 @@ SQLAlchemy
 waitress
 beautifulsoup4
 PyJWT>=2.8.0
+redis>=5.0.0

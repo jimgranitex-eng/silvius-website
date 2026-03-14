@@ -33,7 +33,7 @@ Browser diagnostic (paste into DevTools Console on admin page):
 
 ```javascript
 (async () => {
-  const BACKEND = window.BACKEND_URL || 'https://silvius-website.onrender.com';
+  const BACKEND = window.BACKEND_URL || 'https://silvius.world';
   const out = { backend: BACKEND };
   try {
     const r = await fetch(`${BACKEND}/api/health`, { cache: 'no-store' });

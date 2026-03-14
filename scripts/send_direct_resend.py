@@ -1,7 +1,7 @@
 """
 Simple direct Resend API tester. Run locally with environment variables set:
 
-$env:RESEND_API_KEY='sk_live_xxx'
+$env:RESEND_API_KEY='<your_resend_api_key>'
 $env:SENDER_EMAIL='admin@silvius.world'
 $env:SENDER_DISPLAY_NAME='Silvius Empire'
 python ./scripts/send_direct_resend.py you@example.com

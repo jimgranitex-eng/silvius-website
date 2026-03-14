@@ -1,0 +1,39 @@
+{
+  "project": "Silvius Empire OS",
+  "version": "1.0.5-Alpha",
+  "generated": "2026-03-13T18:55:00Z",
+  "connections": [
+    {
+      "ui_element": "COO Terminal",
+      "js_function": "issueOrder()",
+      "endpoint": "/api/office/issue-order-test",
+      "trigger": "Click Transmit Order",
+      "files": ["admin.html"]
+    },
+    {
+      "ui_element": "Pulse Indicator",
+      "js_function": "checkSystemHealth()",
+      "endpoint": "/api/health",
+      "trigger": "Interval (5s)",
+      "files": ["admin.html", "app.py"]
+    },
+    {
+      "ui_element": "Subscriber List",
+      "js_function": "loadTodaySubscribers()",
+      "endpoint": "/api/admin/empire-status",
+      "trigger": "Tab Click (Customers)",
+      "files": ["admin.html", "app.py"]
+    },
+    {
+      "ui_element": "Thought Stream",
+      "js_function": "updateComms()",
+      "endpoint": "/api/office/comms",
+      "trigger": "Polling / SSE",
+      "files": ["admin.html", "app.py"]
+    }
+  ],
+  "dependencies": {
+    "missing_files": ["assets/js/safe-dom.js (created)"] ,
+    "critical_keys": ["GEMINI_API_KEY", "RESEND_API_KEY", "ADMIN_API_KEY"]
+  }
+}

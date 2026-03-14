@@ -89,7 +89,11 @@ The server listens on port `5000` by default. Required environment variables for
 - `RESEND_FROM_EMAIL` — optional but recommended: verified sender address/domain in Resend (example: `newsletter@silvius.world`)
 - `RESEND_FORCE_ONBOARDING_FROM` — optional temporary test switch (`true`/`1`) to force `onboarding@resend.dev`
 - `OPENAI_API_KEY` / `GROK_API_KEY` — optional, for AI generation
+- `GEMINI_API_KEY` — required for Div 4 writer/auditor generation
+- `YOUTUBE_API_KEY` — optional but recommended for A-403 visual asset forging
 - `ADMIN_API_KEY` — required for admin endpoints (system fails-closed without this)
+
+Recommended local Python runtime: `3.11.x` (some dependencies are unstable on bleeding-edge pre-release Python versions).
 
 Key backend endpoints:
 
