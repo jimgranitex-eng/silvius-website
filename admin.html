@@ -242,7 +242,7 @@
 const BACKEND_URL = (function(){
   var h = window.location.hostname;
   if(h==='localhost'||h==='127.0.0.1') return window.location.origin;
-  return 'https://silvius-website.onrender.com';
+  return 'https://silvius.world';
 })();
 
 function getAdminKey(){ return sessionStorage.getItem('silvius_admin_key')||''; }
@@ -540,6 +540,7 @@ async function refreshAgentStatus(){
   setInterval(runExecutiveAudit,30000);
   setInterval(refreshAgentStatus,30000);
   setInterval(updateMetrics,30000);
+  setInterval(function(){if(!document.getElementById('tab-audit').classList.contains('hidden'))loadAuditLog();},30000);
   setInterval(function(){if(!document.getElementById('tab-service').classList.contains('hidden'))loadCustomerService();},10000);
 })();
 </script>
