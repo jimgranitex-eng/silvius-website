@@ -3,80 +3,194 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Silvius Admin Console</title>
+    <title>Newsletter Empire AI Command</title>
     <script src="https://cdn.tailwindcss.com"></script>
-    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" rel="stylesheet">
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css" rel="stylesheet">
     <style>
-        body { background: radial-gradient(circle at 12% 16%, #0f172a 0%, #020617 60%, #000 100%); }
-        .glass { background: rgba(15, 23, 42, 0.78); backdrop-filter: blur(14px); border: 1px solid rgba(51, 65, 85, 0.55); }
-        .status-ok { background: #166534; color: #dcfce7; }
-        .status-warn { background: #92400e; color: #fef3c7; }
-        .status-bad { background: #991b1b; color: #fee2e2; }
+        body { background: #0a0f1e; font-family: 'Inter', -apple-system, sans-serif; }
+        .glass { background: rgba(15,23,42,0.82); backdrop-filter: blur(14px); border: 1px solid rgba(51,65,85,0.5); }
+        .metric-card { transition: transform 0.2s, border-color 0.2s; }
+        .metric-card:hover { transform: translateY(-3px); border-color: rgba(16,185,129,0.5); }
+        .status-ok  { background:#166534; color:#dcfce7; }
+        .status-warn{ background:#92400e; color:#fef3c7; }
+        .status-bad { background:#991b1b; color:#fee2e2; }
+        .pulse-green { animation: pgreen 2s infinite; }
+        .pulse-red   { animation: pred   1.5s infinite; }
+        @keyframes pgreen { 0%,100%{box-shadow:0 0 0 0 rgba(16,185,129,.6)} 50%{box-shadow:0 0 0 6px rgba(16,185,129,0)} }
+        @keyframes pred   { 0%,100%{box-shadow:0 0 0 0 rgba(239,68,68,.6)}  50%{box-shadow:0 0 0 6px rgba(239,68,68,0)} }
+        .stream-item { border-left: 3px solid rgba(16,185,129,.4); }
+        ::-webkit-scrollbar { width: 4px; } ::-webkit-scrollbar-track { background:#1e293b; } ::-webkit-scrollbar-thumb { background:#475569; border-radius:2px; }
     </style>
 </head>
 <body class="min-h-screen text-slate-100">
-    <div class="max-w-7xl mx-auto px-4 py-6 space-y-6">
-        <header class="glass rounded-2xl p-5 flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+
+<!-- ═══════════════ HEADER ═══════════════ -->
+<header class="bg-slate-900 border-b border-slate-700/60 px-6 py-4">
+    <div class="max-w-screen-2xl mx-auto flex flex-col md:flex-row md:items-center md:justify-between gap-3">
+        <div class="flex items-center gap-4">
+            <div class="w-11 h-11 bg-emerald-600 rounded-xl flex items-center justify-center text-2xl">🍽️</div>
             <div>
-                <h1 class="text-2xl font-bold tracking-wide">Silvius Admin Console</h1>
-                <p class="text-slate-400 text-sm">Executive audit, network diagnostics, delivery controls, and internal logs.</p>
+                <h1 class="text-2xl font-bold tracking-tight">Newsletter Empire AI Command</h1>
+                <p class="text-emerald-400 text-xs mt-0.5" id="agent-count-label">Loading agents...</p>
             </div>
-            <div class="flex items-center gap-3">
-                <span id="executive-grade" class="px-3 py-1 rounded-lg text-sm font-bold bg-slate-700">Grade: --</span>
-                <span id="hq-status" class="px-3 py-1 rounded-lg text-xs bg-slate-800">Awaiting audit...</span>
-                <button id="admin-key-btn" class="px-3 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-600 text-sm font-semibold">Set Admin Key</button>
+        </div>
+        <div class="flex flex-wrap items-center gap-4 text-sm">
+            <div class="flex items-center gap-2">
+                <span class="w-2.5 h-2.5 rounded-full bg-emerald-500 pulse-green inline-block" id="backend-dot"></span>
+                <span id="backend-status-label" class="text-slate-300">Backend: checking...</span>
             </div>
-        </header>
+            <span id="executive-grade" class="px-3 py-1 rounded-lg text-sm font-bold bg-slate-700">Grade: --</span>
+            <span id="hq-status" class="px-3 py-1 rounded-lg text-xs bg-slate-800 max-w-xs truncate">Awaiting audit...</span>
+            <button id="admin-key-btn" class="px-4 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-600 text-sm font-semibold transition-all">
+                <i class="fas fa-key mr-1"></i>Set Admin Key
+            </button>
+        </div>
+    </div>
+</header>
 
-        <section class="grid grid-cols-1 lg:grid-cols-4 gap-4">
-            <div class="glass rounded-xl p-4">
-                <div class="text-xs uppercase text-slate-400">Backend Health</div>
-                <div id="health-status" class="mt-2 text-lg font-bold">Unknown</div>
-                <div id="health-detail" class="text-xs text-slate-400 mt-1">No data yet</div>
-            </div>
-            <div class="glass rounded-xl p-4">
-                <div class="text-xs uppercase text-slate-400">Delivery</div>
-                <div id="delivery-status" class="mt-2 text-lg font-bold">Unknown</div>
-                <div id="delivery-detail" class="text-xs text-slate-400 mt-1">No data yet</div>
-            </div>
-            <div class="glass rounded-xl p-4">
-                <div class="text-xs uppercase text-slate-400">Database</div>
-                <div id="db-status" class="mt-2 text-lg font-bold">Unknown</div>
-                <div id="db-detail" class="text-xs text-slate-400 mt-1">No data yet</div>
-            </div>
-            <div class="glass rounded-xl p-4">
-                <div class="text-xs uppercase text-slate-400">Network Pulse</div>
-                <div id="net-status" class="mt-2 text-lg font-bold">Unknown</div>
-                <div id="net-detail" class="text-xs text-slate-400 mt-1">No data yet</div>
-            </div>
-        </section>
+<div class="max-w-screen-2xl mx-auto px-6 py-6 space-y-6">
 
-        <section class="glass rounded-2xl p-5">
-            <h2 class="text-sm uppercase tracking-wider text-slate-300 mb-3">Big Button Diagnostics</h2>
-            <div class="grid grid-cols-1 md:grid-cols-5 gap-3">
-                <button id="btn-health" class="py-3 rounded-xl bg-slate-700 hover:bg-slate-600 font-semibold">Health Check</button>
-                <button id="btn-delivery" class="py-3 rounded-xl bg-slate-700 hover:bg-slate-600 font-semibold">Delivery Check</button>
-                <button id="btn-db" class="py-3 rounded-xl bg-slate-700 hover:bg-slate-600 font-semibold">DB Check</button>
-                <button id="btn-audit" class="py-3 rounded-xl bg-indigo-700 hover:bg-indigo-600 font-semibold">Executive Audit</button>
-                <button id="btn-send" class="py-3 rounded-xl bg-emerald-700 hover:bg-emerald-600 font-semibold">Send Test Email</button>
-            </div>
-            <div id="diag-result" class="mt-4 p-3 rounded-lg bg-slate-900 text-sm text-slate-200">Ready.</div>
-        </section>
-
-        <section class="grid grid-cols-1 xl:grid-cols-2 gap-4">
-            <div class="glass rounded-2xl p-5">
-                <h3 class="text-sm uppercase tracking-wider text-slate-300 mb-3">Live Feed</h3>
-                <div id="live-feed" class="space-y-2 max-h-80 overflow-y-auto text-sm"></div>
-            </div>
-            <div class="glass rounded-2xl p-5">
-                <h3 class="text-sm uppercase tracking-wider text-slate-300 mb-3">Last Internal Logs</h3>
-                <div id="last-logs" class="space-y-2 max-h-80 overflow-y-auto text-sm"></div>
-            </div>
-        </section>
+    <!-- ═══════════════ LIVE METRIC CARDS ═══════════════ -->
+    <div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
+        <div class="glass rounded-2xl p-5 metric-card">
+            <p class="text-slate-400 text-xs uppercase tracking-wider mb-1">Active Subscribers</p>
+            <p class="text-4xl font-bold text-emerald-400" id="metric-subs">—</p>
+            <p class="text-xs text-slate-500 mt-1">Total in database</p>
+        </div>
+        <div class="glass rounded-2xl p-5 metric-card">
+            <p class="text-slate-400 text-xs uppercase tracking-wider mb-1">Trial Users</p>
+            <p class="text-4xl font-bold text-blue-400" id="metric-trial">—</p>
+            <p class="text-xs text-slate-500 mt-1">Free trial active</p>
+        </div>
+        <div class="glass rounded-2xl p-5 metric-card">
+            <p class="text-slate-400 text-xs uppercase tracking-wider mb-1">Paid Subscribers</p>
+            <p class="text-4xl font-bold text-purple-400" id="metric-paid">—</p>
+            <p class="text-xs text-slate-500 mt-1" id="metric-conversion">Conversion: —</p>
+        </div>
+        <div class="glass rounded-2xl p-5 metric-card">
+            <p class="text-slate-400 text-xs uppercase tracking-wider mb-1">New Today</p>
+            <p class="text-4xl font-bold text-amber-400" id="metric-today">—</p>
+            <p class="text-xs text-slate-500 mt-1" id="metric-revenue">Est. rev: —</p>
+        </div>
     </div>
 
+    <!-- ═══════════════ SYSTEM HEALTH TILES ═══════════════ -->
+    <div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
+        <div class="glass rounded-xl p-4">
+            <div class="flex items-center gap-2 mb-1">
+                <i class="fas fa-heartbeat text-emerald-400 text-xs"></i>
+                <span class="text-xs uppercase text-slate-400">Backend Health</span>
+            </div>
+            <div id="health-status" class="text-lg font-bold">Unknown</div>
+            <div id="health-detail" class="text-xs text-slate-500 mt-1">No data yet</div>
+        </div>
+        <div class="glass rounded-xl p-4">
+            <div class="flex items-center gap-2 mb-1">
+                <i class="fas fa-envelope text-blue-400 text-xs"></i>
+                <span class="text-xs uppercase text-slate-400">Delivery</span>
+            </div>
+            <div id="delivery-status" class="text-lg font-bold">Unknown</div>
+            <div id="delivery-detail" class="text-xs text-slate-500 mt-1">No data yet</div>
+        </div>
+        <div class="glass rounded-xl p-4">
+            <div class="flex items-center gap-2 mb-1">
+                <i class="fas fa-database text-purple-400 text-xs"></i>
+                <span class="text-xs uppercase text-slate-400">Database</span>
+            </div>
+            <div id="db-status" class="text-lg font-bold">Unknown</div>
+            <div id="db-detail" class="text-xs text-slate-500 mt-1">No data yet</div>
+        </div>
+        <div class="glass rounded-xl p-4">
+            <div class="flex items-center gap-2 mb-1">
+                <i class="fas fa-wifi text-amber-400 text-xs"></i>
+                <span class="text-xs uppercase text-slate-400">Network Pulse</span>
+            </div>
+            <div id="net-status" class="text-lg font-bold">Unknown</div>
+            <div id="net-detail" class="text-xs text-slate-500 mt-1">No data yet</div>
+        </div>
+    </div>
+
+    <!-- ═══════════════ AGENT TABLE + LIVE STREAM ═══════════════ -->
+    <div class="grid grid-cols-1 xl:grid-cols-3 gap-6">
+
+        <!-- Agent Performance Table -->
+        <div class="xl:col-span-2 glass rounded-2xl p-6">
+            <div class="flex items-center justify-between mb-5">
+                <h3 class="font-bold text-lg"><i class="fas fa-robot text-emerald-400 mr-2"></i>Agent Performance</h3>
+                <button id="btn-deploy-agent" class="bg-emerald-700 hover:bg-emerald-600 px-4 py-2 rounded-lg text-sm font-semibold transition-all">
+                    <i class="fas fa-plus mr-1"></i>Deploy Agent
+                </button>
+            </div>
+            <div class="overflow-x-auto">
+                <table class="w-full text-sm">
+                    <thead>
+                        <tr class="border-b border-slate-700 text-slate-400 text-xs uppercase">
+                            <th class="text-left pb-3 pr-4">Agent</th>
+                            <th class="text-left pb-3 pr-4">Status</th>
+                            <th class="text-left pb-3 pr-4">Compliance</th>
+                            <th class="text-left pb-3">Last Report</th>
+                        </tr>
+                    </thead>
+                    <tbody id="agent-table-body" class="divide-y divide-slate-800/60"></tbody>
+                </table>
+                <div id="agent-table-empty" class="text-slate-500 text-sm text-center py-8">No agents deployed yet. Use the Agent Factory below.</div>
+            </div>
+        </div>
+
+        <!-- Live Feed Stream -->
+        <div class="glass rounded-2xl p-6 flex flex-col">
+            <h3 class="font-bold text-lg mb-4"><i class="fas fa-satellite-dish text-emerald-400 mr-2"></i>Live Acquisition Stream</h3>
+            <div id="live-feed" class="flex-1 space-y-3 overflow-y-auto max-h-80 text-sm"></div>
+        </div>
+    </div>
+
+    <!-- ═══════════════ DIAGNOSTICS + INTERNAL LOGS ═══════════════ -->
+    <div class="grid grid-cols-1 xl:grid-cols-2 gap-6">
+
+        <!-- Diagnostics -->
+        <div class="glass rounded-2xl p-6">
+            <h3 class="font-bold mb-4"><i class="fas fa-stethoscope text-indigo-400 mr-2"></i>Diagnostics</h3>
+            <div class="grid grid-cols-2 sm:grid-cols-3 gap-3 mb-4">
+                <button id="btn-health"    class="py-3 rounded-xl bg-slate-700 hover:bg-slate-600 text-sm font-semibold transition-all"><i class="fas fa-heartbeat mr-1 text-emerald-400"></i>Health</button>
+                <button id="btn-delivery"  class="py-3 rounded-xl bg-slate-700 hover:bg-slate-600 text-sm font-semibold transition-all"><i class="fas fa-envelope mr-1 text-blue-400"></i>Delivery</button>
+                <button id="btn-db"        class="py-3 rounded-xl bg-slate-700 hover:bg-slate-600 text-sm font-semibold transition-all"><i class="fas fa-database mr-1 text-purple-400"></i>Database</button>
+                <button id="btn-audit"     class="py-3 rounded-xl bg-indigo-700 hover:bg-indigo-600 text-sm font-semibold transition-all"><i class="fas fa-chart-line mr-1"></i>Full Audit</button>
+                <button id="btn-send"      class="py-3 rounded-xl bg-emerald-700 hover:bg-emerald-600 text-sm font-semibold transition-all"><i class="fas fa-paper-plane mr-1"></i>Send Test</button>
+                <button id="btn-refresh-agents" class="py-3 rounded-xl bg-slate-700 hover:bg-slate-600 text-sm font-semibold transition-all"><i class="fas fa-sync-alt mr-1 text-amber-400"></i>Agents</button>
+            </div>
+            <div id="diag-result" class="p-3 rounded-lg bg-slate-900/80 text-sm text-slate-300 min-h-12">Ready. Set Admin Key first to unlock protected endpoints.</div>
+        </div>
+
+        <!-- Internal Logs -->
+        <div class="glass rounded-2xl p-6">
+            <h3 class="font-bold mb-4"><i class="fas fa-scroll text-slate-400 mr-2"></i>Internal Comms Log</h3>
+            <div id="last-logs" class="space-y-2 max-h-64 overflow-y-auto text-sm"></div>
+        </div>
+    </div>
+
+    <!-- ═══════════════ AGENT FACTORY ═══════════════ -->
+    <div class="glass rounded-2xl p-6">
+        <div class="flex items-center justify-between mb-2">
+            <h2 class="text-xl font-bold"><span class="text-3xl mr-2">🤖</span>Agent Factory</h2>
+        </div>
+        <p class="text-slate-500 text-sm mb-6">Choose an agent type to activate. Each runs a real Gemini task and produces a live compliance report.</p>
+        <div class="grid grid-cols-2 md:grid-cols-4 gap-4 mb-4" id="agent-factory-grid"></div>
+        <div id="agent-factory-result" class="p-3 rounded-lg bg-slate-900 text-sm text-slate-300 mt-2" style="display:none"></div>
+        <div id="active-agents-list" class="mt-5 space-y-3"></div>
+    </div>
+
+</div><!-- /max-w -->
+
 <script>
-const BACKEND_URL = window.location.origin;
+// Smart backend URL: always point to the Flask API on Render.
+// When admin.html is served from GitHub Pages (silvius.world) the origin is
+// a static host that returns 404 for every /api/* call — that was the bug.
+const RENDER_BACKEND = (window.BACKEND_URL || 'https://silvius-website.onrender.com').replace(/\/$/, '');
+const BACKEND_URL = (function() {
+    const h = window.location.hostname;
+    if (h === 'localhost' || h === '127.0.0.1') return window.location.origin;
+    return RENDER_BACKEND;
+})();
 
 function getAdminKey() {
     return sessionStorage.getItem('silvius_admin_key') || '';
@@ -99,7 +213,7 @@ function setDiag(msg, kind) {
     if (!el) return;
     el.textContent = msg;
     const tone = kind || 'info';
-    el.className = 'mt-4 p-3 rounded-lg text-sm ' + (tone === 'ok' ? 'bg-green-900 text-green-100' : tone === 'bad' ? 'bg-red-900 text-red-100' : 'bg-slate-900 text-slate-200');
+    el.className = 'p-3 rounded-lg text-sm ' + (tone === 'ok' ? 'bg-green-900 text-green-100' : tone === 'bad' ? 'bg-red-900 text-red-100' : 'bg-slate-900 text-slate-200');
 }
 
 function gradeClass(score) {
@@ -132,12 +246,23 @@ async function api(path, opts, needsAdmin) {
 async function runHealthCheck() {
     try {
         const j = await api('/api/health', {}, false);
-        document.getElementById('health-status').textContent = j.ok ? 'GREEN' : 'RED';
+        const ok = !!j.ok;
+        document.getElementById('health-status').textContent = ok ? 'GREEN' : 'RED';
+        document.getElementById('health-status').className = 'text-lg font-bold ' + (ok ? 'text-emerald-400' : 'text-red-400');
         document.getElementById('health-detail').textContent = 'version=' + (j.version || 'n/a') + ' db=' + String(j.db);
+        const dot = document.getElementById('backend-dot');
+        if (dot) { dot.className = 'w-2.5 h-2.5 rounded-full inline-block ' + (ok ? 'bg-emerald-500 pulse-green' : 'bg-red-500 pulse-red'); }
+        const lbl = document.getElementById('backend-status-label');
+        if (lbl) lbl.textContent = ok ? 'Backend: Online' : 'Backend: Degraded';
         setDiag('Health check passed.', 'ok');
     } catch (e) {
         document.getElementById('health-status').textContent = 'RED';
+        document.getElementById('health-status').className = 'text-lg font-bold text-red-400';
         document.getElementById('health-detail').textContent = e.message;
+        const dot = document.getElementById('backend-dot');
+        if (dot) dot.className = 'w-2.5 h-2.5 rounded-full inline-block bg-red-500 pulse-red';
+        const lbl = document.getElementById('backend-status-label');
+        if (lbl) lbl.textContent = 'Backend: Offline';
         setDiag('Health check failed: ' + e.message, 'bad');
     }
 }
@@ -263,15 +388,229 @@ function wireButtons() {
     document.getElementById('btn-send').addEventListener('click', runSendCheck);
 }
 
+async function updateMetrics() {
+    try {
+        const j = await api('/api/admin/stats', {}, true);
+        const active  = Number(j.active_subscribers  || 0);
+        const trial   = Number(j.trial_subscribers   || 0);
+        const paid    = Number(j.paid_subscribers    || 0);
+        const today   = Number(j.today_signups       || 0);
+        document.getElementById('metric-subs').textContent  = active.toLocaleString();
+        document.getElementById('metric-trial').textContent = trial.toLocaleString();
+        document.getElementById('metric-paid').textContent  = paid.toLocaleString();
+        document.getElementById('metric-today').textContent = today.toLocaleString();
+        document.getElementById('metric-conversion').textContent = active > 0
+            ? 'Conversion: ' + (paid * 100 / active).toFixed(1) + '%'
+            : 'Conversion: —';
+        const rev = (j.monthly_revenue != null) ? '$' + Number(j.monthly_revenue).toFixed(2) : '—';
+        document.getElementById('metric-revenue').textContent = 'Est. rev: ' + rev;
+    } catch (e) {
+        ['metric-subs','metric-trial','metric-paid','metric-today'].forEach(function(id){
+            document.getElementById(id).textContent = 'Err';
+        });
+    }
+}
+
+function renderAgentTable(agents) {
+    const tbody = document.getElementById('agent-table-body');
+    const empty  = document.getElementById('agent-table-empty');
+    if (!tbody) return;
+    tbody.textContent = '';
+    if (!agents || !agents.length) {
+        if (empty) empty.style.display = 'block';
+        return;
+    }
+    if (empty) empty.style.display = 'none';
+    const frag = document.createDocumentFragment();
+    agents.forEach(function(a) {
+        const tr = document.createElement('tr');
+        tr.className = 'border-b border-slate-800/60 hover:bg-slate-800/30 transition-colors';
+
+        const tdName = document.createElement('td');
+        tdName.className = 'py-3 pr-4 text-white font-medium';
+        tdName.textContent = a.name || a.type;
+
+        const tdStatus = document.createElement('td');
+        tdStatus.className = 'py-3 pr-4';
+        const badge = document.createElement('span');
+        badge.className = 'px-2 py-0.5 rounded-full text-xs ' +
+            (a.status === 'active'  ? 'bg-emerald-900 text-emerald-300' :
+             a.status === 'working' ? 'bg-blue-900 text-blue-300' :
+             a.status === 'error'   ? 'bg-red-900 text-red-300' : 'bg-slate-800 text-slate-400');
+        badge.textContent = a.status;
+        tdStatus.appendChild(badge);
+
+        const tdComp = document.createElement('td');
+        tdComp.className = 'py-3 pr-4 text-slate-400 text-xs';
+        tdComp.textContent = String(a.compliance || 0) + '%';
+
+        const tdLast = document.createElement('td');
+        tdLast.className = 'py-3 text-slate-400 text-xs max-w-xs truncate';
+        tdLast.textContent = a.last_report ? a.last_report.slice(0, 120) : 'Waiting...';
+
+        tr.appendChild(tdName);
+        tr.appendChild(tdStatus);
+        tr.appendChild(tdComp);
+        tr.appendChild(tdLast);
+        frag.appendChild(tr);
+    });
+    tbody.appendChild(frag);
+
+    const labelEl = document.getElementById('agent-count-label');
+    if (labelEl) {
+        const working = agents.filter(function(a){ return a.status === 'working'; }).length;
+        labelEl.textContent = agents.length + ' agents deployed, ' + working + ' active';
+    }
+}
+
 (async function init(){
     wireButtons();
+    renderAgentFactory();
+    document.getElementById('btn-refresh-agents').addEventListener('click', refreshAgentStatus);
+    const deployBtn = document.getElementById('btn-deploy-agent');
+    if (deployBtn) deployBtn.addEventListener('click', function(){
+        document.querySelector('.glass.rounded-2xl .text-xl.font-bold') &&
+            document.querySelector('[id=agent-factory-grid]').scrollIntoView({behavior:'smooth',block:'center'});
+    });
     if (!getAdminKey()) setDiag('Set Admin Key to unlock admin endpoints.');
-    await runHealthCheck();
+    await Promise.allSettled([
+        runHealthCheck(),
+        updateMetrics(),
+    ]);
     await runExecutiveAudit();
     await refreshLivePanels();
+    await refreshAgentStatus();
     setInterval(refreshLivePanels, 20000);
     setInterval(runExecutiveAudit, 20000);
+    setInterval(refreshAgentStatus, 30000);
+    setInterval(updateMetrics, 30000);
 })();
+
+// ─── AGENT FACTORY ──────────────────────────────────────────────────────────
+const AGENT_TYPES = [
+    { id: 'social',     name: 'Social Media Agent',              desc: 'Automate social posting strategy',   icon: '\uD83D\uDCF1' },
+    { id: 'seo',        name: 'SEO Agent',                       desc: 'Optimise headlines & keywords',      icon: '\uD83D\uDD0D' },
+    { id: 'all',        name: 'All-in-One Agent',                desc: 'Full empire operations summary',     icon: '\uD83E\uDD16' },
+    { id: 'news',       name: 'Industry News Agent',             desc: 'Collect & summarise latest news',    icon: '\uD83D\uDCF0' },
+    { id: 'competitor', name: 'Competitor Strategy Agent',       desc: 'Analyse competitor tactics',         icon: '\uD83D\uDCCA' },
+    { id: 'event',      name: 'Event Outreach Agent',            desc: 'Optimise event-based outreach',      icon: '\uD83C\uDFAF' },
+    { id: 'cvr',        name: 'CVR Optimisation Agent',          desc: 'Boost free-to-paid conversion',      icon: '\uD83D\uDCC8' },
+    { id: 'growth',     name: 'Growth Metrics Agent',            desc: 'Propose subscriber growth tactics',  icon: '\uD83D\uDE80' },
+];
+
+function renderAgentFactory() {
+    const grid = document.getElementById('agent-factory-grid');
+    if (!grid) return;
+    grid.textContent = '';
+    const frag = document.createDocumentFragment();
+    AGENT_TYPES.forEach(function(a) {
+        const card = document.createElement('div');
+        card.className = 'glass rounded-2xl p-5 cursor-pointer hover:border-emerald-500 active:scale-95 transition-all select-none';
+        card.setAttribute('data-agent-id', a.id);
+
+        const icon = document.createElement('div');
+        icon.className = 'text-4xl mb-3';
+        icon.textContent = a.icon;
+
+        const title = document.createElement('div');
+        title.className = 'font-bold text-white text-sm';
+        title.textContent = a.name;
+
+        const desc = document.createElement('div');
+        desc.className = 'text-slate-400 text-xs mt-1';
+        desc.textContent = a.desc;
+
+        const badge = document.createElement('div');
+        badge.id = 'agent-badge-' + a.id;
+        badge.className = 'mt-2 text-[10px] text-slate-500';
+        badge.textContent = 'idle';
+
+        card.appendChild(icon);
+        card.appendChild(title);
+        card.appendChild(desc);
+        card.appendChild(badge);
+        card.addEventListener('click', function() { createAgent(a.id, a.name); });
+        frag.appendChild(card);
+    });
+    grid.appendChild(frag);
+}
+
+async function createAgent(agentId, agentName) {
+    const resultEl = document.getElementById('agent-factory-result');
+    if (resultEl) { resultEl.style.display = 'block'; resultEl.textContent = 'Deploying ' + agentName + '...'; }
+    const badge = document.getElementById('agent-badge-' + agentId);
+    if (badge) badge.textContent = 'deploying...';
+    try {
+        const j = await api('/api/agent-factory/create', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ type: agentId }),
+        }, true);
+        if (resultEl) {
+            resultEl.textContent = '\u2705 ' + j.agent_name + ' activated! ' + j.message;
+        }
+        if (badge) badge.textContent = 'working...';
+        setTimeout(refreshAgentStatus, 3000);
+    } catch (e) {
+        if (resultEl) resultEl.textContent = '\u274C Deploy failed: ' + e.message;
+        if (badge) badge.textContent = 'error';
+    }
+}
+
+async function refreshAgentStatus() {
+    try {
+        const agents = await api('/api/agent-factory/status', {}, true);
+        const list = document.getElementById('active-agents-list');
+        if (!list) return;
+        if (!agents || !agents.length) {
+            list.innerHTML = '<div class="text-slate-600 text-xs">No agents deployed yet. Tap a tile above to activate one.</div>';
+            return;
+        }
+        list.textContent = '';
+        const frag = document.createDocumentFragment();
+        agents.forEach(function(a) {
+            // Update badge on the grid card
+            const badge = document.getElementById('agent-badge-' + a.type);
+            if (badge) badge.textContent = a.status;
+
+            const row = document.createElement('div');
+            row.className = 'p-3 rounded-lg bg-slate-900 border border-slate-800';
+
+            const hdr = document.createElement('div');
+            hdr.className = 'flex items-center justify-between mb-1';
+            const nm = document.createElement('span');
+            nm.className = 'font-semibold text-sm text-white';
+            nm.textContent = a.name;
+            const st = document.createElement('span');
+            st.className = 'text-xs px-2 py-0.5 rounded-full ' +
+                (a.status === 'active' ? 'bg-emerald-900 text-emerald-300' :
+                 a.status === 'working' ? 'bg-blue-900 text-blue-300 animate-pulse' :
+                 a.status === 'error' ? 'bg-red-900 text-red-300' : 'bg-slate-800 text-slate-400');
+            st.textContent = a.status;
+            hdr.appendChild(nm);
+            hdr.appendChild(st);
+
+            const rpt = document.createElement('div');
+            rpt.className = 'text-xs text-slate-400 mt-1';
+            rpt.textContent = a.last_report ? a.last_report.slice(0, 200) + (a.last_report.length > 200 ? '...' : '') : 'Waiting for first report...';
+
+            const comp = document.createElement('div');
+            comp.className = 'text-xs text-slate-600 mt-1';
+            comp.textContent = 'Compliance: ' + String(a.compliance || 0) + '% | Created: ' + String(a.created_at || '').slice(0, 16);
+
+            row.appendChild(hdr);
+            row.appendChild(rpt);
+            row.appendChild(comp);
+            frag.appendChild(row);
+        });
+        list.appendChild(frag);
+        renderAgentTable(agents);
+    } catch (e) {
+        const list = document.getElementById('active-agents-list');
+        if (list) list.textContent = 'Could not load agent status: ' + e.message;
+        renderAgentTable([]);
+    }
+}
 </script>
 </body>
 </html>

@@ -1601,6 +1601,84 @@ def admin_executive_audit():
         return jsonify({'error': 'internal error'}), 500
 
 
+# --- AGENT FACTORY -------------------------------------------------------
+# In-memory store for active agents (resets on server restart).
+# Each entry is keyed by agent_type string.
+_active_agents = {}
+
+_AGENT_FACTORY_META = {
+    'social':     ('Social Media Agent',         'Identify 3 trending social media topics for an AI newsletter and suggest one posting strategy for each.'),
+    'seo':        ('SEO Agent',                  'Generate 5 SEO-optimised headline ideas for an AI newsletter on automation and briefly explain why each works.'),
+    'all':        ('All-in-One Agent',            'Produce a 3-part executive summary covering social strategy, SEO opportunities, and growth actions for the Silvius Empire newsletter.'),
+    'news':       ('Industry News Agent',         'Summarise 3 recent AI industry trends that would resonate with a daily newsletter audience. Include one actionable insight per trend.'),
+    'competitor': ('Competitor Strategy Agent',   'Analyse 3 competing newsletter strategies and recommend 2 specific differentiation tactics for Silvius Empire.'),
+    'event':      ('Event Outreach Agent',        'List 3 relevant AI/tech industry events in 2026 and propose a targeted outreach strategy for each.'),
+    'cvr':        ('CVR Optimisation Agent',      'Propose 3 conversion rate improvements for a free-to-paid newsletter funnel, with brief implementation notes.'),
+    'growth':     ('Growth Metrics Agent',        'Produce a growth strategy report with 3 specific subscriber acquisition tactics, each with a measurable success metric.'),
+}
+
+
+@app.route('/api/agent-factory/create', methods=['POST'])
+@require_admin_key
+def create_agent():
+    data = request.get_json() or {}
+    agent_type = (data.get('type') or '').strip().lower()
+    if not agent_type:
+        return jsonify({'error': 'type is required'}), 400
+
+    meta = _AGENT_FACTORY_META.get(
+        agent_type,
+        (f'{agent_type.title()} Agent', f'Produce a strategic report for {agent_type}.')
+    )
+    agent_name, task = meta
+
+    now = datetime.datetime.now().isoformat()
+    _active_agents[agent_type] = {
+        'name': agent_name,
+        'type': agent_type,
+        'status': 'initializing',
+        'compliance': 0,
+        'created_at': now,
+        'last_report': None,
+        'last_action': now,
+    }
+    log_internal_comms('AGENT-FACTORY', f'Created {agent_name}')
+
+    def _worker():
+        try:
+            _active_agents[agent_type]['status'] = 'working'
+            result = run_ai_task('CGO', task)
+            _active_agents[agent_type].update({
+                'status': 'active',
+                'compliance': 92,
+                'last_report': str(result)[:500],
+                'last_action': datetime.datetime.now().isoformat(),
+            })
+            log_internal_comms('AGENT-FACTORY', f'{agent_name} first task done: {str(result)[:150]}')
+        except Exception as ex:
+            _active_agents[agent_type]['status'] = 'error'
+            log_internal_comms('AGENT-FACTORY', f'{agent_name} worker error: {ex}')
+
+    threading.Thread(target=_worker, daemon=True).start()
+
+    return jsonify({
+        'success': True,
+        'agent_name': agent_name,
+        'agent_type': agent_type,
+        'message': 'Agent is now working. First report appears in ~30 s.',
+    }), 200
+
+
+@app.route('/api/agent-factory/status', methods=['GET'])
+@require_admin_key
+def agent_factory_status():
+    """Return list of all active in-memory agents."""
+    return jsonify(list(_active_agents.values())), 200
+
+
+# --- END AGENT FACTORY ---------------------------------------------------
+
+
 @app.route('/api/health', methods=['GET'])
 def health_check():
     """Lightweight health endpoint used by the admin UI to show wake/ready state.
