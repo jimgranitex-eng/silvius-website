@@ -112,7 +112,7 @@
         <!-- MASTER POWER CONTROL - Nuclear Option -->
         <div class="bg-red-950/30 border-2 border-red-500 rounded-2xl p-6 mb-6 relative overflow-hidden">
           <div class="absolute top-0 right-0 w-32 h-32 bg-red-500/10 rounded-full blur-3xl"></div>
-            
+
           <div class="flex justify-between items-center mb-4">
             <div>
               <h2 class="text-2xl font-bold text-red-400 flex items-center gap-2">
@@ -127,17 +127,17 @@
           </div>
 
           <div class="grid md:grid-cols-3 gap-4 mb-4">
-            <!-- Master Switch -->
+            <!-- MAIN BREAKER – now persistent -->
             <div class="bg-black/40 rounded-xl p-4 text-center border border-red-500/30">
               <div class="text-xs text-red-400 mb-2 uppercase">MAIN BREAKER</div>
               <button id="master-kill-btn" onclick="toggleMasterPower()" 
-                  class="w-full bg-red-600 hover:bg-red-500 text-white font-black py-4 rounded-lg text-lg transition-all transform hover:scale-105 shadow-lg shadow-red-900/50">
+                  class="w-full bg-red-600 hover:bg-red-500 text-white font-black py-4 rounded-lg text-lg transition-all">
                 <i class="fas fa-power-off mr-2"></i>EMERGENCY STOP
               </button>
-              <div class="text-[10px] text-red-400/50 mt-2">Halts ALL operations immediately</div>
+              <div class="text-[10px] text-red-400/50 mt-2">Halts ALL operations immediately – persists after refresh</div>
             </div>
 
-            <!-- Division 6 Switch -->
+            <!-- Division buttons stay exactly as you have them -->
             <div class="bg-black/40 rounded-xl p-4 text-center border border-orange-500/30">
               <div class="text-xs text-orange-400 mb-2 uppercase">Division 6: Scouts</div>
               <button id="d6-switch" onclick="toggleDivision('6')" 
@@ -147,7 +147,6 @@
               <div class="text-[10px] text-gray-500 mt-2">Lead discovery agents</div>
             </div>
 
-            <!-- Division 2 Switch -->
             <div class="bg-black/40 rounded-xl p-4 text-center border border-blue-500/30">
               <div class="text-xs text-blue-400 mb-2 uppercase">Division 2: Closers</div>
               <button id="d2-switch" onclick="toggleDivision('2')" 
@@ -158,7 +157,7 @@
             </div>
           </div>
 
-          <!-- Agent Factory Override -->
+          <!-- Agent Factory toggle stays exactly as you have it -->
           <div class="flex items-center justify-between bg-black/40 rounded-lg p-3 border border-yellow-500/30">
             <div class="flex items-center gap-3">
               <i class="fas fa-robot text-yellow-500"></i>
@@ -273,51 +272,43 @@
         </div>
 
         <script>
-        // Kill Switch Logic
+        // Kill Switch Logic (persistent master power state)
         async function toggleMasterPower() {
           const btn = document.getElementById('master-kill-btn');
           const status = document.getElementById('master-status');
           const log = document.getElementById('kill-log');
-            
-          if (btn.innerHTML.includes('EMERGENCY STOP')) {
-            // KILL EVERYTHING
+          const isKill = btn.innerHTML.includes('EMERGENCY STOP');
+
+          if (isKill) {
+            localStorage.setItem('masterPowerState', 'killed');
             log.innerHTML += '<br>> [!] MASTER KILL SWITCH ACTIVATED...';
-                
-            const res = await fetch(BACKEND_URL + '/api/admin/kill-switch', {
-              method: 'POST',
-              headers: {'Content-Type': 'application/json', 'X-Admin-Key': getAdminKey()},
-              body: JSON.stringify({level: 'master', reason: 'manual_override'})
-            });
-                
-            if (res.ok) {
-              btn.innerHTML = '<i class="fas fa-play mr-2"></i>RESUME OPERATIONS';
-              btn.classList.remove('bg-red-600', 'hover:bg-red-500');
-              btn.classList.add('bg-emerald-600', 'hover:bg-emerald-500');
-              status.innerText = 'OFFLINE';
-              status.classList.replace('text-emerald-400', 'text-red-500');
-              log.innerHTML += '<br>> [Γ£ô] All agents halted. System offline.';
-                    
-              // Update division buttons
-              document.getElementById('d6-switch').classList.replace('bg-emerald-600', 'bg-gray-600');
-              document.getElementById('d2-switch').classList.replace('bg-emerald-600', 'bg-gray-600');
-            }
+            try{
+              const res = await fetch(BACKEND_URL + '/api/admin/kill-switch', {method: 'POST', headers: {'X-Admin-Key': getAdminKey()}});
+              if (res.ok) {
+                btn.innerHTML = '<i class="fas fa-play mr-2"></i>RESUME OPERATIONS';
+                status.innerText = 'OFFLINE';
+                status.className = 'text-2xl font-bold text-red-500';
+                log.innerHTML += '<br>> [✓] All agents halted. System offline (persists).';
+                try{ document.getElementById('d6-switch').classList.replace('bg-emerald-600','bg-gray-600'); }catch(e){}
+                try{ document.getElementById('d2-switch').classList.replace('bg-emerald-600','bg-gray-600'); }catch(e){}
+              }
+            }catch(e){ log.innerHTML += '<br>> [!] Kill request failed: '+e.message; }
           } else {
-            // RESUME
+            localStorage.setItem('masterPowerState', 'online');
             log.innerHTML += '<br>> [+] Resuming operations...';
-                
-            const res = await fetch(BACKEND_URL + '/api/admin/resume', {method: 'POST', headers: {'X-Admin-Key': getAdminKey()}});
-                
-            if (res.ok) {
-              btn.innerHTML = '<i class="fas fa-power-off mr-2"></i>EMERGENCY STOP';
-              btn.classList.add('bg-red-600', 'hover:bg-red-500');
-              btn.classList.remove('bg-emerald-600', 'hover:bg-emerald-500');
-              status.innerText = 'ONLINE';
-              status.classList.replace('text-red-500', 'text-emerald-400');
-              log.innerHTML += '<br>> [Γ£ô] System online. All divisions active.';
-                    
-              document.getElementById('d6-switch').classList.replace('bg-gray-600', 'bg-emerald-600');
-              document.getElementById('d2-switch').classList.replace('bg-gray-600', 'bg-emerald-600');
-            }
+            try{
+              const res = await fetch(BACKEND_URL + '/api/admin/resume', {method: 'POST', headers: {'X-Admin-Key': getAdminKey()}});
+              if (res.ok) {
+                btn.innerHTML = '<i class="fas fa-power-off mr-2"></i>EMERGENCY STOP';
+                btn.classList.add('bg-red-600', 'hover:bg-red-500');
+                btn.classList.remove('bg-emerald-600', 'hover:bg-emerald-500');
+                status.innerText = 'ONLINE';
+                status.className = 'text-2xl font-bold text-emerald-400';
+                log.innerHTML += '<br>> [✓] System online. All divisions active.';
+                try{ document.getElementById('d6-switch').classList.replace('bg-gray-600','bg-emerald-600'); }catch(e){}
+                try{ document.getElementById('d2-switch').classList.replace('bg_gray-600','bg-emerald-600'); }catch(e){}
+              }
+            }catch(e){ log.innerHTML += '<br>> [!] Resume request failed: '+e.message; }
           }
         }
 
@@ -353,12 +344,12 @@
           log.innerHTML += `<br>> [${enabled ? '+' : '!'}] Agent Factory ${enabled ? 'enabled' : 'disabled'}`;
         }
 
-        // Poll status every 5s
+        // Poll status every 5s, but respect local persisted master kill
         setInterval(async () => {
           try {
+            if (localStorage.getItem('masterPowerState') === 'killed') return; // respect persistent kill
             const res = await fetch(BACKEND_URL + '/api/admin/system-status', {headers: {'X-Admin-Key': getAdminKey()}});
             const data = await res.json();
-                
             if (data.master_status === 'killed') {
               document.getElementById('master-status').innerText = 'OFFLINE';
               document.getElementById('master-status').className = 'text-2xl font-bold text-red-500';
@@ -685,6 +676,11 @@
         <div id="agent-factory-grid" class="grid grid-cols-2 md:grid-cols-4 gap-4 mb-4"></div>
         <div id="agent-factory-result" class="hidden p-3 rounded-lg bg-slate-900 text-sm text-slate-300"></div>
         <div id="active-agents-list" class="mt-5 space-y-3"></div>
+            <div class="glass rounded-2xl p-6 border border-blue-500/30">
+              <h3 class="font-bold mb-4 text-blue-400">Generate Tracked Links (Autonomous)</h3>
+              <div id="auto-tracked-links" class="space-y-2"></div>
+              <button onclick="generateAllTrackedLinks()" class="mt-4 w-full bg-blue-600 hover:bg-blue-500 text-white py-3 rounded font-bold">Auto-Generate for All Active Agents</button>
+            </div>
       </div>
     </div>
 
@@ -1388,6 +1384,36 @@ async function refreshAgentStatus(){
   }catch(e){var l=document.getElementById('active-agents-list');if(l)l.textContent='Could not load: '+e.message;}
 }
 
+// Autonomous tracked link generator
+async function generateAllTrackedLinks() {
+  const linksDiv = document.getElementById('auto-tracked-links');
+  if(!linksDiv) return;
+  linksDiv.innerHTML = 'Generating tracked links for active agents...';
+  try{
+    const agents = await api('/api/agent-factory/status', {}, true);
+    let html = '';
+    (agents || []).forEach(a => {
+      const link = 'https://silvius.world/index.html?agent=' + encodeURIComponent(a.id) + '&subject=cooking';
+      html += `<div class="bg-slate-900 p-3 rounded text-xs"><span class="text-blue-400">${a.name||a.id}</span><br><a href="${link}" target="_blank" class="text-slate-200 underline">${link}</a></div>`;
+    });
+    linksDiv.innerHTML = html || 'No active agents yet.';
+  }catch(e){ linksDiv.innerHTML = 'Error: '+(e.message||e); }
+}
+
+// Show detailed agent info + kill option
+async function showAgentDetail(agentId){
+  if(!agentId) return alert('Agent id required');
+  try{
+    const detail = await api('/api/agent/detail/' + encodeURIComponent(agentId), {}, true);
+    const msg = 'Agent ' + agentId + '\n\nLog:\n' + (detail.log||'') + '\n\nCompliance: ' + (detail.compliance||0) + '%\nSource: ' + (detail.last_source||'') + '\n\nKill this agent?';
+    if(confirm(msg)){
+      await api('/api/agent/kill/' + encodeURIComponent(agentId), {method:'POST'}, true);
+      alert('Kill request submitted');
+      refreshAgentStatus();
+    }
+  }catch(e){ alert('Error: '+(e.message||e)); }
+}
+
 async function loadMarketingMetrics(){
   try{
     var d=await api('/api/marketing/metrics',{},true);
@@ -1419,8 +1445,8 @@ function renderAgentPersonnel(agents){
     var pay=agent.pay||{};
     var revenueShare=typeof pay.revenue_share==='number' ? '$'+pay.revenue_share.toFixed(2) : '--';
     var per1k=typeof pay.per_1k_tokens==='number' ? '$'+pay.per_1k_tokens.toFixed(4) : '--';
-    return '<div class="border border-slate-700 rounded-xl p-4 bg-slate-900/70">'
-      +'<div class="flex items-start justify-between gap-3 mb-3"><div><h4 class="font-bold text-white">'+(agent.title||agent.agent_key||'Agent')+'</h4><p class="text-xs text-slate-500 mt-1">'+(agent.id||'--')+' ΓÇó '+(agent.status||'unknown')+'</p></div><span class="text-xs px-2 py-1 rounded-full bg-slate-800 text-fuchsia-300">'+(agent.work_area||'General')+'</span></div>'
+    return '<div class="border border-slate-700 rounded-xl p-4 bg-slate-900/70" onclick="showAgentDetail(\''+(agent.id||'')+'\')">'
+      +'<div class="flex items-start justify-between gap-3 mb-3"><div><h4 class="font-bold text-white">'+(agent.title||agent.agent_key||'Agent')+'</h4><p class="text-xs text-slate-500 mt-1">'+(agent.id||'--')+' · '+(agent.status||'unknown')+'</p></div><span class="text-xs px-2 py-1 rounded-full bg-slate-800 text-fuchsia-300">'+(agent.work_area||'General')+'</span></div>'
       +'<div class="flex flex-wrap gap-2 mb-3">'+tags+'</div>'
       +'<p class="text-sm text-slate-300 mb-2">'+(agent.job||'')+'</p>'
       +'<p class="text-xs text-slate-500 mb-4">'+(agent.description||'')+'</p>'
@@ -1473,6 +1499,14 @@ async function loadAgentPersonnel(){
   if(!getAdminKey()){
     setDiag('Set Admin Key to unlock protected endpoints.');
     updateEngineUI('LOCKED');
+  }
+
+  // Respect persisted master kill state on load
+  if (localStorage.getItem('masterPowerState') === 'killed') {
+    try{
+      var btn = document.getElementById('master-kill-btn'); if(btn) btn.innerHTML = '<i class="fas fa-play mr-2"></i>RESUME OPERATIONS';
+      var status = document.getElementById('master-status'); if(status){ status.innerText='OFFLINE'; status.className='text-2xl font-bold text-red-500'; }
+    }catch(e){}
   }
 
   await runHealthCheck();
