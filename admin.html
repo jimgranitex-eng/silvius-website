@@ -997,8 +997,11 @@ async function updateMetrics(){
     document.getElementById('metric-today').textContent=Number(j.today_signups||0).toLocaleString();
     var total=Number(j.active_subscribers||0),paid=Number(j.paid_subscribers||0);
     document.getElementById('metric-conversion').textContent=total>0?'Cvr: '+(paid*100/total).toFixed(1)+'%':'Cvr: --';
-    document.getElementById('metric-revenue').textContent='Rev: $'+(paid*9.99).toFixed(0);
-    document.getElementById('live-revenue').textContent='$'+(paid*9.99).toFixed(2);
+    // Prefer authoritative revenue value returned from the API (revenue ledger), fall back to estimate
+    var revenue = Number(j.revenue || (j.totals && j.totals.revenue_total) || 0);
+    if(!revenue){ revenue = Number((paid * 9.99) || 0); }
+    document.getElementById('metric-revenue').textContent='Rev: $'+revenue.toFixed(0);
+    document.getElementById('live-revenue').textContent='$'+revenue.toFixed(2);
   }catch(e){}
 }
 

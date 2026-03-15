@@ -1163,9 +1163,22 @@ def get_stats():
 
     paid_subs = max(0, total_subs - trial_subs)
     conversion = round((paid_subs / total_subs) * 100, 2) if total_subs else 0.0
+
+    # Prefer authoritative ledger totals (revenue_ledger). Fall back to subscriber lifetime_value sum.
+    revenue_total = 0.0
+    try:
+        with engine.connect() as conn:
+            row = conn.execute(text('SELECT COALESCE(SUM(amount), 0) FROM revenue_ledger')).fetchone()
+            revenue_total = float(row[0] or 0.0)
+            if revenue_total <= 0:
+                row2 = conn.execute(text('SELECT COALESCE(SUM(lifetime_value), 0) FROM subscribers')).fetchone()
+                revenue_total = float(row2[0] or 0.0)
+    except Exception:
+        revenue_total = float(total_subs * 9.99)
+
     return jsonify({
         "subscribers": total_subs,
-        "revenue": total_subs * 9.99,
+        "revenue": round(revenue_total, 2),
         "trial_subscribers": int(trial_subs),
         "paid_subscribers": int(paid_subs),
         "conversion_percent": conversion,
@@ -1188,6 +1201,19 @@ def admin_analytics():
     estimated_daily_revenue = [round(v * 9.99, 2) for v in daily_signups]
 
     conversion = round((paid_subs / total_subs) * 100, 2) if total_subs else 0.0
+
+    # Real revenue: prefer ledger totals, fallback to subscriber lifetime sums or simple estimate
+    revenue_total = 0.0
+    try:
+        with engine.connect() as conn:
+            row = conn.execute(text('SELECT COALESCE(SUM(amount), 0) FROM revenue_ledger')).fetchone()
+            revenue_total = float(row[0] or 0.0)
+            if revenue_total <= 0:
+                row2 = conn.execute(text('SELECT COALESCE(SUM(lifetime_value), 0) FROM subscribers')).fetchone()
+                revenue_total = float(row2[0] or 0.0)
+    except Exception:
+        revenue_total = float(total_subs * 9.99)
+
     return jsonify({
         "labels": labels,
         "daily_signups": daily_signups,
@@ -1198,6 +1224,7 @@ def admin_analytics():
             "paid_subscribers": int(paid_subs),
             "conversion_percent": conversion,
             "estimated_revenue": round(total_subs * 9.99, 2),
+            "revenue_total": round(revenue_total, 2),
         },
     }), 200
 
@@ -1973,6 +2000,19 @@ def admin_empire_stats():
             ).fetchall()
         conversion = round((paid_subs / total_subs) * 100, 1) if total_subs else 0.0
         cognitive_load = min(100, int((today_subs / max(total_subs, 1)) * 100))
+        # Compute authoritative revenue totals
+        revenue_total = 0.0
+        lifetime_sum = 0.0
+        try:
+            with engine.connect() as conn:
+                r = conn.execute(text('SELECT COALESCE(SUM(amount), 0) FROM revenue_ledger')).fetchone()
+                revenue_total = float(r[0] or 0.0)
+                l = conn.execute(text('SELECT COALESCE(SUM(lifetime_value), 0) FROM subscribers')).fetchone()
+                lifetime_sum = float(l[0] or 0.0)
+        except Exception:
+            revenue_total = 0.0
+            lifetime_sum = 0.0
+
         return jsonify({
             "leads": int(trial_subs),
             "active_subscribers": int(total_subs),
@@ -1984,6 +2024,8 @@ def admin_empire_stats():
                 {"agent": r[0], "status": (r[1] or "")[:60], "time": r[2]}
                 for r in missions
             ],
+            "revenue": round(revenue_total, 2),
+            "lifetime_revenue": round(lifetime_sum, 2),
         }), 200
     except Exception as e:
         log_internal_comms("STATS", f"stats error: {e}")
