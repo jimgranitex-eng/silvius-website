@@ -388,20 +388,27 @@
           log.innerHTML += `<br>> [${enabled ? '+' : '!'}] Agent Factory ${enabled ? 'enabled' : 'disabled'}`;
         }
 
-        // Poll status every 5s
+        // Poll status conservatively to avoid piling up requests on single-worker deployments.
+        var systemStatusInFlight = false;
         setInterval(async () => {
+          if (systemStatusInFlight) return;
+          if (!getAdminKey()) return;
+          systemStatusInFlight = true;
           try {
             const res = await fetch(BACKEND_URL + '/api/admin/system-status', {headers: {'X-Admin-Key': getAdminKey()}});
-            const data = await res.json();
-                
+            if (!res.ok) return;
+            const data = await res.json().catch(function(){ return {}; });
+
             if (data.master_status === 'killed') {
               document.getElementById('master-status').innerText = 'OFFLINE';
               document.getElementById('master-status').className = 'text-2xl font-bold text-red-500';
             }
           } catch (e) {
             // ignore polling errors
+          } finally {
+            systemStatusInFlight = false;
           }
-        }, 5000);
+        }, 15000);
 
         async function deployScouts() {
           if (!getAdminKey()) {
@@ -1022,6 +1029,17 @@ async function api(path,opts,needsAdmin){
   return payload;
 }
 
+var pollLocks = {};
+async function runPollGuarded(name, fn){
+  if(pollLocks[name]) return;
+  pollLocks[name] = true;
+  try{
+    await fn();
+  }finally{
+    pollLocks[name] = false;
+  }
+}
+
 function switchTab(tab){
   document.querySelectorAll('.tab-content').forEach(function(el){el.classList.add('hidden');});
   document.getElementById('tab-'+tab).classList.remove('hidden');
@@ -1236,7 +1254,7 @@ async function refreshWorkLog(){
 function startWorkLogPolling(){
   refreshWorkLog();
   if(workLogInterval) clearInterval(workLogInterval);
-  workLogInterval = setInterval(refreshWorkLog, 5000);
+  workLogInterval = setInterval(function(){ runPollGuarded('worklog', refreshWorkLog); }, 10000);
 }
 
 async function refreshProtectedDashboard(){
@@ -1452,7 +1470,7 @@ function toggleLiveFeed(){
     indicator.classList.remove('animate-pulse');
     indicator.classList.replace('bg-red-500','bg-gray-500');
   }else{
-    liveInterval = setInterval(fetchLiveActivity, 3000);
+    liveInterval = setInterval(function(){ runPollGuarded('live-feed', fetchLiveActivity); }, 7000);
     btn.innerHTML = '<i class="fas fa-broadcast-tower mr-1"></i> LIVE';
     btn.classList.replace('bg-yellow-600','bg-emerald-600');
     indicator.classList.add('animate-pulse');
@@ -1690,7 +1708,7 @@ async function updateLiveRevenue(){
 
 // Run once on load and periodically
 updateLiveRevenue();
-setInterval(updateLiveRevenue, 15000);
+setInterval(function(){ runPollGuarded('live-revenue', updateLiveRevenue); }, 45000);
 
 async function saveTheme(){
   var v=document.getElementById('theme-input').value.trim();
@@ -1949,18 +1967,18 @@ async function runTranslatorTest(){
   updateWorkforceStats();
   updatePipelineStats();
 
-  setInterval(function(){if(hasAdminKey()) refreshLivePanels();},20000);
-  setInterval(function(){if(hasAdminKey()) checkEngineStatus();},20000);
-  setInterval(function(){if(hasAdminKey()) runExecutiveAudit();},30000);
-  setInterval(function(){if(hasAdminKey()) refreshAgentStatus();},30000);
-  setInterval(function(){if(hasAdminKey()) updateMetrics();},30000);
-  setInterval(function(){if(hasAdminKey()) updateWorkforceStats();},10000);
-  setInterval(function(){if(hasAdminKey()) updatePipelineStats();},10000);
-  setInterval(function(){if(hasAdminKey()&&!document.getElementById('tab-audit').classList.contains('hidden'))loadAuditLog();},30000);
-  setInterval(function(){if(hasAdminKey()&&!document.getElementById('tab-service').classList.contains('hidden'))loadCustomerService();},10000);
-  setInterval(function(){if(hasAdminKey()&&!document.getElementById('tab-crm').classList.contains('hidden'))loadCrmSubscribers();},45000);
-  setInterval(function(){if(hasAdminKey()&&!document.getElementById('tab-marketing').classList.contains('hidden'))loadMarketingMetrics();},10000);
-  setInterval(function(){if(hasAdminKey()&&!document.getElementById('tab-personnel').classList.contains('hidden'))loadAgentPersonnel();},20000);
+  setInterval(function(){if(hasAdminKey()) runPollGuarded('live-panels', refreshLivePanels);},30000);
+  setInterval(function(){if(hasAdminKey()) runPollGuarded('engine-status', checkEngineStatus);},30000);
+  setInterval(function(){if(hasAdminKey()) runPollGuarded('executive-audit', runExecutiveAudit);},90000);
+  setInterval(function(){if(hasAdminKey()) runPollGuarded('agent-status', refreshAgentStatus);},45000);
+  setInterval(function(){if(hasAdminKey()) runPollGuarded('metrics', updateMetrics);},45000);
+  setInterval(function(){if(hasAdminKey()) runPollGuarded('workforce', updateWorkforceStats);},20000);
+  setInterval(function(){if(hasAdminKey()) runPollGuarded('pipeline', updatePipelineStats);},20000);
+  setInterval(function(){if(hasAdminKey()&&!document.getElementById('tab-audit').classList.contains('hidden'))runPollGuarded('audit-log', loadAuditLog);},45000);
+  setInterval(function(){if(hasAdminKey()&&!document.getElementById('tab-service').classList.contains('hidden'))runPollGuarded('customer-service', loadCustomerService);},20000);
+  setInterval(function(){if(hasAdminKey()&&!document.getElementById('tab-crm').classList.contains('hidden'))runPollGuarded('crm-subs', loadCrmSubscribers);},60000);
+  setInterval(function(){if(hasAdminKey()&&!document.getElementById('tab-marketing').classList.contains('hidden'))runPollGuarded('marketing-metrics', loadMarketingMetrics);},20000);
+  setInterval(function(){if(hasAdminKey()&&!document.getElementById('tab-personnel').classList.contains('hidden'))runPollGuarded('personnel', loadAgentPersonnel);},30000);
 })();
 </script>
 </body>
