@@ -25,6 +25,10 @@ import hmac
 import hashlib
 import jwt
 import datetime as _dt
+try:
+    from zoneinfo import ZoneInfo
+except Exception:
+    ZoneInfo = None
 gemini_client = None  # Initialize gemini_client to None to avoid NameError on import failure
 
 # 1. INITIALIZE ENGINE
@@ -655,11 +659,26 @@ def init_db():
                     verified INTEGER DEFAULT 0
                 )
             '''))
+            conn.execute(text('''
+                CREATE TABLE IF NOT EXISTS delivery_log (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    email TEXT,
+                    subject TEXT,
+                    sent_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+                    rating INTEGER DEFAULT 0
+                )
+            '''))
             conn.execute(text('CREATE INDEX IF NOT EXISTS idx_used_intel_key ON used_intel(intel_key)'))
             conn.execute(text('CREATE INDEX IF NOT EXISTS idx_work_log_agent ON agent_work_log(agent_id, timestamp)'))
             conn.execute(text('CREATE INDEX IF NOT EXISTS idx_work_log_time ON agent_work_log(timestamp)'))
             conn.execute(text("INSERT OR IGNORE INTO system_config (key, value) VALUES ('engine_state', 'ONLINE')"))
             conn.execute(text("INSERT OR IGNORE INTO system_config (key, value) VALUES ('operation_mode', 'MANUAL')"))
+            _ensure_column(conn, 'used_intel', 'url', 'url TEXT')
+            _ensure_column(conn, 'used_intel', 'timestamp', 'timestamp TEXT')
+            _ensure_column(conn, 'delivery_log', 'email', 'email TEXT')
+            _ensure_column(conn, 'delivery_log', 'subject', 'subject TEXT')
+            _ensure_column(conn, 'delivery_log', 'sent_at', 'sent_at TEXT')
+            _ensure_column(conn, 'delivery_log', 'rating', 'rating INTEGER DEFAULT 0')
         else:
             conn.execute(text('''
                 CREATE TABLE IF NOT EXISTS subscribers (
@@ -759,11 +778,26 @@ def init_db():
                     verified BOOLEAN DEFAULT FALSE
                 )
             '''))
+            conn.execute(text('''
+                CREATE TABLE IF NOT EXISTS delivery_log (
+                    id SERIAL PRIMARY KEY,
+                    email TEXT,
+                    subject TEXT,
+                    sent_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                    rating INTEGER DEFAULT 0
+                )
+            '''))
             conn.execute(text('CREATE INDEX IF NOT EXISTS idx_used_intel_key ON used_intel(intel_key)'))
             conn.execute(text('CREATE INDEX IF NOT EXISTS idx_work_log_agent ON agent_work_log(agent_id, timestamp DESC)'))
             conn.execute(text('CREATE INDEX IF NOT EXISTS idx_work_log_time ON agent_work_log(timestamp DESC)'))
             conn.execute(text("INSERT INTO system_config (key, value) VALUES ('engine_state', 'ONLINE') ON CONFLICT (key) DO NOTHING"))
             conn.execute(text("INSERT INTO system_config (key, value) VALUES ('operation_mode', 'MANUAL') ON CONFLICT (key) DO NOTHING"))
+            _ensure_column(conn, 'used_intel', 'url', 'url TEXT')
+            _ensure_column(conn, 'used_intel', 'timestamp', 'timestamp TIMESTAMP DEFAULT CURRENT_TIMESTAMP')
+            _ensure_column(conn, 'delivery_log', 'email', 'email TEXT')
+            _ensure_column(conn, 'delivery_log', 'subject', 'subject TEXT')
+            _ensure_column(conn, 'delivery_log', 'sent_at', 'sent_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP')
+            _ensure_column(conn, 'delivery_log', 'rating', 'rating INTEGER DEFAULT 0')
 
         _bootstrap_growth_schema(conn)
 
@@ -848,9 +882,21 @@ def log_agent_work(agent_id, action_type, location=None, target_email=None, outc
             pass
 
 
-def _schedule_window_open(now_utc=None):
+def _business_now(now_utc=None):
     now = now_utc or datetime.datetime.utcnow()
-    return now.hour == 7
+    if now.tzinfo is None:
+        now = now.replace(tzinfo=datetime.timezone.utc)
+    tz_name = (os.environ.get('BUSINESS_TIMEZONE', 'UTC') or 'UTC').strip()
+    if ZoneInfo is not None:
+        try:
+            return now.astimezone(ZoneInfo(tz_name))
+        except Exception:
+            pass
+    return now.astimezone(datetime.timezone.utc)
+
+
+def _schedule_window_open(now_utc=None):
+    return _business_now(now_utc).hour == 7
 
 
 def log_ai_labor(agent_id, input_tokens, output_tokens):
@@ -893,6 +939,25 @@ def log_square_revenue(source, amount_usd):
             )
     except Exception as e:
         log_internal_comms('LEDGER', f'log_square_revenue error: {e}')
+
+
+def log_delivery_event(email, subject, rating=0):
+    try:
+        with engine.begin() as conn:
+            conn.execute(
+                text('''
+                    INSERT INTO delivery_log (email, subject, sent_at, rating)
+                    VALUES (:email, :subject, :sent_at, :rating)
+                '''),
+                {
+                    'email': str(email or '').strip().lower(),
+                    'subject': str(subject or '')[:255],
+                    'sent_at': datetime.datetime.utcnow().isoformat() + 'Z',
+                    'rating': int(rating or 0),
+                }
+            )
+    except Exception as e:
+        log_internal_comms('LEDGER', f'log_delivery_event error: {e}')
 
 
 @app.route('/api/admin/backfill-revenue', methods=['GET', 'POST'])
@@ -1404,6 +1469,7 @@ def start_trial():
             log_internal_comms("SUCCESS", f"Welcome email failed for {email}: {mail_err}")
 
         if email_sent:
+            log_delivery_event(email, welcome_subject, 0)
             return jsonify({"status": "Success", "message": "Trial activated! Check your inbox.", "email_sent": True}), 200
         return jsonify({
             "status": "Success",
@@ -1538,6 +1604,65 @@ def admin_subscribers_today():
         {"email": row[0], "plan": row[1], "join_date": row[2]}
         for row in rows
     ]), 200
+
+
+@app.route('/api/rate/<int:log_id>/<int:score>', methods=['GET'])
+def rate_content(log_id, score):
+    try:
+        safe_score = max(0, min(5, int(score)))
+        with engine.begin() as conn:
+            conn.execute(
+                text('UPDATE delivery_log SET rating = :s WHERE id = :id'),
+                {'s': safe_score, 'id': int(log_id)}
+            )
+        return '<h1>Rating saved. Thank you for your feedback!</h1>', 200
+    except Exception:
+        return 'Error saving rating.', 500
+
+
+@app.route('/api/admin/customer/<path:email>', methods=['GET'])
+@require_admin_key
+def admin_get_customer(email):
+    normalized = str(email or '').strip().lower()
+    with engine.connect() as conn:
+        sub = conn.execute(
+            text('SELECT plan, join_date FROM subscribers WHERE lower(email) = :e LIMIT 1'),
+            {'e': normalized}
+        ).fetchone()
+        logs = conn.execute(
+            text('''
+                SELECT id, subject, sent_at, rating
+                FROM delivery_log
+                WHERE lower(email) = :e
+                ORDER BY id DESC
+                LIMIT 30
+            '''),
+            {'e': normalized}
+        ).fetchall()
+
+    if not sub:
+        return jsonify({'error': 'Not found'}), 404
+
+    history = [{'id': r[0], 'subject': r[1], 'date': r[2], 'rating': int(r[3] or 0)} for r in logs]
+    return jsonify({'email': normalized, 'plan': sub[0], 'join_date': sub[1], 'history': history})
+
+
+@app.route('/api/admin/optimize-customer', methods=['POST'])
+@require_admin_key
+def admin_optimize_customer():
+    data = request.json or {}
+    email = str(data.get('email') or '').strip().lower()
+    history = data.get('history', [])
+    if not email:
+        return jsonify({'error': 'email is required'}), 400
+
+    prompt = (
+        f"Analyze this customer's content history: {history}. "
+        "5 means they loved it, 0 means unrated/ignored. "
+        "Write a 2-sentence strategy on what topics we should send them next to maximize engagement."
+    )
+    strategy = run_ai_task('MANAGER', prompt)
+    return jsonify({'strategy': strategy})
 
 
 @app.route('/api/system-status', methods=['GET'])
@@ -2122,10 +2247,12 @@ def autonomous_assembly_line(trigger_mode='scheduled'):
         # STEP 3: Delivery valves by tier
         mode = str(trigger_mode or 'scheduled').lower()
         now_utc = datetime.datetime.utcnow()
+        business_now = _business_now(now_utc)
+        weekday_name = business_now.strftime('%A')
 
         if mode != 'manual':
             if not _schedule_window_open(now_utc):
-                log_internal_comms('DISPATCH', f'Scheduled dispatch skipped outside 07:00 UTC window ({now_utc.isoformat()}Z).')
+                log_internal_comms('DISPATCH', f'Scheduled dispatch skipped outside 07:00 business window ({business_now.isoformat()}).')
                 return
             last_daily = (get_setting('last_daily_dispatch_utc', '') or '').strip()
             today_utc = now_utc.date().isoformat()
@@ -2137,7 +2264,7 @@ def autonomous_assembly_line(trigger_mode='scheduled'):
             rows = conn.execute(text('SELECT email, COALESCE(plan,\'\') FROM subscribers')).fetchall()
 
         recipients = []
-        starter_open = (now_utc.weekday() == 4) and _schedule_window_open(now_utc)
+        starter_open = (weekday_name == 'Friday') and _schedule_window_open(now_utc)
         routed = {'starter': 0, 'standard': 0, 'premium': 0, 'trial': 0, 'unknown': 0}
 
         for row in rows:
@@ -2152,7 +2279,7 @@ def autonomous_assembly_line(trigger_mode='scheduled'):
                     recipients.append(email)
                 continue
 
-            if tier == 'premium' or tier == 'standard':
+            if tier in {'premium', 'standard', 'trial'}:
                 recipients.append(email)
             elif tier == 'starter' and starter_open:
                 recipients.append(email)
@@ -2160,7 +2287,9 @@ def autonomous_assembly_line(trigger_mode='scheduled'):
         if recipients:
             subject = f"VIP Alert: {theme}" if mode == 'manual' else f"Daily Dispatch: {theme}"
             for email in recipients:
-                delivery_agent_send(email, subject, newsletter_draft)
+                ok = delivery_agent_send(email, subject, newsletter_draft)
+                if ok:
+                    log_delivery_event(email, subject, 0)
             if mode != 'manual':
                 save_setting('last_daily_dispatch_utc', now_utc.date().isoformat())
             log_internal_comms("SYSTEM", f"✅ Cycle Complete ({mode}). Delivered to {len(recipients)} recipients. Routed snapshot={routed}")
@@ -2767,71 +2896,121 @@ def get_payments():
 
 
 def agent_scout_intel(limit=5):
-    """Pull a short high-signal tech brief from Hacker News for the scout layer."""
+    """Pull Hacker News stories while preventing duplicate URLs via the DB vault."""
     try:
         ids_resp = requests.get('https://hacker-news.firebaseio.com/v0/topstories.json', timeout=5)
         ids_resp.raise_for_status()
-        story_ids = ids_resp.json()[:max(20, int(limit) * 10)]
-
-        used_keys = set()
-        try:
-            with engine.connect() as conn:
-                rows = conn.execute(text('SELECT intel_key FROM used_intel')).fetchall()
-                used_keys = {str(r[0]) for r in rows if r and r[0]}
-        except Exception as db_err:
-            log_internal_comms('SCOUT', f'used_intel read warning: {db_err}')
-
+        story_ids = ids_resp.json()
         stories = []
-        for story_id in story_ids:
-            if len(stories) >= int(limit):
-                break
-            item_resp = requests.get(f'https://hacker-news.firebaseio.com/v0/item/{story_id}.json', timeout=5)
-            item_resp.raise_for_status()
-            item = item_resp.json() or {}
-            story_url = item.get('url') or f'https://news.ycombinator.com/item?id={story_id}'
-            intel_key = str(story_url).strip().lower()
-            if not intel_key or intel_key in used_keys:
-                continue
+        with engine.begin() as conn:
+            cols = _get_existing_columns(conn, 'used_intel')
+            has_url = 'url' in cols
+            has_intel_key = 'intel_key' in cols
+            has_source_url = 'source_url' in cols
+            has_source = 'source' in cols
+            has_title = 'title' in cols
+            has_timestamp = 'timestamp' in cols
 
-            stories.append({
-                'title': item.get('title') or 'Untitled',
-                'url': story_url,
-                'score': int(item.get('score') or 0),
-                'by': item.get('by') or 'unknown',
-            })
-            used_keys.add(intel_key)
+            for story_id in story_ids:
+                item_resp = requests.get(f'https://hacker-news.firebaseio.com/v0/item/{story_id}.json', timeout=5)
+                if not item_resp.ok:
+                    continue
 
-            try:
-                with engine.begin() as conn:
-                    if engine.dialect.name == 'sqlite':
+                item = item_resp.json() or {}
+                url = item.get('url') or f'https://news.ycombinator.com/item?id={story_id}'
+                clean_url = str(url or '').strip()
+                if not clean_url:
+                    continue
+                key = clean_url.lower()
+
+                if has_url:
+                    existing = conn.execute(text('SELECT id FROM used_intel WHERE url = :u LIMIT 1'), {'u': clean_url}).fetchone()
+                elif has_intel_key:
+                    existing = conn.execute(text('SELECT id FROM used_intel WHERE intel_key = :u LIMIT 1'), {'u': key}).fetchone()
+                else:
+                    existing = conn.execute(text('SELECT id FROM used_intel WHERE source_url = :u LIMIT 1'), {'u': clean_url}).fetchone() if has_source_url else None
+
+                if existing:
+                    continue
+
+                if engine.dialect.name == 'sqlite':
+                    fields = []
+                    values = []
+                    params = {}
+                    if has_url:
+                        fields.append('url')
+                        values.append(':url')
+                        params['url'] = clean_url
+                    if has_intel_key:
+                        fields.append('intel_key')
+                        values.append(':intel_key')
+                        params['intel_key'] = key
+                    if has_source_url:
+                        fields.append('source_url')
+                        values.append(':source_url')
+                        params['source_url'] = clean_url
+                    if has_source:
+                        fields.append('source')
+                        values.append(':source')
+                        params['source'] = 'hackernews'
+                    if has_title:
+                        fields.append('title')
+                        values.append(':title')
+                        params['title'] = (item.get('title') or 'Untitled')[:300]
+                    if has_timestamp:
+                        fields.append('timestamp')
+                        values.append(':timestamp')
+                        params['timestamp'] = datetime.datetime.utcnow().isoformat() + 'Z'
+
+                    if fields:
                         conn.execute(
-                            text('''
-                                INSERT OR IGNORE INTO used_intel (intel_key, source_url, source, title)
-                                VALUES (:intel_key, :source_url, :source, :title)
-                            '''),
-                            {
-                                'intel_key': intel_key,
-                                'source_url': story_url,
-                                'source': 'hackernews',
-                                'title': (item.get('title') or 'Untitled')[:300],
-                            }
+                            text(f"INSERT OR IGNORE INTO used_intel ({', '.join(fields)}) VALUES ({', '.join(values)})"),
+                            params,
                         )
-                    else:
+                else:
+                    fields = []
+                    values = []
+                    params = {}
+                    if has_url:
+                        fields.append('url')
+                        values.append(':url')
+                        params['url'] = clean_url
+                    if has_intel_key:
+                        fields.append('intel_key')
+                        values.append(':intel_key')
+                        params['intel_key'] = key
+                    if has_source_url:
+                        fields.append('source_url')
+                        values.append(':source_url')
+                        params['source_url'] = clean_url
+                    if has_source:
+                        fields.append('source')
+                        values.append(':source')
+                        params['source'] = 'hackernews'
+                    if has_title:
+                        fields.append('title')
+                        values.append(':title')
+                        params['title'] = (item.get('title') or 'Untitled')[:300]
+                    if has_timestamp:
+                        fields.append('timestamp')
+                        values.append(':timestamp')
+                        params['timestamp'] = datetime.datetime.utcnow().isoformat() + 'Z'
+
+                    if fields:
+                        conflict_col = 'url' if has_url else ('intel_key' if has_intel_key else fields[0])
                         conn.execute(
-                            text('''
-                                INSERT INTO used_intel (intel_key, source_url, source, title)
-                                VALUES (:intel_key, :source_url, :source, :title)
-                                ON CONFLICT (intel_key) DO NOTHING
-                            '''),
-                            {
-                                'intel_key': intel_key,
-                                'source_url': story_url,
-                                'source': 'hackernews',
-                                'title': (item.get('title') or 'Untitled')[:300],
-                            }
+                            text(f"INSERT INTO used_intel ({', '.join(fields)}) VALUES ({', '.join(values)}) ON CONFLICT ({conflict_col}) DO NOTHING"),
+                            params,
                         )
-            except Exception as db_err:
-                log_internal_comms('SCOUT', f'used_intel write warning: {db_err}')
+
+                stories.append({
+                    'title': item.get('title') or 'Untitled',
+                    'url': clean_url,
+                    'score': int(item.get('score') or 0),
+                    'by': item.get('by') or 'unknown',
+                })
+                if len(stories) >= int(limit):
+                    break
         return stories
     except Exception as e:
         try:

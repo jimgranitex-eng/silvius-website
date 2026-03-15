@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Global Briefing Access - Silvius Empire</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" rel="stylesheet">
+
+<!-- agent-attribution-tracker:start -->
+<script>
+(function() {
+    const params = new URLSearchParams(window.location.search || "");
+    const agentId = params.get("agent") || params.get("ref") || sessionStorage.getItem("attributed_agent") || "organic";
+    const topic = params.get("subject") || params.get("topic") || sessionStorage.getItem("landing_topic") || "general";
+
+    sessionStorage.setItem("attributed_agent", agentId);
+    sessionStorage.setItem("landing_topic", topic);
+    sessionStorage.setItem("landing_page", window.location.pathname);
+
+    fetch("https://silvius.world/api/agent/checkin", {
+        method: "POST",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({
+            agent_id: agentId,
+            location: window.location.pathname,
+            topic: topic,
+            timestamp: new Date().toISOString(),
+            user_agent: String(navigator.userAgent || "").slice(0, 100),
+            referrer: document.referrer || "direct"
+        })
+    }).catch(function() { return null; });
+})();
+</script>
+<!-- agent-attribution-tracker:end -->
+
+    <style>
+        body {
+            background: radial-gradient(circle at 10% 20%, rgba(30, 64, 175, 0.4), transparent 50%),
+                        radial-gradient(circle at 90% 80%, rgba(5, 150, 105, 0.35), transparent 45%),
+                        #020617;
+        }
+    </style>
+</head>
+<body class="text-slate-100 min-h-screen antialiased">
+    <main class="max-w-5xl mx-auto px-6 py-12">
+        <section class="rounded-3xl border border-cyan-400/30 bg-slate-900/70 backdrop-blur p-8 md:p-12">
+            <p class="text-[11px] uppercase tracking-[0.2em] text-cyan-300 mb-3">International Edition</p>
+            <h1 class="text-4xl md:text-6xl font-black leading-tight">Global AI Intelligence Before Your Competition Wakes Up</h1>
+            <p class="mt-6 text-slate-300 max-w-2xl">Daily market and automation signals curated for operators building across regions, currencies, and supply chains.</p>
+
+            <div class="mt-8 grid md:grid-cols-3 gap-4 text-sm">
+                <div class="rounded-xl bg-slate-950/70 border border-slate-800 p-4"><i class="fas fa-globe text-cyan-400 mr-2"></i>Cross-border trend extraction</div>
+                <div class="rounded-xl bg-slate-950/70 border border-slate-800 p-4"><i class="fas fa-satellite-dish text-cyan-400 mr-2"></i>24h signal sweeps</div>
+                <div class="rounded-xl bg-slate-950/70 border border-slate-800 p-4"><i class="fas fa-clock text-cyan-400 mr-2"></i>7:00 local dispatch routing</div>
+            </div>
+
+            <div class="mt-8 max-w-xl">
+                <div class="flex flex-col sm:flex-row gap-3">
+                    <input id="intl-email" type="email" placeholder="your@email.com" class="flex-1 rounded-lg bg-slate-950 border border-slate-700 px-4 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-cyan-500">
+                    <button id="intl-cta" type="button" class="rounded-lg bg-cyan-600 hover:bg-cyan-500 px-5 py-3 font-bold text-sm">Activate 3-Day Trial</button>
+                </div>
+                <p class="text-xs text-slate-400 mt-3">No credit card required. Start with instant sample access.</p>
+            </div>
+        </section>
+    </main>
+
+<!-- mini-issue-bootstrap:start -->
+<script src="/static/mini-issue-loader.js"></script>
+<script>
+(function () {
+    var landingVersion = "landing-international";
+    if (document.body) {
+        document.body.dataset.landingVersion = landingVersion;
+    }
+    if (typeof window.initMiniIssueBootstrap === "function") {
+        window.initMiniIssueBootstrap({ landingVersion: landingVersion });
+    }
+    var cta = document.getElementById("intl-cta");
+    if (cta) {
+        cta.addEventListener("click", function () {
+            var email = (document.getElementById("intl-email") || {}).value || "";
+            if (typeof window.instantDeliver === "function") {
+                window.instantDeliver({ email: email });
+            }
+        });
+    }
+})();
+</script>
+<!-- mini-issue-bootstrap:end -->
+</body>
+</html>

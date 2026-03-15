@@ -50,6 +50,7 @@
     <button onclick="switchTab('marketing')"  class="tab-btn w-full text-left px-4 py-2.5 rounded-xl text-slate-400 hover:bg-slate-800 transition-all text-sm" data-tab="marketing"><i class="fas fa-bullhorn w-5 mr-2 text-pink-400"></i>Marketing</button>
     <button onclick="switchTab('content')"    class="tab-btn w-full text-left px-4 py-2.5 rounded-xl text-slate-400 hover:bg-slate-800 transition-all text-sm" data-tab="content"><i class="fas fa-newspaper w-5 mr-2 text-blue-400"></i>Content Studio</button>
     <button onclick="switchTab('growth')"     class="tab-btn w-full text-left px-4 py-2.5 rounded-xl text-slate-400 hover:bg-slate-800 transition-all text-sm" data-tab="growth"><i class="fas fa-users w-5 mr-2 text-cyan-400"></i>Growth &amp; Leads</button>
+    <button onclick="switchTab('crm')"        class="tab-btn w-full text-left px-4 py-2.5 rounded-xl text-slate-400 hover:bg-slate-800 transition-all text-sm" data-tab="crm"><i class="fas fa-id-card w-5 mr-2 text-teal-400"></i>Operator Profiles</button>
     <button onclick="switchTab('service')"    class="tab-btn w-full text-left px-4 py-2.5 rounded-xl text-slate-400 hover:bg-slate-800 transition-all text-sm" data-tab="service"><i class="fas fa-headset w-5 mr-2 text-emerald-400"></i>Customer Service</button>
     <button onclick="switchTab('finance')"    class="tab-btn w-full text-left px-4 py-2.5 rounded-xl text-slate-400 hover:bg-slate-800 transition-all text-sm" data-tab="finance"><i class="fas fa-dollar-sign w-5 mr-2 text-green-400"></i>Finance</button>
     <button onclick="switchTab('compliance')" class="tab-btn w-full text-left px-4 py-2.5 rounded-xl text-slate-400 hover:bg-slate-800 transition-all text-sm" data-tab="compliance"><i class="fas fa-shield-alt w-5 mr-2 text-indigo-400"></i>Compliance</button>
@@ -636,6 +637,48 @@
       </div>
     </div>
 
+    <!-- CRM TAB -->
+    <div id="tab-crm" class="tab-content hidden space-y-6">
+      <div class="glass rounded-2xl p-6">
+        <div class="flex items-center justify-between mb-4 gap-3 flex-wrap">
+          <h2 class="text-xl font-bold"><i class="fas fa-id-card text-teal-400 mr-2"></i>Operator Profiles</h2>
+          <button onclick="loadCrmSubscribers()" class="px-3 py-1.5 bg-slate-700 hover:bg-slate-600 rounded-xl text-xs font-semibold"><i class="fas fa-sync-alt mr-1"></i>Refresh</button>
+        </div>
+        <div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
+          <div class="bg-slate-900/60 rounded-xl border border-slate-800 p-4">
+            <h3 class="text-sm font-semibold mb-3 text-slate-200">Subscribers</h3>
+            <div id="crm-subscriber-list" class="space-y-2 max-h-[540px] overflow-y-auto text-xs">
+              <div class="text-slate-500">Loading subscribers...</div>
+            </div>
+          </div>
+          <div class="lg:col-span-2 bg-slate-900/60 rounded-xl border border-slate-800 p-4">
+            <div class="flex items-start justify-between gap-4 mb-4">
+              <div>
+                <div id="crm-email" class="text-lg font-bold text-white">Select a subscriber</div>
+                <div id="crm-meta" class="text-xs text-slate-400 mt-1">Plan and join date will appear here.</div>
+              </div>
+              <button id="crm-analyst-btn" onclick="deployCustomerAnalyst()" class="px-3 py-2 bg-teal-600 hover:bg-teal-500 rounded-lg text-xs font-bold disabled:bg-slate-700 disabled:text-slate-400" disabled>Deploy AI Analyst</button>
+            </div>
+            <div class="overflow-x-auto border border-slate-800 rounded-xl">
+              <table class="w-full text-xs">
+                <thead class="bg-slate-950 text-slate-400 border-b border-slate-800">
+                  <tr>
+                    <th class="py-2 px-3 text-left">Subject</th>
+                    <th class="py-2 px-3 text-left">Date</th>
+                    <th class="py-2 px-3 text-center">Rating</th>
+                  </tr>
+                </thead>
+                <tbody id="crm-history-body" class="divide-y divide-slate-800">
+                  <tr><td colspan="3" class="py-4 px-3 text-center text-slate-500">No profile selected.</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <div id="crm-strategy" class="mt-4 p-4 rounded-xl border border-slate-800 bg-slate-950 text-sm text-slate-300">Analyst output will appear here.</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
     <!-- CUSTOMER SERVICE TAB -->
     <div id="tab-service" class="tab-content hidden space-y-6">
       <h2 class="text-xl font-bold"><i class="fas fa-headset text-emerald-400 mr-2"></i>Customer Service Center</h2>
@@ -702,6 +745,7 @@
               <option value="sample-v3-referral.html">Sample V3 (Referral)</option>
               <option value="sample-v4-exit.html">Sample V4 (Exit)</option>
               <option value="sample-v5-squeeze.html">Sample V5 (Squeeze)</option>
+              <option value="landing-international.html">International Landing</option>
               <option value="index.html">Index</option>
             </select>
             <select id="link-topic" class="bg-slate-800 border border-slate-700 rounded px-3 py-2 text-sm">
@@ -890,6 +934,7 @@ function switchTab(tab){
   }
   if(tab==='service') loadCustomerService();
   if(tab==='growth')  loadSubscribers();
+  if(tab==='crm') loadCrmSubscribers();
   if(tab==='finance') loadFinance();
   if(tab==='audit')   loadAuditLog();
   if(tab==='factory') refreshAgentStatus();
@@ -1423,6 +1468,83 @@ async function loadSubscribers(){
   }catch(e){setDiag('Subscriber load failed: '+e.message,'bad');}
 }
 
+var crmSelectedEmail='';
+var crmSelectedHistory=[];
+
+async function loadCrmSubscribers(){
+  try{
+    var subs=await api('/api/admin/subscribers?limit=300',{},true);
+    var holder=document.getElementById('crm-subscriber-list');
+    if(!holder) return;
+    if(!subs||!subs.length){
+      holder.innerHTML='<div class="text-slate-500">No subscribers found.</div>';
+      return;
+    }
+    holder.innerHTML=subs.map(function(sub){
+      var email=(sub.email||'').replace(/"/g,'');
+      var plan=sub.plan||'Unknown';
+      return '<button class="w-full text-left p-2 rounded-lg border border-slate-800 hover:border-teal-500 hover:bg-slate-800/80 transition-all" onclick="openCrmCustomerProfile(\''+email.replace(/'/g,"\\'")+"\')">'
+        +'<div class="text-emerald-300 font-medium truncate">'+email+'</div>'
+        +'<div class="text-slate-500 text-[11px] truncate">'+plan+'</div>'
+        +'</button>';
+    }).join('');
+  }catch(e){
+    setDiag('CRM subscriber load failed: '+e.message,'bad');
+  }
+}
+
+async function openCrmCustomerProfile(email){
+  try{
+    var profile=await api('/api/admin/customer/'+encodeURIComponent(email),{},true);
+    crmSelectedEmail=profile.email||email;
+    crmSelectedHistory=Array.isArray(profile.history)?profile.history:[];
+
+    var emailEl=document.getElementById('crm-email');
+    var metaEl=document.getElementById('crm-meta');
+    var body=document.getElementById('crm-history-body');
+    var strategy=document.getElementById('crm-strategy');
+    var btn=document.getElementById('crm-analyst-btn');
+
+    if(emailEl) emailEl.textContent=crmSelectedEmail;
+    if(metaEl) metaEl.textContent='Plan: '+(profile.plan||'Unknown')+' | Joined: '+(profile.join_date||'Unknown');
+    if(btn) btn.disabled=false;
+    if(strategy) strategy.textContent='Analyst output will appear here.';
+
+    if(body){
+      if(!crmSelectedHistory.length){
+        body.innerHTML='<tr><td colspan="3" class="py-4 px-3 text-center text-slate-500">No delivery history yet.</td></tr>';
+      }else{
+        body.innerHTML=crmSelectedHistory.map(function(row){
+          var score=Number(row.rating||0);
+          var stars=score>0?('★'.repeat(Math.min(score,5))):'Unrated';
+          return '<tr>'
+            +'<td class="py-2 px-3 text-slate-200">'+(row.subject||'Untitled')+'</td>'
+            +'<td class="py-2 px-3 text-slate-400">'+String(row.date||'').slice(0,19)+'</td>'
+            +'<td class="py-2 px-3 text-center '+(score>=4?'text-emerald-400':score>=1?'text-amber-400':'text-slate-500')+'">'+stars+'</td>'
+            +'</tr>';
+        }).join('');
+      }
+    }
+  }catch(e){
+    setDiag('CRM profile load failed: '+e.message,'bad');
+  }
+}
+
+async function deployCustomerAnalyst(){
+  if(!crmSelectedEmail){
+    alert('Select a subscriber profile first.');
+    return;
+  }
+  var out=document.getElementById('crm-strategy');
+  if(out) out.textContent='Analyzing profile...';
+  try{
+    var data=await api('/api/admin/optimize-customer',{method:'POST',body:JSON.stringify({email:crmSelectedEmail,history:crmSelectedHistory})},true);
+    if(out) out.textContent=data.strategy||'No strategy returned.';
+  }catch(e){
+    if(out) out.textContent='Analyst failed: '+e.message;
+  }
+}
+
 async function loadFinance(){
   try{
     var j=await api('/api/admin/stats',{},true);
@@ -1699,6 +1821,7 @@ async function loadAgentPersonnel(){
   setInterval(function(){if(hasAdminKey()) updatePipelineStats();},10000);
   setInterval(function(){if(hasAdminKey()&&!document.getElementById('tab-audit').classList.contains('hidden'))loadAuditLog();},30000);
   setInterval(function(){if(hasAdminKey()&&!document.getElementById('tab-service').classList.contains('hidden'))loadCustomerService();},10000);
+  setInterval(function(){if(hasAdminKey()&&!document.getElementById('tab-crm').classList.contains('hidden'))loadCrmSubscribers();},45000);
   setInterval(function(){if(hasAdminKey()&&!document.getElementById('tab-marketing').classList.contains('hidden'))loadMarketingMetrics();},10000);
   setInterval(function(){if(hasAdminKey()&&!document.getElementById('tab-personnel').classList.contains('hidden'))loadAgentPersonnel();},20000);
 })();
