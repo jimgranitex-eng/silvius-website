@@ -91,7 +91,7 @@ except Exception:
 
 # --- FAILOVER MATRIX ---
 # Models to try in order (Plan A, Plan B)
-MODELS = ["gemini-1.5-flash", "gemini-1.5-pro"]
+MODELS = ["gemini-2.5-flash", "gemini-2.5-pro"]
 
 
 # --- Executive Manager (runtime overseer) ---
@@ -135,6 +135,11 @@ DATABASE_URL = _normalize_database_url(
     os.environ.get("DATABASE_URL", "sqlite:///empire_customers.db")
 )
 engine = create_engine(DATABASE_URL, pool_pre_ping=True, future=True)
+
+# Resend delivery throttle: minimum seconds between outbound API calls.
+# Default to 1.0s to avoid common provider rate limits; configurable via env var.
+_resend_last_sent = 0.0
+_RESEND_MIN_INTERVAL = float(os.environ.get("RESEND_MIN_INTERVAL", "1.0"))
 
 # Initialize Square Client (optional; safe if SDK not installed)
 try:
@@ -934,6 +939,13 @@ def delivery_agent_send(target_email, subject, content, sender_name="newsletter"
             'Reply STOP to unsubscribe.</p></td></tr>'
             '</table></td></tr></table></body></html>'
         )
+        # Rate-limit outbound Resend calls to avoid provider 429 responses.
+        global _resend_last_sent
+        now_ts = time.time()
+        wait = _RESEND_MIN_INTERVAL - (now_ts - _resend_last_sent)
+        if wait > 0:
+            time.sleep(wait)
+
         resp = requests_post_with_retries(
             "https://api.resend.com/emails",
             headers={
@@ -950,6 +962,11 @@ def delivery_agent_send(target_email, subject, content, sender_name="newsletter"
             },
             timeout=20,
         )
+        # Record last attempt timestamp immediately to pace attempts.
+        try:
+            _resend_last_sent = time.time()
+        except Exception:
+            pass
 
         if resp and getattr(resp, 'ok', False):
             try:
@@ -1930,7 +1947,7 @@ def run_empire_content_pipeline():
     """
 
     try:
-        model = gemini_model if gemini_model is not None else genai.GenerativeModel('gemini-1.5-flash')
+        model = gemini_model if gemini_model is not None else genai.GenerativeModel('gemini-2.5-flash')
         writer_response = model.generate_content(writer_prompt)
         draft_html = (getattr(writer_response, 'text', None) or '').strip()
         if not draft_html:
@@ -2911,7 +2928,7 @@ def create_agent():
             log_internal_comms('AGENT-FACTORY', f'{agent_name} first task done: {str(result)[:150]}')
             log_agent_action(
                 agent_name, task,
-                'gemini-1.5-flash (agent-factory)',
+                'gemini-2.5-flash (agent-factory)',
                 str(result)[:400],
                 compliance_score,
                 reason,
