@@ -62,3 +62,65 @@ CREATE TABLE IF NOT EXISTS compliance_log (
 INSERT INTO settings (key, value) VALUES ('master_kill', 'false') ON CONFLICT (key) DO NOTHING;
 INSERT INTO settings (key, value) VALUES ('div6_active', 'true') ON CONFLICT (key) DO NOTHING;
 INSERT INTO settings (key, value) VALUES ('div2_active', 'true') ON CONFLICT (key) DO NOTHING;
+
+
+-- ---------------------------------------------------------------------------
+-- Sales Pipeline / Concierge / Ticketing Expansion
+-- ---------------------------------------------------------------------------
+
+CREATE TABLE IF NOT EXISTS lead_pipeline (
+    id SERIAL PRIMARY KEY,
+    email VARCHAR(255) UNIQUE NOT NULL,
+    stage VARCHAR(50) DEFAULT 'discovered',
+    age_estimate INTEGER,
+    interests TEXT[] DEFAULT ARRAY[]::TEXT[],
+    open_count INTEGER DEFAULT 0,
+    last_opened TIMESTAMP,
+    click_history JSONB DEFAULT '[]'::jsonb,
+    assigned_agent VARCHAR(50),
+    next_action VARCHAR(100),
+    created_at TIMESTAMP DEFAULT NOW(),
+    updated_at TIMESTAMP DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_lead_pipeline_stage ON lead_pipeline(stage, updated_at);
+
+CREATE TABLE IF NOT EXISTS subscriber_requests (
+    id SERIAL PRIMARY KEY,
+    email VARCHAR(255),
+    request_text TEXT,
+    tier VARCHAR(50),
+    tickets_used INTEGER DEFAULT 0,
+    tickets_remaining INTEGER DEFAULT 0,
+    status VARCHAR(50) DEFAULT 'pending',
+    ai_response TEXT,
+    created_at TIMESTAMP DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS billing_intent (
+    id SERIAL PRIMARY KEY,
+    email VARCHAR(255) UNIQUE,
+    plan VARCHAR(50),
+    intent_date TIMESTAMP DEFAULT NOW(),
+    scheduled_charge_date DATE,
+    deposit_paid DECIMAL(10,2) DEFAULT 0,
+    status VARCHAR(50) DEFAULT 'reserved',
+    square_customer_id VARCHAR(255)
+);
+
+CREATE INDEX IF NOT EXISTS idx_billing_intent_status ON billing_intent(status, scheduled_charge_date);
+
+CREATE TABLE IF NOT EXISTS sales_metrics (
+    date DATE PRIMARY KEY,
+    leads_discovered INTEGER DEFAULT 0,
+    emails_sent INTEGER DEFAULT 0,
+    trials_started INTEGER DEFAULT 0,
+    conversions INTEGER DEFAULT 0,
+    revenue DECIMAL(10,2) DEFAULT 0,
+    top_performing_segment VARCHAR(100)
+);
+
+ALTER TABLE subscribers ADD COLUMN IF NOT EXISTS requests_remaining INTEGER DEFAULT 0;
+ALTER TABLE subscribers ADD COLUMN IF NOT EXISTS lifetime_value DECIMAL(10,2) DEFAULT 0;
+ALTER TABLE subscribers ADD COLUMN IF NOT EXISTS segment VARCHAR(100);
+ALTER TABLE subscribers ADD COLUMN IF NOT EXISTS status VARCHAR(50) DEFAULT 'lead';

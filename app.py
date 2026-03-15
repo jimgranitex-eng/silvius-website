@@ -291,6 +291,154 @@ def get_setting(key, default=None):
     return row[0] if row else default
 
 
+def _get_existing_columns(conn, table_name):
+    try:
+        if engine.dialect.name == 'sqlite':
+            rows = conn.execute(text(f'PRAGMA table_info({table_name})')).fetchall()
+            return {str(row[1]) for row in rows}
+        rows = conn.execute(text('''
+            SELECT column_name
+            FROM information_schema.columns
+            WHERE table_schema = current_schema() AND table_name = :table_name
+        '''), {'table_name': table_name}).fetchall()
+        return {str(row[0]) for row in rows}
+    except Exception:
+        return set()
+
+
+def _ensure_column(conn, table_name, column_name, definition_sql):
+    if column_name in _get_existing_columns(conn, table_name):
+        return
+    conn.execute(text(f'ALTER TABLE {table_name} ADD COLUMN {definition_sql}'))
+
+
+def _bootstrap_growth_schema(conn):
+    if engine.dialect.name == 'sqlite':
+        conn.execute(text('''
+            CREATE TABLE IF NOT EXISTS lead_pipeline (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                email TEXT NOT NULL UNIQUE,
+                stage TEXT DEFAULT 'discovered',
+                age_estimate INTEGER,
+                interests TEXT DEFAULT '[]',
+                open_count INTEGER DEFAULT 0,
+                last_opened TEXT,
+                click_history TEXT DEFAULT '[]',
+                assigned_agent TEXT,
+                next_action TEXT,
+                created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+                updated_at TEXT DEFAULT CURRENT_TIMESTAMP
+            )
+        '''))
+        conn.execute(text('''
+            CREATE TABLE IF NOT EXISTS subscriber_requests (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                email TEXT,
+                request_text TEXT,
+                tier TEXT,
+                tickets_used INTEGER DEFAULT 0,
+                tickets_remaining INTEGER DEFAULT 0,
+                status TEXT DEFAULT 'pending',
+                ai_response TEXT,
+                created_at TEXT DEFAULT CURRENT_TIMESTAMP
+            )
+        '''))
+        conn.execute(text('''
+            CREATE TABLE IF NOT EXISTS billing_intent (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                email TEXT UNIQUE,
+                plan TEXT,
+                intent_date TEXT DEFAULT CURRENT_TIMESTAMP,
+                scheduled_charge_date TEXT,
+                deposit_paid REAL DEFAULT 0,
+                status TEXT DEFAULT 'reserved',
+                square_customer_id TEXT
+            )
+        '''))
+        conn.execute(text('''
+            CREATE TABLE IF NOT EXISTS sales_metrics (
+                date TEXT PRIMARY KEY,
+                leads_discovered INTEGER DEFAULT 0,
+                emails_sent INTEGER DEFAULT 0,
+                trials_started INTEGER DEFAULT 0,
+                conversions INTEGER DEFAULT 0,
+                revenue REAL DEFAULT 0,
+                top_performing_segment TEXT
+            )
+        '''))
+    else:
+        conn.execute(text('''
+            CREATE TABLE IF NOT EXISTS lead_pipeline (
+                id SERIAL PRIMARY KEY,
+                email VARCHAR(255) UNIQUE NOT NULL,
+                stage VARCHAR(50) DEFAULT 'discovered',
+                age_estimate INTEGER,
+                interests TEXT[] DEFAULT ARRAY[]::TEXT[],
+                open_count INTEGER DEFAULT 0,
+                last_opened TIMESTAMP,
+                click_history JSONB DEFAULT '[]'::jsonb,
+                assigned_agent VARCHAR(50),
+                next_action VARCHAR(100),
+                created_at TIMESTAMP DEFAULT NOW(),
+                updated_at TIMESTAMP DEFAULT NOW()
+            )
+        '''))
+        conn.execute(text('''
+            CREATE TABLE IF NOT EXISTS subscriber_requests (
+                id SERIAL PRIMARY KEY,
+                email VARCHAR(255),
+                request_text TEXT,
+                tier VARCHAR(50),
+                tickets_used INTEGER DEFAULT 0,
+                tickets_remaining INTEGER DEFAULT 0,
+                status VARCHAR(50) DEFAULT 'pending',
+                ai_response TEXT,
+                created_at TIMESTAMP DEFAULT NOW()
+            )
+        '''))
+        conn.execute(text('''
+            CREATE TABLE IF NOT EXISTS billing_intent (
+                id SERIAL PRIMARY KEY,
+                email VARCHAR(255) UNIQUE,
+                plan VARCHAR(50),
+                intent_date TIMESTAMP DEFAULT NOW(),
+                scheduled_charge_date DATE,
+                deposit_paid DOUBLE PRECISION DEFAULT 0,
+                status VARCHAR(50) DEFAULT 'reserved',
+                square_customer_id VARCHAR(255)
+            )
+        '''))
+        conn.execute(text('''
+            CREATE TABLE IF NOT EXISTS sales_metrics (
+                date DATE PRIMARY KEY,
+                leads_discovered INTEGER DEFAULT 0,
+                emails_sent INTEGER DEFAULT 0,
+                trials_started INTEGER DEFAULT 0,
+                conversions INTEGER DEFAULT 0,
+                revenue DOUBLE PRECISION DEFAULT 0,
+                top_performing_segment VARCHAR(100)
+            )
+        '''))
+
+    conn.execute(text('CREATE INDEX IF NOT EXISTS idx_lead_pipeline_stage ON lead_pipeline(stage, updated_at)'))
+    conn.execute(text('CREATE INDEX IF NOT EXISTS idx_billing_intent_status ON billing_intent(status, scheduled_charge_date)'))
+
+    if engine.dialect.name == 'sqlite':
+        _ensure_column(conn, 'subscribers', 'requests_remaining', 'requests_remaining INTEGER DEFAULT 0')
+        _ensure_column(conn, 'subscribers', 'lifetime_value', 'lifetime_value REAL DEFAULT 0')
+        _ensure_column(conn, 'subscribers', 'segment', 'segment TEXT')
+        _ensure_column(conn, 'subscribers', 'status', 'status TEXT DEFAULT \'lead\'')
+    else:
+        _ensure_column(conn, 'subscribers', 'requests_remaining', 'requests_remaining INTEGER DEFAULT 0')
+        _ensure_column(conn, 'subscribers', 'lifetime_value', 'lifetime_value DOUBLE PRECISION DEFAULT 0')
+        _ensure_column(conn, 'subscribers', 'segment', 'segment TEXT')
+        _ensure_column(conn, 'subscribers', 'status', 'status TEXT DEFAULT \'lead\'')
+
+    conn.execute(text("UPDATE subscribers SET requests_remaining = COALESCE(requests_remaining, 0)"))
+    conn.execute(text("UPDATE subscribers SET lifetime_value = COALESCE(lifetime_value, 0)"))
+    conn.execute(text("UPDATE subscribers SET status = COALESCE(status, CASE WHEN plan LIKE 'Free Trial%' THEN 'trial' ELSE 'lead' END)"))
+
+
 def get_engine_state():
     """Read the engine main breaker state from system_config."""
     try:
@@ -533,6 +681,8 @@ def init_db():
                 )
             '''))
             conn.execute(text("INSERT INTO system_config (key, value) VALUES ('engine_state', 'ONLINE') ON CONFLICT (key) DO NOTHING"))
+
+        _bootstrap_growth_schema(conn)
 
 
 def log_internal_comms(sender, message):
@@ -842,8 +992,25 @@ def square_webhook():
                             "join_date": str(datetime.date.today()),
                         }
                     )
+                    conn.execute(
+                        text('''
+                            UPDATE subscribers
+                            SET plan = CASE
+                                    WHEN plan IS NULL OR plan = '' OR plan LIKE 'Free Trial%' THEN 'Standard'
+                                    ELSE plan
+                                END,
+                                status = 'paid',
+                                lifetime_value = COALESCE(lifetime_value, 0) + :amount
+                            WHERE email = :email
+                        '''),
+                        {"email": payer_email, "amount": amount_usd}
+                    )
                 log_square_revenue('Square Checkout', amount_usd)
                 log_internal_comms("SYSTEM", f"Recorded payment for {payer_email}")
+                try:
+                    LeadPipelineManager.mark_converted(payer_email, amount_usd)
+                except Exception:
+                    pass
             else:
                 log_internal_comms("SYSTEM", "Payment completed but payer email missing in webhook payload")
     return jsonify({"status": "received"}), 200
@@ -885,6 +1052,25 @@ def start_trial():
                 )
         except IntegrityError:
             return jsonify({"error": "You've already used your trial, buddy!"}), 400
+
+        try:
+            with engine.begin() as conn:
+                conn.execute(
+                    text('''
+                        UPDATE subscribers
+                        SET status = 'trial',
+                            requests_remaining = COALESCE(requests_remaining, 0)
+                        WHERE email = :email
+                    '''),
+                    {"email": email}
+                )
+        except Exception:
+            pass
+
+        try:
+            LeadPipelineManager.mark_trial(email)
+        except Exception:
+            pass
 
         email_sent = False
         try:
@@ -2971,6 +3157,369 @@ def system_status_api():
         "factory": "enabled" if safety.factory_enabled else "disabled",
         "kill_reason": (kr.decode('utf-8') if isinstance(kr, (bytes, bytearray)) else kr),
         "kill_time": (kt.decode('utf-8') if isinstance(kt, (bytes, bytearray)) else kt)
+    })
+
+
+@app.route('/api/admin/emergency-stop', methods=['POST'])
+@require_admin_key
+def emergency_stop_alias():
+    return master_kill_switch()
+
+
+@app.route('/api/system/status', methods=['GET'])
+def public_system_status_api():
+    safety.load_state()
+    kr = _redis_get('system:kill_reason')
+    kt = _redis_get('system:kill_time')
+    return jsonify({
+        "status": "killed" if safety.master_kill else "active",
+        "division_6": "active" if safety.division_6_active else "halted",
+        "division_2": "active" if safety.division_2_active else "halted",
+        "factory": "enabled" if safety.factory_enabled else "disabled",
+        "reason": (kr.decode('utf-8') if isinstance(kr, (bytes, bytearray)) else kr),
+        "since": (kt.decode('utf-8') if isinstance(kt, (bytes, bytearray)) else kt)
+    })
+
+
+def _subscriber_plan_tier(plan_value):
+    plan = str(plan_value or '').strip().lower()
+    if 'premium' in plan:
+        return 'premium'
+    if 'standard' in plan or ('paid' in plan and 'premium' not in plan):
+        return 'standard'
+    if 'starter' in plan:
+        return 'starter'
+    if 'trial' in plan:
+        return 'trial'
+    return 'starter'
+
+
+def _default_requests_remaining(tier):
+    if tier == 'premium':
+        return 999999
+    if tier == 'standard':
+        return 3
+    return 0
+
+
+def _utc_now_iso():
+    return datetime.datetime.utcnow().isoformat() + 'Z'
+
+
+class LeadPipelineManager:
+    @staticmethod
+    def _upsert(email, stage=None, **fields):
+        timestamp = _utc_now_iso()
+        with engine.begin() as conn:
+            row = conn.execute(
+                text('SELECT id FROM lead_pipeline WHERE email = :email LIMIT 1'),
+                {'email': email}
+            ).fetchone()
+
+            if row:
+                set_parts = ['updated_at = :updated_at']
+                params = {'email': email, 'updated_at': timestamp}
+                if stage is not None:
+                    set_parts.append('stage = :stage')
+                    params['stage'] = stage
+                for key, value in fields.items():
+                    set_parts.append(f'{key} = :{key}')
+                    params[key] = value
+                conn.execute(
+                    text(f"UPDATE lead_pipeline SET {', '.join(set_parts)} WHERE email = :email"),
+                    params
+                )
+                return
+
+            payload = {
+                'email': email,
+                'stage': stage or 'discovered',
+                'created_at': timestamp,
+                'updated_at': timestamp,
+                'interests': json.dumps(fields.pop('interests', [])),
+                'click_history': json.dumps(fields.pop('click_history', [])),
+            }
+            payload.update(fields)
+            conn.execute(text('''
+                INSERT INTO lead_pipeline (
+                    email, stage, age_estimate, interests, open_count, last_opened,
+                    click_history, assigned_agent, next_action, created_at, updated_at
+                ) VALUES (
+                    :email, :stage, :age_estimate, :interests, :open_count, :last_opened,
+                    :click_history, :assigned_agent, :next_action, :created_at, :updated_at
+                )
+            '''), {
+                'email': payload['email'],
+                'stage': payload['stage'],
+                'age_estimate': payload.get('age_estimate'),
+                'interests': payload.get('interests', '[]'),
+                'open_count': payload.get('open_count', 0),
+                'last_opened': payload.get('last_opened'),
+                'click_history': payload.get('click_history', '[]'),
+                'assigned_agent': payload.get('assigned_agent'),
+                'next_action': payload.get('next_action'),
+                'created_at': payload['created_at'],
+                'updated_at': payload['updated_at'],
+            })
+
+    @staticmethod
+    def mark_trial(email):
+        LeadPipelineManager._upsert(email, stage='trial', next_action='nurture_trial')
+
+    @staticmethod
+    def mark_converted(email, amount_usd=0.0):
+        LeadPipelineManager._upsert(email, stage='converted', next_action='retention_followup')
+        if amount_usd:
+            try:
+                with engine.begin() as conn:
+                    conn.execute(
+                        text('UPDATE subscribers SET lifetime_value = COALESCE(lifetime_value, 0) + :amount WHERE email = :email'),
+                        {'email': email, 'amount': float(amount_usd or 0.0)}
+                    )
+            except Exception:
+                pass
+
+    @staticmethod
+    def track_open(email, campaign_id=None):
+        if not email or not safety.can_execute():
+            return
+        opened_at = _utc_now_iso()
+        with engine.begin() as conn:
+            row = conn.execute(
+                text('SELECT open_count FROM lead_pipeline WHERE email = :email LIMIT 1'),
+                {'email': email}
+            ).fetchone()
+            open_count = int((row[0] if row else 0) or 0) + 1
+            click_history = json.dumps([{'opened': opened_at, 'campaign': campaign_id}])
+            if row:
+                conn.execute(text('''
+                    UPDATE lead_pipeline
+                    SET open_count = :open_count,
+                        last_opened = :last_opened,
+                        stage = :stage,
+                        click_history = :click_history,
+                        updated_at = :updated_at,
+                        next_action = :next_action
+                    WHERE email = :email
+                '''), {
+                    'email': email,
+                    'open_count': open_count,
+                    'last_opened': opened_at,
+                    'stage': 'engaged',
+                    'click_history': click_history,
+                    'updated_at': opened_at,
+                    'next_action': 'concierge_touch' if open_count >= 3 else 'continue_nurture',
+                })
+            else:
+                conn.execute(text('''
+                    INSERT INTO lead_pipeline (
+                        email, stage, open_count, last_opened, click_history,
+                        next_action, created_at, updated_at
+                    ) VALUES (
+                        :email, 'engaged', :open_count, :last_opened, :click_history,
+                        :next_action, :created_at, :updated_at
+                    )
+                '''), {
+                    'email': email,
+                    'open_count': open_count,
+                    'last_opened': opened_at,
+                    'click_history': click_history,
+                    'next_action': 'concierge_touch' if open_count >= 3 else 'continue_nurture',
+                    'created_at': opened_at,
+                    'updated_at': opened_at,
+                })
+        if open_count >= 3:
+            LeadPipelineManager.trigger_personal_touch(email)
+
+    @staticmethod
+    def track_click(email, link=None):
+        if not email or not safety.can_execute():
+            return
+        LeadPipelineManager._upsert(email, stage='engaged', next_action='follow_click')
+        try:
+            with engine.begin() as conn:
+                conn.execute(text('''
+                    UPDATE lead_pipeline
+                    SET click_history = :click_history,
+                        updated_at = :updated_at
+                    WHERE email = :email
+                '''), {
+                    'email': email,
+                    'click_history': json.dumps([{'clicked': _utc_now_iso(), 'link': link}]),
+                    'updated_at': _utc_now_iso(),
+                })
+        except Exception:
+            pass
+
+    @staticmethod
+    def trigger_personal_touch(email):
+        lead_name = email.split('@')[0].replace('.', ' ').replace('_', ' ').title()
+        prompt = (
+            f"Write a warm concierge-style outreach email to {lead_name}. "
+            "They opened our cooking newsletter several times and appear interested in desserts. "
+            "Offer a sugar-cookie guide for visiting grandkids and keep it neighborly and concise."
+        )
+        preview = sanitize_ai_output(run_ai_task('CCO', prompt), max_len=600)
+        with engine.begin() as conn:
+            conn.execute(text('''
+                UPDATE lead_pipeline
+                SET next_action = 'awaiting_reply', assigned_agent = 'concierge_sarah', updated_at = :updated_at
+                WHERE email = :email
+            '''), {'email': email, 'updated_at': _utc_now_iso()})
+        log_internal_comms('CONCIERGE', f'{email} flagged for personal touch: {preview[:180]}')
+
+
+@app.route('/webhook/resend-event', methods=['POST'])
+def handle_resend_event():
+    if not safety.can_execute():
+        return jsonify({'status': 'system_killed'}), 503
+
+    payload = request.json or {}
+    event_type = payload.get('type') or payload.get('event')
+    email = (
+        payload.get('email')
+        or (payload.get('data') or {}).get('email')
+        or (payload.get('data') or {}).get('to')
+        or payload.get('to')
+    )
+    if isinstance(email, list):
+        email = email[0] if email else None
+
+    if event_type in ('email.opened', 'email_opened', 'opened') and email:
+        LeadPipelineManager.track_open(email, (payload.get('data') or {}).get('campaign_id') or payload.get('campaign_id'))
+    elif event_type in ('email.clicked', 'email_clicked', 'clicked') and email:
+        LeadPipelineManager.track_click(email, (payload.get('data') or {}).get('link') or payload.get('link'))
+
+    return jsonify({'status': 'tracked'})
+
+
+def process_request_with_ai(request_text, email):
+    prompt = (
+        f"Answer this cooking newsletter request for {email}: {request_text}. "
+        "Keep it friendly, practical, and simple for a non-technical reader."
+    )
+    response = sanitize_ai_output(run_ai_task('CCO', prompt), max_len=2000)
+    return response or 'We are preparing a tailored answer now. Please check back shortly.'
+
+
+@app.route('/api/request', methods=['POST'])
+def handle_subscriber_request():
+    if not safety.can_execute():
+        return jsonify({'error': 'System maintenance'}), 503
+
+    data = request.json or {}
+    email = (data.get('email') or '').strip().lower()
+    request_text = (data.get('request') or '').strip()
+    if not email or not request_text:
+        return jsonify({'error': 'email and request are required'}), 400
+
+    with engine.begin() as conn:
+        sub = conn.execute(
+            text('SELECT plan, requests_remaining FROM subscribers WHERE email = :email LIMIT 1'),
+            {'email': email}
+        ).fetchone()
+        if not sub:
+            return jsonify({'error': 'Not subscribed'}), 404
+
+        tier = _subscriber_plan_tier(sub[0])
+        remaining = int(sub[1] if sub[1] is not None else _default_requests_remaining(tier))
+
+        if tier in ('starter', 'trial'):
+            return jsonify({
+                'error': 'Upgrade required',
+                'message': 'Starter or trial access cannot make requests. Upgrade to Standard or Premium.',
+                'upgrade_link': f'/index.html?email={email}&upgrade=true'
+            }), 403
+
+        if tier == 'standard' and remaining <= 0:
+            return jsonify({
+                'error': 'No tickets remaining',
+                'message': "You've used your 3 requests this month. Upgrade to Premium for unlimited requests.",
+                'next_reset': 'Next monthly reset'
+            }), 403
+
+    ai_response = process_request_with_ai(request_text, email)
+    tickets_used = 1 if tier == 'standard' else 0
+    updated_remaining = remaining - 1 if tier == 'standard' else remaining
+
+    with engine.begin() as conn:
+        if tier == 'standard':
+            conn.execute(
+                text('UPDATE subscribers SET requests_remaining = :remaining WHERE email = :email'),
+                {'email': email, 'remaining': max(updated_remaining, 0)}
+            )
+        conn.execute(text('''
+            INSERT INTO subscriber_requests (
+                email, request_text, tier, tickets_used, tickets_remaining, status, ai_response
+            ) VALUES (
+                :email, :request_text, :tier, :tickets_used, :tickets_remaining, 'answered', :ai_response
+            )
+        '''), {
+            'email': email,
+            'request_text': request_text,
+            'tier': tier,
+            'tickets_used': tickets_used,
+            'tickets_remaining': max(updated_remaining, 0) if tier == 'standard' else 999999,
+            'ai_response': ai_response,
+        })
+
+    return jsonify({
+        'status': 'answered',
+        'response': ai_response,
+        'tickets_remaining': max(updated_remaining, 0) if tier == 'standard' else 'unlimited',
+        'escalation_available': tier == 'premium'
+    })
+
+
+@app.route('/api/admin/reset-tickets', methods=['POST'])
+@require_admin_key
+def reset_monthly_tickets():
+    with engine.begin() as conn:
+        conn.execute(text('''
+            UPDATE subscribers
+            SET requests_remaining = CASE
+                WHEN LOWER(COALESCE(plan, '')) LIKE '%standard%' THEN 3
+                WHEN LOWER(COALESCE(plan, '')) LIKE '%premium%' THEN 999999
+                ELSE 0
+            END
+        '''))
+    return jsonify({'reset': 'monthly_tickets', 'status': 'ok'})
+
+
+@app.route('/api/pipeline/stats', methods=['GET'])
+@require_admin_key
+def pipeline_stats():
+    today = datetime.date.today().isoformat()
+    month_start = datetime.date.today().replace(day=1).isoformat()
+
+    with engine.connect() as conn:
+        discovered = conn.execute(text('SELECT COUNT(*) FROM lead_pipeline')).scalar() or 0
+        engaged = conn.execute(text('SELECT COUNT(*) FROM lead_pipeline WHERE open_count >= 3')).scalar() or 0
+        trial = conn.execute(text("SELECT COUNT(*) FROM subscribers WHERE plan LIKE 'Free Trial%' OR status = 'trial'")).scalar() or 0
+        converted_today = conn.execute(
+            text('SELECT COUNT(*) FROM subscribers WHERE payment_id IS NOT NULL AND join_date = :today'),
+            {'today': today}
+        ).scalar() or 0
+
+        if engine.dialect.name == 'sqlite':
+            revenue_month = conn.execute(
+                text('SELECT COALESCE(SUM(amount), 0) FROM revenue_ledger WHERE substr(timestamp, 1, 10) >= :month_start'),
+                {'month_start': month_start}
+            ).scalar() or 0
+        else:
+            revenue_month = conn.execute(
+                text('SELECT COALESCE(SUM(amount), 0) FROM revenue_ledger WHERE CAST(timestamp AS DATE) >= :month_start'),
+                {'month_start': month_start}
+            ).scalar() or 0
+
+    conversion_rate = round((float(converted_today) / float(discovered)) * 100, 2) if discovered else 0.0
+    return jsonify({
+        'discovered': int(discovered),
+        'engaged': int(engaged),
+        'trial': int(trial),
+        'converted_today': int(converted_today),
+        'revenue_month': round(float(revenue_month or 0), 2),
+        'conversion_rate': conversion_rate,
     })
 
 

@@ -533,6 +533,51 @@
         </button>
       </div>
 
+      <div class="bg-gray-900 border border-gray-700 rounded-2xl p-6 mb-6">
+        <h2 class="text-xl font-bold text-white mb-4">
+          <i class="fas fa-chart-line mr-2 text-emerald-400"></i>Sales Pipeline Live
+        </h2>
+
+        <div class="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
+          <div class="bg-gray-800 p-4 rounded-xl text-center">
+            <div class="text-3xl font-bold text-orange-400" id="pipe-discovered">0</div>
+            <div class="text-xs text-gray-500">Discovered</div>
+          </div>
+          <div class="bg-gray-800 p-4 rounded-xl text-center">
+            <div class="text-3xl font-bold text-blue-400" id="pipe-engaged">0</div>
+            <div class="text-xs text-gray-500">Engaged (3+ opens)</div>
+          </div>
+          <div class="bg-gray-800 p-4 rounded-xl text-center">
+            <div class="text-3xl font-bold text-purple-400" id="pipe-trial">0</div>
+            <div class="text-xs text-gray-500">Trial Active</div>
+          </div>
+          <div class="bg-gray-800 p-4 rounded-xl text-center">
+            <div class="text-3xl font-bold text-emerald-400" id="pipe-converted">0</div>
+            <div class="text-xs text-gray-500">Converted Today</div>
+          </div>
+        </div>
+
+        <div class="bg-gray-800/50 rounded-xl p-4 border border-gray-700">
+          <h3 class="text-sm font-bold text-gray-400 mb-3 uppercase">Monthly Targets</h3>
+          <div class="space-y-3">
+            <div class="flex justify-between items-center gap-3">
+              <span class="text-sm">Revenue Goal: $5,000</span>
+              <div class="flex-1 mx-2 bg-gray-700 h-2 rounded-full overflow-hidden">
+                <div id="progress-revenue" class="bg-emerald-500 h-full" style="width: 0%"></div>
+              </div>
+              <span class="text-sm text-emerald-400" id="revenue-current">$0</span>
+            </div>
+            <div class="flex justify-between items-center gap-3">
+              <span class="text-sm">Conversion Rate: 5%</span>
+              <div class="flex-1 mx-2 bg-gray-700 h-2 rounded-full overflow-hidden">
+                <div id="progress-conversion" class="bg-blue-500 h-full" style="width: 0%"></div>
+              </div>
+              <span class="text-sm text-blue-400" id="conversion-current">0%</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
       <div class="glass rounded-2xl p-6">
         <h3 class="font-bold mb-4"><i class="fas fa-scroll text-slate-400 mr-2"></i>Internal Comms Log</h3>
         <div id="last-logs" class="space-y-1.5 max-h-64 overflow-y-auto text-xs"></div>
@@ -1103,6 +1148,31 @@ async function updateWorkforceStats(){
   }
 }
 
+async function updatePipelineStats(){
+  if(!hasAdminKey()) return;
+  try{
+    var data = await api('/api/pipeline/stats', {}, true);
+    var discovered = Number(data.discovered || 0);
+    var engaged = Number(data.engaged || 0);
+    var trial = Number(data.trial || 0);
+    var converted = Number(data.converted_today || 0);
+    var revenueMonth = Number(data.revenue_month || 0);
+    var conversionRate = Number(data.conversion_rate || 0);
+
+    document.getElementById('pipe-discovered').textContent = discovered.toLocaleString();
+    document.getElementById('pipe-engaged').textContent = engaged.toLocaleString();
+    document.getElementById('pipe-trial').textContent = trial.toLocaleString();
+    document.getElementById('pipe-converted').textContent = converted.toLocaleString();
+
+    document.getElementById('progress-revenue').style.width = Math.min((revenueMonth / 5000) * 100, 100) + '%';
+    document.getElementById('revenue-current').textContent = '$' + revenueMonth.toFixed(2);
+    document.getElementById('progress-conversion').style.width = Math.min((conversionRate / 5) * 100, 100) + '%';
+    document.getElementById('conversion-current').textContent = conversionRate.toFixed(2) + '%';
+  }catch(e){
+    // keep panel passive when endpoint is unavailable
+  }
+}
+
 async function hireAgents(type, btn){
   if(!hasAdminKey()){
     setDiag('Set Admin Key before hiring agents.','bad');
@@ -1372,6 +1442,7 @@ async function loadAgentPersonnel(){
   setInterval(updateCurrentTime, 1000);
   toggleLiveFeed();
   updateWorkforceStats();
+  updatePipelineStats();
 
   setInterval(function(){if(hasAdminKey()) refreshLivePanels();},20000);
   setInterval(function(){if(hasAdminKey()) checkEngineStatus();},20000);
@@ -1379,6 +1450,7 @@ async function loadAgentPersonnel(){
   setInterval(function(){if(hasAdminKey()) refreshAgentStatus();},30000);
   setInterval(function(){if(hasAdminKey()) updateMetrics();},30000);
   setInterval(function(){if(hasAdminKey()) updateWorkforceStats();},10000);
+  setInterval(function(){if(hasAdminKey()) updatePipelineStats();},10000);
   setInterval(function(){if(hasAdminKey()&&!document.getElementById('tab-audit').classList.contains('hidden'))loadAuditLog();},30000);
   setInterval(function(){if(hasAdminKey()&&!document.getElementById('tab-service').classList.contains('hidden'))loadCustomerService();},10000);
   setInterval(function(){if(hasAdminKey()&&!document.getElementById('tab-marketing').classList.contains('hidden'))loadMarketingMetrics();},10000);
