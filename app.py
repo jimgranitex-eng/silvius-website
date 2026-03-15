@@ -3692,12 +3692,15 @@ def serve_index():
 @app.route('/admin')
 def serve_admin():
     admin_path = 'admin.html'
-    alt = 'Admin007X$.html'
     if os.path.exists(admin_path):
         return send_from_directory('.', admin_path)
-    if os.path.exists(alt):
-        return send_from_directory('.', alt)
     return jsonify({'error': 'admin dashboard not found'}), 404
+
+
+@app.route('/Admin007X$.html')
+def serve_admin_legacy_alias():
+    # Legacy compatibility route: always serve canonical admin dashboard.
+    return serve_admin()
 
 
 @app.route('/<path:filename>')

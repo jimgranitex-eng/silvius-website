@@ -31,7 +31,7 @@
   <div class="flex items-center gap-6 text-sm">
     <div class="text-right">
       <p class="text-xs text-slate-400">LIVE REVENUE</p>
-      <p id="live-revenue" class="text-2xl font-bold text-emerald-400">$0.00</p>
+      <p id="live-revenue" class="text-2xl font-bold text-emerald-400"><span id="top-nav-revenue">$0.00</span></p>
     </div>
     <div class="flex items-center gap-2">
       <span id="backend-dot" class="w-2.5 h-2.5 rounded-full bg-slate-600 inline-block"></span>
@@ -50,14 +50,15 @@
     <button onclick="switchTab('marketing')"  class="tab-btn w-full text-left px-4 py-2.5 rounded-xl text-slate-400 hover:bg-slate-800 transition-all text-sm" data-tab="marketing"><i class="fas fa-bullhorn w-5 mr-2 text-pink-400"></i>Marketing</button>
     <button onclick="switchTab('content')"    class="tab-btn w-full text-left px-4 py-2.5 rounded-xl text-slate-400 hover:bg-slate-800 transition-all text-sm" data-tab="content"><i class="fas fa-newspaper w-5 mr-2 text-blue-400"></i>Content Studio</button>
     <button onclick="switchTab('growth')"     class="tab-btn w-full text-left px-4 py-2.5 rounded-xl text-slate-400 hover:bg-slate-800 transition-all text-sm" data-tab="growth"><i class="fas fa-users w-5 mr-2 text-cyan-400"></i>Growth &amp; Leads</button>
-    <button onclick="switchTab('crm')"        class="tab-btn w-full text-left px-4 py-2.5 rounded-xl text-slate-400 hover:bg-slate-800 transition-all text-sm" data-tab="crm"><i class="fas fa-id-card w-5 mr-2 text-teal-400"></i>Operator Profiles</button>
     <button onclick="switchTab('service')"    class="tab-btn w-full text-left px-4 py-2.5 rounded-xl text-slate-400 hover:bg-slate-800 transition-all text-sm" data-tab="service"><i class="fas fa-headset w-5 mr-2 text-emerald-400"></i>Customer Service</button>
     <button onclick="switchTab('finance')"    class="tab-btn w-full text-left px-4 py-2.5 rounded-xl text-slate-400 hover:bg-slate-800 transition-all text-sm" data-tab="finance"><i class="fas fa-dollar-sign w-5 mr-2 text-green-400"></i>Finance</button>
     <button onclick="switchTab('compliance')" class="tab-btn w-full text-left px-4 py-2.5 rounded-xl text-slate-400 hover:bg-slate-800 transition-all text-sm" data-tab="compliance"><i class="fas fa-shield-alt w-5 mr-2 text-indigo-400"></i>Compliance</button>
     <button onclick="switchTab('factory')"    class="tab-btn w-full text-left px-4 py-2.5 rounded-xl text-slate-400 hover:bg-slate-800 transition-all text-sm" data-tab="factory"><i class="fas fa-robot w-5 mr-2 text-purple-400"></i>Agent Factory</button>
     <button onclick="switchTab('personnel')"  class="tab-btn w-full text-left px-4 py-2.5 rounded-xl text-slate-400 hover:bg-slate-800 transition-all text-sm" data-tab="personnel"><i class="fas fa-network-wired w-5 mr-2 text-fuchsia-400"></i>AI Personnel</button>
-    <button onclick="switchTab('languages')" class="tab-btn w-full text-left px-4 py-2.5 rounded-xl text-slate-400 hover:bg-slate-800 transition-all text-sm" data-tab="languages"><i class="fas fa-globe w-5 mr-2 text-cyan-400"></i>Languages</button>
     <button onclick="switchTab('audit')"      class="tab-btn w-full text-left px-4 py-2.5 rounded-xl text-slate-400 hover:bg-slate-800 transition-all text-sm" data-tab="audit"><i class="fas fa-clipboard-list w-5 mr-2 text-amber-400"></i>Audit Log</button>
+    <button onclick="switchTab('debug')" class="tab-btn w-full text-left px-4 py-3 rounded-xl border border-transparent text-slate-400 hover:text-white transition-all" data-tab="debug">
+      <i class="fas fa-bug w-5 mr-2"></i> Real-Time Debug
+    </button>
     <hr class="border-slate-800 my-2">
     <div class="px-4 py-2 rounded-xl bg-slate-900 text-xs space-y-1">
       <div class="text-slate-400">System Grade</div>
@@ -277,11 +278,6 @@
         <script>
         // Kill Switch Logic
         async function toggleMasterPower() {
-          if (!getAdminKey()) {
-            setDiag('Set Admin Key before using Master Power Control.','bad');
-            alert('Set Admin Key first.');
-            return;
-          }
           const btn = document.getElementById('master-kill-btn');
           const status = document.getElementById('master-status');
           const log = document.getElementById('kill-log');
@@ -295,13 +291,6 @@
               headers: {'Content-Type': 'application/json', 'X-Admin-Key': getAdminKey()},
               body: JSON.stringify({level: 'master', reason: 'manual_override'})
             });
-
-            if (!res.ok) {
-              const msg = await res.text().catch(function(){ return 'request failed'; });
-              log.innerHTML += '<br>> [x] Kill switch failed: ' + msg;
-              setDiag('Kill switch failed: '+msg,'bad');
-              return;
-            }
                 
             if (res.ok) {
               btn.innerHTML = '<i class="fas fa-play mr-2"></i>RESUME OPERATIONS';
@@ -320,13 +309,6 @@
             log.innerHTML += '<br>> [+] Resuming operations...';
                 
             const res = await fetch(BACKEND_URL + '/api/admin/resume', {method: 'POST', headers: {'X-Admin-Key': getAdminKey()}});
-
-            if (!res.ok) {
-              const msg = await res.text().catch(function(){ return 'request failed'; });
-              log.innerHTML += '<br>> [x] Resume failed: ' + msg;
-              setDiag('Resume failed: '+msg,'bad');
-              return;
-            }
                 
             if (res.ok) {
               btn.innerHTML = '<i class="fas fa-power-off mr-2"></i>EMERGENCY STOP';
@@ -343,21 +325,11 @@
         }
 
         async function toggleDivision(div) {
-          if (!getAdminKey()) {
-            setDiag('Set Admin Key before using division controls.','bad');
-            return;
-          }
           const btn = document.getElementById(`d${div}-switch`);
           const isActive = btn.innerHTML.includes('ACTIVE');
             
           const endpoint = isActive ? `/api/admin/division/${div}/stop` : `/api/admin/division/${div}/start`;
           const res = await fetch(BACKEND_URL + endpoint, {method: 'POST', headers: {'X-Admin-Key': getAdminKey()}});
-
-          if (!res.ok) {
-            const msg = await res.text().catch(function(){ return 'request failed'; });
-            setDiag('Division toggle failed: '+msg,'bad');
-            return;
-          }
             
           if (res.ok) {
             if (isActive) {
@@ -371,10 +343,6 @@
         }
 
         async function toggleFactory() {
-          if (!getAdminKey()) {
-            setDiag('Set Admin Key before toggling factory.','bad');
-            return;
-          }
           const checkbox = document.getElementById('factory-toggle');
           const enabled = checkbox.checked;
             
@@ -388,33 +356,22 @@
           log.innerHTML += `<br>> [${enabled ? '+' : '!'}] Agent Factory ${enabled ? 'enabled' : 'disabled'}`;
         }
 
-        // Poll status conservatively to avoid piling up requests on single-worker deployments.
-        var systemStatusInFlight = false;
+        // Poll status every 5s
         setInterval(async () => {
-          if (systemStatusInFlight) return;
-          if (!getAdminKey()) return;
-          systemStatusInFlight = true;
           try {
             const res = await fetch(BACKEND_URL + '/api/admin/system-status', {headers: {'X-Admin-Key': getAdminKey()}});
-            if (!res.ok) return;
-            const data = await res.json().catch(function(){ return {}; });
-
+            const data = await res.json();
+                
             if (data.master_status === 'killed') {
               document.getElementById('master-status').innerText = 'OFFLINE';
               document.getElementById('master-status').className = 'text-2xl font-bold text-red-500';
             }
           } catch (e) {
             // ignore polling errors
-          } finally {
-            systemStatusInFlight = false;
           }
-        }, 15000);
+        }, 5000);
 
         async function deployScouts() {
-          if (!getAdminKey()) {
-            setDiag('Set Admin Key before deploying scouts.','bad');
-            return;
-          }
           const target = document.getElementById('scout-target').value;
           const count = document.getElementById('scout-count').value;
           addToKillLog(`Deploying ${count} scouts to ${target}...`);
@@ -424,22 +381,12 @@
             headers: {'Content-Type': 'application/json', 'X-Admin-Key': getAdminKey()},
             body: JSON.stringify({division: '6', target: target, count: parseInt(count, 10)})
           });
-          if (!res.ok) {
-            const msg = await res.text().catch(function(){ return 'request failed'; });
-            addToKillLog('[x] Scout deploy failed: ' + msg);
-            setDiag('Scout deploy failed: '+msg,'bad');
-            return;
-          }
           const data = await res.json().catch(function(){ return {}; });
           addToKillLog(`[ok] ${data.deployed || 0} scouts deployed. ${data.queue_depth || 0} leads queued.`);
           refreshRoster();
         }
 
         async function deployClosers() {
-          if (!getAdminKey()) {
-            setDiag('Set Admin Key before deploying closers.','bad');
-            return;
-          }
           const count = document.getElementById('closer-count').value;
           addToKillLog(`Deploying ${count} closers...`);
 
@@ -448,54 +395,31 @@
             headers: {'Content-Type': 'application/json', 'X-Admin-Key': getAdminKey()},
             body: JSON.stringify({division: '2', count: parseInt(count, 10)})
           });
-          if (!res.ok) {
-            const msg = await res.text().catch(function(){ return 'request failed'; });
-            addToKillLog('[x] Closer deploy failed: ' + msg);
-            setDiag('Closer deploy failed: '+msg,'bad');
-            return;
-          }
           const data = await res.json().catch(function(){ return {}; });
           addToKillLog(`[ok] ${data.deployed || 0} closers deployed.`);
           refreshRoster();
         }
 
         async function refreshRoster() {
-          try {
-            if (!getAdminKey()) {
-              return;
-            }
-            const res = await fetch(BACKEND_URL + '/api/fleet/roster', {headers: {'X-Admin-Key': getAdminKey()}});
-            if (!res.ok) {
-              const tbody = document.getElementById('roster-body');
-              if (tbody) {
-                tbody.innerHTML = '<tr><td colspan="7" class="px-3 py-3 text-red-400">Roster unavailable. Check admin key and backend status.</td></tr>';
-              }
-              return;
-            }
-            const data = await res.json().catch(function(){ return {agents: [], active_agents: 0, queue_depth: 0}; });
-            const agents = Array.isArray(data.agents) ? data.agents : [];
-            document.getElementById('active-agents').textContent = data.active_agents || 0;
-            document.getElementById('queue-count').textContent = data.queue_depth || 0;
-            document.getElementById('conversion-count').textContent = agents.reduce((acc, a) => acc + (parseInt(a.conversions || 0, 10) || 0), 0);
+          const res = await fetch(BACKEND_URL + '/api/fleet/roster', {headers: {'X-Admin-Key': getAdminKey()}});
+          const data = await res.json().catch(function(){ return {agents: [], active_agents: 0, queue_depth: 0}; });
+          const agents = Array.isArray(data.agents) ? data.agents : [];
+          document.getElementById('active-agents').textContent = data.active_agents || 0;
+          document.getElementById('queue-count').textContent = data.queue_depth || 0;
+          document.getElementById('conversion-count').textContent = agents.reduce((acc, a) => acc + (parseInt(a.conversions || 0, 10) || 0), 0);
 
-            const tbody = document.getElementById('roster-body');
-            tbody.innerHTML = agents.map(a => `
-              <tr class="hover:bg-gray-900/50">
-                <td class="px-3 py-2 font-mono text-[10px] text-gray-400">${a.id || ''}</td>
-                <td class="px-3 py-2"><span class="px-2 py-0.5 rounded bg-${a.division === '6' ? 'orange' : 'blue'}-900/30 text-${a.division === '6' ? 'orange' : 'blue'}-400 text-[10px]">Div ${a.division || ''}</span></td>
-                <td class="px-3 py-2 text-gray-300">${a.specialty || ''}</td>
-                <td class="px-3 py-2 text-gray-500">${a.clocked_in ? new Date(a.clocked_in).toLocaleTimeString() : ''}</td>
-                <td class="px-3 py-2 text-gray-400">${a.tasks || 0}</td>
-                <td class="px-3 py-2 text-emerald-400">${a.conversions || 0}</td>
-                <td class="px-3 py-2"><span class="w-2 h-2 rounded-full ${a.status === 'active' ? 'bg-emerald-500' : 'bg-gray-500'} inline-block"></span></td>
-              </tr>
-            `).join('');
-          } catch (e) {
-            const tbody = document.getElementById('roster-body');
-            if (tbody) {
-              tbody.innerHTML = '<tr><td colspan="7" class="px-3 py-3 text-red-400">Roster load error. Check backend connectivity.</td></tr>';
-            }
-          }
+          const tbody = document.getElementById('roster-body');
+          tbody.innerHTML = agents.map(a => `
+            <tr class="hover:bg-gray-900/50">
+              <td class="px-3 py-2 font-mono text-[10px] text-gray-400">${a.id || ''}</td>
+              <td class="px-3 py-2"><span class="px-2 py-0.5 rounded bg-${a.division === '6' ? 'orange' : 'blue'}-900/30 text-${a.division === '6' ? 'orange' : 'blue'}-400 text-[10px]">Div ${a.division || ''}</span></td>
+              <td class="px-3 py-2 text-gray-300">${a.specialty || ''}</td>
+              <td class="px-3 py-2 text-gray-500">${a.clocked_in ? new Date(a.clocked_in).toLocaleTimeString() : ''}</td>
+              <td class="px-3 py-2 text-gray-400">${a.tasks || 0}</td>
+              <td class="px-3 py-2 text-emerald-400">${a.conversions || 0}</td>
+              <td class="px-3 py-2"><span class="w-2 h-2 rounded-full ${a.status === 'active' ? 'bg-emerald-500' : 'bg-gray-500'} inline-block"></span></td>
+            </tr>
+          `).join('');
         }
 
         function addToKillLog(msg) {
@@ -504,12 +428,8 @@
           log.scrollTop = log.scrollHeight;
         }
 
-        window.addEventListener('load', function(){
-          if (typeof refreshRoster === 'function') {
-            refreshRoster();
-            setInterval(refreshRoster, 10000);
-          }
-        });
+        refreshRoster();
+        setInterval(refreshRoster, 10000);
         </script>
 
         <!-- END MASTER / WORKFORCE INSERT -->
@@ -719,48 +639,6 @@
       </div>
     </div>
 
-    <!-- CRM TAB -->
-    <div id="tab-crm" class="tab-content hidden space-y-6">
-      <div class="glass rounded-2xl p-6">
-        <div class="flex items-center justify-between mb-4 gap-3 flex-wrap">
-          <h2 class="text-xl font-bold"><i class="fas fa-id-card text-teal-400 mr-2"></i>Operator Profiles</h2>
-          <button onclick="loadCrmSubscribers()" class="px-3 py-1.5 bg-slate-700 hover:bg-slate-600 rounded-xl text-xs font-semibold"><i class="fas fa-sync-alt mr-1"></i>Refresh</button>
-        </div>
-        <div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
-          <div class="bg-slate-900/60 rounded-xl border border-slate-800 p-4">
-            <h3 class="text-sm font-semibold mb-3 text-slate-200">Subscribers</h3>
-            <div id="crm-subscriber-list" class="space-y-2 max-h-[540px] overflow-y-auto text-xs">
-              <div class="text-slate-500">Loading subscribers...</div>
-            </div>
-          </div>
-          <div class="lg:col-span-2 bg-slate-900/60 rounded-xl border border-slate-800 p-4">
-            <div class="flex items-start justify-between gap-4 mb-4">
-              <div>
-                <div id="crm-email" class="text-lg font-bold text-white">Select a subscriber</div>
-                <div id="crm-meta" class="text-xs text-slate-400 mt-1">Plan and join date will appear here.</div>
-              </div>
-              <button id="crm-analyst-btn" onclick="deployCustomerAnalyst()" class="px-3 py-2 bg-teal-600 hover:bg-teal-500 rounded-lg text-xs font-bold disabled:bg-slate-700 disabled:text-slate-400" disabled>Deploy AI Analyst</button>
-            </div>
-            <div class="overflow-x-auto border border-slate-800 rounded-xl">
-              <table class="w-full text-xs">
-                <thead class="bg-slate-950 text-slate-400 border-b border-slate-800">
-                  <tr>
-                    <th class="py-2 px-3 text-left">Subject</th>
-                    <th class="py-2 px-3 text-left">Date</th>
-                    <th class="py-2 px-3 text-center">Rating</th>
-                  </tr>
-                </thead>
-                <tbody id="crm-history-body" class="divide-y divide-slate-800">
-                  <tr><td colspan="3" class="py-4 px-3 text-center text-slate-500">No profile selected.</td></tr>
-                </tbody>
-              </table>
-            </div>
-            <div id="crm-strategy" class="mt-4 p-4 rounded-xl border border-slate-800 bg-slate-950 text-sm text-slate-300">Analyst output will appear here.</div>
-          </div>
-        </div>
-      </div>
-    </div>
-
     <!-- CUSTOMER SERVICE TAB -->
     <div id="tab-service" class="tab-content hidden space-y-6">
       <h2 class="text-xl font-bold"><i class="fas fa-headset text-emerald-400 mr-2"></i>Customer Service Center</h2>
@@ -827,7 +705,7 @@
               <option value="sample-v3-referral.html">Sample V3 (Referral)</option>
               <option value="sample-v4-exit.html">Sample V4 (Exit)</option>
               <option value="sample-v5-squeeze.html">Sample V5 (Squeeze)</option>
-              <option value="landing-international.html">International Landing</option>
+              <option value="landing-international.html">International</option>
               <option value="index.html">Index</option>
             </select>
             <select id="link-topic" class="bg-slate-800 border border-slate-700 rounded px-3 py-2 text-sm">
@@ -931,23 +809,6 @@
       </div>
     </div>
 
-    <div id="tab-languages" class="tab-content hidden space-y-6">
-      <h2 class="text-xl font-bold mb-4"><i class="fas fa-globe text-cyan-400 mr-2"></i>Multi-Language Management</h2>
-
-      <div class="glass rounded-2xl p-6">
-        <h3 class="font-bold mb-3">Top 20 Languages (Global)</h3>
-        <div id="language-list" class="grid grid-cols-2 md:grid-cols-4 gap-3"></div>
-      </div>
-
-      <div class="glass rounded-2xl p-6">
-        <h3 class="font-bold mb-3">AI Translator Agent Status</h3>
-        <div id="translator-status" class="bg-slate-900 p-4 rounded-xl text-sm font-mono"></div>
-        <button onclick="runTranslatorTest()" class="mt-4 px-6 py-3 bg-cyan-600 hover:bg-cyan-500 rounded-xl text-sm font-semibold w-full">
-          Test AI Translation Agent
-        </button>
-      </div>
-    </div>
-
     <!-- AUDIT LOG TAB -->
     <div id="tab-audit" class="tab-content hidden space-y-6">
       <div class="glass rounded-2xl p-6">
@@ -974,6 +835,14 @@
       </div>
     </div>
 
+  <!-- DEBUG TAB -->
+  <div id="tab-debug" class="tab-content hidden">
+    <h3 class="font-bold mb-4">Real-Time API Debugging</h3>
+    <div class="glass rounded-2xl p-6 h-96 overflow-y-auto font-mono text-xs bg-black/90" id="debug-log">
+      Waiting for API activity...
+    </div>
+  </div>
+
   </main>
 </div>
 
@@ -986,21 +855,12 @@ const BACKEND_URL = (function(){
 
 function getAdminKey(){ return sessionStorage.getItem('silvius_admin_key')||''; }
 function hasAdminKey(){ return !!getAdminKey(); }
-async function setAdminKey(){
+function setAdminKey(){
   var v = prompt('Enter ADMIN_API_KEY for this session:');
   if(!v) return;
-  var key = v.trim();
-  if(!key) return;
-  sessionStorage.setItem('silvius_admin_key', key);
-  try{
-    await api('/api/admin/engine/status',{},true);
-    setDiag('Admin key validated and saved.','ok');
-    refreshProtectedDashboard();
-  }catch(e){
-    sessionStorage.removeItem('silvius_admin_key');
-    setDiag('Admin key rejected: '+e.message,'bad');
-    alert('Admin key rejected. Verify ADMIN_API_KEY on the backend and retry.');
-  }
+  sessionStorage.setItem('silvius_admin_key', v.trim());
+  setDiag('Admin key saved.','ok');
+  refreshProtectedDashboard();
 }
 function adminHeaders(){
   var k=getAdminKey(); return k?{'X-Admin-Key':k}:{};
@@ -1029,17 +889,6 @@ async function api(path,opts,needsAdmin){
   return payload;
 }
 
-var pollLocks = {};
-async function runPollGuarded(name, fn){
-  if(pollLocks[name]) return;
-  pollLocks[name] = true;
-  try{
-    await fn();
-  }finally{
-    pollLocks[name] = false;
-  }
-}
-
 function switchTab(tab){
   document.querySelectorAll('.tab-content').forEach(function(el){el.classList.add('hidden');});
   document.getElementById('tab-'+tab).classList.remove('hidden');
@@ -1053,23 +902,11 @@ function switchTab(tab){
   }
   if(tab==='service') loadCustomerService();
   if(tab==='growth')  loadSubscribers();
-  if(tab==='crm') loadCrmSubscribers();
   if(tab==='finance') loadFinance();
   if(tab==='audit')   loadAuditLog();
   if(tab==='factory') refreshAgentStatus();
   if(tab==='marketing') loadMarketingMetrics();
   if(tab==='personnel') loadAgentPersonnel();
-  if(tab==='languages'){
-    renderLanguages();
-    var status=document.getElementById('translator-status');
-    if(status && !status.textContent){
-      status.textContent='AI Translator Agent ready. Click test to validate Gemini translation path.';
-    }
-  }
-  if(tab!=='personnel' && workLogInterval){
-    clearInterval(workLogInterval);
-    workLogInterval=null;
-  }
 }
 
 function switchStatsSubtab(view){
@@ -1101,49 +938,68 @@ function switchStatsSubtab(view){
   }
 }
 
-function updateEngineUI(state){
-  var badge=document.getElementById('engine-status-badge');
-  var pulse=document.getElementById('engine-pulse');
-  var text=document.getElementById('engine-status-text');
-  var btn=document.getElementById('engine-toggle-btn');
-  var btnText=document.getElementById('btn-text');
+// Persisted engine state stored in localStorage to avoid flashing demo numbers
+let engineState = localStorage.getItem('engineState') || 'OFFLINE';
+function updateEngineUI(){
+  const badge = document.getElementById('engine-status-badge');
+  const pulse = document.getElementById('engine-pulse');
+  const text = document.getElementById('engine-status-text');
+  const btn = document.getElementById('engine-toggle-btn');
+  const btnText = document.getElementById('btn-text');
   if(!badge||!pulse||!text||!btn||!btnText) return;
 
-  if(state==='ONLINE'){
-    badge.className='px-4 py-1.5 rounded-full text-sm font-bold border flex items-center gap-2 bg-emerald-500/10 text-emerald-400 border-emerald-500/30';
-    pulse.className='w-2 h-2 rounded-full bg-emerald-500 animate-pulse';
-    text.textContent='SYSTEM ONLINE';
-    btn.className='flex-1 py-4 rounded-lg font-bold text-lg transition-all border-b-4 active:border-b-0 active:translate-y-1 bg-red-600 hover:bg-red-500 text-white border-red-700';
-    btnText.textContent='SHUTDOWN REACTOR';
-  }else if(state==='LOCKED'){
-    badge.className='px-4 py-1.5 rounded-full text-sm font-bold border flex items-center gap-2 bg-slate-800 text-slate-300 border-slate-700';
-    pulse.className='w-2 h-2 rounded-full bg-slate-400';
-    text.textContent='ADMIN KEY REQUIRED';
-    btn.className='flex-1 py-4 rounded-lg font-bold text-lg transition-all border-b-4 active:border-b-0 active:translate-y-1 bg-slate-700 text-slate-300 border-slate-800';
-    btnText.textContent='LOCKED';
-  }else{
-    badge.className='px-4 py-1.5 rounded-full text-sm font-bold border flex items-center gap-2 bg-slate-800 text-slate-500 border-slate-700';
-    pulse.className='w-2 h-2 rounded-full bg-slate-500';
-    text.textContent='SYSTEM OFFLINE';
-    btn.className='flex-1 py-4 rounded-lg font-bold text-lg transition-all border-b-4 active:border-b-0 active:translate-y-1 bg-emerald-600 hover:bg-emerald-500 text-white border-emerald-700';
-    btnText.textContent='ENGAGE REACTOR';
+  if (engineState === 'ONLINE'){
+    badge.classList.remove('bg-red-900','text-red-400');
+    badge.classList.add('bg-emerald-900','text-emerald-400');
+    text.textContent = 'ONLINE';
+    pulse.classList.remove('pulse-red');
+    pulse.classList.add('pulse-green');
+    btnText.textContent = 'SHUTDOWN REACTOR';
+    btn.classList.add('bg-red-600');
+  } else if (engineState === 'LOCKED'){
+    badge.classList.remove('bg-emerald-900','text-emerald-400');
+    badge.classList.add('bg-slate-800','text-slate-300');
+    text.textContent = 'ADMIN KEY REQUIRED';
+    pulse.classList.remove('pulse-green');
+    pulse.classList.add('pulse-red');
+    btnText.textContent = 'LOCKED';
+  } else {
+    badge.classList.remove('bg-emerald-900','text-emerald-400');
+    badge.classList.add('bg-red-900','text-red-400');
+    text.textContent = 'OFFLINE';
+    pulse.classList.remove('pulse-green');
+    pulse.classList.add('pulse-red');
+    btnText.textContent = 'ENGAGE REACTOR';
+    btn.classList.remove('bg-red-600');
   }
+}
+
+function toggleEngine(){
+  engineState = engineState === 'ONLINE' ? 'OFFLINE' : 'ONLINE';
+  localStorage.setItem('engineState', engineState);
+  updateEngineUI();
 }
 
 async function checkEngineStatus(){
   if(!hasAdminKey()){
-    updateEngineUI('LOCKED');
+    engineState = 'LOCKED';
+    updateEngineUI();
     return;
   }
   try{
     var data=await api('/api/admin/engine/status',{},true);
-    updateEngineUI(data.engine_state||'ONLINE');
+    engineState = data.engine_state || engineState || 'ONLINE';
+    try{ localStorage.setItem('engineState', engineState); }catch(e){}
+    updateEngineUI();
   }catch(e){
     if(String(e.message||'').indexOf('Unauthorized')===0){
-      updateEngineUI('LOCKED');
+      engineState = 'LOCKED';
+      updateEngineUI();
       return;
     }
-    updateEngineUI('OFFLINE');
+    engineState = 'OFFLINE';
+    try{ localStorage.setItem('engineState', engineState); }catch(e){}
+    updateEngineUI();
     setDiag('Engine status check failed: '+e.message,'bad');
   }
 }
@@ -1151,13 +1007,16 @@ async function checkEngineStatus(){
 async function toggleEngine(){
   if(!hasAdminKey()){
     setDiag('Set Admin Key before using the engine controls.','bad');
-    updateEngineUI('LOCKED');
+    engineState = 'LOCKED';
+    updateEngineUI();
     return;
   }
   try{
     var data=await api('/api/admin/engine/toggle',{method:'POST'},true);
-    updateEngineUI(data.engine_state||'ONLINE');
-    setDiag('Engine switched to '+(data.engine_state||'ONLINE'),'ok');
+    engineState = data.engine_state || (engineState === 'ONLINE' ? 'OFFLINE' : 'ONLINE');
+    try{ localStorage.setItem('engineState', engineState); }catch(e){}
+    updateEngineUI();
+    setDiag('Engine switched to '+engineState,'ok');
   }catch(e){
     setDiag('Engine toggle failed: '+e.message,'bad');
   }
@@ -1178,7 +1037,7 @@ async function manualIgnition(){
   }
 }
 
-var workLogInterval = null;
+let workLogInterval = null;
 
 async function refreshWorkLog(){
   if(!hasAdminKey()) return;
@@ -1254,7 +1113,7 @@ async function refreshWorkLog(){
 function startWorkLogPolling(){
   refreshWorkLog();
   if(workLogInterval) clearInterval(workLogInterval);
-  workLogInterval = setInterval(function(){ runPollGuarded('worklog', refreshWorkLog); }, 10000);
+  workLogInterval = setInterval(refreshWorkLog, 5000);
 }
 
 async function refreshProtectedDashboard(){
@@ -1352,8 +1211,50 @@ async function updateMetrics(){
     if(!revenue){ revenue = Number((paid * 9.99) || 0); }
     document.getElementById('metric-revenue').textContent='Rev: $'+revenue.toFixed(0);
     document.getElementById('live-revenue').textContent='$'+revenue.toFixed(2);
+    try{ var top = document.getElementById('top-nav-revenue'); if(top) top.innerText = '$'+revenue.toFixed(2); }catch(e){}
   }catch(e){}
 }
+
+// Stable live revenue fetch — never falls back to fake numbers
+async function updateLiveRevenue(){
+  try{
+    const resp = await fetch(BACKEND_URL + '/api/marketing/metrics');
+    const data = await resp.json().catch(()=>({}));
+    const revenue = Number(data.total_revenue || data.revenue || 0).toFixed(2);
+    const el = document.getElementById('live-revenue');
+    if(el) el.textContent = '$' + revenue;
+    const m = document.getElementById('metric-revenue');
+    if(m) m.textContent = '$' + revenue;
+  }catch(e){ /* silent, do not show demo numbers */ }
+}
+
+// Master power status from backend, persistently reflects emergency stop
+async function updateMasterPowerStatus(){
+  try{
+    const resp = await fetch(BACKEND_URL + '/api/system/status');
+    if(!resp.ok) return;
+    const data = await resp.json().catch(()=>({}));
+    const masterEl = document.getElementById('master-status');
+    if(masterEl){
+      const mp = data.master_power || 'ONLINE';
+      masterEl.textContent = mp;
+      masterEl.className = mp === 'ONLINE' ? 'text-2xl font-bold text-emerald-400' : 'text-2xl font-bold text-red-400';
+    }
+  }catch(e){ /* silent */ }
+}
+
+// Keep the compact top-nav revenue updated (tries to read org_metrics.square_revenue if available)
+async function refreshTopNavRevenue(){
+  try{
+    const data = await api('/api/admin/stats', {}, true);
+    var val = (data && data.org_metrics && data.org_metrics.square_revenue) || data.revenue || (data.totals && data.totals.revenue_total) || 0;
+    var el = document.getElementById('top-nav-revenue');
+    if(el){ el.innerText = '$' + (parseFloat(val) || 0).toFixed(2); }
+  }catch(e){}
+}
+
+setInterval(refreshTopNavRevenue, 15000);
+refreshTopNavRevenue();
 
 function renderList(id,rows,fmt){
   var el=document.getElementById(id);
@@ -1470,7 +1371,7 @@ function toggleLiveFeed(){
     indicator.classList.remove('animate-pulse');
     indicator.classList.replace('bg-red-500','bg-gray-500');
   }else{
-    liveInterval = setInterval(function(){ runPollGuarded('live-feed', fetchLiveActivity); }, 7000);
+    liveInterval = setInterval(fetchLiveActivity, 3000);
     btn.innerHTML = '<i class="fas fa-broadcast-tower mr-1"></i> LIVE';
     btn.classList.replace('bg-yellow-600','bg-emerald-600');
     indicator.classList.add('animate-pulse');
@@ -1594,83 +1495,6 @@ async function loadSubscribers(){
   }catch(e){setDiag('Subscriber load failed: '+e.message,'bad');}
 }
 
-var crmSelectedEmail='';
-var crmSelectedHistory=[];
-
-async function loadCrmSubscribers(){
-  try{
-    var subs=await api('/api/admin/subscribers?limit=300',{},true);
-    var holder=document.getElementById('crm-subscriber-list');
-    if(!holder) return;
-    if(!subs||!subs.length){
-      holder.innerHTML='<div class="text-slate-500">No subscribers found.</div>';
-      return;
-    }
-    holder.innerHTML=subs.map(function(sub){
-      var email=(sub.email||'').replace(/"/g,'');
-      var plan=sub.plan||'Unknown';
-      return '<button class="w-full text-left p-2 rounded-lg border border-slate-800 hover:border-teal-500 hover:bg-slate-800/80 transition-all" onclick="openCrmCustomerProfile(\''+email.replace(/'/g,"\\'")+"\')">'
-        +'<div class="text-emerald-300 font-medium truncate">'+email+'</div>'
-        +'<div class="text-slate-500 text-[11px] truncate">'+plan+'</div>'
-        +'</button>';
-    }).join('');
-  }catch(e){
-    setDiag('CRM subscriber load failed: '+e.message,'bad');
-  }
-}
-
-async function openCrmCustomerProfile(email){
-  try{
-    var profile=await api('/api/admin/customer/'+encodeURIComponent(email),{},true);
-    crmSelectedEmail=profile.email||email;
-    crmSelectedHistory=Array.isArray(profile.history)?profile.history:[];
-
-    var emailEl=document.getElementById('crm-email');
-    var metaEl=document.getElementById('crm-meta');
-    var body=document.getElementById('crm-history-body');
-    var strategy=document.getElementById('crm-strategy');
-    var btn=document.getElementById('crm-analyst-btn');
-
-    if(emailEl) emailEl.textContent=crmSelectedEmail;
-    if(metaEl) metaEl.textContent='Plan: '+(profile.plan||'Unknown')+' | Joined: '+(profile.join_date||'Unknown');
-    if(btn) btn.disabled=false;
-    if(strategy) strategy.textContent='Analyst output will appear here.';
-
-    if(body){
-      if(!crmSelectedHistory.length){
-        body.innerHTML='<tr><td colspan="3" class="py-4 px-3 text-center text-slate-500">No delivery history yet.</td></tr>';
-      }else{
-        body.innerHTML=crmSelectedHistory.map(function(row){
-          var score=Number(row.rating||0);
-          var stars=score>0?('★'.repeat(Math.min(score,5))):'Unrated';
-          return '<tr>'
-            +'<td class="py-2 px-3 text-slate-200">'+(row.subject||'Untitled')+'</td>'
-            +'<td class="py-2 px-3 text-slate-400">'+String(row.date||'').slice(0,19)+'</td>'
-            +'<td class="py-2 px-3 text-center '+(score>=4?'text-emerald-400':score>=1?'text-amber-400':'text-slate-500')+'">'+stars+'</td>'
-            +'</tr>';
-        }).join('');
-      }
-    }
-  }catch(e){
-    setDiag('CRM profile load failed: '+e.message,'bad');
-  }
-}
-
-async function deployCustomerAnalyst(){
-  if(!crmSelectedEmail){
-    alert('Select a subscriber profile first.');
-    return;
-  }
-  var out=document.getElementById('crm-strategy');
-  if(out) out.textContent='Analyzing profile...';
-  try{
-    var data=await api('/api/admin/optimize-customer',{method:'POST',body:JSON.stringify({email:crmSelectedEmail,history:crmSelectedHistory})},true);
-    if(out) out.textContent=data.strategy||'No strategy returned.';
-  }catch(e){
-    if(out) out.textContent='Analyst failed: '+e.message;
-  }
-}
-
 async function loadFinance(){
   try{
     var j=await api('/api/admin/stats',{},true);
@@ -1708,7 +1532,7 @@ async function updateLiveRevenue(){
 
 // Run once on load and periodically
 updateLiveRevenue();
-setInterval(function(){ runPollGuarded('live-revenue', updateLiveRevenue); }, 45000);
+setInterval(updateLiveRevenue, 15000);
 
 async function saveTheme(){
   var v=document.getElementById('theme-input').value.trim();
@@ -1819,6 +1643,7 @@ function populateTrackedAgentOptions(agents){
     var label=(a.name||id)+' ('+id+')';
     opts.push('<option value="'+id.replace(/"/g,'')+'">'+label+'</option>');
   });
+  // Always keep known field-division examples.
   ['D6-12345','D2-56789'].forEach(function(id){
     if(opts.join('').indexOf('value="'+id+'"')<0){
       opts.push('<option value="'+id+'">'+id+'</option>');
@@ -1916,43 +1741,14 @@ async function loadAgentPersonnel(){
   }
 }
 
-const TOP20_LANGUAGES = [
-  'English', 'Mandarin Chinese', 'Spanish', 'Hindi', 'Arabic',
-  'Portuguese', 'Bengali', 'Russian', 'Japanese', 'Punjabi',
-  'German', 'Javanese', 'Korean', 'French', 'Telugu',
-  'Marathi', 'Tamil', 'Turkish', 'Vietnamese', 'Italian'
-];
-
-function renderLanguages(){
-  var holder=document.getElementById('language-list');
-  if(!holder) return;
-  holder.innerHTML=TOP20_LANGUAGES.map(function(lang){
-    return '<div class="bg-slate-800 p-3 rounded-xl text-center text-sm">'+lang+'</div>';
-  }).join('');
-}
-
-async function runTranslatorTest(){
-  var status=document.getElementById('translator-status');
-  if(status) status.innerHTML='AI Translator Agent active • Testing Gemini translation...';
-  try{
-    var res=await api('/api/languages/test',{method:'POST'},true);
-    if(status){
-      status.innerHTML='✅ Translation test passed<br>Sample: '+(res.sample||'')+'<br>Language detected: '+(res.detected||'')+'<br>Agent ID: '+(res.agent_id||'');
-    }
-  }catch(e){
-    if(status) status.innerHTML='❌ '+e.message;
-  }
-}
-
 (async function init(){
-  var bh=document.getElementById('btn-health'); if(bh) bh.addEventListener('click',runHealthCheck);
-  var bd=document.getElementById('btn-delivery'); if(bd) bd.addEventListener('click',runDeliveryCheck);
-  var bdb=document.getElementById('btn-db'); if(bdb) bdb.addEventListener('click',runDbCheck);
-  var ba=document.getElementById('btn-audit-run'); if(ba) ba.addEventListener('click',runExecutiveAudit);
-  var bs=document.getElementById('btn-send'); if(bs) bs.addEventListener('click',runSendCheck);
+  document.getElementById('btn-health').addEventListener('click',runHealthCheck);
+  document.getElementById('btn-delivery').addEventListener('click',runDeliveryCheck);
+  document.getElementById('btn-db').addEventListener('click',runDbCheck);
+  document.getElementById('btn-audit-run').addEventListener('click',runExecutiveAudit);
+  document.getElementById('btn-send').addEventListener('click',runSendCheck);
 
   renderAgentFactory();
-  renderLanguages();
   switchStatsSubtab('economy');
   if(!getAdminKey()){
     setDiag('Set Admin Key to unlock protected endpoints.');
@@ -1966,20 +1762,40 @@ async function runTranslatorTest(){
   toggleLiveFeed();
   updateWorkforceStats();
   updatePipelineStats();
+  // Start stable live revenue and master power polling
+  updateLiveRevenue();
+  setInterval(updateLiveRevenue, 15000);
+  updateMasterPowerStatus();
+  setInterval(updateMasterPowerStatus, 10000);
 
-  setInterval(function(){if(hasAdminKey()) runPollGuarded('live-panels', refreshLivePanels);},30000);
-  setInterval(function(){if(hasAdminKey()) runPollGuarded('engine-status', checkEngineStatus);},30000);
-  setInterval(function(){if(hasAdminKey()) runPollGuarded('executive-audit', runExecutiveAudit);},90000);
-  setInterval(function(){if(hasAdminKey()) runPollGuarded('agent-status', refreshAgentStatus);},45000);
-  setInterval(function(){if(hasAdminKey()) runPollGuarded('metrics', updateMetrics);},45000);
-  setInterval(function(){if(hasAdminKey()) runPollGuarded('workforce', updateWorkforceStats);},20000);
-  setInterval(function(){if(hasAdminKey()) runPollGuarded('pipeline', updatePipelineStats);},20000);
-  setInterval(function(){if(hasAdminKey()&&!document.getElementById('tab-audit').classList.contains('hidden'))runPollGuarded('audit-log', loadAuditLog);},45000);
-  setInterval(function(){if(hasAdminKey()&&!document.getElementById('tab-service').classList.contains('hidden'))runPollGuarded('customer-service', loadCustomerService);},20000);
-  setInterval(function(){if(hasAdminKey()&&!document.getElementById('tab-crm').classList.contains('hidden'))runPollGuarded('crm-subs', loadCrmSubscribers);},60000);
-  setInterval(function(){if(hasAdminKey()&&!document.getElementById('tab-marketing').classList.contains('hidden'))runPollGuarded('marketing-metrics', loadMarketingMetrics);},20000);
-  setInterval(function(){if(hasAdminKey()&&!document.getElementById('tab-personnel').classList.contains('hidden'))runPollGuarded('personnel', loadAgentPersonnel);},30000);
+  setInterval(function(){if(hasAdminKey()) refreshLivePanels();},20000);
+  setInterval(function(){if(hasAdminKey()) checkEngineStatus();},20000);
+  setInterval(function(){if(hasAdminKey()) runExecutiveAudit();},30000);
+  setInterval(function(){if(hasAdminKey()) refreshAgentStatus();},30000);
+  setInterval(function(){if(hasAdminKey()) updateMetrics();},30000);
+  setInterval(function(){if(hasAdminKey()) updateWorkforceStats();},10000);
+  setInterval(function(){if(hasAdminKey()) updatePipelineStats();},10000);
+  setInterval(function(){if(hasAdminKey()&&!document.getElementById('tab-audit').classList.contains('hidden'))loadAuditLog();},30000);
+  setInterval(function(){if(hasAdminKey()&&!document.getElementById('tab-service').classList.contains('hidden'))loadCustomerService();},10000);
+  setInterval(function(){if(hasAdminKey()&&!document.getElementById('tab-marketing').classList.contains('hidden'))loadMarketingMetrics();},10000);
+  setInterval(function(){if(hasAdminKey()&&!document.getElementById('tab-personnel').classList.contains('hidden'))loadAgentPersonnel();},20000);
 })();
+</script>
+<script>
+// Real-Time Debug loader
+async function loadDebugLog(){
+  try{
+    var logs = await api('/api/debug/log', {}, true);
+    var el = document.getElementById('debug-log');
+    if(!el) return;
+    if(!Array.isArray(logs)) logs = [];
+    el.innerHTML = logs.map(function(l){
+      return `<div class="py-1 border-b border-slate-800">${l.time} | ${l.method} ${l.endpoint} → ${l.status} (${l.duration}ms)</div>`;
+    }).join('');
+  }catch(e){ /* silent */ }
+}
+setInterval(function(){ if(hasAdminKey() && !document.getElementById('tab-debug').classList.contains('hidden')) loadDebugLog(); }, 1200);
+loadDebugLog();
 </script>
 </body>
 </html>

@@ -1,138 +1,0 @@
-[1mdiff --git a/admin.html b/admin.html[m
-[1mindex 721ca47..c1d4408 100644[m
-[1m--- a/admin.html[m
-[1m+++ b/admin.html[m
-[36m@@ -31,7 +31,7 @@[m
-   <div class="flex items-center gap-6 text-sm">[m
-     <div class="text-right">[m
-       <p class="text-xs text-slate-400">LIVE REVENUE</p>[m
-[31m-      <p id="live-revenue" class="text-2xl font-bold text-emerald-400"><span id="top-nav-revenue">$0.00</span></p>[m
-[32m+[m[32m      <p id="live-revenue" class="text-2xl font-bold text-emerald-400">$0.00</p>[m
-     </div>[m
-     <div class="flex items-center gap-2">[m
-       <span id="backend-dot" class="w-2.5 h-2.5 rounded-full bg-slate-600 inline-block"></span>[m
-[36m@@ -1010,23 +1010,9 @@[m [masync function updateMetrics(){[m
-     if(!revenue){ revenue = Number((paid * 9.99) || 0); }[m
-     document.getElementById('metric-revenue').textContent='Rev: $'+revenue.toFixed(0);[m
-     document.getElementById('live-revenue').textContent='$'+revenue.toFixed(2);[m
-[31m-    try{ var top = document.getElementById('top-nav-revenue'); if(top) top.innerText = '$'+revenue.toFixed(2); }catch(e){}[m
-   }catch(e){}[m
- }[m
- [m
-[31m-// Keep the compact top-nav revenue updated (tries to read org_metrics.square_revenue if available)[m
-[31m-async function refreshTopNavRevenue(){[m
-[31m-  try{[m
-[31m-    const data = await api('/api/admin/stats', {}, true);[m
-[31m-    var val = (data && data.org_metrics && data.org_metrics.square_revenue) || data.revenue || (data.totals && data.totals.revenue_total) || 0;[m
-[31m-    var el = document.getElementById('top-nav-revenue');[m
-[31m-    if(el){ el.innerText = '$' + (parseFloat(val) || 0).toFixed(2); }[m
-[31m-  }catch(e){}[m
-[31m-}[m
-[31m-[m
-[31m-setInterval(refreshTopNavRevenue, 15000);[m
-[31m-refreshTopNavRevenue();[m
-[31m-[m
- function renderList(id,rows,fmt){[m
-   var el=document.getElementById(id);[m
-   if(!el) return;[m
-[1mdiff --git a/app.py b/app.py[m
-[1mindex dab400a..e067283 100644[m
-[1m--- a/app.py[m
-[1m+++ b/app.py[m
-[36m@@ -81,12 +81,13 @@[m [mJWT_COOKIE_SECURE = os.environ.get('JWT_COOKIE_SECURE', '1') == '1'[m
- # Load both AI providers from environment[m
- OPENAI_KEY = os.environ.get("OPENAI_API_KEY")[m
- GROK_KEY = os.environ.get("GROK_API_KEY")[m
-[31m-# --- GEMINI (disabled) ---[m
-[31m-# Using direct REST calls for Gemini; do not import Google SDKs here.[m
-[31m-GEMINI_KEY = os.environ.get("GEMINI_API_KEY", "").strip()[m
-[31m-gemini_client = None[m
-[31m-gemini_model = None[m
-[31m-genai = None[m
-[32m+[m[32m# --- GEMINI (Free) CONFIG ---[m[41m[m
-[32m+[m[32mtry:[m[41m[m
-[32m+[m[32m    from google import genai[m[41m[m
-[32m+[m[32m    GEMINI_KEY = os.environ.get("GEMINI_API_KEY", "").strip()[m[41m[m
-[32m+[m[32m    gemini_client = genai.Client(api_key=GEMINI_KEY) if GEMINI_KEY else None[m[41m[m
-[32m+[m[32mexcept Exception:[m[41m[m
-[32m+[m[32m    gemini_client = None[m[41m[m
- [m
- # --- FAILOVER MATRIX ---[m
- # Models to try in order (Plan A, Plan B)[m
-[36m@@ -96,7 +97,7 @@[m [mMODELS = ["gemini-1.5-flash", "gemini-1.5-pro"][m
- # --- Executive Manager (runtime overseer) ---[m
- class ExecutiveManager:[m
-     def __init__(self):[m
-[31m-        self.operation_mode = get_setting('operation_mode', 'MANUAL') if 'get_setting' in globals() else 'MANUAL'[m
-[32m+[m[32m        self.operation_mode = get_setting('operation_mode', 'AUTO') if 'get_setting' in globals() else 'AUTO'[m[41m[m
-         self.last_model = None[m
-         self.last_status = None[m
-         self.last_message = None[m
-[36m@@ -112,7 +113,7 @@[m [mclass ExecutiveManager:[m
- [m
-     def as_dict(self):[m
-         return {[m
-[31m-            'operation_mode': get_setting('operation_mode', 'MANUAL'),[m
-[32m+[m[32m            'operation_mode': get_setting('operation_mode', 'AUTO'),[m[41m[m
-             'last_model': self.last_model,[m
-             'last_status': self.last_status,[m
-             'last_message': self.last_message,[m
-[36m@@ -205,39 +206,76 @@[m [mdef delegate_to_ai(system_prompt, user_prompt, role="Worker"):[m
- [m
- [m
- def execute_with_failover(role_dna, task, agent_id='SYSTEM'):[m
-[31m-    import os, requests[m
-[31m-    api_key = os.environ.get("GEMINI_API_KEY", "").strip()[m
-[32m+[m[32m    """Execution engine with Plan A/B failover and Plan C static fallback.[m[41m[m
- [m
-[31m-    if not api_key:[m
-[31m-        log_internal_comms("SYSTEM", "GEMINI_API_KEY is missing in environment variables.")[m
-[31m-        return "Emergency: System is currently in maintenance. We will return shortly.", "STATIC", "FAILOVER"[m
-[32m+[m[32m    Tries each model name in MODELS (Plan A then Plan B). If all models fail,[m[41m[m
-[32m+[m[32m    returns a static emergency message (Plan C).[m[41m[m
-[32m+[m[32m    """[m[41m[m
-[32m+[m[32m    # If the new google-genai client is not available, fall back to static message[m[41m[m
-[32m+[m[32m    if 'gemini_client' not in globals() or gemini_client is None:[m[41m[m
-[32m+[m[32m        log_internal_comms("SYSTEM", "GenAI SDK not available; entering STATIC fallback")[m[41m[m
-[32m+[m[32m        return "Emergency: System maintenance. Please try again later.", "STATIC", "FAILOVER"[m[41m[m
- [m
-[31m-    try:[m
-[31m-        log_internal_comms("SYSTEM", "Attempting direct REST API call to Gemini 1.5 Flash...")[m
-[31m-        url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key={api_key}"[m
-[31m-        payload = {[m
-[31m-            "contents": [[m
-[31m-                {"parts": [{"text": f"DNA: {role_dna}\nTASK: {task}"}]}[m
-[31m-            ][m
-[31m-        }[m
-[31m-        resp = requests.post(url, json=payload, headers={'Content-Type': 'application/json'}, timeout=20)[m
-[32m+[m[32m    for model_name in MODELS:[m[41m[m
-[32m+[m[32m        try:[m[41m[m
-[32m+[m[32m            log_internal_comms("SYSTEM", f"Attempting model {model_name} for task")[m[41m[m
-[32m+[m[32m            # Use the google-genai client to generate content[m[41m[m
-[32m+[m[32m            response = gemini_client.models.generate_content(model=model_name, contents=f"DNA: {role_dna}\nTASK: {task}")[m[41m[m
- [m
-[31m-        if resp.status_code == 200:[m
-[31m-            data = resp.json()[m
-[31m-            # Best-effort extraction of returned text[m
-[32m+[m[32m            # Best-effort extraction of text from response shapes[m[41m[m
-[32m+[m[32m            text = None[m[41m[m
-             try:[m
-[31m-                text = data['candidates'][0]['content']['parts'][0]['text'][m
-[32m+[m[32m                # Common response shapes: response.candidates[...] or response.text[m[41m[m
-[32m+[m[32m                if hasattr(response, 'text') and response.text:[m[41m[m
-[32m+[m[32m                    text = response.text[m[41m[m
-[32m+[m[32m                elif hasattr(response, 'content') and response.content:[m[41m[m
-[32m+[m[32m                    text = response.content[m[41m[m
-[32m+[m[32m                elif hasattr(response, 'candidates') and response.candidates:[m[41m[m
-[32m+[m[32m                    # candidates -> each candidate may have a 'content' list/dict[m[41m[m
-[32m+[m[32m                    try:[m[41m[m
-[32m+[m[32m                        cand = response.candidates[0][m[41m[m
-[32m+[m[32m                        if hasattr(cand, 'content') and cand.content:[m[41m[m
-[32m+[m[32m                            # content may be list/obj with 'text'[m[41m[m
-[32m+[m[32m                            c0 = cand.content[0][m[41m[m
-[32m+[m[32m                            text = getattr(c0, 'text', None) or str(c0)[m[41m[m
-[32m+[m[32m                        else:[m[41m[m
-[32m+[m[32m                            text = str(cand)[m[41m[m
-[32m+[m[32m                    except Exception:[m[41m[m
-[32m+[m[32m                        text = str(response)[m[41m[m
-[32m+[m[3

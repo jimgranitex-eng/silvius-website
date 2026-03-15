@@ -27,21 +27,12 @@ logs/
 # Ignore backup and temporary files
 *.swp
 *.tmp
-# Python
-venv/
-__pycache__/
-*.pyc
 *.pyo
 *.pyd
-.env
-
-# SQLite database file
-empire_customers.db
-
-# Node/Tailwind artifacts
-node_modules/
-package-lock.json
 npm-debug.log
 
-# IDE files
-.vscode/
+# Local backup/artifact files
+.git_untracked_backup_20260314/
+oed GitHub blockade with REST API and new HTML*
+olved-files*
+tic*trial gemini call*
