@@ -138,6 +138,42 @@
     let previewListNode;
     let previewEyebrowNode;
     let bound = false;
+    let attributedAgent = "organic";
+    let landingTopic = "general";
+
+    function initializeAttribution() {
+        try {
+            const params = new URLSearchParams(window.location.search || "");
+            attributedAgent = params.get("agent") || params.get("ref") || sessionStorage.getItem("attributed_agent") || "organic";
+            landingTopic = params.get("subject") || params.get("topic") || sessionStorage.getItem("landing_topic") || "general";
+            sessionStorage.setItem("attributed_agent", attributedAgent);
+            sessionStorage.setItem("landing_topic", landingTopic);
+            sessionStorage.setItem("landing_page", window.location.pathname || "/");
+        } catch (error) {
+            attributedAgent = "organic";
+            landingTopic = "general";
+            void error;
+        }
+    }
+
+    function sendCheckin() {
+        fetchWithFailover("/api/agent/checkin", {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json"
+            },
+            body: JSON.stringify({
+                agent_id: attributedAgent,
+                location: window.location.pathname,
+                topic: landingTopic,
+                timestamp: new Date().toISOString(),
+                user_agent: String(navigator.userAgent || "").slice(0, 100),
+                referrer: document.referrer || "direct"
+            })
+        }).catch(function () {
+            return null;
+        });
+    }
 
     function backendCandidates() {
         const list = [];
@@ -370,13 +406,17 @@
         setMessage("Activating your 3-day trial. First launch can take up to 30 seconds.", "info");
 
         try {
-            const response = await fetchWithFailover("/start-trial", {
+            const response = await fetchWithFailover("/api/trial/activate", {
                 method: "POST",
                 headers: {
                     "Content-Type": "application/json"
                 },
                 body: JSON.stringify({
                     email: normalized,
+                    agent_id: attributedAgent,
+                    topic: landingTopic,
+                    landing_page: sessionStorage.getItem("landing_page") || window.location.pathname,
+                    conversion_type: "trial_start",
                     landing_version: bootstrapConfig.landingVersion,
                     landing_path: window.location.pathname,
                     landing_title: document.title,
@@ -495,11 +535,13 @@
 
     function initMiniIssueBootstrap(config) {
         bootstrapConfig = Object.assign({}, bootstrapConfig, config || {});
+        initializeAttribution();
         if (document.body && bootstrapConfig.landingVersion) {
             document.body.dataset.landingVersion = bootstrapConfig.landingVersion;
         }
         ensureUi();
         renderPreview();
+        sendCheckin();
         if (!bound) {
             bindSquareCheckout();
             bindRedirectForms();

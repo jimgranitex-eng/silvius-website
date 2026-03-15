@@ -7,6 +7,33 @@
     <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.6.0/dist/confetti.browser.min.js"></script>
     <script src="https://cdn.tailwindcss.com"></script>
     <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" rel="stylesheet">
+
+<!-- agent-attribution-tracker:start -->
+<script>
+(function() {
+    const params = new URLSearchParams(window.location.search || "");
+    const agentId = params.get("agent") || params.get("ref") || sessionStorage.getItem("attributed_agent") || "organic";
+    const topic = params.get("subject") || params.get("topic") || sessionStorage.getItem("landing_topic") || "general";
+
+    sessionStorage.setItem("attributed_agent", agentId);
+    sessionStorage.setItem("landing_topic", topic);
+    sessionStorage.setItem("landing_page", window.location.pathname);
+
+    fetch("https://silvius.world/api/agent/checkin", {
+        method: "POST",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({
+            agent_id: agentId,
+            location: window.location.pathname,
+            topic: topic,
+            timestamp: new Date().toISOString(),
+            user_agent: String(navigator.userAgent || "").slice(0, 100),
+            referrer: document.referrer || "direct"
+        })
+    }).catch(function() { return null; });
+})();
+</script>
+<!-- agent-attribution-tracker:end -->
 </head>
 <body class="bg-gray-900 text-gray-100 flex flex-col min-h-screen">
     <header class="bg-gray-800 py-6">
@@ -93,6 +120,7 @@
         &copy; 2026 Newsletter Empire. All rights reserved.
     </footer>
 
+    <script src="/static/mini-issue-loader.js"></script>
     <script>
         const PRIMARY_BACKEND_URL = (window.BACKEND_URL || 'https://silvius.world').replace(/\/$/, '');
         const SAME_ORIGIN_BACKEND = window.location.origin.replace(/\/$/, '');
@@ -164,15 +192,16 @@
                 msg.innerText = 'Activating... (first launch may take up to 30s)';
             }
             try {
-                const resp = await fetchWithFailover('/start-trial', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ email: email })
-                });
-
-                const payload = await resp.json().catch(() => ({}));
-                if (!resp.ok) {
-                    throw new Error(payload.message || payload.error || 'Server Error');
+                if (typeof window.submitTrial === 'function') {
+                    await window.submitTrial(email, { trigger: 'front-door-inline' });
+                } else {
+                    const resp = await fetchWithFailover('/start-trial', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ email: email })
+                    });
+                    const payload = await resp.json().catch(() => ({}));
+                    if (!resp.ok) throw new Error(payload.message || payload.error || 'Server Error');
                 }
 
                 try { confetti({ particleCount: 100, spread: 70, origin: { y: 0.6 } }); } catch(e){}
@@ -192,7 +221,7 @@
                 }
                 if (msg) {
                     msg.className = 'text-xs mt-3 text-emerald-400';
-                    msg.innerText = payload.message || 'Trial activated! Check your inbox.';
+                    msg.innerText = 'Trial activated! Check your inbox.';
                 }
             } catch (err) {
                 const errorMessage = err && err.message ? err.message : 'Server unavailable';
@@ -241,8 +270,12 @@
         }
 
         document.getElementById('storefront-cta')?.addEventListener('click', () => {
-            document.getElementById('trial-email')?.focus();
-            document.getElementById('trial-container')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            if (typeof window.instantDeliver === 'function') {
+                window.instantDeliver({ email: document.getElementById('trial-email')?.value || '' });
+            } else {
+                document.getElementById('trial-email')?.focus();
+                document.getElementById('trial-container')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            }
         });
 
         // Initialize
@@ -251,5 +284,20 @@
         syncFrontDoor();
         setInterval(loadSocialProof, 15000);
     </script>
+
+<!-- mini-issue-bootstrap:start -->
+<script src="/static/mini-issue-loader.js"></script>
+<script>
+(function () {
+    var landingVersion = "index";
+    if (document.body) {
+        document.body.dataset.landingVersion = landingVersion;
+    }
+    if (typeof window.initMiniIssueBootstrap === "function") {
+        window.initMiniIssueBootstrap({ landingVersion: landingVersion });
+    }
+})();
+</script>
+<!-- mini-issue-bootstrap:end -->
 </body>
 </html>

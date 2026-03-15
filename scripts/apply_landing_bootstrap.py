@@ -6,6 +6,35 @@ from pathlib import Path
 
 MARKER_START = "<!-- mini-issue-bootstrap:start -->"
 MARKER_END = "<!-- mini-issue-bootstrap:end -->"
+TRACKER_START = "<!-- agent-attribution-tracker:start -->"
+TRACKER_END = "<!-- agent-attribution-tracker:end -->"
+TRACKER_SNIPPET = """{tracker_start}
+<script>
+(function() {{
+    const params = new URLSearchParams(window.location.search || "");
+    const agentId = params.get("agent") || params.get("ref") || sessionStorage.getItem("attributed_agent") || "organic";
+    const topic = params.get("subject") || params.get("topic") || sessionStorage.getItem("landing_topic") || "general";
+
+    sessionStorage.setItem("attributed_agent", agentId);
+    sessionStorage.setItem("landing_topic", topic);
+    sessionStorage.setItem("landing_page", window.location.pathname);
+
+    fetch("https://silvius.world/api/agent/checkin", {{
+        method: "POST",
+        headers: {{"Content-Type": "application/json"}},
+        body: JSON.stringify({{
+            agent_id: agentId,
+            location: window.location.pathname,
+            topic: topic,
+            timestamp: new Date().toISOString(),
+            user_agent: String(navigator.userAgent || "").slice(0, 100),
+            referrer: document.referrer || "direct"
+        }})
+    }}).catch(function() {{ return null; }});
+}})();
+</script>
+{tracker_end}
+"""
 SNIPPET_TEMPLATE = """{marker_start}
 <script src=\"/static/mini-issue-loader.js\"></script>
 <script>
@@ -24,8 +53,8 @@ SNIPPET_TEMPLATE = """{marker_start}
 
 
 def target_files(root: Path) -> list[Path]:
-    matches = []
-    for pattern in ("sales*.html", "sample*.html"):
+    matches: list[Path] = []
+    for pattern in ("sales*.html", "sample*.html", "index.html", "landing-international.html"):
         matches.extend(sorted(root.glob(pattern)))
     return [path for path in matches if path.is_file()]
 
@@ -45,9 +74,20 @@ def rewrite_legacy_redirects(content: str) -> str:
     return pattern.sub(r"window.instantDeliver({ email: \1 });", content)
 
 
+def ensure_tracker_snippet(content: str) -> str:
+    if TRACKER_START in content and TRACKER_END in content:
+        return content
+    head_idx = content.lower().find("</head>")
+    if head_idx < 0:
+        return content
+    snippet = "\n" + TRACKER_SNIPPET.format(tracker_start=TRACKER_START, tracker_end=TRACKER_END).strip() + "\n"
+    return content[:head_idx] + snippet + content[head_idx:]
+
+
 def patch_file(path: Path, check: bool) -> tuple[str, str]:
     original = path.read_text(encoding="utf-8")
     rewritten = rewrite_legacy_redirects(original)
+    rewritten = ensure_tracker_snippet(rewritten)
     changed = rewritten != original
 
     if MARKER_START in rewritten and MARKER_END in rewritten:

@@ -82,6 +82,8 @@ JWT_COOKIE_SECURE = os.environ.get('JWT_COOKIE_SECURE', '1') == '1'
 OPENAI_KEY = os.environ.get("OPENAI_API_KEY")
 GROK_KEY = os.environ.get("GROK_API_KEY")
 # --- GEMINI (Free) CONFIG ---
+genai = None
+gemini_model = None
 try:
     from google import genai
     GEMINI_KEY = os.environ.get("GEMINI_API_KEY", "").strip()
@@ -627,7 +629,37 @@ def init_db():
                     status TEXT DEFAULT 'active'
                 )
             '''))
+            conn.execute(text('''
+                CREATE TABLE IF NOT EXISTS used_intel (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    intel_key TEXT NOT NULL UNIQUE,
+                    source_url TEXT,
+                    source TEXT,
+                    title TEXT,
+                    used_at DATETIME DEFAULT CURRENT_TIMESTAMP
+                )
+            '''))
+            conn.execute(text('''
+                CREATE TABLE IF NOT EXISTS agent_work_log (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    timestamp DATETIME DEFAULT CURRENT_TIMESTAMP,
+                    agent_id TEXT NOT NULL,
+                    division TEXT,
+                    action_type TEXT,
+                    location TEXT,
+                    target_email TEXT,
+                    outcome TEXT,
+                    revenue REAL DEFAULT 0,
+                    topic TEXT,
+                    metadata TEXT DEFAULT '{}',
+                    verified INTEGER DEFAULT 0
+                )
+            '''))
+            conn.execute(text('CREATE INDEX IF NOT EXISTS idx_used_intel_key ON used_intel(intel_key)'))
+            conn.execute(text('CREATE INDEX IF NOT EXISTS idx_work_log_agent ON agent_work_log(agent_id, timestamp)'))
+            conn.execute(text('CREATE INDEX IF NOT EXISTS idx_work_log_time ON agent_work_log(timestamp)'))
             conn.execute(text("INSERT OR IGNORE INTO system_config (key, value) VALUES ('engine_state', 'ONLINE')"))
+            conn.execute(text("INSERT OR IGNORE INTO system_config (key, value) VALUES ('operation_mode', 'MANUAL')"))
         else:
             conn.execute(text('''
                 CREATE TABLE IF NOT EXISTS subscribers (
@@ -701,7 +733,37 @@ def init_db():
                     status VARCHAR(20) DEFAULT 'active'
                 )
             '''))
+            conn.execute(text('''
+                CREATE TABLE IF NOT EXISTS used_intel (
+                    id SERIAL PRIMARY KEY,
+                    intel_key TEXT UNIQUE NOT NULL,
+                    source_url TEXT,
+                    source TEXT,
+                    title TEXT,
+                    used_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                )
+            '''))
+            conn.execute(text('''
+                CREATE TABLE IF NOT EXISTS agent_work_log (
+                    id SERIAL PRIMARY KEY,
+                    timestamp TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                    agent_id VARCHAR(50) NOT NULL,
+                    division VARCHAR(10),
+                    action_type VARCHAR(50),
+                    location VARCHAR(255),
+                    target_email VARCHAR(255),
+                    outcome VARCHAR(50),
+                    revenue DOUBLE PRECISION DEFAULT 0,
+                    topic VARCHAR(50),
+                    metadata JSONB DEFAULT '{}'::jsonb,
+                    verified BOOLEAN DEFAULT FALSE
+                )
+            '''))
+            conn.execute(text('CREATE INDEX IF NOT EXISTS idx_used_intel_key ON used_intel(intel_key)'))
+            conn.execute(text('CREATE INDEX IF NOT EXISTS idx_work_log_agent ON agent_work_log(agent_id, timestamp DESC)'))
+            conn.execute(text('CREATE INDEX IF NOT EXISTS idx_work_log_time ON agent_work_log(timestamp DESC)'))
             conn.execute(text("INSERT INTO system_config (key, value) VALUES ('engine_state', 'ONLINE') ON CONFLICT (key) DO NOTHING"))
+            conn.execute(text("INSERT INTO system_config (key, value) VALUES ('operation_mode', 'MANUAL') ON CONFLICT (key) DO NOTHING"))
 
         _bootstrap_growth_schema(conn)
 
@@ -719,6 +781,76 @@ def log_internal_comms(sender, message):
             print(f"log_internal_comms failed for {sender}: {message}")
         except Exception:
             pass
+
+
+def _normalize_agent_id(agent_id):
+    raw = str(agent_id or 'organic').strip()
+    if not raw:
+        return 'organic'
+    return raw[:50]
+
+
+def _infer_division(agent_id):
+    aid = _normalize_agent_id(agent_id).upper()
+    if aid.startswith('D6'):
+        return '6'
+    if aid.startswith('D2'):
+        return '2'
+    return 'organic'
+
+
+def _classify_plan(plan_text):
+    plan = str(plan_text or '').strip().lower()
+    if 'premium' in plan or '19.99' in plan:
+        return 'premium'
+    if 'starter' in plan or 'weekly' in plan or '4.99' in plan:
+        return 'starter'
+    if 'standard' in plan or '9.99' in plan:
+        return 'standard'
+    if 'trial' in plan:
+        return 'trial'
+    if not plan:
+        return 'unknown'
+    return 'standard'
+
+
+def log_agent_work(agent_id, action_type, location=None, target_email=None, outcome='view', revenue=0.0, topic='general', metadata=None, verified=False):
+    try:
+        clean_agent = _normalize_agent_id(agent_id)
+        division = _infer_division(clean_agent)
+        meta = metadata if isinstance(metadata, dict) else {}
+        with engine.begin() as conn:
+            conn.execute(
+                text('''
+                    INSERT INTO agent_work_log
+                        (timestamp, agent_id, division, action_type, location, target_email, outcome, revenue, topic, metadata, verified)
+                    VALUES
+                        (:ts, :agent_id, :division, :action_type, :location, :target_email, :outcome, :revenue, :topic, :metadata, :verified)
+                '''),
+                {
+                    'ts': datetime.datetime.utcnow().isoformat() + 'Z',
+                    'agent_id': clean_agent,
+                    'division': division,
+                    'action_type': str(action_type or 'event')[:50],
+                    'location': str(location or '')[:255],
+                    'target_email': str(target_email or '')[:255],
+                    'outcome': str(outcome or 'view')[:50],
+                    'revenue': float(revenue or 0.0),
+                    'topic': str(topic or 'general')[:50],
+                    'metadata': json.dumps(meta),
+                    'verified': bool(verified),
+                }
+            )
+    except Exception as e:
+        try:
+            log_internal_comms('FIELD', f'log_agent_work error: {e}')
+        except Exception:
+            pass
+
+
+def _schedule_window_open(now_utc=None):
+    now = now_utc or datetime.datetime.utcnow()
+    return now.hour == 7
 
 
 def log_ai_labor(agent_id, input_tokens, output_tokens):
@@ -988,6 +1120,24 @@ def _daily_series(days=7):
             values.append(int(count))
     return labels, values
 
+
+def _infer_plan_from_amount(amount_usd):
+    try:
+        amt = float(amount_usd or 0.0)
+    except Exception:
+        amt = 0.0
+    if amt >= 18.0:
+        return 'Premium'
+    if amt <= 6.0 and amt > 0:
+        return 'Starter'
+    return 'Standard'
+
+
+def _extract_agent_token(raw_text):
+    blob = str(raw_text or '')
+    match = re.search(r'(D[26]-[A-Za-z0-9_-]+)', blob, flags=re.IGNORECASE)
+    return _normalize_agent_id(match.group(1)) if match else 'organic'
+
 # 3. SQUARE WEBHOOK
 @app.route('/square-webhook', methods=['POST'])
 def square_webhook():
@@ -1032,6 +1182,7 @@ def square_webhook():
             payment_id = payment_data.get('id')
             amount_cents = int((payment_data.get('amount_money') or {}).get('amount', 0) or 0)
             amount_usd = amount_cents / 100.0
+            inferred_plan = _infer_plan_from_amount(amount_usd)
             if payer_email and payment_id:
                 with engine.begin() as conn:
                     conn.execute(
@@ -1050,19 +1201,53 @@ def square_webhook():
                         text('''
                             UPDATE subscribers
                             SET plan = CASE
-                                    WHEN plan IS NULL OR plan = '' OR plan LIKE 'Free Trial%' THEN 'Standard'
+                                    WHEN plan IS NULL OR plan = '' OR plan LIKE 'Free Trial%' THEN :inferred_plan
                                     ELSE plan
                                 END,
                                 status = 'paid',
                                 lifetime_value = COALESCE(lifetime_value, 0) + :amount
                             WHERE email = :email
                         '''),
-                        {"email": payer_email, "amount": amount_usd}
+                        {"email": payer_email, "amount": amount_usd, "inferred_plan": inferred_plan}
                     )
                 log_square_revenue('Square Checkout', amount_usd)
                 log_internal_comms("SYSTEM", f"Recorded payment for {payer_email}")
                 try:
                     LeadPipelineManager.mark_converted(payer_email, amount_usd)
+                except Exception:
+                    pass
+                try:
+                    raw_agent = ' '.join([
+                        str(payment_data.get('note') or ''),
+                        str(payment_data.get('reference_id') or ''),
+                        str(payment_data.get('order_id') or ''),
+                    ])
+                    agent_id = _extract_agent_token(raw_agent)
+                    if agent_id == 'organic':
+                        with engine.connect() as conn:
+                            row = conn.execute(
+                                text('''
+                                    SELECT agent_id
+                                    FROM agent_work_log
+                                    WHERE target_email = :email AND outcome = 'trial'
+                                    ORDER BY id DESC
+                                    LIMIT 1
+                                '''),
+                                {'email': payer_email}
+                            ).fetchone()
+                        if row and row[0]:
+                            agent_id = _normalize_agent_id(row[0])
+                    log_agent_work(
+                        agent_id=agent_id,
+                        action_type='sale',
+                        location='/square-webhook',
+                        target_email=payer_email,
+                        outcome='purchase',
+                        revenue=amount_usd,
+                        topic='general',
+                        metadata={'payment_id': payment_id, 'inferred_plan': inferred_plan},
+                        verified=True,
+                    )
                 except Exception:
                     pass
             else:
@@ -1078,6 +1263,10 @@ def start_trial():
 
         data = request.json or {}
         email = (data.get('email') or '').strip().lower()
+        agent_id = _normalize_agent_id(data.get('agent_id') or data.get('ref') or data.get('agent') or 'organic')
+        landing_page = (data.get('landing_page') or data.get('landing_path') or request.path or '').strip()
+        topic = (data.get('topic') or data.get('subject') or 'general').strip()
+        conversion_type = (data.get('conversion_type') or 'trial_start').strip()
         if not email:
             return jsonify({"error": "Email required"}), 400
         if '@' not in email or '.' not in email.split('@')[-1]:
@@ -1106,6 +1295,25 @@ def start_trial():
                 )
         except IntegrityError:
             return jsonify({"error": "You've already used your trial, buddy!"}), 400
+
+        try:
+            log_agent_work(
+                agent_id=agent_id,
+                action_type='conversion',
+                location=landing_page,
+                target_email=email,
+                outcome='trial',
+                revenue=0.0,
+                topic=topic,
+                metadata={
+                    'conversion_type': conversion_type,
+                    'referrer': request.headers.get('Referer', ''),
+                    'trigger': data.get('trigger') or 'start-trial'
+                },
+                verified=True,
+            )
+        except Exception:
+            pass
 
         try:
             with engine.begin() as conn:
@@ -1204,6 +1412,11 @@ def start_trial():
         }), 200
     except Exception as e:
         return jsonify({"error": str(e)}), 500
+
+
+@app.route('/api/trial/activate', methods=['POST', 'OPTIONS'])
+def api_trial_activate():
+    return start_trial()
 
 # 5. DASHBOARD STATS
 @app.route('/api/stats', methods=['GET'])
@@ -1685,8 +1898,12 @@ def toggle_autopilot():
 @require_admin_key
 def cron_trigger():
     try:
-        autonomous_assembly_line()
-        return jsonify({"status": "Autopilot cycle completed successfully."}), 200
+        payload = request.json or {}
+        mode = (request.args.get('mode') or payload.get('mode') or 'scheduled').strip().lower()
+        if mode not in {'scheduled', 'manual'}:
+            mode = 'scheduled'
+        autonomous_assembly_line(trigger_mode=mode)
+        return jsonify({"status": f"Autopilot cycle completed successfully ({mode})."}), 200
     except Exception as err:
         log_internal_comms("SYSTEM", f"CRON TRIGGER ERROR: {err}")
         return jsonify({"error": "Failed to run assembly line."}), 500
@@ -1884,7 +2101,7 @@ def run_empire_content_pipeline():
     }
 
 
-def autonomous_assembly_line():
+def autonomous_assembly_line(trigger_mode='scheduled'):
     """The 3-step engine: Scout -> Write -> Deliver
 
     This production-ready loop uses Gemini for ideas and Resend for delivery.
@@ -1902,18 +2119,53 @@ def autonomous_assembly_line():
         theme = pipeline.get('theme') or get_editorial_theme()
         newsletter_draft = pipeline.get('final_html') or ''
 
-        # STEP 3: Delivery - gather subscribers and blast via delivery_agent_send
+        # STEP 3: Delivery valves by tier
+        mode = str(trigger_mode or 'scheduled').lower()
+        now_utc = datetime.datetime.utcnow()
+
+        if mode != 'manual':
+            if not _schedule_window_open(now_utc):
+                log_internal_comms('DISPATCH', f'Scheduled dispatch skipped outside 07:00 UTC window ({now_utc.isoformat()}Z).')
+                return
+            last_daily = (get_setting('last_daily_dispatch_utc', '') or '').strip()
+            today_utc = now_utc.date().isoformat()
+            if last_daily == today_utc:
+                log_internal_comms('DISPATCH', f'Scheduled dispatch already completed for {today_utc}.')
+                return
+
         with engine.connect() as conn:
-            rows = conn.execute(text('SELECT email FROM subscribers')).fetchall()
-            recipients = [r[0] for r in rows]
+            rows = conn.execute(text('SELECT email, COALESCE(plan,\'\') FROM subscribers')).fetchall()
+
+        recipients = []
+        starter_open = (now_utc.weekday() == 4) and _schedule_window_open(now_utc)
+        routed = {'starter': 0, 'standard': 0, 'premium': 0, 'trial': 0, 'unknown': 0}
+
+        for row in rows:
+            email = (row[0] or '').strip().lower()
+            tier = _classify_plan(row[1])
+            routed[tier] = routed.get(tier, 0) + 1
+            if not email:
+                continue
+
+            if mode == 'manual':
+                if tier == 'premium':
+                    recipients.append(email)
+                continue
+
+            if tier == 'premium' or tier == 'standard':
+                recipients.append(email)
+            elif tier == 'starter' and starter_open:
+                recipients.append(email)
 
         if recipients:
-            subject = f"Daily Dispatch: {theme}"
+            subject = f"VIP Alert: {theme}" if mode == 'manual' else f"Daily Dispatch: {theme}"
             for email in recipients:
                 delivery_agent_send(email, subject, newsletter_draft)
-            log_internal_comms("SYSTEM", f"✅ Cycle Complete. Blasted to {len(recipients)} subscribers.")
+            if mode != 'manual':
+                save_setting('last_daily_dispatch_utc', now_utc.date().isoformat())
+            log_internal_comms("SYSTEM", f"✅ Cycle Complete ({mode}). Delivered to {len(recipients)} recipients. Routed snapshot={routed}")
         else:
-            log_internal_comms("SYSTEM", "⚠️ Cycle paused: No subscribers in database yet.")
+            log_internal_comms("SYSTEM", f"⚠️ Cycle paused ({mode}): no eligible recipients. Routed snapshot={routed}")
 
     except Exception as e:
         log_internal_comms("ERROR", f"Assembly Line Stalled: {str(e)}")
@@ -2216,6 +2468,103 @@ def admin_run_diagnostics():
         return jsonify({'error': 'internal error'}), 500
 
 
+@app.route('/api/agent/checkin', methods=['POST'])
+def agent_checkin():
+    data = request.json or {}
+    agent_id = _normalize_agent_id(data.get('agent_id') or data.get('ref') or data.get('agent') or 'organic')
+    topic = (data.get('topic') or data.get('subject') or 'general').strip()
+    location = (data.get('location') or request.path or '').strip()
+
+    if not (agent_id.upper().startswith('D6') or agent_id.upper().startswith('D2')):
+        return jsonify({'status': 'ignored', 'reason': 'organic'}), 200
+
+    try:
+        log_agent_work(
+            agent_id=agent_id,
+            action_type='checkin',
+            location=location,
+            outcome='view',
+            topic=topic,
+            metadata={
+                'referrer': data.get('referrer') or request.headers.get('Referer', ''),
+                'user_agent': (data.get('user_agent') or request.headers.get('User-Agent') or '')[:180],
+            },
+            verified=False,
+        )
+        return jsonify({'status': 'logged', 'agent': agent_id}), 200
+    except Exception as e:
+        log_internal_comms('FIELD', f'checkin error: {e}')
+        return jsonify({'error': 'internal error'}), 500
+
+
+@app.route('/api/agent/work-log', methods=['GET'])
+@require_admin_key
+def get_agent_work_log():
+    try:
+        try:
+            limit = min(max(int(request.args.get('limit', 100)), 1), 500)
+        except Exception:
+            limit = 100
+
+        with engine.connect() as conn:
+            rows = conn.execute(
+                text('''
+                    SELECT id, timestamp, agent_id, division, action_type, location,
+                           target_email, outcome, revenue, topic, metadata, verified
+                    FROM agent_work_log
+                    ORDER BY id DESC
+                    LIMIT :lim
+                '''),
+                {'lim': limit}
+            ).fetchall()
+
+        operations = []
+        summary = {'checkins': 0, 'captures': 0, 'conversions': 0, 'revenue': 0.0}
+        perf = {}
+
+        for r in rows:
+            op = {
+                'id': r[0],
+                'timestamp': r[1],
+                'agent_id': r[2],
+                'division': f"Division {r[3]}" if r[3] not in (None, '', 'organic') else 'Organic',
+                'action': r[4],
+                'location': r[5],
+                'contact': r[6],
+                'outcome': r[7],
+                'revenue': float(r[8] or 0),
+                'topic': r[9],
+                'verified': bool(r[11]),
+            }
+            operations.append(op)
+
+            aid = str(op['agent_id'] or 'unknown')
+            if aid not in perf:
+                perf[aid] = {'agent_id': aid, 'division': op['division'], 'visits': 0, 'contacts': 0, 'sales': 0, 'revenue': 0.0}
+            if op['action'] == 'checkin':
+                summary['checkins'] += 1
+                perf[aid]['visits'] += 1
+            if op['contact']:
+                summary['captures'] += 1
+                perf[aid]['contacts'] += 1
+            if op['outcome'] in ('trial', 'purchase'):
+                summary['conversions'] += 1
+            if op['outcome'] == 'purchase':
+                perf[aid]['sales'] += 1
+            summary['revenue'] += float(op['revenue'] or 0)
+            perf[aid]['revenue'] += float(op['revenue'] or 0)
+
+        return jsonify({
+            'operations': operations,
+            'count': len(operations),
+            'summary': summary,
+            'agents': list(perf.values()),
+        }), 200
+    except Exception as e:
+        log_internal_comms('FIELD', f'work-log error: {e}')
+        return jsonify({'error': 'internal error'}), 500
+
+
 def _check_network_pulse():
     ok = False
     status = None
@@ -2422,18 +2771,67 @@ def agent_scout_intel(limit=5):
     try:
         ids_resp = requests.get('https://hacker-news.firebaseio.com/v0/topstories.json', timeout=5)
         ids_resp.raise_for_status()
-        story_ids = ids_resp.json()[:limit]
+        story_ids = ids_resp.json()[:max(20, int(limit) * 10)]
+
+        used_keys = set()
+        try:
+            with engine.connect() as conn:
+                rows = conn.execute(text('SELECT intel_key FROM used_intel')).fetchall()
+                used_keys = {str(r[0]) for r in rows if r and r[0]}
+        except Exception as db_err:
+            log_internal_comms('SCOUT', f'used_intel read warning: {db_err}')
+
         stories = []
         for story_id in story_ids:
+            if len(stories) >= int(limit):
+                break
             item_resp = requests.get(f'https://hacker-news.firebaseio.com/v0/item/{story_id}.json', timeout=5)
             item_resp.raise_for_status()
             item = item_resp.json() or {}
+            story_url = item.get('url') or f'https://news.ycombinator.com/item?id={story_id}'
+            intel_key = str(story_url).strip().lower()
+            if not intel_key or intel_key in used_keys:
+                continue
+
             stories.append({
                 'title': item.get('title') or 'Untitled',
-                'url': item.get('url') or f'https://news.ycombinator.com/item?id={story_id}',
+                'url': story_url,
                 'score': int(item.get('score') or 0),
                 'by': item.get('by') or 'unknown',
             })
+            used_keys.add(intel_key)
+
+            try:
+                with engine.begin() as conn:
+                    if engine.dialect.name == 'sqlite':
+                        conn.execute(
+                            text('''
+                                INSERT OR IGNORE INTO used_intel (intel_key, source_url, source, title)
+                                VALUES (:intel_key, :source_url, :source, :title)
+                            '''),
+                            {
+                                'intel_key': intel_key,
+                                'source_url': story_url,
+                                'source': 'hackernews',
+                                'title': (item.get('title') or 'Untitled')[:300],
+                            }
+                        )
+                    else:
+                        conn.execute(
+                            text('''
+                                INSERT INTO used_intel (intel_key, source_url, source, title)
+                                VALUES (:intel_key, :source_url, :source, :title)
+                                ON CONFLICT (intel_key) DO NOTHING
+                            '''),
+                            {
+                                'intel_key': intel_key,
+                                'source_url': story_url,
+                                'source': 'hackernews',
+                                'title': (item.get('title') or 'Untitled')[:300],
+                            }
+                        )
+            except Exception as db_err:
+                log_internal_comms('SCOUT', f'used_intel write warning: {db_err}')
         return stories
     except Exception as e:
         try:

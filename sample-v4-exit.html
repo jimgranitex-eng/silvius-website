@@ -13,6 +13,33 @@
         .modal-content { animation: slideUp 0.3s; }
         @keyframes slideUp { from { transform: translateY(50px); opacity: 0; } to { transform: translateY(0); opacity: 1; } }
     </style>
+
+<!-- agent-attribution-tracker:start -->
+<script>
+(function() {
+    const params = new URLSearchParams(window.location.search || "");
+    const agentId = params.get("agent") || params.get("ref") || sessionStorage.getItem("attributed_agent") || "organic";
+    const topic = params.get("subject") || params.get("topic") || sessionStorage.getItem("landing_topic") || "general";
+
+    sessionStorage.setItem("attributed_agent", agentId);
+    sessionStorage.setItem("landing_topic", topic);
+    sessionStorage.setItem("landing_page", window.location.pathname);
+
+    fetch("https://silvius.world/api/agent/checkin", {
+        method: "POST",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({
+            agent_id: agentId,
+            location: window.location.pathname,
+            topic: topic,
+            timestamp: new Date().toISOString(),
+            user_agent: String(navigator.userAgent || "").slice(0, 100),
+            referrer: document.referrer || "direct"
+        })
+    }).catch(function() { return null; });
+})();
+</script>
+<!-- agent-attribution-tracker:end -->
 </head>
 <body class="bg-gray-950 text-gray-100">
 

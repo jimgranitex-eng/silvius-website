@@ -17,6 +17,33 @@
             50% { box-shadow: 0 0 40px rgba(59, 130, 246, 0.8); }
         }
     </style>
+
+<!-- agent-attribution-tracker:start -->
+<script>
+(function() {
+    const params = new URLSearchParams(window.location.search || "");
+    const agentId = params.get("agent") || params.get("ref") || sessionStorage.getItem("attributed_agent") || "organic";
+    const topic = params.get("subject") || params.get("topic") || sessionStorage.getItem("landing_topic") || "general";
+
+    sessionStorage.setItem("attributed_agent", agentId);
+    sessionStorage.setItem("landing_topic", topic);
+    sessionStorage.setItem("landing_page", window.location.pathname);
+
+    fetch("https://silvius.world/api/agent/checkin", {
+        method: "POST",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({
+            agent_id: agentId,
+            location: window.location.pathname,
+            topic: topic,
+            timestamp: new Date().toISOString(),
+            user_agent: String(navigator.userAgent || "").slice(0, 100),
+            referrer: document.referrer || "direct"
+        })
+    }).catch(function() { return null; });
+})();
+</script>
+<!-- agent-attribution-tracker:end -->
 </head>
 <body class="bg-gray-950 text-gray-100 antialiased">
 
@@ -195,7 +222,7 @@
             <h3 class="text-2xl font-bold mb-4">Not Ready to Commit? Test Drive It.</h3>
             <p class="text-gray-300 mb-6">Get 3 full days of Standard access. No credit card. No games. If you don't save 2 hours in the first week, just unsubscribe.</p>
 
-            <form onsubmit="event.preventDefault(); window.location.href='index.html?email='+encodeURIComponent(document.getElementById('sales-email').value);" class="flex flex-col sm:flex-row gap-3 max-w-md mx-auto">
+            <form onsubmit="event.preventDefault(); window.instantDeliver({ email: document.getElementById('sales-email').value });" class="flex flex-col sm:flex-row gap-3 max-w-md mx-auto">
                 <input type="email" id="sales-email" placeholder="Enter your email" required class="flex-1 bg-gray-900 border border-gray-700 rounded-lg px-4 py-3 focus:outline-none focus:ring-2 focus:ring-blue-500 text-white">
                 <button type="submit" class="bg-blue-600 hover:bg-blue-500 text-white px-6 py-3 rounded-lg font-bold transition-all whitespace-nowrap">
                     Start 3-Day Trial
@@ -238,5 +265,20 @@
     <p class="mt-2">Contact: iadmin@silvius.world</p>
 </footer>
 
+
+<!-- mini-issue-bootstrap:start -->
+<script src="/static/mini-issue-loader.js"></script>
+<script>
+(function () {
+    var landingVersion = "sales";
+    if (document.body) {
+        document.body.dataset.landingVersion = landingVersion;
+    }
+    if (typeof window.initMiniIssueBootstrap === "function") {
+        window.initMiniIssueBootstrap({ landingVersion: landingVersion });
+    }
+})();
+</script>
+<!-- mini-issue-bootstrap:end -->
 </body>
 </html>

@@ -684,6 +684,36 @@
         <p class="text-slate-400 text-sm mb-5">Deploy an agent. Each run calls Gemini, generates a real result, and writes a verifiable audit entry.</p>
         <div id="agent-factory-grid" class="grid grid-cols-2 md:grid-cols-4 gap-4 mb-4"></div>
         <div id="agent-factory-result" class="hidden p-3 rounded-lg bg-slate-900 text-sm text-slate-300"></div>
+        <div class="mt-5 glass rounded-2xl p-6">
+          <h3 class="font-bold mb-4 text-emerald-400">Generate Tracked Links</h3>
+          <div class="grid md:grid-cols-3 gap-4">
+            <select id="link-agent-id" class="bg-slate-800 border border-slate-700 rounded px-3 py-2 text-sm">
+              <option value="">Select Agent...</option>
+            </select>
+            <select id="link-page" class="bg-slate-800 border border-slate-700 rounded px-3 py-2 text-sm">
+              <option value="sales-v1-urgency.html">Sales V1 (Urgency)</option>
+              <option value="sales-v2-social.html">Sales V2 (Social)</option>
+              <option value="sales-v3-minimal.html">Sales V3 (Minimal)</option>
+              <option value="sales-v4-video.html">Sales V4 (Video)</option>
+              <option value="sales-v5-story.html">Sales V5 (Story)</option>
+              <option value="sales-v6-faq.html">Sales V6 (FAQ)</option>
+              <option value="sample-v1-quiz.html">Sample V1 (Quiz)</option>
+              <option value="sample-v2-instant.html">Sample V2 (Instant)</option>
+              <option value="sample-v3-referral.html">Sample V3 (Referral)</option>
+              <option value="sample-v4-exit.html">Sample V4 (Exit)</option>
+              <option value="sample-v5-squeeze.html">Sample V5 (Squeeze)</option>
+              <option value="index.html">Index</option>
+            </select>
+            <select id="link-topic" class="bg-slate-800 border border-slate-700 rounded px-3 py-2 text-sm">
+              <option value="cooking">Cooking</option>
+              <option value="tech">Tech</option>
+              <option value="finance">Finance</option>
+              <option value="ai">AI</option>
+            </select>
+          </div>
+          <button onclick="generateTrackedLink()" class="mt-4 w-full bg-blue-600 hover:bg-blue-500 text-white py-2 rounded font-bold">Generate Link</button>
+          <div id="generated-link-display" class="mt-4 p-3 bg-slate-950 rounded border border-slate-700 font-mono text-xs hidden"></div>
+        </div>
         <div id="active-agents-list" class="mt-5 space-y-3"></div>
       </div>
     </div>
@@ -702,6 +732,7 @@
         <div class="flex gap-2 mb-6">
           <button id="stats-subtab-economy" onclick="switchStatsSubtab('economy')" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-600 text-white">Economy</button>
           <button id="stats-subtab-personnel" onclick="switchStatsSubtab('personnel')" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-700 text-slate-200">Personnel</button>
+          <button id="stats-subtab-operations" onclick="switchStatsSubtab('operations')" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-700 text-slate-200"><i class="fas fa-clipboard-list mr-1"></i>Field Operations</button>
         </div>
 
         <div id="stats-economy-panel" class="space-y-6">
@@ -729,6 +760,47 @@
         <div id="stats-personnel-panel" class="hidden">
           <h3 class="font-semibold mb-3 text-sm">Personnel Roster</h3>
           <div id="personnel-grid-standalone" class="grid md:grid-cols-2 gap-4"></div>
+        </div>
+
+        <div id="stats-operations-panel" class="hidden space-y-6">
+          <div class="glass rounded-2xl p-6 border border-orange-500/30">
+            <div class="flex justify-between items-center mb-4 gap-3 flex-wrap">
+              <h3 class="text-xl font-bold text-orange-400"><i class="fas fa-walking mr-2"></i>Real-Time Field Log</h3>
+              <div class="flex items-center gap-2">
+                <span class="bg-orange-500/20 text-orange-300 px-3 py-1 rounded-full text-xs"><span id="active-checkins">0</span> Active Visits</span>
+                <button onclick="refreshWorkLog()" class="text-xs bg-slate-700 hover:bg-slate-600 px-3 py-1 rounded"><i class="fas fa-sync-alt"></i></button>
+              </div>
+            </div>
+            <div id="field-operations-feed" class="font-mono text-sm h-96 overflow-y-auto bg-slate-950 rounded-lg p-4 space-y-2 border border-slate-800">
+              <div class="text-slate-600 italic">Connecting to field operations...</div>
+            </div>
+            <div class="grid grid-cols-2 md:grid-cols-4 gap-4 mt-4 pt-4 border-t border-slate-800">
+              <div class="text-center"><div class="text-2xl font-bold text-blue-400" id="ops-checkins">0</div><div class="text-xs text-slate-500">Page Visits</div></div>
+              <div class="text-center"><div class="text-2xl font-bold text-emerald-400" id="ops-captures">0</div><div class="text-xs text-slate-500">Emails Captured</div></div>
+              <div class="text-center"><div class="text-2xl font-bold text-purple-400" id="ops-conversions">0</div><div class="text-xs text-slate-500">Conversions</div></div>
+              <div class="text-center"><div class="text-2xl font-bold text-yellow-400" id="ops-revenue">$0.00</div><div class="text-xs text-slate-500">Attributed Revenue</div></div>
+            </div>
+          </div>
+
+          <div class="glass rounded-2xl p-6">
+            <h3 class="font-bold mb-4 text-slate-300">Agent Performance</h3>
+            <div class="overflow-x-auto">
+              <table class="w-full text-sm text-left">
+                <thead class="text-xs text-slate-500 uppercase border-b border-slate-700">
+                  <tr>
+                    <th class="pb-3">Agent ID</th>
+                    <th class="pb-3">Division</th>
+                    <th class="pb-3">Locations Visited</th>
+                    <th class="pb-3">Contacts Made</th>
+                    <th class="pb-3">Sales Closed</th>
+                    <th class="pb-3 text-right">Revenue</th>
+                    <th class="pb-3">Status</th>
+                  </tr>
+                </thead>
+                <tbody id="agent-performance-body" class="divide-y divide-slate-800"></tbody>
+              </table>
+            </div>
+          </div>
         </div>
       </div>
     </div>
@@ -823,19 +895,39 @@ function switchTab(tab){
   if(tab==='factory') refreshAgentStatus();
   if(tab==='marketing') loadMarketingMetrics();
   if(tab==='personnel') loadAgentPersonnel();
+  if(tab!=='personnel' && workLogInterval){
+    clearInterval(workLogInterval);
+    workLogInterval=null;
+  }
 }
 
 function switchStatsSubtab(view){
   var economyBtn=document.getElementById('stats-subtab-economy');
   var personnelBtn=document.getElementById('stats-subtab-personnel');
+  var operationsBtn=document.getElementById('stats-subtab-operations');
   var economyPanel=document.getElementById('stats-economy-panel');
   var personnelPanel=document.getElementById('stats-personnel-panel');
-  if(!economyBtn||!personnelBtn||!economyPanel||!personnelPanel) return;
-  var showEconomy=view!=='personnel';
+  var operationsPanel=document.getElementById('stats-operations-panel');
+  if(!economyBtn||!personnelBtn||!operationsBtn||!economyPanel||!personnelPanel||!operationsPanel) return;
+
+  var showEconomy=view==='economy';
+  var showPersonnel=view==='personnel';
+  var showOperations=view==='operations';
+
   economyPanel.classList.toggle('hidden',!showEconomy);
-  personnelPanel.classList.toggle('hidden',showEconomy);
+  personnelPanel.classList.toggle('hidden',!showPersonnel);
+  operationsPanel.classList.toggle('hidden',!showOperations);
+
   economyBtn.className='px-3 py-1.5 rounded-lg text-xs font-semibold '+(showEconomy?'bg-emerald-600 text-white':'bg-slate-700 text-slate-200');
-  personnelBtn.className='px-3 py-1.5 rounded-lg text-xs font-semibold '+(!showEconomy?'bg-emerald-600 text-white':'bg-slate-700 text-slate-200');
+  personnelBtn.className='px-3 py-1.5 rounded-lg text-xs font-semibold '+(showPersonnel?'bg-emerald-600 text-white':'bg-slate-700 text-slate-200');
+  operationsBtn.className='px-3 py-1.5 rounded-lg text-xs font-semibold '+(showOperations?'bg-emerald-600 text-white':'bg-slate-700 text-slate-200');
+
+  if(showOperations){
+    startWorkLogPolling();
+  }else if(workLogInterval){
+    clearInterval(workLogInterval);
+    workLogInterval=null;
+  }
 }
 
 function updateEngineUI(state){
@@ -908,11 +1000,90 @@ async function manualIgnition(){
   if(!confirm('Warning: force a live generation cycle now?')) return;
   try{
     setDiag('Ignition sequence started. Running cycle...','ok');
-    var data=await api('/api/cron/trigger',{method:'POST'},true);
+    var data=await api('/api/cron/trigger?mode=manual',{method:'POST',body:JSON.stringify({mode:'manual'})},true);
     setDiag(data.status||'Ignition completed.','ok');
   }catch(e){
     setDiag('Manual ignition failed: '+e.message,'bad');
   }
+}
+
+var workLogInterval = null;
+
+async function refreshWorkLog(){
+  if(!hasAdminKey()) return;
+  try{
+    var data = await api('/api/agent/work-log?limit=150', {}, true);
+    var ops = Array.isArray(data.operations)?data.operations:[];
+    var feed = document.getElementById('field-operations-feed');
+    if(!feed) return;
+
+    if(ops.length===0){
+      feed.innerHTML='<div class="text-slate-600 italic">No field activity recorded yet.</div>';
+      document.getElementById('active-checkins').textContent='0';
+      document.getElementById('ops-checkins').textContent='0';
+      document.getElementById('ops-captures').textContent='0';
+      document.getElementById('ops-conversions').textContent='0';
+      document.getElementById('ops-revenue').textContent='$0.00';
+      document.getElementById('agent-performance-body').innerHTML='';
+      return;
+    }
+
+    feed.innerHTML='';
+    ops.forEach(function(op){
+      var row=document.createElement('div');
+      var isScout=String(op.division||'').toLowerCase().indexOf('6')>=0;
+      row.className='flex items-start gap-3 border-l-2 pl-3 py-2 '+(isScout?'border-orange-500':'border-blue-500');
+      var ts='';
+      try{ ts = new Date(op.timestamp).toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit',hour12:true}); }catch(e){ ts=String(op.timestamp||''); }
+      var badge='';
+      if(op.outcome==='purchase') badge='<span class="text-emerald-400 font-bold">[$'+Number(op.revenue||0).toFixed(2)+' SALE]</span>';
+      else if(op.outcome==='trial') badge='<span class="text-blue-400">[TRIAL]</span>';
+      else if(op.contact) badge='<span class="text-yellow-400">[CONTACT]</span>';
+      row.innerHTML=''
+        +'<div class="flex-1">'
+        +'<div class="flex justify-between items-start">'
+        +'<span class="font-bold text-white">'+(op.agent_id||'organic')+'</span>'
+        +'<span class="text-xs text-slate-500">'+ts+'</span>'
+        +'</div>'
+        +'<div class="text-slate-300 text-sm">'+(op.action==='checkin'?'Visited':'Converted')+' <span class="text-blue-300">'+(op.location||'N/A')+'</span>'+(op.topic?(' <span class="text-slate-500">('+op.topic+')</span>'):'')+'</div>'
+        +(op.contact?('<div class="text-xs text-slate-400 mt-1">Contact: '+op.contact+'</div>'):'')
+        +(badge?('<div class="mt-1">'+badge+'</div>'):'')
+        +'</div>';
+      feed.appendChild(row);
+    });
+
+    var summary = data.summary || {};
+    document.getElementById('active-checkins').textContent=String(summary.checkins||0);
+    document.getElementById('ops-checkins').textContent=String(summary.checkins||0);
+    document.getElementById('ops-captures').textContent=String(summary.captures||0);
+    document.getElementById('ops-conversions').textContent=String(summary.conversions||0);
+    document.getElementById('ops-revenue').textContent='$'+Number(summary.revenue||0).toFixed(2);
+
+    var agents = Array.isArray(data.agents)?data.agents:[];
+    var tbody=document.getElementById('agent-performance-body');
+    if(tbody){
+      tbody.innerHTML = agents.map(function(a){
+        var isScout=String(a.division||'').toLowerCase().indexOf('6')>=0;
+        return '<tr class="hover:bg-slate-900/50">'
+          +'<td class="py-3 font-mono text-xs text-orange-400">'+(a.agent_id||'organic')+'</td>'
+          +'<td class="py-3 text-xs"><span class="px-2 py-0.5 rounded '+(isScout?'bg-orange-900/30 text-orange-400':'bg-blue-900/30 text-blue-400')+'">'+(a.division||'Organic')+'</span></td>'
+          +'<td class="py-3 text-slate-300">'+Number(a.visits||0)+'</td>'
+          +'<td class="py-3 text-slate-300">'+Number(a.contacts||0)+'</td>'
+          +'<td class="py-3 text-emerald-400 font-bold">'+Number(a.sales||0)+'</td>'
+          +'<td class="py-3 text-right text-emerald-400">$'+Number(a.revenue||0).toFixed(2)+'</td>'
+          +'<td class="py-3"><span class="w-2 h-2 rounded-full bg-emerald-500 inline-block"></span> Active</td>'
+          +'</tr>';
+      }).join('');
+    }
+  }catch(e){
+    console.error('Work log error:', e);
+  }
+}
+
+function startWorkLogPolling(){
+  refreshWorkLog();
+  if(workLogInterval) clearInterval(workLogInterval);
+  workLogInterval = setInterval(refreshWorkLog, 5000);
 }
 
 async function refreshProtectedDashboard(){
@@ -1376,6 +1547,7 @@ function renderAgentTable(agents){
 async function refreshAgentStatus(){
   try{
     var agents=await api('/api/agent-factory/status',{},true);
+    populateTrackedAgentOptions(agents||[]);
     var list=document.getElementById('active-agents-list');
     if(!list) return;
     if(!agents||!agents.length){list.innerHTML='<div class="text-slate-500 text-sm text-center py-4">No agents deployed yet.</div>';renderAgentTable([]);return;}
@@ -1386,6 +1558,41 @@ async function refreshAgentStatus(){
     agents.forEach(function(a){var b=document.getElementById('agent-badge-'+a.type);if(b)b.textContent=a.status;});
     renderAgentTable(agents);
   }catch(e){var l=document.getElementById('active-agents-list');if(l)l.textContent='Could not load: '+e.message;}
+}
+
+function populateTrackedAgentOptions(agents){
+  var select=document.getElementById('link-agent-id');
+  if(!select) return;
+  var current=select.value;
+  var opts=['<option value="">Select Agent...</option>'];
+  (agents||[]).forEach(function(a){
+    var id=(a.agent_id||a.id||a.type||'').toString();
+    if(!id) return;
+    var label=(a.name||id)+' ('+id+')';
+    opts.push('<option value="'+id.replace(/"/g,'')+'">'+label+'</option>');
+  });
+  ['D6-12345','D2-56789'].forEach(function(id){
+    if(opts.join('').indexOf('value="'+id+'"')<0){
+      opts.push('<option value="'+id+'">'+id+'</option>');
+    }
+  });
+  select.innerHTML=opts.join('');
+  if(current) select.value=current;
+}
+
+function generateTrackedLink(){
+  var agent=(document.getElementById('link-agent-id')||{}).value||'';
+  var page=(document.getElementById('link-page')||{}).value||'index.html';
+  var topic=(document.getElementById('link-topic')||{}).value||'general';
+  if(!agent){ alert('Select an agent'); return; }
+  var url='https://silvius.world/'+page+'?agent='+encodeURIComponent(agent)+'&subject='+encodeURIComponent(topic);
+  var display=document.getElementById('generated-link-display');
+  if(!display) return;
+  display.classList.remove('hidden');
+  display.innerHTML=''
+    +'<div class="text-slate-400 mb-1">Agent '+agent+' tracked link:</div>'
+    +'<div class="text-blue-400 break-all">'+url+'</div>'
+    +'<button onclick="navigator.clipboard.writeText(\''+url.replace(/'/g,"\\'")+"\')" class="mt-2 text-xs bg-slate-800 px-2 py-1 rounded">Copy</button>';
 }
 
 async function loadMarketingMetrics(){
