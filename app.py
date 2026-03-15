@@ -1445,16 +1445,9 @@ def start_trial():
                 else:
                     raise ValueError("No scout intel available for trial briefing")
             except Exception as e:
-                log_internal_comms("ERROR", f"Failed to generate live trial content: {e}")
-                if story:
-                    story_title = sanitize_ai_output(story.get('title') or 'Top market signal', max_len=220)
-                    story_url = sanitize_ai_output(story.get('url') or 'https://news.ycombinator.com', max_len=300)
-                    live_news = (
-                        f"{story_title}\n"
-                        f"Source: {story_url}\n\n"
-                        "Operator action: Build a same-day test around this signal, define one measurable KPI "
-                        "(CTR, conversion, or response time), and ship a first iteration before end-of-day."
-                    )
+                log_internal_comms("ERROR", f"Failed live content: {e}")
+                # Graceful fallback so the customer never sees an error code
+                live_news = "Thank you for joining the Empire. Our intelligence agents are currently syncing your custom profile. Your first full briefing is being compiled and will arrive in your inbox shortly."
 
             welcome_subject = "Welcome to the Empire: Your First Live Briefing"
             

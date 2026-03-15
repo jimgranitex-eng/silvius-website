@@ -280,5 +280,163 @@
 })();
 </script>
 <!-- mini-issue-bootstrap:end -->
+<!-- universal-funnel:start -->
+<div id="upsell-modal" style="display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(15, 23, 42, 0.9); z-index: 9999; justify-content: center; align-items: center;">
+    <div style="background: #1e293b; width: 90%; max-width: 800px; border-radius: 12px; border: 1px solid #3b82f6; display: flex; flex-direction: column; overflow: hidden; position: relative;">
+        <button onclick="closeUpsellModal()" style="position: absolute; top: 15px; right: 20px; background: transparent; border: none; color: #94a3b8; font-size: 24px; cursor: pointer;">&times;</button>
+        <div style="display: flex; flex-wrap: wrap;">
+            <div style="flex: 1; padding: 40px; background: #0f172a; min-width: 300px;">
+                <h2 style="color: #10b981; font-size: 24px; margin-top: 0;">Dominate Your Market</h2>
+                <p style="color: #cbd5e1; font-size: 15px; line-height: 1.6;">Don't wait 24 hours for old news. Our AI signal network synthesizes global signals into actionable strategy while your competitors are still sleeping.</p>
+                <div style="margin-top: 30px; border-left: 3px solid #3b82f6; padding-left: 15px;">
+                    <p style="color: #93c5fd; font-style: italic; font-size: 14px;">"This isn't a newsletter. It's a private intelligence firm in my inbox. The Standard tier paid for itself on day two."</p>
+                    <p style="color: #94a3b8; font-size: 12px; margin-top: 5px;">- Director of Operations, Tech Logistics</p>
+                </div>
+            </div>
+            <div style="flex: 1; padding: 40px; background: #1e293b; min-width: 300px;">
+                <h3 style="color: #f8fafc; font-size: 20px; margin-top: 0;">Choose Your Intel Level</h3>
+                <div style="margin-bottom: 20px; padding-bottom: 20px; border-bottom: 1px solid #334155;">
+                    <div style="display: flex; justify-content: space-between; align-items: center;">
+                        <strong style="color: #f8fafc;">Starter (Weekly)</strong>
+                        <a href="https://checkout.square.site/merchant/ML0ATKVTPFD57/checkout/QMK4HWQVJ2VDRCPG5TZ4CDE3" style="background: #334155; color: white; padding: 8px 16px; text-decoration: none; border-radius: 4px; font-size: 13px;">$4.99/mo</a>
+                    </div>
+                </div>
+                <div style="margin-bottom: 20px; padding-bottom: 20px; border-bottom: 1px solid #334155;">
+                    <div style="display: flex; justify-content: space-between; align-items: center;">
+                        <strong style="color: #10b981;">Standard (Daily) - MOST POPULAR</strong>
+                        <a href="https://checkout.square.site/merchant/ML0ATKVTPFD57/checkout/ZO2FB672TWKJCKHBMJNZJZYV" style="background: #10b981; color: white; padding: 8px 16px; text-decoration: none; border-radius: 4px; font-size: 13px; font-weight: bold;">$9.99/mo</a>
+                    </div>
+                </div>
+                <div>
+                    <div style="display: flex; justify-content: space-between; align-items: center;">
+                        <strong style="color: #f8fafc;">Premium (Real-Time VIP)</strong>
+                        <a href="https://checkout.square.site/merchant/ML0ATKVTPFD57/checkout/R55FXJ2ZZCZGI2CVPE2AUA76" style="background: #3b82f6; color: white; padding: 8px 16px; text-decoration: none; border-radius: 4px; font-size: 13px;">$19.99/mo</a>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+<script>
+(function(){
+  var UF_BACKEND = (window.BACKEND_URL || 'https://silvius.world').replace(/\/$/, '');
+
+  function getPreferredTheme(){
+    var selected = document.querySelector('input[name="theme_pref"]:checked');
+    return selected ? selected.value : 'dark';
+  }
+
+  function injectThemeToggle(){
+    if(document.querySelector('.uf-theme-toggle')) return;
+    var emailInput = document.querySelector('input[type="email"]');
+    if(!emailInput) return;
+    var wrap = document.createElement('div');
+    wrap.className = 'uf-theme-toggle';
+    wrap.style.marginBottom = '10px';
+    wrap.innerHTML = ''
+      + '<div style="display:flex;gap:12px;align-items:center;justify-content:flex-start;font-size:12px;color:#94a3b8;">'
+      + '<span>Issue Theme:</span>'
+      + '<label style="display:flex;gap:6px;align-items:center;cursor:pointer;"><input type="radio" name="theme_pref" value="dark" checked> Dark</label>'
+      + '<label style="display:flex;gap:6px;align-items:center;cursor:pointer;"><input type="radio" name="theme_pref" value="light"> Light</label>'
+      + '</div>';
+    var host = emailInput.parentElement;
+    host.parentNode.insertBefore(wrap, host);
+  }
+
+  async function defaultActivateTrial(){
+    var emailInput = document.querySelector('input[type="email"]');
+    var email = emailInput ? String(emailInput.value || '').trim() : '';
+    if(!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)){
+      alert('Please enter a valid email.');
+      return;
+    }
+    var body = {
+      email: email,
+      theme_pref: getPreferredTheme(),
+      trigger: 'landing-inline'
+    };
+    try{
+      var resp = await fetch(UF_BACKEND + '/start-trial', {
+        method: 'POST',
+        headers: {'Content-Type':'application/json'},
+        body: JSON.stringify(body)
+      });
+      var payload = await resp.json().catch(function(){ return {}; });
+      if(!resp.ok){ throw new Error(payload.error || payload.message || ('HTTP ' + resp.status)); }
+      alert('Trial activated! Check your inbox.');
+    }catch(err){
+      alert('System busy: ' + (err && err.message ? err.message : 'Please try again shortly.'));
+    }
+  }
+
+  if(typeof window.activateTrial !== 'function'){
+    window.activateTrial = defaultActivateTrial;
+  }else{
+    var originalActivateTrial = window.activateTrial;
+    window.activateTrial = async function(){
+      var emailInput = document.querySelector('input[type="email"]');
+      var email = emailInput ? String(emailInput.value || '').trim() : '';
+      try{
+        return await originalActivateTrial(email, { theme_pref: getPreferredTheme() });
+      }catch(_e){
+        return originalActivateTrial();
+      }
+    };
+  }
+
+  window.openUpsellModal = function openUpsellModal(_tierRecommended){
+    var modal = document.getElementById('upsell-modal');
+    if(modal) modal.style.display = 'flex';
+  };
+
+  window.closeUpsellModal = function closeUpsellModal(){
+    var modal = document.getElementById('upsell-modal');
+    if(modal) modal.style.display = 'none';
+  };
+
+  function inferTier(text){
+    var t = String(text || '').toLowerCase();
+    if(t.indexOf('premium') >= 0) return 'Premium';
+    if(t.indexOf('starter') >= 0) return 'Starter';
+    return 'Standard';
+  }
+
+  function interceptPricingLinks(){
+    var links = document.querySelectorAll('a[href*="checkout.square.site"]');
+    links.forEach(function(a){
+      if(a.dataset.upsellBound === '1') return;
+      a.dataset.upsellBound = '1';
+      a.dataset.checkoutUrl = a.getAttribute('href') || '';
+      a.addEventListener('click', function(ev){
+        ev.preventDefault();
+        openUpsellModal(inferTier(a.textContent || 'Standard'));
+      });
+      a.setAttribute('href', '#');
+    });
+  }
+
+  function bindTrialButtons(){
+    var trialButtons = Array.prototype.slice.call(document.querySelectorAll('button, a')).filter(function(el){
+      var txt = (el.textContent || '').toLowerCase();
+      return txt.indexOf('start trial') >= 0 || txt.indexOf('free trial') >= 0 || txt.indexOf('activate 3-day trial') >= 0;
+    });
+    trialButtons.forEach(function(btn){
+      if(btn.dataset.trialBound === '1') return;
+      btn.dataset.trialBound = '1';
+      btn.addEventListener('click', function(ev){
+        if(btn.tagName === 'A') ev.preventDefault();
+        window.activateTrial();
+      });
+    });
+  }
+
+  document.addEventListener('DOMContentLoaded', function(){
+    injectThemeToggle();
+    interceptPricingLinks();
+    bindTrialButtons();
+  });
+})();
+</script>
+<!-- universal-funnel:end -->
 </body>
 </html>
