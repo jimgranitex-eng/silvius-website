@@ -452,11 +452,13 @@ def _bootstrap_growth_schema(conn):
     conn.execute(text('CREATE INDEX IF NOT EXISTS idx_billing_intent_status ON billing_intent(status, scheduled_charge_date)'))
 
     if engine.dialect.name == 'sqlite':
+        _ensure_column(conn, 'subscribers', 'topic', "topic TEXT DEFAULT 'General AI Automation'")
         _ensure_column(conn, 'subscribers', 'requests_remaining', 'requests_remaining INTEGER DEFAULT 0')
         _ensure_column(conn, 'subscribers', 'lifetime_value', 'lifetime_value REAL DEFAULT 0')
         _ensure_column(conn, 'subscribers', 'segment', 'segment TEXT')
         _ensure_column(conn, 'subscribers', 'status', 'status TEXT DEFAULT \'lead\'')
     else:
+        _ensure_column(conn, 'subscribers', 'topic', "topic TEXT DEFAULT 'General AI Automation'")
         _ensure_column(conn, 'subscribers', 'requests_remaining', 'requests_remaining INTEGER DEFAULT 0')
         _ensure_column(conn, 'subscribers', 'lifetime_value', 'lifetime_value DOUBLE PRECISION DEFAULT 0')
         _ensure_column(conn, 'subscribers', 'segment', 'segment TEXT')
@@ -567,6 +569,7 @@ def init_db():
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
                     email TEXT NOT NULL UNIQUE,
                     plan TEXT,
+                    topic TEXT DEFAULT 'General AI Automation',
                     payment_id TEXT,
                     join_date TEXT
                 )
@@ -674,6 +677,7 @@ def init_db():
             conn.execute(text('CREATE INDEX IF NOT EXISTS idx_work_log_time ON agent_work_log(timestamp)'))
             conn.execute(text("INSERT OR IGNORE INTO system_config (key, value) VALUES ('engine_state', 'ONLINE')"))
             conn.execute(text("INSERT OR IGNORE INTO system_config (key, value) VALUES ('operation_mode', 'MANUAL')"))
+            _ensure_column(conn, 'subscribers', 'topic', "topic TEXT DEFAULT 'General AI Automation'")
             _ensure_column(conn, 'subscribers', 'preferred_language', "preferred_language TEXT DEFAULT 'English'")
             _ensure_column(conn, 'used_intel', 'url', 'url TEXT')
             _ensure_column(conn, 'used_intel', 'timestamp', 'timestamp TEXT')
@@ -687,6 +691,7 @@ def init_db():
                     id SERIAL PRIMARY KEY,
                     email TEXT NOT NULL UNIQUE,
                     plan TEXT,
+                    topic TEXT DEFAULT 'General AI Automation',
                     payment_id TEXT,
                     join_date TEXT
                 )
@@ -794,6 +799,7 @@ def init_db():
             conn.execute(text('CREATE INDEX IF NOT EXISTS idx_work_log_time ON agent_work_log(timestamp DESC)'))
             conn.execute(text("INSERT INTO system_config (key, value) VALUES ('engine_state', 'ONLINE') ON CONFLICT (key) DO NOTHING"))
             conn.execute(text("INSERT INTO system_config (key, value) VALUES ('operation_mode', 'MANUAL') ON CONFLICT (key) DO NOTHING"))
+            _ensure_column(conn, 'subscribers', 'topic', "topic TEXT DEFAULT 'General AI Automation'")
             _ensure_column(conn, 'subscribers', 'preferred_language', "preferred_language TEXT DEFAULT 'English'")
             _ensure_column(conn, 'used_intel', 'url', 'url TEXT')
             _ensure_column(conn, 'used_intel', 'timestamp', 'timestamp TIMESTAMP DEFAULT CURRENT_TIMESTAMP')
@@ -1354,7 +1360,7 @@ def start_trial():
         email = (data.get('email') or '').strip().lower()
         agent_id = _normalize_agent_id(data.get('agent_id') or data.get('ref') or data.get('agent') or 'organic')
         landing_page = (data.get('landing_page') or data.get('landing_path') or request.path or '').strip()
-        topic = (data.get('topic') or data.get('subject') or 'general').strip()
+        topic = (data.get('topic') or data.get('subject') or 'General AI Automation').strip()
         conversion_type = (data.get('conversion_type') or 'trial_start').strip()
         if not email:
             return jsonify({"error": "Email required"}), 400
@@ -1373,12 +1379,13 @@ def start_trial():
 
                 conn.execute(
                     text('''
-                        INSERT INTO subscribers (email, plan, join_date)
-                        VALUES (:email, :plan, :join_date)
+                        INSERT INTO subscribers (email, plan, topic, join_date)
+                        VALUES (:email, :plan, :topic, :join_date)
                     '''),
                     {
                         "email": email,
                         "plan": f"Free Trial (Expires: {expiry})",
+                        "topic": topic,
                         "join_date": str(datetime.date.today()),
                     }
                 )
@@ -1410,10 +1417,11 @@ def start_trial():
                     text('''
                         UPDATE subscribers
                         SET status = 'trial',
-                            requests_remaining = COALESCE(requests_remaining, 0)
+                            requests_remaining = COALESCE(requests_remaining, 0),
+                            topic = COALESCE(NULLIF(topic, ''), :topic)
                         WHERE email = :email
                     '''),
-                    {"email": email}
+                    {"email": email, "topic": topic}
                 )
         except Exception:
             pass

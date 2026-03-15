@@ -71,7 +71,16 @@
         
         <div id="trial-form-content">
             <p class="text-sm text-gray-400 my-3">Full access for 3 days. No credit card required.</p>
-                <div class="flex gap-2">
+            <div class="my-3 text-left">
+                <label for="niche-topic" class="text-sm text-gray-400 block mb-1">Select Your Intelligence Sector:</label>
+                <select id="niche-topic" class="w-full bg-gray-900 border border-gray-700 rounded-lg px-3 py-2 text-sm text-gray-200 focus:outline-none focus:ring-2 focus:ring-emerald-500">
+                    <option value="General AI Automation">General AI Automation</option>
+                    <option value="AI in Finance &amp; Markets">AI in Finance &amp; Markets</option>
+                    <option value="Military &amp; Defense Tech">Military &amp; Defense Tech</option>
+                    <option value="Supply Chain &amp; Logistics">Supply Chain &amp; Logistics</option>
+                </select>
+            </div>
+            <div class="flex gap-2">
                 <input type="email" id="trial-email" placeholder="Enter email" class="flex-1 bg-gray-900 border border-gray-700 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500">
                 <button type="button" onclick="activateTrial()" class="bg-blue-600 hover:bg-blue-500 text-white px-4 py-2 rounded-lg font-bold text-sm transition-all">Start Trial</button>
             </div>
@@ -174,6 +183,8 @@
 
         async function activateTrial() {
             const email = document.getElementById('trial-email')?.value?.trim();
+            const topicElement = document.getElementById('niche-topic');
+            const topicChoice = topicElement ? topicElement.value : 'General AI Automation';
             const msg = document.getElementById('trial-msg');
             const formContent = document.getElementById('trial-form-content');
             const emailOk = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email || '');
@@ -192,13 +203,13 @@
             }
             try {
                 if (typeof window.submitTrial === 'function') {
-                    await window.submitTrial(email, { trigger: 'front-door-inline' });
+                    await window.submitTrial(email, { trigger: 'front-door-inline', topic: topicChoice });
                 } else {
                     const selectedTheme = (document.querySelector('input[name="theme_pref"]:checked') || {}).value || 'dark';
                     const resp = await fetchWithFailover('/start-trial', {
                         method: 'POST',
                         headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({ email: email, theme_pref: selectedTheme, trigger: 'front-door-inline' })
+                        body: JSON.stringify({ email: email, theme_pref: selectedTheme, theme: selectedTheme, topic: topicChoice, trigger: 'front-door-inline' })
                     });
                     const payload = await resp.json().catch(() => ({}));
                     if (!resp.ok) throw new Error(payload.message || payload.error || 'Server Error');
@@ -345,6 +356,13 @@
     return selected ? selected.value : 'dark';
   }
 
+    function getTopicChoice(){
+        var topicEl = document.getElementById('niche-topic');
+        if(topicEl && String(topicEl.value || '').trim()) return String(topicEl.value).trim();
+        var params = new URLSearchParams(window.location.search || '');
+        return (params.get('subject') || params.get('topic') || 'General AI Automation').trim();
+    }
+
   function injectThemeToggle(){
     if(document.querySelector('.uf-theme-toggle')) return;
     var emailInput = document.querySelector('input[type="email"]');
@@ -372,6 +390,7 @@
     var body = {
       email: email,
       theme_pref: getPreferredTheme(),
+            topic: getTopicChoice(),
       trigger: 'landing-inline'
     };
     try{
@@ -396,7 +415,7 @@
       var emailInput = document.querySelector('input[type="email"]');
       var email = emailInput ? String(emailInput.value || '').trim() : '';
       try{
-        return await originalActivateTrial(email, { theme_pref: getPreferredTheme() });
+                return await originalActivateTrial(email, { theme_pref: getPreferredTheme(), topic: getTopicChoice() });
       }catch(_e){
         return originalActivateTrial();
       }

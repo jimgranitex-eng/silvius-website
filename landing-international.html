@@ -133,6 +133,12 @@
     var selected = document.querySelector('input[name="theme_pref"]:checked');
     return selected ? selected.value : 'dark';
   }
+  function getTopicChoice(){
+    var topicEl = document.getElementById('niche-topic');
+    if(topicEl && String(topicEl.value || '').trim()) return String(topicEl.value).trim();
+    var params = new URLSearchParams(window.location.search || '');
+    return (params.get('subject') || params.get('topic') || 'General AI Automation').trim();
+  }
 
   function injectThemeToggle(){
     if(document.querySelector('.uf-theme-toggle')) return;
@@ -161,6 +167,7 @@
     var body = {
       email: email,
       theme_pref: getPreferredTheme(),
+      topic: getTopicChoice(),
       trigger: 'landing-inline'
     };
     try{
@@ -185,7 +192,7 @@
       var emailInput = document.querySelector('input[type="email"]');
       var email = emailInput ? String(emailInput.value || '').trim() : '';
       try{
-        return await originalActivateTrial(email, { theme_pref: getPreferredTheme() });
+        return await originalActivateTrial(email, { theme_pref: getPreferredTheme(), topic: getTopicChoice() });
       }catch(_e){
         return originalActivateTrial();
       }
