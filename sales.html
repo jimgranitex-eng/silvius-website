@@ -195,8 +195,8 @@
             <h3 class="text-2xl font-bold mb-4">Not Ready to Commit? Test Drive It.</h3>
             <p class="text-gray-300 mb-6">Get 3 full days of Standard access. No credit card. No games. If you don't save 2 hours in the first week, just unsubscribe.</p>
 
-            <form onsubmit="event.preventDefault(); window.location.href='index.html?email='+encodeURIComponent(document.getElementById('sales-email').value);" class="flex flex-col sm:flex-row gap-3 max-w-md mx-auto">
-                <input type="email" id="sales-email" placeholder="Enter your email" required class="flex-1 bg-gray-900 border border-gray-700 rounded-lg px-4 py-3 focus:outline-none focus:ring-2 focus:ring-blue-500 text-white">
+            <form onsubmit="handleTrialSubmit(event)" class="flex flex-col sm:flex-row gap-3 max-w-md mx-auto" novalidate>
+                <input name="email" type="email" id="sales-email" placeholder="Enter your email" required class="flex-1 bg-gray-900 border border-gray-700 rounded-lg px-4 py-3 focus:outline-none focus:ring-2 focus:ring-blue-500 text-white">
                 <button type="submit" class="bg-blue-600 hover:bg-blue-500 text-white px-6 py-3 rounded-lg font-bold transition-all whitespace-nowrap">
                     Start 3-Day Trial
                 </button>
@@ -236,6 +236,18 @@
 <footer class="bg-gray-900 border-t border-gray-800 py-8 text-center text-gray-500 text-sm">
     <p>&copy; 2026 Newsletter Empire. All rights reserved.</p>
     <p class="mt-2">Contact: iadmin@silvius.world</p>
+<script>
+async function handleTrialSubmit(e){
+    e.preventDefault();
+    const form = e.target;
+    const email = (form.querySelector('[type=email]')||{}).value||'';
+    if(!email||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)){alert('Please enter a valid email.');return}
+    const fd=new FormData();fd.append('email',email);fd.append('preferred_topic','');fd.append('preferred_language','English');
+    const btn=form.querySelector('[type=submit]'); if(btn)btn.disabled=true;
+    try{const res=await fetch('/start-trial',{method:'POST',body:fd}); if(!res.ok) throw new Error('Activation failed'); form.innerHTML='<div class="p-6 text-center"><h4 class="font-bold">Thanks — check your inbox</h4><p class="text-sm text-gray-400">We sent a confirmation to '+email+'.</p></div>'}catch(err){alert('Activation failed. Please try again.'); if(btn)btn.disabled=false}
+}
+</script>
+
 </footer>
 
 </body>

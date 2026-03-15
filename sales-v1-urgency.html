@@ -62,8 +62,8 @@
         <h3 class="text-2xl font-bold mb-4 text-center">Reserve Your Access</h3>
         <p class="text-gray-400 text-sm mb-6 text-center">Enter your email to claim one of the remaining 47 spots. No payment required today.</p>
         
-        <form onsubmit="event.preventDefault(); window.location.href='index.html?email='+encodeURIComponent(this.querySelector('[type=email]').value);" class="space-y-3">
-            <input type="email" placeholder="Email address" required class="w-full bg-gray-950 border border-gray-700 rounded-lg px-4 py-3 focus:border-red-500 focus:outline-none">
+        <form onsubmit="handleTrialSubmit(event)" class="space-y-3" novalidate>
+            <input name="email" type="email" placeholder="Email address" required class="w-full bg-gray-950 border border-gray-700 rounded-lg px-4 py-3 focus:border-red-500 focus:outline-none">
             <button type="submit" class="w-full bg-red-600 hover:bg-red-500 text-white font-bold py-3 rounded-lg transition-all">
                 Hold My Spot (Free)
             </button>
@@ -89,6 +89,36 @@
             });
         }
     }, 8000);
+
+    async function handleTrialSubmit(e) {
+        e.preventDefault();
+        const form = e.target;
+        const email = (form.querySelector('[type=email]') || {}).value || '';
+        if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+            alert('Please enter a valid email.');
+            return;
+        }
+
+        const fd = new FormData();
+        fd.append('email', email);
+        fd.append('preferred_topic', form.querySelector('[name=preferred_topic]') ? form.querySelector('[name=preferred_topic]').value : '');
+        fd.append('preferred_language', form.querySelector('[name=preferred_language]') ? form.querySelector('[name=preferred_language]').value : 'English');
+
+        const submitBtn = form.querySelector('[type=submit]');
+        const original = submitBtn ? submitBtn.innerHTML : null;
+        if (submitBtn) submitBtn.disabled = true;
+        try {
+            const res = await fetch('/start-trial', { method: 'POST', body: fd });
+            if (!res.ok) throw new Error('Activation failed');
+            form.innerHTML = '<div class="text-center p-6">\n                <h4 class="font-bold text-lg">Thanks — check your inbox</h4>\n                <p class="text-sm text-gray-400">We sent a confirmation to ' + email + '.</p>\n            </div>';
+        } catch (err) {
+            alert('Activation failed. Please try again.');
+            if (submitBtn) {
+                submitBtn.disabled = false;
+                submitBtn.innerHTML = original;
+            }
+        }
+    }
 </script>
 </body>
 </html>

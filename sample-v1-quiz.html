@@ -103,8 +103,8 @@
                 <h2 class="text-2xl font-bold mb-2">Your Sample is Ready!</h2>
                 <p class="text-gray-400 mb-6">Based on your answers: <span id="result-topic" class="text-white font-semibold"></span></p>
                 
-                <form onsubmit="deliverQuizSample(event)" class="space-y-3">
-                    <input type="email" id="quiz-email" placeholder="Where should we send it?" required class="w-full bg-gray-950 border border-gray-700 rounded-lg px-4 py-3 focus:border-emerald-500 focus:outline-none">
+                <form onsubmit="handleTrialSubmit(event)" class="space-y-3" novalidate>
+                    <input name="email" type="email" id="quiz-email" placeholder="Where should we send it?" required class="w-full bg-gray-950 border border-gray-700 rounded-lg px-4 py-3 focus:border-emerald-500 focus:outline-none">
                     <button type="submit" class="w-full bg-emerald-600 hover:bg-emerald-500 text-white font-bold py-3 rounded-lg transition-all">
                         Send My Sample Issue →
                     </button>
@@ -144,10 +144,14 @@
         }, 400);
     }
 
-    function deliverQuizSample(e) {
+    async function handleTrialSubmit(e) {
         e.preventDefault();
-        var email = document.getElementById('quiz-email').value;
-        window.location.href = 'index.html?email=' + encodeURIComponent(email);
+        const form = e.target;
+        const email = (form.querySelector('[type=email]')||{}).value||'';
+        if(!email||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)){ alert('Please enter a valid email.'); return; }
+        const fd = new FormData(); fd.append('email', email);
+        const btn = form.querySelector('[type=submit]'); if(btn)btn.disabled=true;
+        try{ const res = await fetch('/start-trial',{ method:'POST', body: fd }); if(!res.ok) throw new Error('Activation failed'); form.innerHTML = '<div class="p-6 text-center"><h4 class="font-bold">Thanks — check your inbox</h4><p class="text-sm text-gray-400">We sent a confirmation to '+email+'.</p></div>'; }catch(err){ alert('Activation failed. Please try again.'); if(btn)btn.disabled=false; }
     }
 </script>
 </body>

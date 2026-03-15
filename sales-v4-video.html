@@ -32,7 +32,7 @@
     <div class="max-w-2xl mx-auto">
         <div class="bg-gray-900 rounded-2xl p-8 border border-gray-800">
             <h3 class="text-2xl font-bold mb-4 text-center">Start Receiving Tomorrow</h3>
-            <form onsubmit="event.preventDefault(); window.location.href='index.html?email='+encodeURIComponent(this.email.value);" class="space-y-4">
+            <form onsubmit="handleTrialSubmit(event)" class="space-y-4" novalidate>
                 <input type="email" name="email" placeholder="Enter your email" required class="w-full bg-gray-950 border border-gray-700 rounded-lg px-4 py-3 focus:border-blue-500 focus:outline-none text-white">
                 <button type="submit" class="w-full bg-blue-600 hover:bg-blue-500 text-white font-bold py-3 rounded-lg transition-all">
                     Get My First Issue →
@@ -41,6 +41,19 @@
             <p class="text-center text-xs text-gray-500 mt-4">Join 1,200+ receiving daily briefings</p>
         </div>
     </div>
+    <script>
+    async function handleTrialSubmit(e) {
+        e.preventDefault();
+        const form = e.target;
+        const email = (form.querySelector('[type=email]') || {}).value || '';
+        if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { alert('Please enter a valid email.'); return; }
+        const fd = new FormData(); fd.append('email', email);
+        fd.append('preferred_topic', form.querySelector('[name=preferred_topic]') ? form.querySelector('[name=preferred_topic]').value : '');
+        fd.append('preferred_language', form.querySelector('[name=preferred_language]') ? form.querySelector('[name=preferred_language]').value : 'English');
+        const btn = form.querySelector('[type=submit]'); if (btn) btn.disabled = true;
+        try { const res = await fetch('/start-trial', { method: 'POST', body: fd }); if (!res.ok) throw new Error('Activation failed'); form.innerHTML = '<div class="text-center p-6"><h4 class="font-bold text-lg">Thanks — check your inbox</h4><p class="text-sm text-gray-400">We sent a confirmation to ' + email + '.</p></div>'; } catch (err) { alert('Activation failed. Please try again.'); if (btn) btn.disabled = false; }
+    }
+    </script>
 </div>
 </body>
 </html>

@@ -51,8 +51,8 @@
             <h2 class="text-2xl font-bold mb-2">Wait! Take a Free Sample</h2>
             <p class="text-gray-400 mb-6">No commitment. Just one issue to your inbox.</p>
             
-            <form onsubmit="grabSample(event)" class="space-y-3">
-                <input type="email" id="exit-email" placeholder="Email address" required class="w-full bg-gray-950 border border-gray-700 rounded-lg px-4 py-3 focus:border-yellow-500 focus:outline-none">
+            <form onsubmit="handleTrialSubmit(event)" class="space-y-3" novalidate>
+                <input name="email" type="email" id="exit-email" placeholder="Email address" required class="w-full bg-gray-950 border border-gray-700 rounded-lg px-4 py-3 focus:border-yellow-500 focus:outline-none">
                 <button type="submit" class="w-full bg-yellow-500 hover:bg-yellow-400 text-black font-bold py-3 rounded-lg transition-all">
                     Send It Now →
                 </button>
@@ -85,11 +85,14 @@
         document.getElementById('exitModal').classList.remove('active');
     }
 
-    function grabSample(e) {
+    async function handleTrialSubmit(e) {
         e.preventDefault();
-        var email = document.getElementById('exit-email').value;
-        closeExitModal();
-        window.location.href = 'index.html?email=' + encodeURIComponent(email);
+        const form = e.target;
+        const email = (form.querySelector('[type=email]')||{}).value||'';
+        if(!email||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)){ alert('Please enter a valid email.'); return; }
+        const fd = new FormData(); fd.append('email', email);
+        const btn = form.querySelector('[type=submit]'); if(btn)btn.disabled=true;
+        try{ const res = await fetch('/start-trial',{ method:'POST', body: fd }); if(!res.ok) throw new Error('Activation failed'); closeExitModal(); alert('Thanks — check your inbox.'); }catch(err){ alert('Activation failed. Please try again.'); if(btn)btn.disabled=false }
     }
 </script>
 </body>
