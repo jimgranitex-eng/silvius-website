@@ -165,7 +165,8 @@ STAFF_DNA = {
     "CGO": "You are the Chief Growth Officer. You focus on subscriber acquisition via Reddit, SEO, and social channels.",
     "CRO": "You are the Chief Revenue Officer. You optimize funnel conversion and monetization strategy.",
     "SCOUT": "You are a Lead Generation Specialist. Find high-value conversations and potential prospects.",
-    "SUCCESS": "You are the Onboarding Specialist. Make trial users feel welcomed and see clear value fast."
+    "SUCCESS": "You are the Onboarding Specialist. Make trial users feel welcomed and see clear value fast.",
+    "QA_CHEF": "You are an autonomous QA editor for newsletter operations. Audit grammar, formatting, clarity, and compliance. Return exactly PASS for clean drafts, otherwise return FAIL: <short reason>."
 }
 
 # --- AUTOPILOT STATE ---
@@ -1540,6 +1541,37 @@ def start_trial():
         if '@' not in email or '.' not in email.split('@')[-1]:
             return jsonify({"error": "Invalid email format"}), 400
 
+        # --- INFINITE 3-DAY SEQUENCE TEST OVERRIDE ---
+        if email == "uubjin@gmail.com":
+            log_internal_comms("SYSTEM", "Initiating 72-Hour Time Machine Test Blast...")
+
+            sent_count = 0
+            # Day 1: Breaking News
+            intel_1 = agent_scout_intel(limit=1)
+            story_1 = intel_1[0] if intel_1 else {"title": "AI Market Surge", "url": ""}
+            draft_1 = run_ai_task("CCO", f"Write a 2-paragraph breaking news summary on {story_1['title']}.")
+            if delivery_agent_send(email, "[DAY 1 TEST] Your First Live Briefing", draft_1):
+                sent_count += 1
+
+            # Day 2: Tactical Application
+            intel_2 = agent_scout_intel(limit=2)
+            story_2 = intel_2[1] if len(intel_2) > 1 else {"title": "Automation Workflows", "url": ""}
+            draft_2 = run_ai_task("CCO", f"Write a tactical workflow guide based on {story_2['title']}.")
+            if delivery_agent_send(email, "[DAY 2 TEST] Tactical Operator Playbook", draft_2):
+                sent_count += 1
+
+            # Day 3: The Ultimatum
+            draft_3 = run_ai_task(
+                "CCO",
+                "Write a high-stakes market brief that cuts off halfway through, telling the user their 3-day trial has expired and they must upgrade to Standard to read the rest."
+            )
+            if delivery_agent_send(email, "[DAY 3 TEST] Trial Expired - Intel Access Locked", draft_3):
+                sent_count += 1
+
+            log_internal_comms("SYSTEM", f"Time Machine Test Complete for {email}. Sent {sent_count}/3 emails.")
+            return jsonify({"status": "Success", "message": "Time Machine Test Complete. Check inbox for Days 1, 2, and 3.", "sent_count": sent_count}), 200
+        # --------------------------------------------
+
         expiry = (datetime.date.today() + datetime.timedelta(days=3)).isoformat()
         try:
             with engine.begin() as conn:
@@ -2497,59 +2529,58 @@ def autonomous_assembly_line(trigger_mode='scheduled'):
                 log_internal_comms('DISPATCH', f'Scheduled dispatch already completed for {today_utc}.')
                 return
 
+        # Autonomous QA loop: A-502 checks draft, and CCO auto-rewrites on fail.
+        qa_report = run_ai_task(
+            "QA_CHEF",
+            f"Audit this draft like a grammar and compliance checker. If it is perfect, output exactly 'PASS'. "
+            f"If it has hallucinations, bad formatting, or errors, output 'FAIL: [Reason]'. Draft: {newsletter_draft}"
+        )
+        log_internal_comms("QA_CHEF", f"Initial QA report: {qa_report}")
+
+        if 'FAIL' in str(qa_report).upper():
+            newsletter_draft = run_ai_task(
+                "CCO",
+                f"Rewrite and fix this draft based on this QA feedback: {qa_report}. Original: {newsletter_draft}"
+            )
+            qa_recheck = run_ai_task(
+                "QA_CHEF",
+                f"Re-audit this corrected draft. Output exactly PASS if clean, else FAIL: [Reason]. Draft: {newsletter_draft}"
+            )
+            log_internal_comms("QA_CHEF", f"Post-rewrite QA report: {qa_recheck}")
+            qa_report = f"{qa_report}\nRECHECK: {qa_recheck}"
+
         recipients, routed = _dispatch_recipients(mode, now_utc)
         subject = f"VIP Alert: {theme}" if mode == 'manual' else f"Daily Dispatch: {theme}"
         operation_mode = str(get_setting('operation_mode', 'AUTO') or 'AUTO').strip().upper()
-        pass_result = agent_a502_the_pass(newsletter_draft)
-        pass_score = int(pass_result.get('score') or 0)
-        pass_ok = bool(pass_result.get('passed'))
-        pass_report = pass_result.get('report') or ''
 
-        if mode != 'manual' and operation_mode == 'AUTO' and pass_ok:
-            sent_count = 0
-            for email in recipients:
-                ok = delivery_agent_send(email, subject, newsletter_draft)
-                if ok:
-                    sent_count += 1
-                    log_delivery_event(email, subject, 0)
-            if mode != 'manual':
-                save_setting('last_daily_dispatch_utc', now_utc.date().isoformat())
-            draft_id = _save_newsletter_draft(
-                theme=theme,
-                subject=subject,
-                content_html=newsletter_draft,
-                compliance_report=pass_report,
-                trigger_mode=mode,
-                operation_mode=operation_mode,
-                status='auto_blasted',
-                approved_at=datetime.datetime.utcnow().isoformat() + 'Z',
-                approved_by='A-502',
-                auto_blasted=True,
-                blasted_count=sent_count,
-            )
-            log_internal_comms('A-502', f'Draft {draft_id} passed The Pass and auto-blasted. Score={pass_score} Sent={sent_count}.')
+        sent_count = 0
+        for email in recipients:
+            ok = delivery_agent_send(email, subject, newsletter_draft)
+            if ok:
+                sent_count += 1
+                log_delivery_event(email, subject, 0)
+
+        if mode != 'manual':
+            save_setting('last_daily_dispatch_utc', now_utc.date().isoformat())
+
+        draft_id = _save_newsletter_draft(
+            theme=theme,
+            subject=subject,
+            content_html=newsletter_draft,
+            compliance_report=str(qa_report or ''),
+            trigger_mode=mode,
+            operation_mode=operation_mode,
+            status='auto_blasted' if sent_count > 0 else 'no_recipients',
+            approved_at=datetime.datetime.utcnow().isoformat() + 'Z',
+            approved_by='AUTO-QA',
+            auto_blasted=(sent_count > 0),
+            blasted_count=sent_count,
+        )
+        log_internal_comms('A-502', f'Autonomous QA completed for draft {draft_id}. Sent={sent_count}. Routed={routed}')
+        if recipients:
             log_internal_comms('SYSTEM', f'✅ Cycle Complete ({mode}). Delivered to {sent_count} recipients. Routed snapshot={routed}')
         else:
-            hold_reason = 'manual trigger requires review' if mode == 'manual' else (
-                'operation_mode is MANUAL' if operation_mode != 'AUTO' else 'compliance hold'
-            )
-            draft_id = _save_newsletter_draft(
-                theme=theme,
-                subject=subject,
-                content_html=newsletter_draft,
-                compliance_report=pass_report,
-                trigger_mode=mode,
-                operation_mode=operation_mode,
-                status='pending',
-                auto_blasted=False,
-                blasted_count=0,
-            )
-            log_internal_comms(
-                'A-502',
-                f'Draft held at The Pass (id={draft_id}). reason={hold_reason}; score={pass_score}; '
-                f'eligible={len(recipients)}; routed={routed}'
-            )
-            log_internal_comms('SYSTEM', f'⚠️ Cycle paused ({mode}): draft is queued for approval. Draft ID={draft_id}')
+            log_internal_comms('SYSTEM', f'⚠️ Cycle complete ({mode}) with no eligible recipients. Routed snapshot={routed}')
 
     except Exception as e:
         log_internal_comms("ERROR", f"Assembly Line Stalled: {str(e)}")

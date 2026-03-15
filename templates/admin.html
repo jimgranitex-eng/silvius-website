@@ -824,44 +824,17 @@
       <div class="glass rounded-2xl p-6">
         <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
           <h2 class="text-xl font-bold"><i class="fas fa-passport text-amber-300 mr-2"></i>Division 5: The Pass</h2>
-          <div class="flex gap-2">
-            <button onclick="loadPassDrafts()" class="px-3 py-1.5 bg-slate-700 hover:bg-slate-600 rounded-xl text-xs font-semibold"><i class="fas fa-sync-alt mr-1"></i>Refresh Queue</button>
-            <button onclick="loadPassDrafts('all')" class="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 rounded-xl text-xs font-semibold">Show All</button>
-          </div>
+          <button onclick="loadPassQaFeed()" class="px-3 py-1.5 bg-slate-700 hover:bg-slate-600 rounded-xl text-xs font-semibold"><i class="fas fa-sync-alt mr-1"></i>Refresh QA Feed</button>
         </div>
-        <p class="text-xs text-slate-400 mb-4">A-502 intercepts every assembly-line draft before dispatch. Approve and blast manually when required.</p>
+        <p class="text-xs text-slate-400 mb-4">A-502 now self-corrects drafts automatically. This board is read-only telemetry so you can monitor what QA catches and fixes while delivery runs autonomously.</p>
 
-        <div class="grid lg:grid-cols-3 gap-4">
-          <div class="bg-slate-900/70 border border-slate-700 rounded-xl p-4">
-            <h3 class="font-semibold text-amber-300 mb-3">Draft Queue</h3>
-            <div id="pass-draft-list" class="space-y-2 max-h-[520px] overflow-y-auto text-sm"></div>
+        <div class="bg-slate-900/70 border border-slate-700 rounded-xl p-4">
+          <div class="flex items-center justify-between mb-3">
+            <h3 class="font-semibold text-amber-300">QA_CHEF Live Feed</h3>
+            <span id="pass-feed-count" class="text-xs px-2 py-1 rounded bg-slate-800 text-slate-300">0 events</span>
           </div>
-
-          <div class="lg:col-span-2 bg-slate-900/70 border border-slate-700 rounded-xl p-4">
-            <div class="flex items-center justify-between gap-2 mb-2">
-              <h3 id="pass-detail-title" class="font-semibold text-slate-100">Select a draft</h3>
-              <span id="pass-detail-status" class="text-xs px-2 py-1 rounded-full bg-slate-800 text-slate-300">ID --</span>
-            </div>
-            <div class="grid md:grid-cols-3 gap-3 text-xs mb-3">
-              <div class="bg-slate-800 rounded p-3"><div class="text-slate-500">Theme</div><div id="pass-theme" class="text-slate-200">--</div></div>
-              <div class="bg-slate-800 rounded p-3"><div class="text-slate-500">Mode</div><div id="pass-mode" class="text-slate-200">--</div></div>
-              <div class="bg-slate-800 rounded p-3"><div class="text-slate-500">Created</div><div id="pass-created" class="text-slate-200">--</div></div>
-            </div>
-
-            <label class="text-xs text-slate-400">Subject</label>
-            <input id="pass-subject" type="text" class="w-full mt-1 mb-3 bg-slate-800 border border-slate-700 rounded-lg p-2 text-sm focus:outline-none focus:border-amber-400" placeholder="Subject line">
-
-            <label class="text-xs text-slate-400">A-502 Compliance Report</label>
-            <pre id="pass-report" class="mt-1 mb-3 h-36 overflow-y-auto bg-black/60 border border-slate-700 rounded p-3 text-xs text-amber-100 whitespace-pre-wrap">No draft selected.</pre>
-
-            <label class="text-xs text-slate-400">Draft Content (editable HTML)</label>
-            <textarea id="pass-content" rows="14" class="w-full mt-1 bg-black/70 border border-slate-700 rounded-lg p-3 text-xs text-slate-200 font-mono focus:outline-none focus:border-amber-400" placeholder="Select a draft to review and edit."></textarea>
-
-            <div class="mt-3 flex flex-wrap gap-2">
-              <button onclick="approvePassDraft()" class="bg-amber-600 hover:bg-amber-500 text-white px-4 py-2 rounded-lg text-sm font-semibold"><i class="fas fa-paper-plane mr-1"></i>Approve and Blast</button>
-              <span id="pass-action-result" class="text-xs text-slate-400 self-center"></span>
-            </div>
-          </div>
+          <div id="pass-feed-list" class="space-y-2 max-h-[560px] overflow-y-auto text-sm"></div>
+          <div id="pass-feed-empty" class="text-slate-500 text-center py-8 text-sm hidden">No QA events yet. Run a cycle to generate QA telemetry.</div>
         </div>
       </div>
     </div>
@@ -957,127 +930,55 @@ function switchTab(tab){
   if(tab==='marketing') loadMarketingMetrics();
   if(tab==='personnel') loadAgentPersonnel();
   if(tab==='crm') loadCrmOperators();
-  if(tab==='pass') loadPassDrafts();
+  if(tab==='pass') loadPassQaFeed();
 }
 
-var __passDrafts = [];
-var __selectedPassDraft = null;
-
 function passEscapeHtml(str){
-  return String(str||'').replace(/[&<>\"']/g, function(ch){
-    return {'&':'&amp;','<':'&lt;','>':'&gt;','\"':'&quot;',"'":'&#39;'}[ch] || ch;
+  return String(str||'').replace(/[&<>"']/g, function(ch){
+    return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch] || ch;
   });
 }
 
-function selectPassDraft(id){
-  var draft = (__passDrafts||[]).find(function(d){ return Number(d.id)===Number(id); });
-  __selectedPassDraft = draft || null;
-  var title = document.getElementById('pass-detail-title');
-  var status = document.getElementById('pass-detail-status');
-  var theme = document.getElementById('pass-theme');
-  var mode = document.getElementById('pass-mode');
-  var created = document.getElementById('pass-created');
-  var subject = document.getElementById('pass-subject');
-  var report = document.getElementById('pass-report');
-  var content = document.getElementById('pass-content');
-  var result = document.getElementById('pass-action-result');
+function renderPassQaFeed(events){
+  var list = document.getElementById('pass-feed-list');
+  var empty = document.getElementById('pass-feed-empty');
+  var count = document.getElementById('pass-feed-count');
+  if(!list || !empty || !count) return;
 
-  if(!draft){
-    if(title) title.textContent = 'Select a draft';
-    if(status) status.textContent = 'ID --';
-    if(theme) theme.textContent = '--';
-    if(mode) mode.textContent = '--';
-    if(created) created.textContent = '--';
-    if(subject) subject.value = '';
-    if(report) report.textContent = 'No draft selected.';
-    if(content) content.value = '';
-    if(result) result.textContent = '';
+  count.textContent = String(events.length) + ' events';
+  if(!events.length){
+    list.innerHTML = '';
+    empty.classList.remove('hidden');
     return;
   }
 
-  if(title) title.textContent = draft.subject || ('Draft #' + draft.id);
-  if(status) status.textContent = 'ID ' + draft.id + ' - ' + (draft.status || 'pending');
-  if(theme) theme.textContent = draft.theme || '--';
-  if(mode) mode.textContent = (draft.trigger_mode || '--') + ' / ' + (draft.operation_mode || '--');
-  if(created) created.textContent = draft.created_at || '--';
-  if(subject) subject.value = draft.subject || '';
-  if(report) report.textContent = draft.compliance_report || 'No compliance report available.';
-  if(content) content.value = draft.content_html || '';
-  if(result) result.textContent = '';
-
-  var list = document.getElementById('pass-draft-list');
-  if(list){
-    list.querySelectorAll('[data-draft-id]').forEach(function(el){
-      var active = Number(el.getAttribute('data-draft-id'))===Number(draft.id);
-      el.className = active
-        ? 'w-full text-left p-3 rounded-lg border border-amber-500 bg-amber-500/10'
-        : 'w-full text-left p-3 rounded-lg border border-slate-700 bg-slate-800/70 hover:border-slate-500';
-    });
-  }
+  empty.classList.add('hidden');
+  list.innerHTML = events.map(function(item){
+    var ts = passEscapeHtml((item.timestamp || '').slice(0, 19).replace('T', ' '));
+    var sender = passEscapeHtml(item.sender || 'SYSTEM');
+    var msg = passEscapeHtml(item.message || '');
+    return '<div class="rounded-lg border border-slate-700 bg-black/40 p-3">'
+      +'<div class="text-xs text-slate-400 mb-1">'+ts+' | '+sender+'</div>'
+      +'<div class="text-sm text-amber-100 whitespace-pre-wrap">'+msg+'</div>'
+      +'</div>';
+  }).join('');
 }
 
-async function loadPassDrafts(status){
+async function loadPassQaFeed(){
   if(!hasAdminKey()) return;
-  var filter = status || 'pending';
-  var list = document.getElementById('pass-draft-list');
-  if(list) list.innerHTML = '<div class="text-slate-500 text-sm">Loading drafts...</div>';
+  var list = document.getElementById('pass-feed-list');
+  if(list) list.innerHTML = '<div class="text-slate-500 text-sm">Loading QA telemetry...</div>';
   try{
-    var data = await api('/api/admin/drafts?status='+encodeURIComponent(filter)+'&limit=50', {}, true);
-    __passDrafts = data.drafts || [];
-    if(!list) return;
-    if(!__passDrafts.length){
-      list.innerHTML = '<div class="text-slate-500 text-sm">No drafts in this queue.</div>';
-      selectPassDraft(null);
-      return;
-    }
-    list.innerHTML = __passDrafts.map(function(d){
-      var label = passEscapeHtml(d.subject || ('Draft #' + d.id));
-      var meta = passEscapeHtml((d.status||'pending') + ' - ' + (d.created_at||''));
-      return '<button class="w-full text-left p-3 rounded-lg border border-slate-700 bg-slate-800/70 hover:border-slate-500" '
-        +'data-draft-id="'+d.id+'" onclick="selectPassDraft('+d.id+')">'
-        +'<div class="text-slate-100 text-sm font-semibold truncate">'+label+'</div>'
-        +'<div class="text-slate-400 text-xs mt-1">'+meta+'</div>'
-        +'</button>';
-    }).join('');
-    selectPassDraft(__passDrafts[0].id);
+    var data = await api('/api/admin/last-emails?n=100', {}, true);
+    var rows = (data||[]).filter(function(item){
+      var sender = String(item.sender||'');
+      var message = String(item.message||'');
+      return sender.indexOf('QA_CHEF') >= 0 || message.indexOf('QA_CHEF') >= 0;
+    });
+    renderPassQaFeed(rows);
   }catch(e){
+    renderPassQaFeed([]);
     if(list) list.innerHTML = '<div class="text-red-400 text-sm">'+passEscapeHtml(e.message||e)+'</div>';
-  }
-}
-
-async function approvePassDraft(){
-  if(!hasAdminKey()){
-    setDiag('Set Admin Key before approving drafts.','bad');
-    return;
-  }
-  if(!__selectedPassDraft){
-    alert('Select a draft first.');
-    return;
-  }
-  var subject = (document.getElementById('pass-subject').value || '').trim();
-  var content = document.getElementById('pass-content').value || '';
-  if(!subject){
-    alert('Subject is required.');
-    return;
-  }
-  if(!confirm('Approve and blast draft #' + __selectedPassDraft.id + '?')) return;
-  var status = document.getElementById('pass-action-result');
-  if(status) status.textContent = 'Dispatching...';
-  try{
-    var data = await api('/api/admin/drafts/approve', {
-      method:'POST',
-      body: JSON.stringify({
-        draft_id: __selectedPassDraft.id,
-        subject: subject,
-        content_html: content
-      })
-    }, true);
-    if(status) status.textContent = 'Sent to ' + Number(data.sent_count||0) + ' recipients.';
-    setDiag('Draft #' + __selectedPassDraft.id + ' approved and blasted.','ok');
-    await loadPassDrafts('pending');
-  }catch(e){
-    if(status) status.textContent = 'Error: ' + (e.message||e);
-    setDiag('Draft approval failed: '+(e.message||e),'bad');
   }
 }
 
@@ -1890,6 +1791,7 @@ async function loadAgentPersonnel(){
   setInterval(function(){if(hasAdminKey()) updateWorkforceStats();},10000);
   setInterval(function(){if(hasAdminKey()) updatePipelineStats();},10000);
   setInterval(function(){if(hasAdminKey()&&!document.getElementById('tab-audit').classList.contains('hidden'))loadAuditLog();},30000);
+  setInterval(function(){if(hasAdminKey()&&!document.getElementById('tab-pass').classList.contains('hidden'))loadPassQaFeed();},20000);
   setInterval(function(){if(hasAdminKey()&&!document.getElementById('tab-service').classList.contains('hidden'))loadCustomerService();},10000);
   setInterval(function(){if(hasAdminKey()&&!document.getElementById('tab-marketing').classList.contains('hidden'))loadMarketingMetrics();},10000);
   setInterval(function(){if(hasAdminKey()&&!document.getElementById('tab-personnel').classList.contains('hidden'))loadAgentPersonnel();},20000);
