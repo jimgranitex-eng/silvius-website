@@ -1,12 +1,40 @@
 <!doctype html>
-<html>
+<html lang="en">
   <head>
     <meta charset="utf-8">
-    <meta http-equiv="refresh" content="0; url=/admin">
-    <title>Redirecting…</title>
-    <script>window.location.replace('/admin');</script>
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Silvius Empire — Admin</title>
+    <link href="/assets/css/dashboard.css" rel="stylesheet" />
+    <style>body{font-family:Inter,system-ui,Arial;background:#0b1020;color:#e2e8f0;margin:0;padding:24px}a{color:#60a5fa}</style>
   </head>
   <body>
-    Redirecting to admin dashboard… <a href="/admin">Click here</a>.
+    <main style="max-width:1000px;margin:0 auto">
+      <h1 style="font-size:20px;margin-bottom:6px">Silvius Empire — Admin</h1>
+      <p style="color:#94a3b8">This is a lightweight admin dashboard for runtime inspection. The previous redirect caused a redirect loop — this replaces it with a safe loader.</p>
+
+      <section style="margin-top:18px">
+        <button id="statusBtn" style="padding:8px 12px;background:#10b981;border:none;border-radius:6px;color:#07121a;cursor:pointer">Load System Status</button>
+        <pre id="statusOut" style="background:#07121a;border:1px solid #1f2937;padding:12px;border-radius:8px;margin-top:12px;white-space:pre-wrap;">Status will appear here.</pre>
+      </section>
+
+      <section style="margin-top:18px">
+        <p style="font-size:13px;color:#94a3b8">Note: administrative APIs require an `X-Admin-Key` header or a valid admin cookie. Set `ADMIN_API_KEY` in your environment for local development.</p>
+      </section>
+    </main>
+
+    <script>
+      async function loadStatus(){
+        const out = document.getElementById('statusOut');
+        out.textContent = 'Loading...';
+        try{
+          const resp = await fetch('/api/system-status');
+          const json = await resp.json().catch(()=>({error:'no-json'}));
+          out.textContent = JSON.stringify(json,null,2);
+        }catch(e){ out.textContent = 'Failed: '+(e.message || e); }
+      }
+      document.getElementById('statusBtn').addEventListener('click', loadStatus);
+      // Minimal safety: avoid executing third-party scripts here and defer any DOM usage until ready.
+      document.addEventListener('DOMContentLoaded', ()=>{})
+    </script>
   </body>
 </html>
