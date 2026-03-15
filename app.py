@@ -742,6 +742,39 @@ def log_square_revenue(source, amount_usd):
         log_internal_comms('LEDGER', f'log_square_revenue error: {e}')
 
 
+@app.route('/api/admin/backfill-revenue', methods=['POST'])
+@require_admin_key
+def admin_backfill_revenue():
+    """Non-destructive backfill: if revenue_ledger total < subscribers.lifetime_value total,
+    insert a single 'backfill-lifetime-sum' ledger entry for the difference. Idempotent.
+    """
+    try:
+        with engine.begin() as conn:
+            row = conn.execute(text('SELECT COALESCE(SUM(amount), 0) FROM revenue_ledger')).fetchone()
+            ledger_sum = float(row[0] or 0.0)
+            row2 = conn.execute(text('SELECT COALESCE(SUM(lifetime_value), 0) FROM subscribers')).fetchone()
+            lifetime_sum = float(row2[0] or 0.0)
+
+            # If we've already performed a backfill, do nothing
+            exists_row = conn.execute(text("SELECT 1 FROM revenue_ledger WHERE source = 'backfill-lifetime-sum' LIMIT 1")).fetchone()
+            if exists_row:
+                return jsonify({'status': 'already_backfilled', 'ledger_sum': ledger_sum, 'lifetime_sum': lifetime_sum}), 200
+
+            diff = round(max(0.0, lifetime_sum - ledger_sum), 2)
+            if diff <= 0:
+                return jsonify({'status': 'no_action', 'ledger_sum': ledger_sum, 'lifetime_sum': lifetime_sum}), 200
+
+            conn.execute(text('INSERT INTO revenue_ledger (timestamp, source, amount) VALUES (:ts, :src, :amt)'), {
+                'ts': datetime.datetime.utcnow().isoformat() + 'Z',
+                'src': 'backfill-lifetime-sum',
+                'amt': diff,
+            })
+        return jsonify({'status': 'backfilled', 'amount': diff}), 200
+    except Exception as e:
+        log_internal_comms('LEDGER', f'backfill error: {e}')
+        return jsonify({'error': str(e)}), 500
+
+
 def requests_post_with_retries(url, max_retries=3, backoff=1, **kwargs):
     """Simple requests.post wrapper with retries for transient network issues.
 
@@ -2920,6 +2953,13 @@ def marketing_metrics():
     """Return real-time marketing metrics from Square and the audit log."""
     try:
         total_revenue, _ = _square_revenue_snapshot()
+        # If Square is not configured or returns zero, prefer ledger totals
+        if not total_revenue or total_revenue <= 0:
+            try:
+                _, ledger_rev = _ledger_totals()
+                total_revenue = ledger_rev or 0.0
+            except Exception:
+                pass
 
         avg_compliance = 0.0
         lead_count = 0

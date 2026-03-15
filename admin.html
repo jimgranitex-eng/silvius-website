@@ -968,7 +968,15 @@ async function runExecutiveAudit(){
     var score=j.score||0;
     document.getElementById('executive-grade').textContent=grade;
     document.getElementById('hq-status').textContent=j.executive_summary||'';
+    // Prefer ledger-backed revenue for the live header when available
     document.getElementById('live-revenue').textContent='$'+((score/10)*9.99).toFixed(2);
+    try{
+      var s = await api('/api/admin/stats',{},true);
+      var ledgerRev = Number(s.revenue || s.lifetime_revenue || 0);
+      if(ledgerRev && ledgerRev > 0){
+        document.getElementById('live-revenue').textContent='$'+ledgerRev.toFixed(2);
+      }
+    }catch(e){}
     var net=(j.components&&j.components.network)||{};
     document.getElementById('net-status').textContent=net.ok?'GREEN':'RED';
     document.getElementById('net-status').className='font-bold '+(net.ok?'text-emerald-400':'text-red-400');
@@ -1248,7 +1256,10 @@ async function loadFinance(){
   try{
     var j=await api('/api/admin/stats',{},true);
     var paid=Number(j.paid_subscribers||0),total=Number(j.active_subscribers||0);
-    document.getElementById('fin-monthly').textContent='$'+(paid*9.99).toFixed(2);
+    // Prefer authoritative ledger revenue when available, fall back to estimate
+    var finRev = Number(j.revenue || (j.totals && j.totals.revenue_total) || 0);
+    if (!finRev || finRev <= 0) finRev = Number((paid * 9.99) || 0);
+    document.getElementById('fin-monthly').textContent='$'+finRev.toFixed(2);
     document.getElementById('fin-paid').textContent=paid;
     document.getElementById('fin-conv').textContent=total>0?(paid*100/total).toFixed(1)+'%':'--';
     document.getElementById('fin-today').textContent=j.today_signups||0;
