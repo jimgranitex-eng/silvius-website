@@ -3212,6 +3212,55 @@ def marketing_metrics():
         return jsonify({'error': str(e)}), 500
 
 
+# Lightweight JSON stream endpoints used by client-side EventSource/polling.
+# These are intentionally read-only and return recent, non-sensitive events.
+@app.route('/api/marketing/stream', methods=['GET'])
+def marketing_stream():
+    try:
+        events = []
+        with engine.connect() as conn:
+            rows = conn.execute(text("SELECT timestamp, agent, task, source FROM agent_audit ORDER BY id DESC LIMIT 50")).fetchall()
+        for r in rows:
+            ts = r[0] or ''
+            agent = r[1] or 'unknown'
+            task = (r[2] or '')
+            source = (r[3] or '')
+            # Simple heuristic: treat rows mentioning 'lead' or 'acquire' as acquisition events
+            low = (task + ' ' + source).lower()
+            if 'lead' in low or 'acquir' in low or 'discover' in low:
+                events.append({
+                    'type': 'acquisition',
+                    'payload': {'agentId': agent, 'agentName': agent, 'leads': 1, 'channel': source},
+                    'time': ts,
+                })
+        return jsonify({'events': events}), 200
+    except Exception as e:
+        return jsonify({'events': [], 'error': str(e)}), 200
+
+
+@app.route('/api/service/stream', methods=['GET'])
+def service_stream():
+    try:
+        events = []
+        with engine.connect() as conn:
+            rows = conn.execute(text("SELECT timestamp, agent, task, output FROM agent_audit ORDER BY id DESC LIMIT 50")).fetchall()
+        for r in rows:
+            ts = r[0] or ''
+            agent = r[1] or 'service'
+            task = (r[2] or '')
+            output = (r[3] or '')
+            low = (task + ' ' + output).lower()
+            if 'chat' in low or 'message' in low or 'support' in low:
+                events.append({
+                    'type': 'chat',
+                    'payload': {'agentId': agent, 'agentName': agent, 'message': output},
+                    'time': ts,
+                })
+        return jsonify({'events': events}), 200
+    except Exception as e:
+        return jsonify({'events': [], 'error': str(e)}), 200
+
+
 def generate_daily_review():
     """COO reviews recent missions and produces a short executive summary."""
     review_prompt = (
