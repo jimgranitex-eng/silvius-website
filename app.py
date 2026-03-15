@@ -318,6 +318,27 @@ def get_setting(key, default=None):
     return row[0] if row else default
 
 
+def fetch_prepped_content(niche_topic):
+    """Fetch one unused prepped newsletter for the given niche_topic.
+    Returns tuple (id, finished_newsletter) or (None, None).
+    Marks as used when returning.
+    """
+    try:
+        with engine.begin() as conn:
+            row = conn.execute(
+                text("SELECT id, finished_newsletter FROM content_reservoir WHERE niche_topic = :t AND is_used = 0 LIMIT 1"),
+                {"t": niche_topic}
+            ).fetchone()
+            if not row:
+                return None, None
+            content_id, finished = row[0], row[1]
+            conn.execute(text('UPDATE content_reservoir SET is_used = 1 WHERE id = :id'), {"id": content_id})
+            return content_id, finished
+    except Exception:
+        return None, None
+
+
+
 def _get_existing_columns(conn, table_name):
     try:
         if engine.dialect.name == 'sqlite':
@@ -368,6 +389,17 @@ def _bootstrap_growth_schema(conn):
                 status TEXT DEFAULT 'pending',
                 ai_response TEXT,
                 created_at TEXT DEFAULT CURRENT_TIMESTAMP
+            )
+        '''))
+        # Ensure content_reservoir exists for pre-banked newsletters
+        conn.execute(text('''
+            CREATE TABLE IF NOT EXISTS content_reservoir (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                niche_topic TEXT,
+                raw_source_data TEXT,
+                finished_newsletter TEXT,
+                is_used INTEGER DEFAULT 0,
+                created_at DATETIME DEFAULT CURRENT_TIMESTAMP
             )
         '''))
         conn.execute(text('''
@@ -633,6 +665,26 @@ def init_db():
                     status TEXT DEFAULT 'active'
                 )
             '''))
+            conn.execute(text('''
+                CREATE TABLE IF NOT EXISTS content_reservoir (
+                    id SERIAL PRIMARY KEY,
+                    niche_topic TEXT,
+                    raw_source_data TEXT,
+                    finished_newsletter TEXT,
+                    is_used BOOLEAN DEFAULT FALSE,
+                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                )
+            '''))
+            conn.execute(text('''
+                CREATE TABLE IF NOT EXISTS content_reservoir (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    niche_topic TEXT,
+                    raw_source_data TEXT,
+                    finished_newsletter TEXT,
+                    is_used INTEGER DEFAULT 0,
+                    created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+                )
+            '''))
             conn.execute(text("INSERT OR IGNORE INTO system_config (key, value) VALUES ('engine_state', 'ONLINE')"))
         else:
             conn.execute(text('''
@@ -776,7 +828,7 @@ def admin_backfill_revenue():
     insert a single 'backfill-lifetime-sum' ledger entry for the difference. Idempotent.
     """
     try:
-        with engine.begin() as conn:
+        conn.execute(text('''
             row = conn.execute(text('SELECT COALESCE(SUM(amount), 0) FROM revenue_ledger')).fetchone()
             ledger_sum = float(row[0] or 0.0)
             row2 = conn.execute(text('SELECT COALESCE(SUM(lifetime_value), 0) FROM subscribers')).fetchone()
@@ -784,6 +836,7 @@ def admin_backfill_revenue():
 
             # If we've already performed a backfill, do nothing
             exists_row = conn.execute(text("SELECT 1 FROM revenue_ledger WHERE source = 'backfill-lifetime-sum' LIMIT 1")).fetchone()
+
             if exists_row:
                 return jsonify({'status': 'already_backfilled', 'ledger_sum': ledger_sum, 'lifetime_sum': lifetime_sum}), 200
 
@@ -2003,18 +2056,48 @@ def autonomous_assembly_line():
         theme = pipeline.get('theme') or get_editorial_theme()
         newsletter_draft = pipeline.get('final_html') or ''
 
-        # STEP 3: Delivery - gather subscribers and blast via delivery_agent_send
+        # STEP 3: Delivery - tiered routing
         with engine.connect() as conn:
-            rows = conn.execute(text('SELECT email FROM subscribers')).fetchall()
-            recipients = [r[0] for r in rows]
+            rows = conn.execute(text('SELECT email, COALESCE(plan, "") FROM subscribers')).fetchall()
+            recipients = [(r[0], r[1]) for r in rows]
 
-        if recipients:
-            subject = f"Daily Dispatch: {theme}"
-            for email in recipients:
-                delivery_agent_send(email, subject, newsletter_draft)
-            log_internal_comms("SYSTEM", f"✅ Cycle Complete. Blasted to {len(recipients)} subscribers.")
-        else:
+        if not recipients:
             log_internal_comms("SYSTEM", "⚠️ Cycle paused: No subscribers in database yet.")
+        else:
+            sent = 0
+            for email, plan in recipients:
+                plan_name = str(plan or '').lower()
+                topic = theme or 'General'
+
+                try:
+                    if 'premium' in plan_name:
+                        # VIP: live route (uses live scout + paid models)
+                        log_internal_comms("SYSTEM", f"Premium routing for {email}. Firing live APIs.")
+                        live_data = []
+                        try:
+                            intel = agent_scout_intel(limit=2)
+                            if intel:
+                                live_data = intel
+                        except Exception:
+                            live_data = []
+                        final_draft = run_ai_task("CCO", f"Synthesize breaking news on {topic}: {live_data}")
+                        delivery_agent_send(email, f"VIP Live Intel: {topic}", final_draft)
+                        sent += 1
+                    else:
+                        # Starter/Standard: pull from content_reservoir
+                        cid, prepped = fetch_prepped_content(topic)
+                        if prepped:
+                            delivery_agent_send(email, f"Your Daily Digest: {topic}", prepped)
+                            sent += 1
+                        else:
+                            # fallback to pipeline draft if tank empty
+                            log_internal_comms("WARNING", f"Gas tank empty for topic: {topic}. Falling back to fresh draft.")
+                            delivery_agent_send(email, f"Daily Dispatch: {topic}", newsletter_draft)
+                            sent += 1
+                except Exception as e:
+                    log_internal_comms('DELIVERY', f'Failed to send to {email}: {e}')
+
+            log_internal_comms("SYSTEM", f"✅ Cycle Complete. Routed to {sent} recipients.")
 
     except Exception as e:
         log_internal_comms("ERROR", f"Assembly Line Stalled: {str(e)}")
