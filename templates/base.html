@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>{% block title %}Silvius Empire{% endblock %}</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css" rel="stylesheet">
+  <style>
+    body { background: #0b1020; color: #e2e8f0; }
+    [data-theme="light"] body { background: #f8fafc; color: #0f172a; }
+    .panel { background: rgba(15, 23, 42, 0.82); border: 1px solid rgba(51, 65, 85, 0.55); }
+    [data-theme="light"] .panel { background: rgba(255,255,255,0.95); border-color: #cbd5e1; }
+  </style>
+</head>
+<body class="min-h-screen antialiased">
+  <header class="sticky top-0 z-40 backdrop-blur border-b border-slate-800 bg-slate-950/85">
+    <div class="max-w-6xl mx-auto px-6 py-4 flex items-center justify-between">
+      <div>
+        <h1 class="text-xl font-black tracking-tight">Silvius Empire</h1>
+        <p class="text-xs text-slate-400">Dynamic Publishing House</p>
+      </div>
+      <nav class="flex gap-4 text-sm">
+        <a href="/" class="hover:text-emerald-300">Home</a>
+        <a href="/landing-international.html" class="hover:text-cyan-300">International</a>
+        <a href="/admin" class="hover:text-amber-300">Admin</a>
+      </nav>
+    </div>
+  </header>
+
+  <section class="max-w-6xl mx-auto px-6 pt-8">
+    <div class="panel rounded-2xl p-6">
+      <h2 class="text-lg font-bold mb-4">Universal Capture Box</h2>
+      <div class="grid md:grid-cols-2 gap-4 mb-3">
+        <div>
+          <label for="capture-language" class="block text-xs text-slate-400 mb-1">Language</label>
+          <select id="capture-language" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-sm">
+            <option value="English">English</option>
+            <option value="Spanish">Spanish</option>
+            <option value="French">French</option>
+            <option value="German">German</option>
+          </select>
+        </div>
+        <div>
+          <label class="block text-xs text-slate-400 mb-1">Theme</label>
+          <div class="flex gap-4 text-sm">
+            <label><input type="radio" name="theme_pref" value="dark" checked> Dark</label>
+            <label><input type="radio" name="theme_pref" value="light"> Light</label>
+          </div>
+        </div>
+        <div class="md:col-span-2">
+          <label for="capture-topic" class="block text-xs text-slate-400 mb-1">Reader's Digest Subject</label>
+          <select id="capture-topic" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-sm">
+            <option value="General AI Automation">General AI Automation</option>
+            <option value="AI for Business Growth">AI for Business Growth</option>
+            <option value="AI in Creative Arts">AI in Creative Arts</option>
+            <option value="Future Tech & Society">Future Tech & Society</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="flex flex-col sm:flex-row gap-3">
+        <input id="capture-email" type="email" placeholder="you@company.com" class="flex-1 bg-slate-900 border border-slate-700 rounded-lg px-4 py-3 text-sm">
+        <button onclick="activateTrial()" class="bg-emerald-600 hover:bg-emerald-500 text-white font-bold rounded-lg px-6 py-3">
+          Start Trial
+        </button>
+      </div>
+      <p id="capture-msg" class="text-xs text-slate-400 mt-2">No credit card required for trial activation.</p>
+    </div>
+  </section>
+
+  <main class="max-w-6xl mx-auto px-6 py-8">
+    {% block content %}{% endblock %}
+  </main>
+
+  <div id="upsell-modal" class="hidden fixed inset-0 z-[9999] bg-slate-950/90 items-center justify-center p-4">
+    <div class="max-w-3xl w-full rounded-xl border border-blue-500 bg-slate-900 overflow-hidden">
+      <div class="flex items-center justify-between px-5 py-3 border-b border-slate-700">
+        <h3 class="font-bold">Choose Your Intel Level</h3>
+        <button onclick="closeUpsellModal()" class="text-slate-400 hover:text-white text-xl">&times;</button>
+      </div>
+      <div class="grid md:grid-cols-3 gap-4 p-5 text-sm">
+        <div class="panel rounded-lg p-4">
+          <p class="font-bold mb-2">Starter</p>
+          <a href="https://checkout.square.site/merchant/ML0ATKVTPFD57/checkout/QMK4HWQVJ2VDRCPG5TZ4CDE3" class="inline-block bg-slate-700 hover:bg-slate-600 rounded px-3 py-2">$4.99/mo</a>
+        </div>
+        <div class="panel rounded-lg p-4 border border-emerald-500">
+          <p class="font-bold mb-2 text-emerald-300">Standard (Most Popular)</p>
+          <a href="https://checkout.square.site/merchant/ML0ATKVTPFD57/checkout/ZO2FB672TWKJCKHBMJNZJZYV" class="inline-block bg-emerald-600 hover:bg-emerald-500 rounded px-3 py-2">$9.99/mo</a>
+        </div>
+        <div class="panel rounded-lg p-4">
+          <p class="font-bold mb-2">Premium</p>
+          <a href="https://checkout.square.site/merchant/ML0ATKVTPFD57/checkout/R55FXJ2ZZCZGI2CVPE2AUA76" class="inline-block bg-blue-600 hover:bg-blue-500 rounded px-3 py-2">$19.99/mo</a>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    function openUpsellModal() {
+      const m = document.getElementById('upsell-modal');
+      if (m) {
+        m.classList.remove('hidden');
+        m.classList.add('flex');
+      }
+    }
+
+    function closeUpsellModal() {
+      const m = document.getElementById('upsell-modal');
+      if (m) {
+        m.classList.remove('flex');
+        m.classList.add('hidden');
+      }
+    }
+
+    async function activateTrial() {
+      const email = (document.getElementById('capture-email') || {}).value || '';
+      const topic = (document.getElementById('capture-topic') || {}).value || 'General AI Automation';
+      const language = (document.getElementById('capture-language') || {}).value || 'English';
+      const themeNode = document.querySelector('input[name="theme_pref"]:checked');
+      const theme_pref = themeNode ? themeNode.value : 'dark';
+      const msg = document.getElementById('capture-msg');
+
+      if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+        alert('Please enter a valid email.');
+        return;
+      }
+
+      if (msg) {
+        msg.textContent = 'Activating trial...';
+        msg.className = 'text-xs text-slate-300 mt-2';
+      }
+
+      try {
+        const resp = await fetch('/start-trial', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            email: email,
+            topic: topic,
+            subject: topic,
+            preferred_language: language,
+            theme_pref: theme_pref,
+            trigger: 'universal-capture-box'
+          })
+        });
+        const payload = await resp.json().catch(() => ({}));
+        if (!resp.ok) {
+          throw new Error(payload.error || payload.message || ('HTTP ' + resp.status));
+        }
+        if (msg) {
+          msg.textContent = 'Trial activated. Check your inbox.';
+          msg.className = 'text-xs text-emerald-400 mt-2';
+        }
+      } catch (e) {
+        if (msg) {
+          msg.textContent = 'Activation failed: ' + (e.message || e);
+          msg.className = 'text-xs text-red-400 mt-2';
+        }
+      }
+    }
+
+    document.addEventListener('change', function (ev) {
+      if (ev.target && ev.target.name === 'theme_pref') {
+        document.documentElement.setAttribute('data-theme', ev.target.value);
+      }
+    });
+  </script>
+</body>
+</html>
