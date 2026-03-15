@@ -157,6 +157,7 @@ STAFF_DNA = {
     "CCO": "You are the Chief Content Officer. You own editorial vision and draft high-quality AI newsletter content.",
     "CGO": "You are the Chief Growth Officer. You focus on subscriber acquisition via Reddit, SEO, and social channels.",
     "CRO": "You are the Chief Revenue Officer. You optimize funnel conversion and monetization strategy.",
+    "MANAGER": "You are the Operations Manager for Silvius Empire. Audit work quality, direct recovery plans, and keep delivery and compliance disciplined.",
     "SCOUT": "You are a Lead Generation Specialist. Find high-value conversations and potential prospects.",
     "SUCCESS": "You are the Onboarding Specialist. Make trial users feel welcomed and see clear value fast."
 }
@@ -511,7 +512,7 @@ def evaluate_work(content, feedback_data=None):
 
 
 def _admin_key_valid(req):
-    configured = os.environ.get("ADMIN_API_KEY")
+    configured = (os.environ.get("ADMIN_API_KEY") or '').strip()
     # FAIL-CLOSED: If admin key is not configured, do NOT allow access.
     if not configured:
         return False
@@ -880,8 +881,23 @@ def delivery_agent_send(target_email, subject, content, sender_name="newsletter"
         from_field = f"{display_name} <{from_address}>"
         dn = html.escape(display_name)
         content_str = str(content or '')
+        dangerous_patterns = [
+            r'<\s*script',
+            r'<\s*iframe',
+            r'<\s*form',
+            r'<\s*input',
+            r'<\s*svg',
+            r'on[a-zA-Z]+\s*=',
+            r'javascript:',
+        ]
+        has_dangerous_markup = any(re.search(pattern, content_str, re.I) for pattern in dangerous_patterns)
         html_like = bool(re.search(r'<\s*(p|div|ul|ol|li|a|img|br|strong|em|h[1-6])\b', content_str, re.I))
-        if html_like:
+        if has_dangerous_markup:
+            safe_body = '\n'.join(
+                f'<p style="margin:0 0 12px 0;">{html.escape(line)}</p>' if line.strip() else ''
+                for line in content_str.splitlines()
+            ) or f'<p style="margin:0 0 12px 0;">{html.escape(content_str)}</p>'
+        elif html_like:
             safe_body = re.sub(r'<\s*script[^>]*>.*?<\s*/\s*script\s*>', '', content_str, flags=re.I | re.S)
             safe_body = re.sub(r'\son[a-zA-Z]+\s*=\s*(["\']).*?\1', '', safe_body, flags=re.I | re.S)
             safe_body = re.sub(r'javascript:', '', safe_body, flags=re.I)
@@ -1327,6 +1343,69 @@ def admin_subscribers_today():
     ]), 200
 
 
+<<<<<<< Updated upstream
+=======
+@app.route('/api/rate/<int:log_id>/<int:score>', methods=['GET'])
+@require_admin_key
+def rate_content(log_id, score):
+    try:
+        safe_score = max(0, min(5, int(score)))
+        with engine.begin() as conn:
+            conn.execute(
+                text('UPDATE delivery_log SET rating = :s WHERE id = :id'),
+                {'s': safe_score, 'id': int(log_id)}
+            )
+        return '<h1>Rating saved. Thank you for your feedback!</h1>', 200
+    except Exception:
+        return 'Error saving rating.', 500
+
+
+@app.route('/api/admin/customer/<path:email>', methods=['GET'])
+@require_admin_key
+def admin_get_customer(email):
+    normalized = str(email or '').strip().lower()
+    with engine.connect() as conn:
+        sub = conn.execute(
+            text('SELECT plan, join_date FROM subscribers WHERE lower(email) = :e LIMIT 1'),
+            {'e': normalized}
+        ).fetchone()
+        logs = conn.execute(
+            text('''
+                SELECT id, subject, sent_at, rating
+                FROM delivery_log
+                WHERE lower(email) = :e
+                ORDER BY id DESC
+                LIMIT 30
+            '''),
+            {'e': normalized}
+        ).fetchall()
+
+    if not sub:
+        return jsonify({'error': 'Not found'}), 404
+
+    history = [{'id': r[0], 'subject': r[1], 'date': r[2], 'rating': int(r[3] or 0)} for r in logs]
+    return jsonify({'email': normalized, 'plan': sub[0], 'join_date': sub[1], 'history': history})
+
+
+@app.route('/api/admin/optimize-customer', methods=['POST'])
+@require_admin_key
+def admin_optimize_customer():
+    data = request.json or {}
+    email = str(data.get('email') or '').strip().lower()
+    history = data.get('history', [])
+    if not email:
+        return jsonify({'error': 'email is required'}), 400
+
+    prompt = (
+        f"Analyze this customer's content history: {history}. "
+        "5 means they loved it, 0 means unrated/ignored. "
+        "Write a 2-sentence strategy on what topics we should send them next to maximize engagement."
+    )
+    strategy = run_ai_task('MANAGER', prompt)
+    return jsonify({'strategy': strategy})
+
+
+>>>>>>> Stashed changes
 @app.route('/api/system-status', methods=['GET'])
 def system_status():
     try:
@@ -1810,8 +1889,14 @@ def agent_a402_the_auditor(draft_html):
     """
 
     try:
-        model = gemini_model if gemini_model is not None else genai.GenerativeModel('gemini-1.5-flash')
-        response = model.generate_content(audit_prompt)
+        response = None
+        if gemini_client is not None:
+            response = gemini_client.models.generate_content(model=MODELS[0], contents=audit_prompt)
+        elif gemini_model is not None and hasattr(gemini_model, 'generate_content'):
+            response = gemini_model.generate_content(audit_prompt)
+        else:
+            raise RuntimeError('No AI model available for A-402 auditor')
+
         polished_html = (getattr(response, 'text', '') or '').replace('```html', '').replace('```', '').strip()
         if not polished_html:
             polished_html = str(draft_html or '').strip()
@@ -1892,9 +1977,13 @@ def autonomous_assembly_line():
     """
     try:
         log_internal_comms("SYSTEM", "🚀 Starting autonomous production cycle...")
+        safety.load_state()
 
         if get_engine_state() == 'OFFLINE':
             log_internal_comms('A-000', 'Engine OFFLINE. Assembly line standing down.')
+            return
+        if not safety.can_execute() or not safety.factory_enabled:
+            log_internal_comms('A-000', 'Safety controller halted the assembly line.')
             return
 
         # Div 4 pipeline now includes A-403 media forging.
@@ -3069,6 +3158,8 @@ def serve_static(filename):
         '.gif', '.svg', '.webp', '.txt', '.xml', '.woff', '.woff2',
         '.ttf', '.eot', '.map',
     }
+    if filename.lower() in {'admin.html', 'admin', 'admin007x$.html'}:
+        return jsonify({'error': 'not found'}), 404
     _, ext = os.path.splitext(filename)
     if ext.lower() not in _ALLOWED_EXTS:
         return jsonify({'error': 'not found'}), 404
