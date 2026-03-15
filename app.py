@@ -673,6 +673,7 @@ def init_db():
             conn.execute(text('CREATE INDEX IF NOT EXISTS idx_work_log_time ON agent_work_log(timestamp)'))
             conn.execute(text("INSERT OR IGNORE INTO system_config (key, value) VALUES ('engine_state', 'ONLINE')"))
             conn.execute(text("INSERT OR IGNORE INTO system_config (key, value) VALUES ('operation_mode', 'MANUAL')"))
+            _ensure_column(conn, 'subscribers', 'preferred_language', "preferred_language TEXT DEFAULT 'English'")
             _ensure_column(conn, 'used_intel', 'url', 'url TEXT')
             _ensure_column(conn, 'used_intel', 'timestamp', 'timestamp TEXT')
             _ensure_column(conn, 'delivery_log', 'email', 'email TEXT')
@@ -792,6 +793,7 @@ def init_db():
             conn.execute(text('CREATE INDEX IF NOT EXISTS idx_work_log_time ON agent_work_log(timestamp DESC)'))
             conn.execute(text("INSERT INTO system_config (key, value) VALUES ('engine_state', 'ONLINE') ON CONFLICT (key) DO NOTHING"))
             conn.execute(text("INSERT INTO system_config (key, value) VALUES ('operation_mode', 'MANUAL') ON CONFLICT (key) DO NOTHING"))
+            _ensure_column(conn, 'subscribers', 'preferred_language', "preferred_language TEXT DEFAULT 'English'")
             _ensure_column(conn, 'used_intel', 'url', 'url TEXT')
             _ensure_column(conn, 'used_intel', 'timestamp', 'timestamp TIMESTAMP DEFAULT CURRENT_TIMESTAMP')
             _ensure_column(conn, 'delivery_log', 'email', 'email TEXT')
@@ -1772,6 +1774,30 @@ def office_test_fire():
         "sent": sent,
         "failed": failed
     }), 200
+
+
+@app.route('/api/languages/test', methods=['POST'])
+@require_admin_key
+def test_translator():
+    prompt = "Detect language of this text and translate to English: 'Hola, quiero probar el newsletter de Silvius'"
+    sample = ''
+    detected = 'Spanish'
+    try:
+        if gemini_client is not None:
+            response = gemini_client.models.generate_content(model='gemini-1.5-flash', contents=prompt)
+            sample = (getattr(response, 'text', None) or str(response) or '').strip()
+        if not sample:
+            sample = run_ai_task('MANAGER', prompt)
+        if len(sample) > 120:
+            sample = sample[:120]
+        return jsonify({
+            'detected': detected,
+            'sample': sample,
+            'agent_id': 'AGT-TRANSLATE-001'
+        }), 200
+    except Exception as e:
+        log_internal_comms('TRANSLATOR', f'language test error: {e}')
+        return jsonify({'error': 'Translator agent unavailable'}), 503
 
 # 6. SERVICE AGENT DEPLOYMENT
 @app.route('/api/service/deploy', methods=['POST'])

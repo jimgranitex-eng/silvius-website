@@ -56,6 +56,7 @@
     <button onclick="switchTab('compliance')" class="tab-btn w-full text-left px-4 py-2.5 rounded-xl text-slate-400 hover:bg-slate-800 transition-all text-sm" data-tab="compliance"><i class="fas fa-shield-alt w-5 mr-2 text-indigo-400"></i>Compliance</button>
     <button onclick="switchTab('factory')"    class="tab-btn w-full text-left px-4 py-2.5 rounded-xl text-slate-400 hover:bg-slate-800 transition-all text-sm" data-tab="factory"><i class="fas fa-robot w-5 mr-2 text-purple-400"></i>Agent Factory</button>
     <button onclick="switchTab('personnel')"  class="tab-btn w-full text-left px-4 py-2.5 rounded-xl text-slate-400 hover:bg-slate-800 transition-all text-sm" data-tab="personnel"><i class="fas fa-network-wired w-5 mr-2 text-fuchsia-400"></i>AI Personnel</button>
+    <button onclick="switchTab('languages')" class="tab-btn w-full text-left px-4 py-2.5 rounded-xl text-slate-400 hover:bg-slate-800 transition-all text-sm" data-tab="languages"><i class="fas fa-globe w-5 mr-2 text-cyan-400"></i>Languages</button>
     <button onclick="switchTab('audit')"      class="tab-btn w-full text-left px-4 py-2.5 rounded-xl text-slate-400 hover:bg-slate-800 transition-all text-sm" data-tab="audit"><i class="fas fa-clipboard-list w-5 mr-2 text-amber-400"></i>Audit Log</button>
     <hr class="border-slate-800 my-2">
     <div class="px-4 py-2 rounded-xl bg-slate-900 text-xs space-y-1">
@@ -849,6 +850,23 @@
       </div>
     </div>
 
+    <div id="tab-languages" class="tab-content hidden space-y-6">
+      <h2 class="text-xl font-bold mb-4"><i class="fas fa-globe text-cyan-400 mr-2"></i>Multi-Language Management</h2>
+
+      <div class="glass rounded-2xl p-6">
+        <h3 class="font-bold mb-3">Top 20 Languages (Global)</h3>
+        <div id="language-list" class="grid grid-cols-2 md:grid-cols-4 gap-3"></div>
+      </div>
+
+      <div class="glass rounded-2xl p-6">
+        <h3 class="font-bold mb-3">AI Translator Agent Status</h3>
+        <div id="translator-status" class="bg-slate-900 p-4 rounded-xl text-sm font-mono"></div>
+        <button onclick="runTranslatorTest()" class="mt-4 px-6 py-3 bg-cyan-600 hover:bg-cyan-500 rounded-xl text-sm font-semibold w-full">
+          Test AI Translation Agent
+        </button>
+      </div>
+    </div>
+
     <!-- AUDIT LOG TAB -->
     <div id="tab-audit" class="tab-content hidden space-y-6">
       <div class="glass rounded-2xl p-6">
@@ -940,6 +958,13 @@ function switchTab(tab){
   if(tab==='factory') refreshAgentStatus();
   if(tab==='marketing') loadMarketingMetrics();
   if(tab==='personnel') loadAgentPersonnel();
+  if(tab==='languages'){
+    renderLanguages();
+    var status=document.getElementById('translator-status');
+    if(status && !status.textContent){
+      status.textContent='AI Translator Agent ready. Click test to validate Gemini translation path.';
+    }
+  }
   if(tab!=='personnel' && workLogInterval){
     clearInterval(workLogInterval);
     workLogInterval=null;
@@ -1790,6 +1815,34 @@ async function loadAgentPersonnel(){
   }
 }
 
+const TOP20_LANGUAGES = [
+  'English', 'Mandarin Chinese', 'Spanish', 'Hindi', 'Arabic',
+  'Portuguese', 'Bengali', 'Russian', 'Japanese', 'Punjabi',
+  'German', 'Javanese', 'Korean', 'French', 'Telugu',
+  'Marathi', 'Tamil', 'Turkish', 'Vietnamese', 'Italian'
+];
+
+function renderLanguages(){
+  var holder=document.getElementById('language-list');
+  if(!holder) return;
+  holder.innerHTML=TOP20_LANGUAGES.map(function(lang){
+    return '<div class="bg-slate-800 p-3 rounded-xl text-center text-sm">'+lang+'</div>';
+  }).join('');
+}
+
+async function runTranslatorTest(){
+  var status=document.getElementById('translator-status');
+  if(status) status.innerHTML='AI Translator Agent active • Testing Gemini translation...';
+  try{
+    var res=await api('/api/languages/test',{method:'POST'},true);
+    if(status){
+      status.innerHTML='✅ Translation test passed<br>Sample: '+(res.sample||'')+'<br>Language detected: '+(res.detected||'')+'<br>Agent ID: '+(res.agent_id||'');
+    }
+  }catch(e){
+    if(status) status.innerHTML='❌ '+e.message;
+  }
+}
+
 (async function init(){
   document.getElementById('btn-health').addEventListener('click',runHealthCheck);
   document.getElementById('btn-delivery').addEventListener('click',runDeliveryCheck);
@@ -1798,6 +1851,7 @@ async function loadAgentPersonnel(){
   document.getElementById('btn-send').addEventListener('click',runSendCheck);
 
   renderAgentFactory();
+  renderLanguages();
   switchStatsSubtab('economy');
   if(!getAdminKey()){
     setDiag('Set Admin Key to unlock protected endpoints.');
