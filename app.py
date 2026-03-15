@@ -1027,6 +1027,27 @@ def sanitize_ai_output(text, max_len=4000):
         return str(text)[:max_len]
 
 
+def is_unusable_trial_intel(text):
+    """Reject maintenance/error placeholders from trial welcome emails."""
+    cleaned = sanitize_ai_output(text, max_len=1500).strip()
+    if len(cleaned) < 90:
+        return True
+
+    lowered = cleaned.lower()
+    blocked_phrases = (
+        'currently unavailable',
+        'system maintenance',
+        'in maintenance',
+        'try again later',
+        '/api/admin/ai-errors',
+        'admins: check',
+        'emergency:',
+        'critical failure',
+        'server unavailable',
+    )
+    return any(phrase in lowered for phrase in blocked_phrases)
+
+
 def executive_review(draft_content, agent_role):
     return delegate_to_ai(
         "You are the Silvius Empire COO. Review this draft from the " + agent_role + ". Ensure it is professional, human-like, and high-value. Output the final polished version only.",
@@ -1405,7 +1426,8 @@ def start_trial():
         try:
             # --- WAKE UP THE AI FOR LIVE CONTENT ---
             log_internal_comms("SYSTEM", f"Pulling live trial content for {email}")
-            live_news = "Live market synthesis is currently syncing. Your full briefing arrives at 0700."
+            live_news = "Signal desk is warming up. Your next live briefing lands at 0700 with fresh operator directives."
+            story = None
             
             try:
                 # 1. Scout pulls top Hacker News story
@@ -1413,12 +1435,26 @@ def start_trial():
                 if intel:
                     story = intel[0]
                     # 2. CCO drafts a live insight
-                    live_news = run_ai_task(
+                    ai_draft = run_ai_task(
                         "CCO", 
                         f"Write a punchy, 2-paragraph summary and actionable tip for an AI operator based on this breaking news: {story['title']} - {story['url']}. Do not use HTML tags, just plain text."
                     )
+                    if is_unusable_trial_intel(ai_draft):
+                        raise ValueError("Trial intel draft failed quality gate")
+                    live_news = sanitize_ai_output(ai_draft, max_len=1500).strip()
+                else:
+                    raise ValueError("No scout intel available for trial briefing")
             except Exception as e:
                 log_internal_comms("ERROR", f"Failed to generate live trial content: {e}")
+                if story:
+                    story_title = sanitize_ai_output(story.get('title') or 'Top market signal', max_len=220)
+                    story_url = sanitize_ai_output(story.get('url') or 'https://news.ycombinator.com', max_len=300)
+                    live_news = (
+                        f"{story_title}\n"
+                        f"Source: {story_url}\n\n"
+                        "Operator action: Build a same-day test around this signal, define one measurable KPI "
+                        "(CTR, conversion, or response time), and ship a first iteration before end-of-day."
+                    )
 
             welcome_subject = "Welcome to the Empire: Your First Live Briefing"
             
