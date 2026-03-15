@@ -832,7 +832,7 @@ def admin_backfill_revenue():
     insert a single 'backfill-lifetime-sum' ledger entry for the difference. Idempotent.
     """
     try:
-        conn.execute(text('''
+        with engine.begin() as conn:
             row = conn.execute(text('SELECT COALESCE(SUM(amount), 0) FROM revenue_ledger')).fetchone()
             ledger_sum = float(row[0] or 0.0)
             row2 = conn.execute(text('SELECT COALESCE(SUM(lifetime_value), 0) FROM subscribers')).fetchone()
@@ -840,7 +840,6 @@ def admin_backfill_revenue():
 
             # If we've already performed a backfill, do nothing
             exists_row = conn.execute(text("SELECT 1 FROM revenue_ledger WHERE source = 'backfill-lifetime-sum' LIMIT 1")).fetchone()
-
             if exists_row:
                 return jsonify({'status': 'already_backfilled', 'ledger_sum': ledger_sum, 'lifetime_sum': lifetime_sum}), 200
 
@@ -853,6 +852,7 @@ def admin_backfill_revenue():
                 'src': 'backfill-lifetime-sum',
                 'amt': diff,
             })
+
         return jsonify({'status': 'backfilled', 'amount': diff}), 200
     except Exception as e:
         log_internal_comms('LEDGER', f'backfill error: {e}')
