@@ -52,5 +52,20 @@
 
     <p class="text-sm text-gray-500 text-center">— The Founder, Newsletter Empire</p>
 </div>
+
+<!-- mini-issue-bootstrap:start -->
+<script src="/static/mini-issue-loader.js"></script>
+<script>
+(function () {
+    var landingVersion = "sales-v5-story";
+    if (document.body) {
+        document.body.dataset.landingVersion = landingVersion;
+    }
+    if (typeof window.initMiniIssueBootstrap === "function") {
+        window.initMiniIssueBootstrap({ landingVersion: landingVersion });
+    }
+})();
+</script>
+<!-- mini-issue-bootstrap:end -->
 </body>
 </html>

@@ -77,5 +77,20 @@
         alert('Link copied!');
     }
 </script>
+
+<!-- mini-issue-bootstrap:start -->
+<script src="/static/mini-issue-loader.js"></script>
+<script>
+(function () {
+    var landingVersion = "sample-v3-referral";
+    if (document.body) {
+        document.body.dataset.landingVersion = landingVersion;
+    }
+    if (typeof window.initMiniIssueBootstrap === "function") {
+        window.initMiniIssueBootstrap({ landingVersion: landingVersion });
+    }
+})();
+</script>
+<!-- mini-issue-bootstrap:end -->
 </body>
 </html>

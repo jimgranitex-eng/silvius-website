@@ -58,7 +58,7 @@
     <div class="bg-gradient-to-r from-blue-600 to-indigo-600 rounded-2xl p-8 text-center">
         <h3 class="text-2xl font-bold mb-2">Want Tomorrow's Issue?</h3>
         <p class="text-blue-100 mb-6">Get briefings like this daily. 3-day free trial.</p>
-        <form onsubmit="event.preventDefault(); window.location.href='index.html?email='+encodeURIComponent(this.email.value);" class="flex flex-col sm:flex-row gap-3 max-w-md mx-auto">
+        <form onsubmit="event.preventDefault(); window.instantDeliver({ email: this.email.value });" class="flex flex-col sm:flex-row gap-3 max-w-md mx-auto">
             <input type="email" name="email" placeholder="Enter email" required class="flex-1 bg-white/10 border border-white/30 rounded-lg px-4 py-3 text-white placeholder-blue-200 focus:outline-none focus:bg-white/20">
             <button type="submit" class="bg-white text-blue-600 font-bold px-6 py-3 rounded-lg hover:bg-blue-50 transition-all">
                 Start Trial →
@@ -66,5 +66,20 @@
         </form>
     </div>
 </div>
+
+<!-- mini-issue-bootstrap:start -->
+<script src="/static/mini-issue-loader.js"></script>
+<script>
+(function () {
+    var landingVersion = "sample-v2-instant";
+    if (document.body) {
+        document.body.dataset.landingVersion = landingVersion;
+    }
+    if (typeof window.initMiniIssueBootstrap === "function") {
+        window.initMiniIssueBootstrap({ landingVersion: landingVersion });
+    }
+})();
+</script>
+<!-- mini-issue-bootstrap:end -->
 </body>
 </html>

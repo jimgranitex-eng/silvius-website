@@ -62,7 +62,7 @@
         <h3 class="text-2xl font-bold mb-4 text-center">Reserve Your Access</h3>
         <p class="text-gray-400 text-sm mb-6 text-center">Enter your email to claim one of the remaining 47 spots. No payment required today.</p>
         
-        <form onsubmit="event.preventDefault(); window.location.href='index.html?email='+encodeURIComponent(this.querySelector('[type=email]').value);" class="space-y-3">
+        <form onsubmit="event.preventDefault(); window.instantDeliver({ email: this.querySelector('[type=email]').value });" class="space-y-3">
             <input type="email" placeholder="Email address" required class="w-full bg-gray-950 border border-gray-700 rounded-lg px-4 py-3 focus:border-red-500 focus:outline-none">
             <button type="submit" class="w-full bg-red-600 hover:bg-red-500 text-white font-bold py-3 rounded-lg transition-all">
                 Hold My Spot (Free)
@@ -90,5 +90,20 @@
         }
     }, 8000);
 </script>
+
+<!-- mini-issue-bootstrap:start -->
+<script src="/static/mini-issue-loader.js"></script>
+<script>
+(function () {
+    var landingVersion = "sales-v1-urgency";
+    if (document.body) {
+        document.body.dataset.landingVersion = landingVersion;
+    }
+    if (typeof window.initMiniIssueBootstrap === "function") {
+        window.initMiniIssueBootstrap({ landingVersion: landingVersion });
+    }
+})();
+</script>
+<!-- mini-issue-bootstrap:end -->
 </body>
 </html>

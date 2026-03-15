@@ -89,8 +89,23 @@
         e.preventDefault();
         var email = document.getElementById('exit-email').value;
         closeExitModal();
-        window.location.href = 'index.html?email=' + encodeURIComponent(email);
+        window.instantDeliver({ email: email });
     }
 </script>
+
+<!-- mini-issue-bootstrap:start -->
+<script src="/static/mini-issue-loader.js"></script>
+<script>
+(function () {
+    var landingVersion = "sample-v4-exit";
+    if (document.body) {
+        document.body.dataset.landingVersion = landingVersion;
+    }
+    if (typeof window.initMiniIssueBootstrap === "function") {
+        window.initMiniIssueBootstrap({ landingVersion: landingVersion });
+    }
+})();
+</script>
+<!-- mini-issue-bootstrap:end -->
 </body>
 </html>
