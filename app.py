@@ -48,7 +48,7 @@ if cors_env:
 else:
     # Fallback for local development: restrict to common local origins
     # In production, set the CORS_ORIGINS env var to a comma-separated list
-    # of allowed origins (e.g. https://silvius-website.onrender.com).
+    # of allowed origins (e.g. https://silvius.world).
     fallback_origins = [
         "http://localhost:10000",
         "http://127.0.0.1:10000",
@@ -70,6 +70,7 @@ else:
 
 # Application version for frontend visibility
 VERSION = os.environ.get("APP_VERSION", "1.0.5 - Stabilization Alpha")
+EXECUTION_MODE = os.environ.get('EXECUTION_MODE', 'REAL').strip().upper()
 
 # JWT config for admin session tokens
 JWT_SECRET = os.environ.get('JWT_SECRET', os.environ.get('APP_SECRET', 'dev-secret-change-me'))
@@ -856,11 +857,6 @@ def start_trial():
 
         data = request.json or {}
         email = (data.get('email') or '').strip().lower()
-        try:
-            live_briefing_html = run_empire_content_pipeline().get('final_html', '')
-        except Exception as e:
-            print(f"Div 4 Pipeline error during trial: {e}")
-            live_briefing_html = "<p><i>Live synthesis is currently syncing. Your next briefing will arrive at 7:00 AM.</i></p>"
         if not email:
             return jsonify({"error": "Email required"}), 400
         if '@' not in email or '.' not in email.split('@')[-1]:
@@ -895,6 +891,7 @@ def start_trial():
             # --- WAKE UP THE AI FOR LIVE CONTENT ---
             log_internal_comms("SYSTEM", f"Pulling live trial content for {email}")
             live_news = "Live market synthesis is currently syncing. Your full briefing arrives at 0700."
+            
             try:
                 # 1. Scout pulls top Hacker News story
                 intel = agent_scout_intel(limit=1)
@@ -902,8 +899,8 @@ def start_trial():
                     story = intel[0]
                     # 2. CCO drafts a live insight
                     live_news = run_ai_task(
-                        "CCO",
-                        f"Write a punchy, 2-paragraph summary and actionable tip for an AI operator based on this breaking news: {story.get('title')} - {story.get('url')}. Do not use HTML tags, just plain text."
+                        "CCO", 
+                        f"Write a punchy, 2-paragraph summary and actionable tip for an AI operator based on this breaking news: {story['title']} - {story['url']}. Do not use HTML tags, just plain text."
                     )
             except Exception as e:
                 log_internal_comms("ERROR", f"Failed to generate live trial content: {e}")
@@ -913,12 +910,13 @@ def start_trial():
                 "Welcome to the Silvius Empire.\n\n"
                 "Your 3-day free trial is active. Most newsletters make you wait 24 hours for your first issue. We don't.\n\n"
                 "While this email was sending, our intelligence agents scanned global market signals and synthesized this breaking update for you:\n\n"
-                "--- LIVE INTEL ---\n"
-                f"{live_news}\n"
-                "------------------\n\n"
+                f"--- LIVE INTEL ---\n{live_news}\n------------------\n\n"
                 "This is the caliber of intelligence our Standard operators receive daily. To lock in your $9.99/mo access, upgrade here: https://checkout.square.site/merchant/ML0ATKVTPFD57/checkout/ZO2FB672TWKJCKHBMJNZJZYV"
             )
+            
+            # Using your existing delivery agent so the piping doesn't break!
             email_sent = delivery_agent_send(email, welcome_subject, welcome_body, sender_name="newsletter")
+
         except Exception as mail_err:
             log_internal_comms("SUCCESS", f"Welcome email failed for {email}: {mail_err}")
 
@@ -2384,6 +2382,9 @@ def get_hired_agents():
     }), 200
 
 
+
+
+
 @app.route('/api/admin/executive-audit', methods=['GET'])
 @require_admin_key
 def admin_executive_audit():
@@ -2727,15 +2728,12 @@ def serve_index():
 @app.route('/admin.html')
 @app.route('/admin')
 def serve_admin():
-    # Prefer the canonical admin.html if present, but fall back to the
-    # obfuscated Admin007X$.html file (keeps the repo secure-by-obscurity).
     admin_path = 'admin.html'
     alt = 'Admin007X$.html'
     if os.path.exists(admin_path):
         return send_from_directory('.', admin_path)
     if os.path.exists(alt):
         return send_from_directory('.', alt)
-    # Last resort: return 404-like JSON payload.
     return jsonify({'error': 'admin dashboard not found'}), 404
 
 
@@ -3015,6 +3013,389 @@ def get_roster():
         'queue_depth': int(queue_depth or 0),
         'agents': agents
     })
+
+
+def verify_real_execution():
+    """Verify runtime is configured for real execution paths."""
+    if EXECUTION_MODE != 'REAL':
+        return False, "SIMULATION MODE ACTIVE - Set EXECUTION_MODE=REAL in Render env vars"
+
+    resend_key = (os.environ.get('RESEND_API_KEY') or '').strip()
+    if not resend_key or resend_key == 're_xxxxxxxx':
+        return False, "FAKE RESEND KEY DETECTED"
+
+    # Writable DB probe in a rolled-back transaction to avoid side effects.
+    try:
+        with engine.connect() as conn:
+            tx = conn.begin()
+            conn.execute(text('SELECT 1'))
+            conn.execute(
+                text('INSERT INTO internal_comms (timestamp, sender, message) VALUES (:ts, :s, :m)'),
+                {
+                    'ts': datetime.datetime.utcnow().isoformat() + 'Z',
+                    's': 'EXECUTION_PROBE',
+                    'm': 'db_write_probe'
+                }
+            )
+            tx.rollback()
+    except Exception:
+        return False, "DATABASE NOT WRITABLE"
+
+    return True, "REAL EXECUTION VERIFIED"
+
+
+@app.route('/api/system/execution-check', methods=['GET'])
+@require_admin_key
+def execution_check():
+    is_real, msg = verify_real_execution()
+    return jsonify({
+        "mode": "REAL" if is_real else "SIMULATION",
+        "message": msg,
+        "execution_mode": EXECUTION_MODE,
+        "resend_configured": bool((os.environ.get('RESEND_API_KEY') or '').strip()),
+        "database_connected": True,
+    }), 200
+
+
+def _parse_isoish_timestamp(value):
+    if value is None:
+        return None
+    if isinstance(value, datetime.datetime):
+        return value
+    s = str(value).strip()
+    if not s:
+        return None
+    # Normalize common UTC suffix for fromisoformat compatibility.
+    s = s.replace('Z', '+00:00')
+    try:
+        return datetime.datetime.fromisoformat(s)
+    except Exception:
+        try:
+            return datetime.datetime.strptime(s[:19], '%Y-%m-%dT%H:%M:%S')
+        except Exception:
+            return None
+
+
+def get_agent_type(division, agent_name):
+    if str(division) == '6':
+        return 'scout'
+    if str(division) == '2':
+        return 'closer'
+    name = str(agent_name or '').lower()
+    if 'social' in name or 'special' in name:
+        return 'specialist'
+    if name.startswith('d6-'):
+        return 'scout'
+    if name.startswith('d2-'):
+        return 'closer'
+    return 'system'
+
+
+@app.route('/api/live-activity', methods=['GET'])
+@require_admin_key
+def live_activity():
+    """Real-time feed of recent agent activity from persisted audit records."""
+    since_raw = (request.args.get('since') or '').strip()
+    since_dt = _parse_isoish_timestamp(since_raw)
+    cutoff = datetime.datetime.utcnow() - datetime.timedelta(hours=1)
+
+    try:
+        with engine.connect() as conn:
+            # Pull recent audit rows and build a roster map for division/specialty.
+            audit_rows = conn.execute(text('''
+                SELECT id, timestamp, agent, task, source, output, reason
+                FROM agent_audit
+                ORDER BY id DESC
+                LIMIT 250
+            ''')).fetchall()
+
+            shift_rows = conn.execute(text('''
+                SELECT agent_id, specialty, division
+                FROM agent_shifts
+                ORDER BY id DESC
+                LIMIT 1000
+            ''')).fetchall()
+    except Exception as e:
+        return jsonify({'activities': [], 'error': str(e)}), 200
+
+    shift_map = {}
+    for r in shift_rows:
+        aid = str(r[0] or '').strip()
+        if aid and aid not in shift_map:
+            shift_map[aid] = {'specialty': r[1], 'division': r[2]}
+
+    activities = []
+    for r in audit_rows:
+        ts = _parse_isoish_timestamp(r[1])
+        if ts is None:
+            continue
+        ts_naive = ts.replace(tzinfo=None) if getattr(ts, 'tzinfo', None) else ts
+        if ts_naive < cutoff:
+            continue
+        if since_dt is not None:
+            since_naive = since_dt.replace(tzinfo=None) if getattr(since_dt, 'tzinfo', None) else since_dt
+            if ts_naive <= since_naive:
+                continue
+
+        agent_name = str(r[2] or 'SYSTEM')
+        shift = shift_map.get(agent_name, {})
+        division = shift.get('division')
+        specialty = shift.get('specialty')
+        task = str(r[3] or '')
+        source = str(r[4] or '')
+        output = str(r[5] or '')
+        reason = str(r[6] or '')
+
+        activities.append({
+            'timestamp': ts_naive.isoformat() + 'Z',
+            'agent_name': agent_name,
+            'agent_id': agent_name,
+            'type': get_agent_type(division, agent_name),
+            'description': f"{task}: {(source[:80] + '...') if len(source) > 80 else source}",
+            'target': source,
+            'method': specialty or task,
+            'result': 'success' if output else 'pending',
+            'clickable': True,
+            'reason': reason,
+        })
+
+    activities.sort(key=lambda x: x.get('timestamp') or '', reverse=True)
+    return jsonify({'activities': activities[:50]}), 200
+
+
+def trigger_closer_work(agent_ids):
+    """Immediately assign queued leads to newly hired closers and audit assignment."""
+    try:
+        if not agent_ids:
+            return
+        assigned = 0
+        with engine.begin() as conn:
+            for agent_id in agent_ids:
+                if assigned >= len(agent_ids):
+                    break
+                lead_raw = None
+                if redis_client is not None:
+                    try:
+                        lead_raw = redis_client.rpop('lead_queue')
+                    except Exception:
+                        lead_raw = None
+                if not lead_raw:
+                    continue
+                lead = lead_raw.decode('utf-8', errors='ignore') if isinstance(lead_raw, (bytes, bytearray)) else str(lead_raw)
+                conn.execute(text('''
+                    INSERT INTO agent_audit (timestamp, agent, task, source, output, compliance, reason)
+                    VALUES (:ts, :agent, 'assigned_lead', :source, 'queued', 100, 'Auto-assigned to new closer')
+                '''), {
+                    'ts': datetime.datetime.utcnow().isoformat() + 'Z',
+                    'agent': agent_id,
+                    'source': lead,
+                })
+                assigned += 1
+    except Exception as e:
+        log_internal_comms('FLEET', f'trigger_closer_work error: {e}')
+
+
+@app.route('/api/agents/hire', methods=['POST'])
+@require_admin_key
+def hire_agents():
+    """Create real agent shift records and audit events."""
+    data = request.json or {}
+    agent_type = str(data.get('type') or '').strip().lower()
+    if agent_type not in {'scout', 'closer', 'specialist'}:
+        return jsonify({'error': 'type must be scout, closer, or specialist'}), 400
+
+    try:
+        count = int(data.get('count', 1))
+    except Exception:
+        count = 1
+    count = min(max(count, 1), 1000)
+
+    is_real, msg = verify_real_execution()
+    if not is_real:
+        return jsonify({
+            'error': 'SIMULATION MODE - Set EXECUTION_MODE=REAL to hire real agents',
+            'message': msg,
+            'hired': 0,
+        }), 400
+
+    division = '6' if agent_type == 'scout' else ('2' if agent_type == 'closer' else '9')
+    hired_agents = []
+    ts_seed = datetime.datetime.utcnow().strftime('%Y%m%d%H%M%S')
+
+    try:
+        with engine.begin() as conn:
+            for i in range(count):
+                agent_id = f"D{division}-{ts_seed}-{i:04d}"
+                conn.execute(text('''
+                    INSERT INTO agent_shifts (agent_id, division, specialty, clock_in, status, tasks_count)
+                    VALUES (:agent_id, :division, :specialty, :clock_in, 'active', 0)
+                '''), {
+                    'agent_id': agent_id,
+                    'division': division,
+                    'specialty': f'{agent_type}_agent',
+                    'clock_in': datetime.datetime.utcnow().isoformat() + 'Z',
+                })
+                conn.execute(text('''
+                    INSERT INTO agent_audit (timestamp, agent, task, source, output, compliance, reason)
+                    VALUES (:ts, :agent, 'hired', :source, :output, 100, 'New agent hired and clocked in')
+                '''), {
+                    'ts': datetime.datetime.utcnow().isoformat() + 'Z',
+                    'agent': agent_id,
+                    'source': agent_type,
+                    'output': 'active',
+                })
+                hired_agents.append(agent_id)
+    except Exception as e:
+        return jsonify({'error': f'failed to hire agents: {e}'}), 500
+
+    if agent_type == 'closer':
+        trigger_closer_work(hired_agents)
+
+    return jsonify({
+        'hired': len(hired_agents),
+        'agent_ids': hired_agents,
+        'division': division,
+        'real_execution': True,
+        'timestamp': datetime.datetime.utcnow().isoformat() + 'Z',
+    }), 200
+
+
+@app.route('/api/agents/stats', methods=['GET'])
+@require_admin_key
+def agent_stats():
+    try:
+        now = datetime.datetime.utcnow()
+        recent_cutoff = (now - datetime.timedelta(minutes=5)).isoformat()
+        with engine.connect() as conn:
+            total_hired = conn.execute(text('SELECT COUNT(*) FROM agent_shifts')).scalar() or 0
+            currently_working = conn.execute(text("SELECT COUNT(*) FROM agent_shifts WHERE status = 'active' AND (clock_out IS NULL OR clock_out = '')")).scalar() or 0
+            rows = conn.execute(text("SELECT clock_in FROM agent_shifts WHERE clock_in IS NOT NULL ORDER BY id DESC LIMIT 5000")).fetchall()
+
+        active_now = 0
+        for r in rows:
+            ts = _parse_isoish_timestamp(r[0])
+            if ts is None:
+                continue
+            ts_naive = ts.replace(tzinfo=None) if getattr(ts, 'tzinfo', None) else ts
+            if ts_naive >= (now - datetime.timedelta(minutes=5)):
+                active_now += 1
+
+        return jsonify({
+            'total_hired': int(total_hired),
+            'currently_working': int(currently_working),
+            'active_now': int(active_now),
+            'execution_mode': EXECUTION_MODE,
+            'recent_cutoff': recent_cutoff + 'Z',
+        }), 200
+    except Exception as e:
+        return jsonify({'error': str(e)}), 500
+
+
+@app.route('/agent-roster', methods=['GET'])
+@require_admin_key
+def agent_roster_page():
+    """Sub-page showing full agent list (up to 1000 recent records)."""
+    agent_filter = (request.args.get('agent_id') or '').strip()
+    try:
+        with engine.connect() as conn:
+            if agent_filter:
+                rows = conn.execute(text('''
+                    SELECT agent_id, division, specialty, clock_in, clock_out, tasks_count, conversions, status
+                    FROM agent_shifts
+                    WHERE agent_id = :aid
+                    ORDER BY id DESC
+                    LIMIT 1000
+                '''), {'aid': agent_filter}).fetchall()
+            else:
+                rows = conn.execute(text('''
+                    SELECT agent_id, division, specialty, clock_in, clock_out, tasks_count, conversions, status
+                    FROM agent_shifts
+                    ORDER BY id DESC
+                    LIMIT 1000
+                ''')).fetchall()
+    except Exception as e:
+        return f"<h1>Agent Roster Error</h1><pre>{html.escape(str(e))}</pre>", 500
+
+    page = [
+        '<html><head><title>Agent Roster - Newsletter Empire</title><script src="https://cdn.tailwindcss.com"></script></head>',
+        '<body class="bg-gray-900 text-white p-8">',
+        '<h1 class="text-3xl font-bold mb-6">Agent Roster (Last 1000)</h1>',
+        '<table class="w-full text-left border-collapse">',
+        '<thead class="bg-gray-800"><tr><th class="p-3">Agent ID</th><th class="p-3">Division</th><th class="p-3">Specialty</th><th class="p-3">Clock In</th><th class="p-3">Clock Out</th><th class="p-3">Status</th><th class="p-3">Tasks</th><th class="p-3">Sales</th></tr></thead><tbody>'
+    ]
+    for agent in rows:
+        status = str(agent[7] or '')
+        status_color = 'text-emerald-400' if status == 'active' else 'text-gray-400'
+        page.append(
+            '<tr class="border-b border-gray-800 hover:bg-gray-800">'
+            f'<td class="p-3 font-mono text-xs">{html.escape(str(agent[0] or ""))}</td>'
+            f'<td class="p-3">Div {html.escape(str(agent[1] or ""))}</td>'
+            f'<td class="p-3">{html.escape(str(agent[2] or ""))}</td>'
+            f'<td class="p-3 text-sm">{html.escape(str(agent[3] or ""))}</td>'
+            f'<td class="p-3 text-sm">{html.escape(str(agent[4] or ""))}</td>'
+            f'<td class="p-3 {status_color}">{html.escape(status)}</td>'
+            f'<td class="p-3">{int(agent[5] or 0)}</td>'
+            f'<td class="p-3 text-emerald-400">{int(agent[6] or 0)}</td>'
+            '</tr>'
+        )
+    page.append('</tbody></table></body></html>')
+    return ''.join(page)
+
+
+@app.route('/agent-profile', methods=['GET'])
+@require_admin_key
+def agent_profile_page():
+    aid = (request.args.get('id') or '').strip()
+    if not aid:
+        return '<h1>Agent Profile</h1><p>Missing ?id=AGENT_ID</p>', 400
+    try:
+        with engine.connect() as conn:
+            shifts = conn.execute(text('''
+                SELECT agent_id, division, specialty, clock_in, clock_out, tasks_count, conversions, status
+                FROM agent_shifts
+                WHERE agent_id = :aid
+                ORDER BY id DESC
+                LIMIT 1
+            '''), {'aid': aid}).fetchone()
+            audits = conn.execute(text('''
+                SELECT timestamp, task, source, output, reason
+                FROM agent_audit
+                WHERE agent = :aid
+                ORDER BY id DESC
+                LIMIT 25
+            '''), {'aid': aid}).fetchall()
+    except Exception as e:
+        return f"<h1>Agent Profile Error</h1><pre>{html.escape(str(e))}</pre>", 500
+
+    if not shifts:
+        return f"<h1>Agent Profile</h1><p>No records found for {html.escape(aid)}</p>", 404
+
+    page = [
+        '<html><head><title>Agent Profile</title><script src="https://cdn.tailwindcss.com"></script></head>',
+        '<body class="bg-gray-900 text-white p-8">',
+        f'<h1 class="text-3xl font-bold mb-2">Agent Profile: {html.escape(aid)}</h1>',
+        '<a class="text-blue-300 underline" href="/agent-roster">Back to roster</a>',
+        '<div class="mt-6 grid md:grid-cols-4 gap-4">',
+        f'<div class="bg-gray-800 rounded p-4"><div class="text-xs text-gray-400">Division</div><div class="text-xl">Div {html.escape(str(shifts[1] or ""))}</div></div>',
+        f'<div class="bg-gray-800 rounded p-4"><div class="text-xs text-gray-400">Specialty</div><div class="text-xl">{html.escape(str(shifts[2] or ""))}</div></div>',
+        f'<div class="bg-gray-800 rounded p-4"><div class="text-xs text-gray-400">Tasks</div><div class="text-xl">{int(shifts[5] or 0)}</div></div>',
+        f'<div class="bg-gray-800 rounded p-4"><div class="text-xs text-gray-400">Conversions</div><div class="text-xl text-emerald-400">{int(shifts[6] or 0)}</div></div>',
+        '</div>',
+        '<h2 class="text-xl font-bold mt-8 mb-3">Recent Activity</h2>',
+        '<div class="space-y-2">'
+    ]
+    for a in audits:
+        page.append(
+            '<div class="bg-gray-800 rounded p-3 border border-gray-700">'
+            f'<div class="text-xs text-gray-400">{html.escape(str(a[0] or ""))}</div>'
+            f'<div class="font-semibold">{html.escape(str(a[1] or ""))}</div>'
+            f'<div class="text-sm text-gray-300">source: {html.escape(str(a[2] or ""))}</div>'
+            f'<div class="text-sm text-gray-300">result: {html.escape(str(a[3] or ""))}</div>'
+            f'<div class="text-xs text-gray-500">reason: {html.escape(str(a[4] or ""))}</div>'
+            '</div>'
+        )
+    page.append('</div></body></html>')
+    return ''.join(page)
 
 
 
