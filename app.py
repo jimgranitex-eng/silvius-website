@@ -72,6 +72,11 @@ else:
 VERSION = os.environ.get("APP_VERSION", "1.0.5 - Stabilization Alpha")
 EXECUTION_MODE = os.environ.get('EXECUTION_MODE', 'REAL').strip().upper()
 
+# Global AI safety switch: disabled by default to prevent background model churn.
+USE_GEMINI = os.getenv("USE_GEMINI", "0").lower() in ("1", "true", "yes")
+if not USE_GEMINI:
+    print("[AI] Gemini disabled by admin (static mode only)")
+
 # JWT config for admin session tokens
 JWT_SECRET = os.environ.get('JWT_SECRET', os.environ.get('APP_SECRET', 'dev-secret-change-me'))
 JWT_ALGO = 'HS256'
@@ -85,9 +90,12 @@ GROK_KEY = os.environ.get("GROK_API_KEY")
 try:
     from google import genai
     GEMINI_KEY = os.environ.get("GEMINI_API_KEY", "").strip()
-    gemini_client = genai.Client(api_key=GEMINI_KEY) if GEMINI_KEY else None
+    gemini_client = genai.Client(api_key=GEMINI_KEY) if (USE_GEMINI and GEMINI_KEY) else None
 except Exception:
     gemini_client = None
+
+# Legacy compatibility handle used in a few places.
+gemini_model = None
 
 # --- FAILOVER MATRIX ---
 # Models to try in order (Plan A, Plan B)
@@ -217,6 +225,9 @@ def execute_with_failover(role_dna, task, agent_id='SYSTEM'):
     Tries each model name in MODELS (Plan A then Plan B). If all models fail,
     returns a static emergency message (Plan C).
     """
+    if not USE_GEMINI:
+        return "Static mode enabled by admin. AI generation is intentionally disabled.", "STATIC", "DISABLED"
+
     # If the new google-genai client is not available, fall back to static message
     if 'gemini_client' not in globals() or gemini_client is None:
         log_internal_comms("SYSTEM", "GenAI SDK not available; entering STATIC fallback")
@@ -1953,6 +1964,10 @@ def agent_a402_the_auditor(draft_html):
     {draft_html}
     """
 
+    if not USE_GEMINI:
+        # In static mode we pass through the draft and skip external model calls.
+        return str(draft_html or ''), 0, 0
+
     try:
         response = None
         if gemini_client is not None:
@@ -2000,6 +2015,8 @@ def run_empire_content_pipeline():
     """
 
     try:
+        if not USE_GEMINI:
+            raise RuntimeError('AI disabled by USE_GEMINI switch')
         model = gemini_model if gemini_model is not None else genai.GenerativeModel('gemini-2.5-flash')
         writer_response = model.generate_content(writer_prompt)
         draft_html = (getattr(writer_response, 'text', None) or '').strip()
@@ -2751,7 +2768,7 @@ def get_hired_agents():
             'description': 'Acts as the editorial brain using Gemini to transform signals into readable output.',
             'work_area': 'Content Studio',
             'reports_to': 'Executive Auditor',
-            'status': 'active' if gemini_model is not None else 'degraded',
+            'status': 'disabled' if not USE_GEMINI else ('active' if gemini_model is not None else 'degraded'),
             'division': 'Executive & Recon',
             'pay_metric': f'${token_roi:.4f} per 1k tokens',
         },
@@ -3236,8 +3253,12 @@ def serve_index():
 @app.route('/admin.html')
 @app.route('/admin')
 def serve_admin():
+    # Prefer rich dashboard template; fall back to legacy root files.
+    template_admin = os.path.join('templates', 'admin.html')
     admin_path = 'admin.html'
     alt = 'Admin007X$.html'
+    if os.path.exists(template_admin):
+        return send_from_directory('templates', 'admin.html')
     if os.path.exists(admin_path):
         return send_from_directory('.', admin_path)
     if os.path.exists(alt):
