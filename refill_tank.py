@@ -11,7 +11,7 @@ import sqlite3
 import sys
 import time
 import traceback
-from datetime import datetime
+from datetime import datetime, UTC
 
 DB_PATH = os.path.join(os.path.dirname(__file__), "empire_customers.db")
 ARTICLES_PER_NICHE = 3
@@ -79,7 +79,7 @@ def main():
         for niche in NICHES:
             for idx in range(ARTICLES_PER_NICHE):
                 body = local_generator(niche)
-                raw = f"generated_on={datetime.utcnow().isoformat()};source=refill_tank"
+                raw = f"generated_on={datetime.now(UTC).isoformat()};source=refill_tank"
                 cur.execute(
                     "INSERT INTO content_reservoir (niche_topic, raw_source_data, finished_newsletter, is_used, created_at) VALUES (?, ?, ?, 0, CURRENT_TIMESTAMP)",
                     (niche, raw, body),

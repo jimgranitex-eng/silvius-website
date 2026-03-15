@@ -796,7 +796,12 @@
         <div class="grid lg:grid-cols-3 gap-4">
           <div class="bg-slate-800/70 p-4 rounded-xl border border-slate-700">
             <h3 class="font-semibold text-emerald-400 mb-3">Active Operators</h3>
-            <ul id="crm-subscriber-list" class="space-y-2 text-sm text-emerald-300"></ul>
+            <table class="w-full text-sm">
+              <thead class="bg-gray-900">
+                <tr><th class="p-3 text-left">Email</th><th class="p-3">Topic</th><th class="p-3">Language</th><th class="p-3">Last Sent</th></tr>
+              </thead>
+              <tbody id="crm-table" class="text-gray-300"></tbody>
+            </table>
           </div>
 
           <div id="crm-profile-board" class="lg:col-span-2 bg-slate-900/70 p-5 rounded-xl border border-slate-700 hidden">
@@ -1562,30 +1567,60 @@ async function loadFinance(){
   }catch(e){setDiag('Finance load failed: '+e.message,'bad');}
 }
 
-// Fetch and display authoritative revenue in the header and finance widgets
-async function updateLiveRevenue(){
-  try{
-    // Prefer marketing metrics route (Square-backed), fall back to admin stats ledger
-    var m = await api('/api/marketing/metrics',{},true).catch(function(){return null;});
-    var val = 0;
-    if(m && (m.total_revenue !== undefined || m.total_revenue_amount !== undefined)){
-      val = Number(m.total_revenue || m.total_revenue_amount || 0);
-    }
-    if(!val || val <= 0){
-      var s = await api('/api/admin/stats',{},true).catch(function(){return null;});
-      val = Number(s && (s.revenue || (s.totals && s.totals.revenue_total)) || 0);
-    }
-    var display = '$' + (Number(val || 0).toFixed(2));
-    var headerEl = document.getElementById('live-revenue');
-    if(headerEl) headerEl.innerText = display;
-    var mr = document.getElementById('metric-revenue'); if(mr) mr.textContent = display;
-    var sr = document.getElementById('square-revenue'); if(sr) sr.textContent = display;
-  }catch(e){ /* silent */ }
+// Simple stable live revenue updater (prefer real metrics; avoid flashing)
+async function updateLiveRevenue() {
+  try {
+    const resp = await fetch('/api/marketing/metrics');
+    const data = await resp.json().catch(() => ({}));
+    const real = Number(data.total_revenue || 0).toFixed(2);
+    const el = document.getElementById('live-revenue');
+    if (el) el.textContent = '$' + real;
+  } catch (e) { /* silent */ }
 }
-
-// Run once on load and periodically
+setInterval(updateLiveRevenue, 8000);
 updateLiveRevenue();
-setInterval(updateLiveRevenue, 15000);
+
+// Load Operator CRM table
+async function loadCrmData() {
+  try {
+    const res = await fetch('/api/subscribers');
+    const subs = await res.json().catch(() => []);
+    let html = '';
+    (subs || []).forEach(s => {
+      html += `<tr class="border-t border-gray-800">
+        <td class="p-3">${(s.email||'').replace(/</g,'&lt;')}</td>
+        <td class="p-3">${(s.preferred_topic||'General')}</td>
+        <td class="p-3">${(s.preferred_language||'en')}</td>
+        <td class="p-3">${(s.last_sent||'Never')}</td>
+      </tr>`;
+    });
+    const tbody = document.getElementById('crm-table');
+    if (tbody) tbody.innerHTML = html || '<tr><td colspan="4" class="p-3 text-slate-500">No operators found.</td></tr>';
+  } catch (e) { /* silent */ }
+}
+loadCrmData();
+setInterval(loadCrmData, 15000);
+
+// QA.CHEF live feed loader
+async function loadQaFeed() {
+  try {
+    const res = await fetch('/api/audit/log');
+    const logs = await res.json().catch(() => []);
+    const el = document.getElementById('qa-feed') || document.getElementById('pass-feed-list');
+    if (!el) return;
+    if (logs && logs.length) {
+      el.innerHTML = logs.map(l => `<div class="py-1">${(l.time||'').slice(0,19)} — ${(l.message||l.task||l.output||'')}</div>`).join('');
+      const count = document.getElementById('pass-feed-count'); if (count) count.textContent = logs.length + ' events';
+      const empty = document.getElementById('pass-feed-empty'); if (empty) empty.classList.add('hidden');
+    } else {
+      el.innerHTML = 'No QA events yet. Run a cycle to generate QA telemetry.';
+      const count = document.getElementById('pass-feed-count'); if (count) count.textContent = '0 events';
+      const empty = document.getElementById('pass-feed-empty'); if (empty) empty.classList.remove('hidden');
+    }
+  } catch (e) { /* silent */ }
+}
+loadQaFeed();
+setInterval(loadQaFeed, 10000);
 
 async function saveTheme(){
   var v=document.getElementById('theme-input').value.trim();
