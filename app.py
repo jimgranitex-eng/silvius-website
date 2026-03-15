@@ -672,6 +672,24 @@ def init_db():
                     rating INTEGER DEFAULT 0
                 )
             '''))
+            conn.execute(text('''
+                CREATE TABLE IF NOT EXISTS newsletter_drafts (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    created_at TEXT,
+                    updated_at TEXT,
+                    theme TEXT,
+                    subject TEXT,
+                    content_html TEXT,
+                    compliance_report TEXT,
+                    trigger_mode TEXT,
+                    operation_mode TEXT,
+                    status TEXT DEFAULT 'pending',
+                    approved_at TEXT,
+                    approved_by TEXT,
+                    auto_blasted INTEGER DEFAULT 0,
+                    blasted_count INTEGER DEFAULT 0
+                )
+            '''))
             conn.execute(text('CREATE INDEX IF NOT EXISTS idx_used_intel_key ON used_intel(intel_key)'))
             conn.execute(text('CREATE INDEX IF NOT EXISTS idx_work_log_agent ON agent_work_log(agent_id, timestamp)'))
             conn.execute(text('CREATE INDEX IF NOT EXISTS idx_work_log_time ON agent_work_log(timestamp)'))
@@ -794,6 +812,24 @@ def init_db():
                     rating INTEGER DEFAULT 0
                 )
             '''))
+            conn.execute(text('''
+                CREATE TABLE IF NOT EXISTS newsletter_drafts (
+                    id SERIAL PRIMARY KEY,
+                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                    theme TEXT,
+                    subject TEXT,
+                    content_html TEXT,
+                    compliance_report TEXT,
+                    trigger_mode TEXT,
+                    operation_mode TEXT,
+                    status TEXT DEFAULT 'pending',
+                    approved_at TIMESTAMP,
+                    approved_by TEXT,
+                    auto_blasted BOOLEAN DEFAULT FALSE,
+                    blasted_count INTEGER DEFAULT 0
+                )
+            '''))
             conn.execute(text('CREATE INDEX IF NOT EXISTS idx_used_intel_key ON used_intel(intel_key)'))
             conn.execute(text('CREATE INDEX IF NOT EXISTS idx_work_log_agent ON agent_work_log(agent_id, timestamp DESC)'))
             conn.execute(text('CREATE INDEX IF NOT EXISTS idx_work_log_time ON agent_work_log(timestamp DESC)'))
@@ -906,6 +942,143 @@ def _business_now(now_utc=None):
 
 def _schedule_window_open(now_utc=None):
     return _business_now(now_utc).hour == 7
+
+
+def _dispatch_recipients(trigger_mode='scheduled', now_utc=None):
+    mode = str(trigger_mode or 'scheduled').strip().lower()
+    now_ref = now_utc or datetime.datetime.utcnow()
+    weekday_name = _business_now(now_ref).strftime('%A')
+    starter_open = (weekday_name == 'Friday') and _schedule_window_open(now_ref)
+
+    with engine.connect() as conn:
+        rows = conn.execute(text('SELECT email, COALESCE(plan,\'\') FROM subscribers')).fetchall()
+
+    recipients = []
+    routed = {'starter': 0, 'standard': 0, 'premium': 0, 'trial': 0, 'unknown': 0}
+    for row in rows:
+        email = (row[0] or '').strip().lower()
+        tier = _classify_plan(row[1])
+        routed[tier] = routed.get(tier, 0) + 1
+        if not email:
+            continue
+
+        if mode == 'manual':
+            if tier == 'premium':
+                recipients.append(email)
+            continue
+
+        if tier in {'premium', 'standard', 'trial'}:
+            recipients.append(email)
+        elif tier == 'starter' and starter_open:
+            recipients.append(email)
+
+    return recipients, routed
+
+
+def agent_a502_the_pass(content_html):
+    html_blob = str(content_html or '')
+    text_blob = BeautifulSoup(html_blob, 'html.parser').get_text(' ', strip=True)
+
+    penalties = 0
+    issues = []
+
+    if '<script' in html_blob.lower():
+        penalties += 40
+        issues.append('Embedded script tags are not allowed in outbound newsletters.')
+
+    if len(text_blob) < 220:
+        penalties += 20
+        issues.append('Draft is too short to provide subscriber value.')
+
+    if len(text_blob) > 12000:
+        penalties += 10
+        issues.append('Draft is unusually long and may hurt readability.')
+
+    high_risk_patterns = [
+        (r'guaranteed\\s+income|guaranteed\\s+profit', 'Unverified financial guarantee language.'),
+        (r'risk[-\\s]?free', 'Absolute risk-free language detected.'),
+        (r'act\\s+now|urgent\\s+action', 'High-pressure urgency phrasing detected.'),
+    ]
+    for pattern, reason in high_risk_patterns:
+        if re.search(pattern, text_blob, flags=re.IGNORECASE):
+            penalties += 25
+            issues.append(reason)
+
+    score = max(0, 100 - penalties)
+    passed = score >= 80
+    report_lines = [
+        f'A-502 Compliance Score: {score}/100',
+        f'Pass Status: {"PASS" if passed else "HOLD"}',
+    ]
+    if issues:
+        report_lines.append('Findings:')
+        report_lines.extend([f'- {item}' for item in issues])
+    else:
+        report_lines.append('Findings: No major compliance issues detected.')
+    report = '\n'.join(report_lines)
+
+    try:
+        if 'log_agent_action' in globals():
+            log_agent_action('A-502', 'Pass Gate Review', 'Rule Engine', report[:300], score, 'PASS' if passed else 'HOLD')
+    except Exception:
+        pass
+
+    return {
+        'passed': passed,
+        'score': score,
+        'issues': issues,
+        'report': report,
+    }
+
+
+def _save_newsletter_draft(theme, subject, content_html, compliance_report, trigger_mode, operation_mode,
+                           status='pending', approved_at=None, approved_by=None, auto_blasted=False, blasted_count=0):
+    now_iso = datetime.datetime.utcnow().isoformat() + 'Z'
+    params = {
+        'created_at': now_iso,
+        'updated_at': now_iso,
+        'theme': str(theme or '')[:200],
+        'subject': str(subject or '')[:300],
+        'content_html': str(content_html or ''),
+        'compliance_report': str(compliance_report or ''),
+        'trigger_mode': str(trigger_mode or 'scheduled')[:40],
+        'operation_mode': str(operation_mode or 'MANUAL')[:40],
+        'status': str(status or 'pending')[:60],
+        'approved_at': approved_at,
+        'approved_by': str(approved_by or '')[:80],
+        'auto_blasted': bool(auto_blasted),
+        'blasted_count': int(blasted_count or 0),
+    }
+
+    with engine.begin() as conn:
+        if engine.dialect.name == 'sqlite':
+            conn.execute(
+                text('''
+                    INSERT INTO newsletter_drafts
+                        (created_at, updated_at, theme, subject, content_html, compliance_report,
+                         trigger_mode, operation_mode, status, approved_at, approved_by, auto_blasted, blasted_count)
+                    VALUES
+                        (:created_at, :updated_at, :theme, :subject, :content_html, :compliance_report,
+                         :trigger_mode, :operation_mode, :status, :approved_at, :approved_by, :auto_blasted, :blasted_count)
+                '''),
+                {**params, 'auto_blasted': 1 if params['auto_blasted'] else 0}
+            )
+            row = conn.execute(text('SELECT last_insert_rowid()')).fetchone()
+            return int(row[0] or 0)
+
+        row = conn.execute(
+            text('''
+                INSERT INTO newsletter_drafts
+                    (created_at, updated_at, theme, subject, content_html, compliance_report,
+                     trigger_mode, operation_mode, status, approved_at, approved_by, auto_blasted, blasted_count)
+                VALUES
+                    (:created_at, :updated_at, :theme, :subject, :content_html, :compliance_report,
+                     :trigger_mode, :operation_mode, :status, :approved_at, :approved_by, :auto_blasted, :blasted_count)
+                RETURNING id
+            '''),
+            params
+        ).fetchone()
+        return int(row[0] or 0)
 
 
 def log_ai_labor(agent_id, input_tokens, output_tokens):
@@ -2324,41 +2497,59 @@ def autonomous_assembly_line(trigger_mode='scheduled'):
                 log_internal_comms('DISPATCH', f'Scheduled dispatch already completed for {today_utc}.')
                 return
 
-        with engine.connect() as conn:
-            rows = conn.execute(text('SELECT email, COALESCE(plan,\'\') FROM subscribers')).fetchall()
+        recipients, routed = _dispatch_recipients(mode, now_utc)
+        subject = f"VIP Alert: {theme}" if mode == 'manual' else f"Daily Dispatch: {theme}"
+        operation_mode = str(get_setting('operation_mode', 'AUTO') or 'AUTO').strip().upper()
+        pass_result = agent_a502_the_pass(newsletter_draft)
+        pass_score = int(pass_result.get('score') or 0)
+        pass_ok = bool(pass_result.get('passed'))
+        pass_report = pass_result.get('report') or ''
 
-        recipients = []
-        starter_open = (weekday_name == 'Friday') and _schedule_window_open(now_utc)
-        routed = {'starter': 0, 'standard': 0, 'premium': 0, 'trial': 0, 'unknown': 0}
-
-        for row in rows:
-            email = (row[0] or '').strip().lower()
-            tier = _classify_plan(row[1])
-            routed[tier] = routed.get(tier, 0) + 1
-            if not email:
-                continue
-
-            if mode == 'manual':
-                if tier == 'premium':
-                    recipients.append(email)
-                continue
-
-            if tier in {'premium', 'standard', 'trial'}:
-                recipients.append(email)
-            elif tier == 'starter' and starter_open:
-                recipients.append(email)
-
-        if recipients:
-            subject = f"VIP Alert: {theme}" if mode == 'manual' else f"Daily Dispatch: {theme}"
+        if mode != 'manual' and operation_mode == 'AUTO' and pass_ok:
+            sent_count = 0
             for email in recipients:
                 ok = delivery_agent_send(email, subject, newsletter_draft)
                 if ok:
+                    sent_count += 1
                     log_delivery_event(email, subject, 0)
             if mode != 'manual':
                 save_setting('last_daily_dispatch_utc', now_utc.date().isoformat())
-            log_internal_comms("SYSTEM", f"✅ Cycle Complete ({mode}). Delivered to {len(recipients)} recipients. Routed snapshot={routed}")
+            draft_id = _save_newsletter_draft(
+                theme=theme,
+                subject=subject,
+                content_html=newsletter_draft,
+                compliance_report=pass_report,
+                trigger_mode=mode,
+                operation_mode=operation_mode,
+                status='auto_blasted',
+                approved_at=datetime.datetime.utcnow().isoformat() + 'Z',
+                approved_by='A-502',
+                auto_blasted=True,
+                blasted_count=sent_count,
+            )
+            log_internal_comms('A-502', f'Draft {draft_id} passed The Pass and auto-blasted. Score={pass_score} Sent={sent_count}.')
+            log_internal_comms('SYSTEM', f'✅ Cycle Complete ({mode}). Delivered to {sent_count} recipients. Routed snapshot={routed}')
         else:
-            log_internal_comms("SYSTEM", f"⚠️ Cycle paused ({mode}): no eligible recipients. Routed snapshot={routed}")
+            hold_reason = 'manual trigger requires review' if mode == 'manual' else (
+                'operation_mode is MANUAL' if operation_mode != 'AUTO' else 'compliance hold'
+            )
+            draft_id = _save_newsletter_draft(
+                theme=theme,
+                subject=subject,
+                content_html=newsletter_draft,
+                compliance_report=pass_report,
+                trigger_mode=mode,
+                operation_mode=operation_mode,
+                status='pending',
+                auto_blasted=False,
+                blasted_count=0,
+            )
+            log_internal_comms(
+                'A-502',
+                f'Draft held at The Pass (id={draft_id}). reason={hold_reason}; score={pass_score}; '
+                f'eligible={len(recipients)}; routed={routed}'
+            )
+            log_internal_comms('SYSTEM', f'⚠️ Cycle paused ({mode}): draft is queued for approval. Draft ID={draft_id}')
 
     except Exception as e:
         log_internal_comms("ERROR", f"Assembly Line Stalled: {str(e)}")
@@ -2403,6 +2594,148 @@ def toggle_mode():
 def get_mode():
     mode = get_setting('operation_mode', 'AUTO')
     return jsonify({'mode': mode}), 200
+
+
+@app.route('/api/admin/drafts', methods=['GET'])
+@require_admin_key
+def admin_list_drafts():
+    status_filter = (request.args.get('status') or 'pending').strip().lower()
+    limit = min(100, max(1, int(request.args.get('limit', 30))))
+    try:
+        with engine.connect() as conn:
+            if status_filter in {'all', '*'}:
+                rows = conn.execute(
+                    text('''
+                        SELECT id, created_at, updated_at, theme, subject, content_html, compliance_report,
+                               trigger_mode, operation_mode, status, approved_at, approved_by,
+                               auto_blasted, blasted_count
+                        FROM newsletter_drafts
+                        ORDER BY id DESC
+                        LIMIT :lim
+                    '''),
+                    {'lim': limit}
+                ).fetchall()
+            else:
+                rows = conn.execute(
+                    text('''
+                        SELECT id, created_at, updated_at, theme, subject, content_html, compliance_report,
+                               trigger_mode, operation_mode, status, approved_at, approved_by,
+                               auto_blasted, blasted_count
+                        FROM newsletter_drafts
+                        WHERE LOWER(status) = :status
+                        ORDER BY id DESC
+                        LIMIT :lim
+                    '''),
+                    {'status': status_filter, 'lim': limit}
+                ).fetchall()
+
+        drafts = [
+            {
+                'id': int(r[0] or 0),
+                'created_at': r[1],
+                'updated_at': r[2],
+                'theme': r[3] or '',
+                'subject': r[4] or '',
+                'content_html': r[5] or '',
+                'compliance_report': r[6] or '',
+                'trigger_mode': r[7] or 'scheduled',
+                'operation_mode': r[8] or 'MANUAL',
+                'status': r[9] or 'pending',
+                'approved_at': r[10],
+                'approved_by': r[11] or '',
+                'auto_blasted': bool(r[12]),
+                'blasted_count': int(r[13] or 0),
+            }
+            for r in rows
+        ]
+        return jsonify({'status': 'success', 'drafts': drafts}), 200
+    except Exception as e:
+        log_internal_comms('A-502', f'drafts list error: {e}')
+        return jsonify({'error': 'internal error'}), 500
+
+
+@app.route('/api/admin/drafts/approve', methods=['POST'])
+@require_admin_key
+def admin_approve_draft():
+    payload = request.json or {}
+    raw_id = payload.get('draft_id')
+    if raw_id is None:
+        return jsonify({'error': 'draft_id is required'}), 400
+
+    try:
+        draft_id = int(raw_id)
+    except Exception:
+        return jsonify({'error': 'draft_id must be an integer'}), 400
+
+    try:
+        with engine.begin() as conn:
+            row = conn.execute(
+                text('''
+                    SELECT id, theme, subject, content_html, trigger_mode, status
+                    FROM newsletter_drafts
+                    WHERE id = :id
+                '''),
+                {'id': draft_id}
+            ).fetchone()
+
+            if not row:
+                return jsonify({'error': 'draft not found'}), 404
+
+            theme = row[1] or get_editorial_theme()
+            subject = str(payload.get('subject') or row[2] or f'Daily Dispatch: {theme}').strip()
+            final_html = payload.get('content_html')
+            if final_html is None:
+                final_html = row[3] or ''
+
+            trigger_mode = str(payload.get('trigger_mode') or row[4] or 'scheduled').strip().lower()
+            recipients, routed = _dispatch_recipients(trigger_mode, datetime.datetime.utcnow())
+            sent_count = 0
+            for email in recipients:
+                if delivery_agent_send(email, subject, final_html):
+                    sent_count += 1
+                    log_delivery_event(email, subject, 0)
+
+            pass_result = agent_a502_the_pass(final_html)
+            status = 'approved_blasted' if sent_count > 0 else 'approved_no_recipients'
+            now_iso = datetime.datetime.utcnow().isoformat() + 'Z'
+
+            conn.execute(
+                text('''
+                    UPDATE newsletter_drafts
+                    SET updated_at = :updated_at,
+                        subject = :subject,
+                        content_html = :content_html,
+                        compliance_report = :compliance_report,
+                        trigger_mode = :trigger_mode,
+                        status = :status,
+                        approved_at = :approved_at,
+                        approved_by = :approved_by,
+                        auto_blasted = :auto_blasted,
+                        blasted_count = :blasted_count
+                    WHERE id = :id
+                '''),
+                {
+                    'updated_at': now_iso,
+                    'subject': subject,
+                    'content_html': final_html,
+                    'compliance_report': pass_result.get('report') or '',
+                    'trigger_mode': trigger_mode,
+                    'status': status,
+                    'approved_at': now_iso,
+                    'approved_by': 'ADMIN',
+                    'auto_blasted': 0 if engine.dialect.name == 'sqlite' else False,
+                    'blasted_count': sent_count,
+                    'id': draft_id,
+                }
+            )
+
+        if trigger_mode != 'manual':
+            save_setting('last_daily_dispatch_utc', datetime.datetime.utcnow().date().isoformat())
+        log_internal_comms('A-502', f'Draft {draft_id} approved by admin and blasted to {sent_count} recipients. Routed={routed}')
+        return jsonify({'status': 'success', 'draft_id': draft_id, 'sent_count': sent_count, 'routed': routed}), 200
+    except Exception as e:
+        log_internal_comms('A-502', f'draft approval error: {e}')
+        return jsonify({'error': 'internal error'}), 500
 
 
 @app.route('/api/admin/generate-daily-review', methods=['POST'])
@@ -3267,6 +3600,19 @@ def get_hired_agents():
             'status': 'active',
             'division': 'Div 4',
             'pay_metric': f'${token_roi:.4f} per 1k tokens',
+        },
+        {
+            'id': 'A-502',
+            'agent_key': 'A-502',
+            'title': 'The Pass (Quality Control Officer)',
+            'tags': ['Compliance', 'Gate', 'Division 5'],
+            'job': 'Intervenes before outbound sends and holds drafts requiring approval.',
+            'description': 'Applies policy checks, writes compliance reports, and routes hold/approve decisions.',
+            'work_area': 'Division 5 / The Pass',
+            'reports_to': 'Director of Div 4',
+            'status': 'active',
+            'division': 'Div 5',
+            'pay_metric': 'Fixed Protocol',
         },
         {
             'id': 'A-403',
