@@ -487,11 +487,15 @@ def _bootstrap_growth_schema(conn):
         _ensure_column(conn, 'subscribers', 'lifetime_value', 'lifetime_value REAL DEFAULT 0')
         _ensure_column(conn, 'subscribers', 'segment', 'segment TEXT')
         _ensure_column(conn, 'subscribers', 'status', 'status TEXT DEFAULT \'lead\'')
+        _ensure_column(conn, 'subscribers', 'preferred_language', "preferred_language TEXT")
+        _ensure_column(conn, 'subscribers', 'preferred_topic', "preferred_topic TEXT")
     else:
         _ensure_column(conn, 'subscribers', 'requests_remaining', 'requests_remaining INTEGER DEFAULT 0')
         _ensure_column(conn, 'subscribers', 'lifetime_value', 'lifetime_value DOUBLE PRECISION DEFAULT 0')
         _ensure_column(conn, 'subscribers', 'segment', 'segment TEXT')
         _ensure_column(conn, 'subscribers', 'status', 'status TEXT DEFAULT \'lead\'')
+        _ensure_column(conn, 'subscribers', 'preferred_language', "preferred_language TEXT")
+        _ensure_column(conn, 'subscribers', 'preferred_topic', "preferred_topic TEXT")
 
     conn.execute(text("UPDATE subscribers SET requests_remaining = COALESCE(requests_remaining, 0)"))
     conn.execute(text("UPDATE subscribers SET lifetime_value = COALESCE(lifetime_value, 0)"))
@@ -1170,6 +1174,10 @@ def start_trial():
             return jsonify({"error": "Invalid email format"}), 400
 
         expiry = (datetime.date.today() + datetime.timedelta(days=3)).isoformat()
+        # Capture optional preferences from the request body
+        preferred_language = (data.get('preferred_language') or data.get('language') or '').strip() if isinstance(data, dict) else ''
+        preferred_topic = (data.get('preferred_topic') or data.get('topic') or '').strip() if isinstance(data, dict) else ''
+
         try:
             with engine.begin() as conn:
                 existing = conn.execute(
@@ -1181,13 +1189,15 @@ def start_trial():
 
                 conn.execute(
                     text('''
-                        INSERT INTO subscribers (email, plan, join_date)
-                        VALUES (:email, :plan, :join_date)
+                        INSERT INTO subscribers (email, plan, join_date, preferred_language, preferred_topic)
+                        VALUES (:email, :plan, :join_date, :lang, :topic)
                     '''),
                     {
                         "email": email,
                         "plan": f"Free Trial (Expires: {expiry})",
                         "join_date": str(datetime.date.today()),
+                        "lang": preferred_language or 'en',
+                        "topic": preferred_topic or ''
                     }
                 )
         except IntegrityError:
@@ -1199,10 +1209,12 @@ def start_trial():
                     text('''
                         UPDATE subscribers
                         SET status = 'trial',
-                            requests_remaining = COALESCE(requests_remaining, 0)
+                            requests_remaining = COALESCE(requests_remaining, 0),
+                            preferred_language = COALESCE(preferred_language, :lang),
+                            preferred_topic = COALESCE(preferred_topic, :topic)
                         WHERE email = :email
                     '''),
-                    {"email": email}
+                    {"email": email, "lang": preferred_language or 'en', "topic": preferred_topic or ''}
                 )
         except Exception:
             pass

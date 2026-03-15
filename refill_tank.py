@@ -19,6 +19,8 @@ import os
 import time
 import random
 import html
+import sys
+import traceback
 from datetime import datetime
 
 DB_PATH = os.path.join(os.path.dirname(__file__), 'empire_customers.db')
@@ -55,7 +57,15 @@ def ensure_table(conn):
 
 
 def try_import_run_ai_task():
-    """Attempt to import run_ai_task from app.py. Returns callable or None."""
+    """Attempt to import run_ai_task from app.py.
+
+    Disabled by default to avoid side-effects on import. To enable,
+    set environment variable `USE_APP_AI=1` before running this script.
+    Returns callable or None.
+    """
+    if os.environ.get('USE_APP_AI', '0') != '1':
+        print('Skipping import of app.py (set USE_APP_AI=1 to enable)')
+        return None
     try:
         import importlib.util
         spec = importlib.util.spec_from_file_location('app', os.path.join(os.path.dirname(__file__), 'app.py'))
@@ -63,8 +73,9 @@ def try_import_run_ai_task():
         spec.loader.exec_module(app)
         if hasattr(app, 'run_ai_task'):
             return getattr(app, 'run_ai_task')
-    except Exception:
-        pass
+    except Exception as e:
+        print('Importing app.py failed:', e)
+        traceback.print_exc()
     return None
 
 
@@ -113,20 +124,21 @@ def main():
 
     run_ai = try_import_run_ai_task()
     if run_ai:
-        print("Using run_ai_task from app.py for generation (if available).")
+        print("Using run_ai_task from app.py for generation (enabled).")
     else:
-        print("No run_ai_task available; using conservative local generator fallback.")
+        print("Using local generator fallback (no external AI will be called).")
 
-    conn = sqlite3.connect(DB_PATH)
+    conn = None
     try:
+        conn = sqlite3.connect(DB_PATH)
         ensure_table(conn)
         cur = conn.cursor()
         total = 0
         for niche in NICHES:
             for i in range(3):
-                article_html = generate_article(niche, run_ai_callable=run_ai)
-                raw = f"generated_on={datetime.utcnow().isoformat()};source=refill_tank"
                 try:
+                    article_html = generate_article(niche, run_ai_callable=run_ai)
+                    raw = f"generated_on={datetime.utcnow().isoformat()};source=refill_tank"
                     cur.execute(
                         'INSERT INTO content_reservoir (niche_topic, raw_source_data, finished_newsletter, is_used, created_at) VALUES (?,?,?,?,CURRENT_TIMESTAMP)',
                         (niche, raw, article_html, 0)
@@ -136,13 +148,20 @@ def main():
                     print(f"[SUCCESS] Banked 1 article for {niche} ({i+1}/3)")
                 except Exception as e:
                     print(f"[ERROR] Failed to insert article for {niche}: {e}")
-                    conn.rollback()
+                    traceback.print_exc()
+                    if conn:
+                        conn.rollback()
                 # Be polite to APIs / CPU — tiny sleep
                 time.sleep(0.6)
 
         print(f"Refill complete. Total articles banked: {total}")
+    except Exception as outer_e:
+        print('Fatal error during refill: ', outer_e)
+        traceback.print_exc()
+        sys.exit(1)
     finally:
-        conn.close()
+        if conn:
+            conn.close()
 
 
 if __name__ == '__main__':
