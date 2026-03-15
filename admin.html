@@ -277,6 +277,11 @@
         <script>
         // Kill Switch Logic
         async function toggleMasterPower() {
+          if (!getAdminKey()) {
+            setDiag('Set Admin Key before using Master Power Control.','bad');
+            alert('Set Admin Key first.');
+            return;
+          }
           const btn = document.getElementById('master-kill-btn');
           const status = document.getElementById('master-status');
           const log = document.getElementById('kill-log');
@@ -290,6 +295,13 @@
               headers: {'Content-Type': 'application/json', 'X-Admin-Key': getAdminKey()},
               body: JSON.stringify({level: 'master', reason: 'manual_override'})
             });
+
+            if (!res.ok) {
+              const msg = await res.text().catch(function(){ return 'request failed'; });
+              log.innerHTML += '<br>> [x] Kill switch failed: ' + msg;
+              setDiag('Kill switch failed: '+msg,'bad');
+              return;
+            }
                 
             if (res.ok) {
               btn.innerHTML = '<i class="fas fa-play mr-2"></i>RESUME OPERATIONS';
@@ -308,6 +320,13 @@
             log.innerHTML += '<br>> [+] Resuming operations...';
                 
             const res = await fetch(BACKEND_URL + '/api/admin/resume', {method: 'POST', headers: {'X-Admin-Key': getAdminKey()}});
+
+            if (!res.ok) {
+              const msg = await res.text().catch(function(){ return 'request failed'; });
+              log.innerHTML += '<br>> [x] Resume failed: ' + msg;
+              setDiag('Resume failed: '+msg,'bad');
+              return;
+            }
                 
             if (res.ok) {
               btn.innerHTML = '<i class="fas fa-power-off mr-2"></i>EMERGENCY STOP';
@@ -324,11 +343,21 @@
         }
 
         async function toggleDivision(div) {
+          if (!getAdminKey()) {
+            setDiag('Set Admin Key before using division controls.','bad');
+            return;
+          }
           const btn = document.getElementById(`d${div}-switch`);
           const isActive = btn.innerHTML.includes('ACTIVE');
             
           const endpoint = isActive ? `/api/admin/division/${div}/stop` : `/api/admin/division/${div}/start`;
           const res = await fetch(BACKEND_URL + endpoint, {method: 'POST', headers: {'X-Admin-Key': getAdminKey()}});
+
+          if (!res.ok) {
+            const msg = await res.text().catch(function(){ return 'request failed'; });
+            setDiag('Division toggle failed: '+msg,'bad');
+            return;
+          }
             
           if (res.ok) {
             if (isActive) {
@@ -342,6 +371,10 @@
         }
 
         async function toggleFactory() {
+          if (!getAdminKey()) {
+            setDiag('Set Admin Key before toggling factory.','bad');
+            return;
+          }
           const checkbox = document.getElementById('factory-toggle');
           const enabled = checkbox.checked;
             
@@ -371,6 +404,10 @@
         }, 5000);
 
         async function deployScouts() {
+          if (!getAdminKey()) {
+            setDiag('Set Admin Key before deploying scouts.','bad');
+            return;
+          }
           const target = document.getElementById('scout-target').value;
           const count = document.getElementById('scout-count').value;
           addToKillLog(`Deploying ${count} scouts to ${target}...`);
@@ -380,12 +417,22 @@
             headers: {'Content-Type': 'application/json', 'X-Admin-Key': getAdminKey()},
             body: JSON.stringify({division: '6', target: target, count: parseInt(count, 10)})
           });
+          if (!res.ok) {
+            const msg = await res.text().catch(function(){ return 'request failed'; });
+            addToKillLog('[x] Scout deploy failed: ' + msg);
+            setDiag('Scout deploy failed: '+msg,'bad');
+            return;
+          }
           const data = await res.json().catch(function(){ return {}; });
           addToKillLog(`[ok] ${data.deployed || 0} scouts deployed. ${data.queue_depth || 0} leads queued.`);
           refreshRoster();
         }
 
         async function deployClosers() {
+          if (!getAdminKey()) {
+            setDiag('Set Admin Key before deploying closers.','bad');
+            return;
+          }
           const count = document.getElementById('closer-count').value;
           addToKillLog(`Deploying ${count} closers...`);
 
@@ -394,31 +441,54 @@
             headers: {'Content-Type': 'application/json', 'X-Admin-Key': getAdminKey()},
             body: JSON.stringify({division: '2', count: parseInt(count, 10)})
           });
+          if (!res.ok) {
+            const msg = await res.text().catch(function(){ return 'request failed'; });
+            addToKillLog('[x] Closer deploy failed: ' + msg);
+            setDiag('Closer deploy failed: '+msg,'bad');
+            return;
+          }
           const data = await res.json().catch(function(){ return {}; });
           addToKillLog(`[ok] ${data.deployed || 0} closers deployed.`);
           refreshRoster();
         }
 
         async function refreshRoster() {
-          const res = await fetch(BACKEND_URL + '/api/fleet/roster', {headers: {'X-Admin-Key': getAdminKey()}});
-          const data = await res.json().catch(function(){ return {agents: [], active_agents: 0, queue_depth: 0}; });
-          const agents = Array.isArray(data.agents) ? data.agents : [];
-          document.getElementById('active-agents').textContent = data.active_agents || 0;
-          document.getElementById('queue-count').textContent = data.queue_depth || 0;
-          document.getElementById('conversion-count').textContent = agents.reduce((acc, a) => acc + (parseInt(a.conversions || 0, 10) || 0), 0);
+          try {
+            if (!getAdminKey()) {
+              return;
+            }
+            const res = await fetch(BACKEND_URL + '/api/fleet/roster', {headers: {'X-Admin-Key': getAdminKey()}});
+            if (!res.ok) {
+              const tbody = document.getElementById('roster-body');
+              if (tbody) {
+                tbody.innerHTML = '<tr><td colspan="7" class="px-3 py-3 text-red-400">Roster unavailable. Check admin key and backend status.</td></tr>';
+              }
+              return;
+            }
+            const data = await res.json().catch(function(){ return {agents: [], active_agents: 0, queue_depth: 0}; });
+            const agents = Array.isArray(data.agents) ? data.agents : [];
+            document.getElementById('active-agents').textContent = data.active_agents || 0;
+            document.getElementById('queue-count').textContent = data.queue_depth || 0;
+            document.getElementById('conversion-count').textContent = agents.reduce((acc, a) => acc + (parseInt(a.conversions || 0, 10) || 0), 0);
 
-          const tbody = document.getElementById('roster-body');
-          tbody.innerHTML = agents.map(a => `
-            <tr class="hover:bg-gray-900/50">
-              <td class="px-3 py-2 font-mono text-[10px] text-gray-400">${a.id || ''}</td>
-              <td class="px-3 py-2"><span class="px-2 py-0.5 rounded bg-${a.division === '6' ? 'orange' : 'blue'}-900/30 text-${a.division === '6' ? 'orange' : 'blue'}-400 text-[10px]">Div ${a.division || ''}</span></td>
-              <td class="px-3 py-2 text-gray-300">${a.specialty || ''}</td>
-              <td class="px-3 py-2 text-gray-500">${a.clocked_in ? new Date(a.clocked_in).toLocaleTimeString() : ''}</td>
-              <td class="px-3 py-2 text-gray-400">${a.tasks || 0}</td>
-              <td class="px-3 py-2 text-emerald-400">${a.conversions || 0}</td>
-              <td class="px-3 py-2"><span class="w-2 h-2 rounded-full ${a.status === 'active' ? 'bg-emerald-500' : 'bg-gray-500'} inline-block"></span></td>
-            </tr>
-          `).join('');
+            const tbody = document.getElementById('roster-body');
+            tbody.innerHTML = agents.map(a => `
+              <tr class="hover:bg-gray-900/50">
+                <td class="px-3 py-2 font-mono text-[10px] text-gray-400">${a.id || ''}</td>
+                <td class="px-3 py-2"><span class="px-2 py-0.5 rounded bg-${a.division === '6' ? 'orange' : 'blue'}-900/30 text-${a.division === '6' ? 'orange' : 'blue'}-400 text-[10px]">Div ${a.division || ''}</span></td>
+                <td class="px-3 py-2 text-gray-300">${a.specialty || ''}</td>
+                <td class="px-3 py-2 text-gray-500">${a.clocked_in ? new Date(a.clocked_in).toLocaleTimeString() : ''}</td>
+                <td class="px-3 py-2 text-gray-400">${a.tasks || 0}</td>
+                <td class="px-3 py-2 text-emerald-400">${a.conversions || 0}</td>
+                <td class="px-3 py-2"><span class="w-2 h-2 rounded-full ${a.status === 'active' ? 'bg-emerald-500' : 'bg-gray-500'} inline-block"></span></td>
+              </tr>
+            `).join('');
+          } catch (e) {
+            const tbody = document.getElementById('roster-body');
+            if (tbody) {
+              tbody.innerHTML = '<tr><td colspan="7" class="px-3 py-3 text-red-400">Roster load error. Check backend connectivity.</td></tr>';
+            }
+          }
         }
 
         function addToKillLog(msg) {
@@ -427,8 +497,12 @@
           log.scrollTop = log.scrollHeight;
         }
 
-        refreshRoster();
-        setInterval(refreshRoster, 10000);
+        window.addEventListener('load', function(){
+          if (typeof refreshRoster === 'function') {
+            refreshRoster();
+            setInterval(refreshRoster, 10000);
+          }
+        });
         </script>
 
         <!-- END MASTER / WORKFORCE INSERT -->
@@ -905,12 +979,21 @@ const BACKEND_URL = (function(){
 
 function getAdminKey(){ return sessionStorage.getItem('silvius_admin_key')||''; }
 function hasAdminKey(){ return !!getAdminKey(); }
-function setAdminKey(){
+async function setAdminKey(){
   var v = prompt('Enter ADMIN_API_KEY for this session:');
   if(!v) return;
-  sessionStorage.setItem('silvius_admin_key', v.trim());
-  setDiag('Admin key saved.','ok');
-  refreshProtectedDashboard();
+  var key = v.trim();
+  if(!key) return;
+  sessionStorage.setItem('silvius_admin_key', key);
+  try{
+    await api('/api/admin/engine/status',{},true);
+    setDiag('Admin key validated and saved.','ok');
+    refreshProtectedDashboard();
+  }catch(e){
+    sessionStorage.removeItem('silvius_admin_key');
+    setDiag('Admin key rejected: '+e.message,'bad');
+    alert('Admin key rejected. Verify ADMIN_API_KEY on the backend and retry.');
+  }
 }
 function adminHeaders(){
   var k=getAdminKey(); return k?{'X-Admin-Key':k}:{};
@@ -1844,11 +1927,11 @@ async function runTranslatorTest(){
 }
 
 (async function init(){
-  document.getElementById('btn-health').addEventListener('click',runHealthCheck);
-  document.getElementById('btn-delivery').addEventListener('click',runDeliveryCheck);
-  document.getElementById('btn-db').addEventListener('click',runDbCheck);
-  document.getElementById('btn-audit-run').addEventListener('click',runExecutiveAudit);
-  document.getElementById('btn-send').addEventListener('click',runSendCheck);
+  var bh=document.getElementById('btn-health'); if(bh) bh.addEventListener('click',runHealthCheck);
+  var bd=document.getElementById('btn-delivery'); if(bd) bd.addEventListener('click',runDeliveryCheck);
+  var bdb=document.getElementById('btn-db'); if(bdb) bdb.addEventListener('click',runDbCheck);
+  var ba=document.getElementById('btn-audit-run'); if(ba) ba.addEventListener('click',runExecutiveAudit);
+  var bs=document.getElementById('btn-send'); if(bs) bs.addEventListener('click',runSendCheck);
 
   renderAgentFactory();
   renderLanguages();
