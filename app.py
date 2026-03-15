@@ -1257,29 +1257,40 @@ def start_trial():
             welcome_subject = "Welcome to the Empire: Your First Live Briefing"
             
             # --- CUSTOM BEAUTIFUL HTML NEWSLETTER ---
-            html_content = f"""
-            <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; background-color: #0f172a; padding: 30px; border-radius: 10px; border: 1px solid #334155; color: #f8fafc;">
-                <h2 style="color: #10b981; border-bottom: 1px solid #334155; padding-bottom: 10px; margin-top: 0;">Silvius Empire</h2>
-                
-                <p style="font-size: 16px; font-weight: bold;">Welcome to the Empire.</p>
-                <p style="font-size: 15px; color: #cbd5e1; line-height: 1.6;">Your 3-day free trial is active. Most newsletters make you wait 24 hours for your first issue. We don't.</p>
-                <p style="font-size: 15px; color: #cbd5e1; line-height: 1.6;">While this email was sending, our intelligence agents scanned global market signals and synthesized this breaking update for you:</p>
-                
-                <div style="background-color: #1e293b; padding: 20px; border-left: 4px solid #3b82f6; margin: 25px 0; border-radius: 4px;">
-                    <p style="color: #93c5fd; font-size: 12px; text-transform: uppercase; font-weight: bold; margin-top: 0; letter-spacing: 1px;">--- LIVE INTEL ---</p>
-                    <p style="font-size: 15px; line-height: 1.6; color: #f8fafc; margin-bottom: 0;">{live_news}</p>
-                </div>
-                
-                <p style="font-size: 14px; color: #94a3b8; text-align: center; margin-top: 35px;">This is the exact caliber of intelligence our Standard operators receive daily.</p>
-                
-                <div style="text-align: center; margin-top: 20px; margin-bottom: 10px;">
-                    <a href="https://checkout.square.site/merchant/ML0ATKVTPFD57/checkout/ZO2FB672TWKJCKHBMJNZJZYV" 
-                       style="background-color: #10b981; color: #ffffff; padding: 16px 32px; text-decoration: none; border-radius: 6px; font-weight: bold; font-size: 16px; display: inline-block;">
-                       Upgrade to Standard ($9.99/mo)
-                    </a>
-                </div>
-            </div>
-            """
+            # Pull real pre-generated content from reservoir (based on customer's chosen topic)
+            real_content = None
+            try:
+                with engine.connect() as conn2:
+                    row = conn2.execute(
+                        text('''
+                            SELECT finished_newsletter FROM content_reservoir
+                            WHERE niche_topic = :topic
+                            ORDER BY created_at DESC LIMIT 1
+                        '''),
+                        {"topic": preferred_topic or 'General'}
+                    ).fetchone()
+                    if row:
+                        # finished_newsletter column holds our pre-banked HTML
+                        real_content = row[0]
+            except Exception:
+                real_content = None
+
+            real_content = real_content or "Daily briefing ready (pre-generated stock)."
+
+            body = f"""
+Welcome to the Empire.
+
+Your 3-day free trial is active.
+
+While this email was sending, our agents pulled the latest pre-generated briefing for you:
+
+--- LIVE INTEL ---
+{real_content}
+
+This is the exact caliber of intelligence our Standard operators receive daily.
+
+Upgrade to Standard ($9.99/mo) when ready.
+"""
             
             # Use the standardized delivery helper which enforces throttling
             # and safety sanitization rather than calling Resend directly.
