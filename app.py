@@ -1343,8 +1343,6 @@ def admin_subscribers_today():
     ]), 200
 
 
-<<<<<<< Updated upstream
-=======
 @app.route('/api/rate/<int:log_id>/<int:score>', methods=['GET'])
 @require_admin_key
 def rate_content(log_id, score):
@@ -1403,9 +1401,6 @@ def admin_optimize_customer():
     )
     strategy = run_ai_task('MANAGER', prompt)
     return jsonify({'strategy': strategy})
-
-
->>>>>>> Stashed changes
 @app.route('/api/system-status', methods=['GET'])
 def system_status():
     try:
