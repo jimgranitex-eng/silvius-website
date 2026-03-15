@@ -15,6 +15,7 @@ import base64
 from bs4 import BeautifulSoup
 import html
 import re
+from urllib.parse import quote_plus
 try:
     import redis
 except ImportError:
@@ -2539,7 +2540,11 @@ def get_engine_status():
 def toggle_engine():
     """Agent A-000 flips the master ignition key."""
     try:
+        safety.load_state()
+        if safety.master_kill:
+            return jsonify({'error': 'Master kill-switch is active. Resume operations first.'}), 409
         new_state = toggle_engine_state()
+        save_setting('operation_mode', 'MANUAL')
         log_internal_comms('A-000', f'MASTER OVERRIDE: Plant operations now {new_state}')
         return jsonify({'status': 'success', 'engine_state': new_state}), 200
     except Exception as e:
@@ -3433,7 +3438,10 @@ def create_agent():
     agent_name, task = meta
 
     now = datetime.datetime.now().isoformat()
+    runtime_id = f"AF-{agent_type.upper()}"
     _active_agents[agent_type] = {
+        'id': runtime_id,
+        'agent_id': runtime_id,
         'name': agent_name,
         'type': agent_type,
         'status': 'initializing',
@@ -3483,7 +3491,187 @@ def create_agent():
 @require_admin_key
 def agent_factory_status():
     """Return list of all active in-memory agents."""
-    return jsonify(list(_active_agents.values())), 200
+    agents = []
+    for key, data in _active_agents.items():
+        row = dict(data)
+        row.setdefault('id', f'AF-{key.upper()}')
+        row.setdefault('agent_id', row.get('id'))
+        agents.append(row)
+    return jsonify(agents), 200
+
+
+def _agent_destination_pages():
+    return [
+        'index.html',
+        'landing-international.html',
+        'sales.html',
+        'sales-v1-urgency.html',
+        'sales-v2-social.html',
+        'sales-v3-minimal.html',
+        'sales-v4-video.html',
+        'sales-v5-story.html',
+        'sales-v6-faq.html',
+        'sample-v1-quiz.html',
+        'sample-v2-instant.html',
+        'sample-v3-referral.html',
+        'sample-v4-exit.html',
+        'sample-v5-squeeze.html',
+    ]
+
+
+def _build_tracked_links(agent_id, subject='cooking'):
+    agent_clean = str(agent_id or '').strip() or 'unknown-agent'
+    subject_clean = str(subject or 'cooking').strip() or 'cooking'
+    base = 'https://silvius.world/'
+    links = []
+    for page in _agent_destination_pages():
+        links.append({
+            'page': page,
+            'url': f"{base}{page}?agent={quote_plus(agent_clean)}&subject={quote_plus(subject_clean)}",
+        })
+    return links
+
+
+@app.route('/api/agent/detail/<agent_id>', methods=['GET'])
+@require_admin_key
+def agent_detail_api(agent_id):
+    """Return detailed agent profile, runtime stats, recent audit trail, and tracked links."""
+    agent_id = (agent_id or '').strip()
+    if not agent_id:
+        return jsonify({'error': 'agent_id is required'}), 400
+
+    agent_key = (request.args.get('agent_key') or '').strip() or agent_id
+    title = (request.args.get('title') or '').strip() or agent_key
+    now = datetime.datetime.utcnow()
+
+    shift = None
+    history = []
+    try:
+        with engine.connect() as conn:
+            shift = conn.execute(text('''
+                SELECT agent_id, division, specialty, clock_in, clock_out, tasks_count, conversions, status
+                FROM agent_shifts
+                WHERE agent_id = :aid OR agent_id = :akey
+                ORDER BY id DESC
+                LIMIT 1
+            '''), {'aid': agent_id, 'akey': agent_key}).fetchone()
+
+            history = conn.execute(text('''
+                SELECT timestamp, task, source, output, compliance, reason
+                FROM agent_audit
+                WHERE agent = :aid OR agent = :akey
+                ORDER BY id DESC
+                LIMIT 50
+            '''), {'aid': agent_id, 'akey': agent_key}).fetchall()
+    except Exception as e:
+        return jsonify({'error': f'agent detail query failed: {e}'}), 500
+
+    internal_lines = []
+    try:
+        with engine.connect() as conn:
+            comms = conn.execute(text('''
+                SELECT timestamp, sender, message
+                FROM internal_comms
+                WHERE message LIKE :m1 OR message LIKE :m2 OR sender = :s
+                ORDER BY id DESC
+                LIMIT 30
+            '''), {
+                'm1': f'%{agent_id}%',
+                'm2': f'%{agent_key}%',
+                's': agent_key,
+            }).fetchall()
+            internal_lines = [
+                {
+                    'timestamp': str(r[0] or ''),
+                    'sender': str(r[1] or ''),
+                    'message': str(r[2] or ''),
+                }
+                for r in comms
+            ]
+    except Exception:
+        internal_lines = []
+
+    clock_in = str(shift[3] or '') if shift else ''
+    clock_out = str(shift[4] or '') if shift else ''
+    status = str(shift[7] or '') if shift else ('active' if internal_lines else 'unknown')
+    compliance = int(history[0][4] or 0) if history else 0
+    last_source = str(history[0][2] or '') if history else ''
+
+    audit_rows = [
+        {
+            'timestamp': str(r[0] or ''),
+            'task': str(r[1] or ''),
+            'source': str(r[2] or ''),
+            'output': str(r[3] or ''),
+            'compliance': int(r[4] or 0),
+            'reason': str(r[5] or ''),
+        }
+        for r in history
+    ]
+
+    log_lines = []
+    for row in audit_rows[:20]:
+        log_lines.append(f"[{row['timestamp']}] {row['task']} | src={row['source']} | compliance={row['compliance']}%")
+    for row in internal_lines[:20]:
+        log_lines.append(f"[{row['timestamp']}] {row['sender']}: {row['message']}")
+
+    return jsonify({
+        'id': agent_id,
+        'agent_key': agent_key,
+        'title': title,
+        'status': status,
+        'division': str(shift[1] or '') if shift else '',
+        'specialty': str(shift[2] or '') if shift else '',
+        'clock_in': clock_in,
+        'clock_out': clock_out,
+        'tasks': int(shift[5] or 0) if shift else 0,
+        'conversions': int(shift[6] or 0) if shift else 0,
+        'compliance': compliance,
+        'last_source': last_source,
+        'last_seen_utc': now.isoformat() + 'Z',
+        'audit': audit_rows,
+        'internal_log': internal_lines,
+        'log': '\n'.join(log_lines) if log_lines else 'No activity log entries yet.',
+        'tracked_links': _build_tracked_links(agent_id, request.args.get('subject') or 'cooking'),
+    }), 200
+
+
+@app.route('/api/agent/kill/<agent_id>', methods=['POST'])
+@require_admin_key
+def agent_kill_api(agent_id):
+    """Immediately terminate a specific agent and persist the action."""
+    agent_id = (agent_id or '').strip()
+    if not agent_id:
+        return jsonify({'error': 'agent_id is required'}), 400
+
+    reason = ((request.json or {}).get('reason') or 'manual_admin_termination').strip()
+    now_ts = datetime.datetime.utcnow().isoformat() + 'Z'
+
+    # In-memory factory agent shutdown
+    for key, data in list(_active_agents.items()):
+        if agent_id in {str(data.get('id') or ''), str(data.get('agent_id') or ''), str(data.get('name') or ''), str(key or '')}:
+            data['status'] = 'terminated'
+            data['last_action'] = now_ts
+            data['last_report'] = f"Terminated by admin ({reason})"
+
+    # Persist shift shutdown when present
+    try:
+        with engine.begin() as conn:
+            conn.execute(text('''
+                UPDATE agent_shifts
+                SET status = 'terminated', clock_out = :clock_out
+                WHERE agent_id = :aid AND (clock_out IS NULL OR clock_out = '')
+            '''), {'aid': agent_id, 'clock_out': now_ts})
+
+            conn.execute(text('''
+                INSERT INTO agent_audit (timestamp, agent, task, source, output, compliance, reason)
+                VALUES (:ts, :agent, 'terminated', 'admin_dashboard', 'killed', 100, :reason)
+            '''), {'ts': now_ts, 'agent': agent_id, 'reason': reason})
+    except Exception as e:
+        return jsonify({'error': f'failed to terminate agent: {e}'}), 500
+
+    log_internal_comms('SYSTEM', f'Agent {agent_id} terminated by admin ({reason})')
+    return jsonify({'status': 'terminated', 'agent_id': agent_id, 'timestamp': now_ts, 'reason': reason}), 200
 
 
 # --- END AGENT FACTORY ---------------------------------------------------
@@ -3740,25 +3928,30 @@ class SystemSafetyController:
         self.load_state()
 
     def load_state(self):
-        self.master_kill = (_redis_get('system:master_kill') == b'true')
-        self.division_6_active = (_redis_get('system:div6') != b'false')
-        self.division_2_active = (_redis_get('system:div2') != b'false')
-        self.factory_enabled = (_redis_get('system:factory') != b'false')
+        self.master_kill = (_control_get('system:master_kill', 'false') == 'true')
+        self.division_6_active = (_control_get('system:div6', 'true') != 'false')
+        self.division_2_active = (_control_get('system:div2', 'true') != 'false')
+        self.factory_enabled = (_control_get('system:factory', 'true') != 'false')
 
     def kill_all(self, reason: str):
-        _redis_set('system:master_kill', 'true')
-        _redis_set('system:div6', 'false')
-        _redis_set('system:div2', 'false')
-        _redis_set('system:factory', 'false')
-        _redis_set('system:kill_reason', reason)
-        _redis_set('system:kill_time', datetime.datetime.utcnow().isoformat())
+        _control_set('system:master_kill', 'true')
+        _control_set('system:div6', 'false')
+        _control_set('system:div2', 'false')
+        _control_set('system:factory', 'false')
+        _control_set('system:kill_reason', reason)
+        _control_set('system:kill_time', datetime.datetime.utcnow().isoformat())
+        set_engine_state('OFFLINE')
+        save_setting('operation_mode', 'MANUAL')
         self.load_state()
 
     def resume_all(self):
-        _redis_set('system:master_kill', 'false')
-        _redis_set('system:div6', 'true')
-        _redis_set('system:div2', 'true')
-        _redis_set('system:factory', 'true')
+        _control_set('system:master_kill', 'false')
+        _control_set('system:div6', 'true')
+        _control_set('system:div2', 'true')
+        _control_set('system:factory', 'true')
+        # Resume clears kill-latch, but reactor stays OFFLINE until manual ignition.
+        set_engine_state('OFFLINE')
+        save_setting('operation_mode', 'MANUAL')
         self.load_state()
 
     def can_execute(self, division: str = None) -> bool:
@@ -3788,6 +3981,43 @@ def _redis_set(key, value):
         return True
     except Exception:
         return False
+
+
+def _system_config_get(key, default=None):
+    try:
+        with engine.connect() as conn:
+            row = conn.execute(text('SELECT value FROM system_config WHERE key = :k'), {'k': key}).fetchone()
+            if row and row[0] is not None:
+                return str(row[0])
+    except Exception:
+        pass
+    return default
+
+
+def _system_config_set(key, value):
+    try:
+        with engine.begin() as conn:
+            conn.execute(text('DELETE FROM system_config WHERE key = :k'), {'k': key})
+            conn.execute(text('INSERT INTO system_config (key, value) VALUES (:k, :v)'), {'k': key, 'v': str(value)})
+        return True
+    except Exception:
+        return False
+
+
+def _control_get(key, default=None):
+    v = _redis_get(key)
+    if isinstance(v, (bytes, bytearray)):
+        return v.decode('utf-8', errors='ignore')
+    if isinstance(v, str):
+        return v
+    return _system_config_get(key, default)
+
+
+def _control_set(key, value):
+    sval = str(value)
+    _redis_set(key, sval)
+    _system_config_set(key, sval)
+    return True
 
 
 def _redis_lpush(name, value):
@@ -3859,7 +4089,7 @@ def master_resume():
 @app.route('/api/admin/division/<div>/stop', methods=['POST'])
 @require_admin_key
 def stop_division(div):
-    _redis_set(f'system:div{div}', 'false')
+    _control_set(f'system:div{div}', 'false')
     safety.load_state()
     return jsonify({"division": div, "status": "halted"})
 
@@ -3867,7 +4097,7 @@ def stop_division(div):
 @app.route('/api/admin/division/<div>/start', methods=['POST'])
 @require_admin_key
 def start_division(div):
-    _redis_set(f'system:div{div}', 'true')
+    _control_set(f'system:div{div}', 'true')
     safety.load_state()
     return jsonify({"division": div, "status": "active"})
 
@@ -3877,7 +4107,7 @@ def start_division(div):
 def toggle_factory():
     data = request.json or {}
     enabled = data.get('enabled', True)
-    _redis_set('system:factory', 'true' if enabled else 'false')
+    _control_set('system:factory', 'true' if enabled else 'false')
     safety.load_state()
     return jsonify({"factory": "enabled" if enabled else "disabled"})
 
@@ -3886,15 +4116,20 @@ def toggle_factory():
 @require_admin_key
 def system_status_api():
     safety.load_state()
-    kr = _redis_get('system:kill_reason')
-    kt = _redis_get('system:kill_time')
+    kr = _control_get('system:kill_reason', '')
+    kt = _control_get('system:kill_time', '')
+    engine_state = get_engine_state()
+    operation_mode = get_setting('operation_mode', 'MANUAL')
     return jsonify({
         "master_status": "killed" if safety.master_kill else "online",
         "division_6": "active" if safety.division_6_active else "halted",
         "division_2": "active" if safety.division_2_active else "halted",
         "factory": "enabled" if safety.factory_enabled else "disabled",
-        "kill_reason": (kr.decode('utf-8') if isinstance(kr, (bytes, bytearray)) else kr),
-        "kill_time": (kt.decode('utf-8') if isinstance(kt, (bytes, bytearray)) else kt)
+        "kill_reason": kr,
+        "kill_time": kt,
+        "engine_state": engine_state,
+        "operation_mode": operation_mode,
+        "truth_source": "db_authoritative"
     })
 
 
