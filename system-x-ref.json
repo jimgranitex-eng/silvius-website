@@ -20,7 +20,7 @@
     {
       "ui_element": "Subscriber List",
       "js_function": "loadTodaySubscribers()",
-      "endpoint": "/api/admin/empire-status",
+      "endpoint": "/api/admin/subscribers/today",
       "trigger": "Tab Click (Customers)",
       "files": ["admin.html", "app.py"]
     },
