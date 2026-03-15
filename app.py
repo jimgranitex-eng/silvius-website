@@ -1258,25 +1258,13 @@ def start_trial():
             </div>
             """
             
-            # --- BYPASS THE STATIC TEMPLATE & SEND DIRECTLY TO RESEND ---
-            api_key = os.environ.get("RESEND_API_KEY")
-            sender = os.environ.get("SENDER_EMAIL", "onboarding@resend.dev")
-            
-            resp = requests.post(
-                "https://api.resend.com/emails",
-                headers={
-                    "Authorization": f"Bearer {api_key}",
-                    "Content-Type": "application/json"
-                },
-                json={
-                    "from": f"Silvius Empire <{sender}>",
-                    "to": email,
-                    "subject": welcome_subject,
-                    "html": html_content
-                },
-                timeout=10
-            )
-            email_sent = resp.status_code in [200, 201]
+            # Use the standardized delivery helper which enforces throttling
+            # and safety sanitization rather than calling Resend directly.
+            try:
+                email_sent = delivery_agent_send(email, welcome_subject, html_content)
+            except Exception as e:
+                log_internal_comms('DELIVERY', f'start_trial delivery_agent_send failed: {e}')
+                email_sent = False
 
         except Exception as mail_err:
             log_internal_comms("SUCCESS", f"Welcome email failed for {email}: {mail_err}")
