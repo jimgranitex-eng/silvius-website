@@ -3,7 +3,7 @@ import datetime
 import threading
 import time
 from functools import wraps
-from flask import Flask, request, jsonify, send_from_directory, make_response
+from flask import Flask, request, jsonify, send_from_directory, make_response, render_template
 from flask_cors import CORS
 try:
     from square import Square
@@ -3872,18 +3872,20 @@ def start_heartbeat_if_enabled():
 
 # --- STATIC FILE SERVING (simple, safe helper routes) ---
 @app.route('/')
+@app.route('/index.html')
 def serve_index():
-    # Serve index.html from repo root (assumes index.html lives alongside app.py)
-    return send_from_directory('.', 'index.html')
+    return render_template('index.html')
+
+
+@app.route('/landing-international.html')
+def serve_landing_international():
+    return render_template('landing-international.html')
 
 
 @app.route('/admin.html')
 @app.route('/admin')
 def serve_admin():
-    admin_path = 'admin.html'
-    if os.path.exists(admin_path):
-        return send_from_directory('.', admin_path)
-    return jsonify({'error': 'admin dashboard not found'}), 404
+    return render_template('admin.html')
 
 
 @app.route('/Admin007X$.html')

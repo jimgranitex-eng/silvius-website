@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+
+{% block title %}Subscribe - Newsletter Empire{% endblock %}
+
+{% block content %}
+<section class="space-y-8">
+  <div class="text-center">
+    <h2 class="text-4xl font-black mb-3">Choose Your Intel Level</h2>
+    <p class="text-slate-400">Daily operator-grade AI briefings with tactical execution layers.</p>
+  </div>
+
+  <div class="grid md:grid-cols-3 gap-5">
+    <div class="panel rounded-2xl p-6">
+      <h3 class="text-xl font-bold">Starter</h3>
+      <p class="text-3xl font-black my-4">$4.99 <span class="text-sm text-slate-400">/mo</span></p>
+      <ul class="text-sm text-slate-300 space-y-2 mb-5">
+        <li><i class="fas fa-check text-emerald-400 mr-2"></i>Weekly Digest</li>
+        <li><i class="fas fa-check text-emerald-400 mr-2"></i>Signal Highlights</li>
+      </ul>
+      <button onclick="openUpsellModal('Starter')" class="w-full rounded-lg bg-slate-700 hover:bg-slate-600 px-4 py-2 font-bold">Join Starter</button>
+    </div>
+
+    <div class="panel rounded-2xl p-6 border border-emerald-500">
+      <p class="text-[11px] uppercase tracking-wider text-emerald-300">Most Popular</p>
+      <h3 class="text-xl font-bold">Standard</h3>
+      <p class="text-3xl font-black my-4">$9.99 <span class="text-sm text-slate-400">/mo</span></p>
+      <ul class="text-sm text-slate-300 space-y-2 mb-5">
+        <li><i class="fas fa-check text-emerald-400 mr-2"></i>Daily Intelligence</li>
+        <li><i class="fas fa-check text-emerald-400 mr-2"></i>Niche Customization</li>
+        <li><i class="fas fa-check text-emerald-400 mr-2"></i>Priority Delivery</li>
+      </ul>
+      <button onclick="openUpsellModal('Standard')" class="w-full rounded-lg bg-emerald-600 hover:bg-emerald-500 px-4 py-2 font-bold">Join Standard</button>
+    </div>
+
+    <div class="panel rounded-2xl p-6">
+      <h3 class="text-xl font-bold">Premium</h3>
+      <p class="text-3xl font-black my-4">$19.99 <span class="text-sm text-slate-400">/mo</span></p>
+      <ul class="text-sm text-slate-300 space-y-2 mb-5">
+        <li><i class="fas fa-check text-emerald-400 mr-2"></i>Real-time Alerts</li>
+        <li><i class="fas fa-check text-emerald-400 mr-2"></i>VIP Signal Layer</li>
+      </ul>
+      <button onclick="openUpsellModal('Premium')" class="w-full rounded-lg bg-blue-600 hover:bg-blue-500 px-4 py-2 font-bold">Join Premium</button>
+    </div>
+  </div>
+</section>
+{% endblock %}

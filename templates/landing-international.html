@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+
+{% block title %}Global Briefing Access - Silvius Empire{% endblock %}
+
+{% block content %}
+<section class="panel rounded-3xl p-8 md:p-12">
+  <p class="text-[11px] uppercase tracking-[0.2em] text-cyan-300 mb-3">International Edition</p>
+  <h2 class="text-4xl md:text-6xl font-black leading-tight">Global AI Intelligence Before Your Competition Wakes Up</h2>
+  <p class="mt-6 text-slate-300 max-w-2xl">Daily market and automation signals curated for operators building across regions, currencies, and supply chains.</p>
+
+  <div class="mt-8 grid md:grid-cols-3 gap-4 text-sm">
+    <div class="rounded-xl bg-slate-950/70 border border-slate-800 p-4"><i class="fas fa-globe text-cyan-400 mr-2"></i>Cross-border trend extraction</div>
+    <div class="rounded-xl bg-slate-950/70 border border-slate-800 p-4"><i class="fas fa-satellite-dish text-cyan-400 mr-2"></i>24h signal sweeps</div>
+    <div class="rounded-xl bg-slate-950/70 border border-slate-800 p-4"><i class="fas fa-clock text-cyan-400 mr-2"></i>7:00 local dispatch routing</div>
+  </div>
+
+  <div class="mt-8">
+    <button onclick="openUpsellModal('Standard')" class="rounded-lg bg-cyan-600 hover:bg-cyan-500 px-6 py-3 font-bold text-sm">View Plan Options</button>
+  </div>
+</section>
+{% endblock %}
