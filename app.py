@@ -1295,7 +1295,7 @@ Upgrade to Standard ($9.99/mo) when ready.
             # Use the standardized delivery helper which enforces throttling
             # and safety sanitization rather than calling Resend directly.
             try:
-                email_sent = delivery_agent_send(email, welcome_subject, html_content)
+                email_sent = delivery_agent_send(email, welcome_subject, body)
             except Exception as e:
                 log_internal_comms('DELIVERY', f'start_trial delivery_agent_send failed: {e}')
                 email_sent = False
