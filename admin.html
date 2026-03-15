@@ -31,7 +31,7 @@
   <div class="flex items-center gap-6 text-sm">
     <div class="text-right">
       <p class="text-xs text-slate-400">LIVE REVENUE</p>
-      <p id="live-revenue" class="text-2xl font-bold text-emerald-400"><span id="top-nav-revenue">$0.00</span></p>
+      <p id="live-revenue" class="text-2xl font-bold text-emerald-400">$0.00</p>
     </div>
     <div class="flex items-center gap-2">
       <span id="backend-dot" class="w-2.5 h-2.5 rounded-full bg-slate-600 inline-block"></span>
@@ -56,9 +56,6 @@
     <button onclick="switchTab('factory')"    class="tab-btn w-full text-left px-4 py-2.5 rounded-xl text-slate-400 hover:bg-slate-800 transition-all text-sm" data-tab="factory"><i class="fas fa-robot w-5 mr-2 text-purple-400"></i>Agent Factory</button>
     <button onclick="switchTab('personnel')"  class="tab-btn w-full text-left px-4 py-2.5 rounded-xl text-slate-400 hover:bg-slate-800 transition-all text-sm" data-tab="personnel"><i class="fas fa-network-wired w-5 mr-2 text-fuchsia-400"></i>AI Personnel</button>
     <button onclick="switchTab('audit')"      class="tab-btn w-full text-left px-4 py-2.5 rounded-xl text-slate-400 hover:bg-slate-800 transition-all text-sm" data-tab="audit"><i class="fas fa-clipboard-list w-5 mr-2 text-amber-400"></i>Audit Log</button>
-    <button onclick="switchTab('debug')" class="tab-btn w-full text-left px-4 py-3 rounded-xl border border-transparent text-slate-400 hover:text-white transition-all" data-tab="debug">
-      <i class="fas fa-bug w-5 mr-2"></i> Real-Time Debug
-    </button>
     <hr class="border-slate-800 my-2">
     <div class="px-4 py-2 rounded-xl bg-slate-900 text-xs space-y-1">
       <div class="text-slate-400">System Grade</div>
@@ -99,266 +96,1405 @@
     </div>
 
     <!-- EXECUTIVE TAB -->
-    <!-- (omitted rest of body content for brevity in this reconstruction) -->
+    <div id="tab-executive" class="tab-content space-y-6">
+      <div class="glass rounded-2xl p-6">
+        <h2 class="text-xl font-bold mb-1"><i class="fas fa-crown text-yellow-400 mr-2"></i>Master COO &mdash; Issue Order</h2>
+        <p class="text-slate-400 text-sm mb-4">Type any high-level order. The COO will delegate it and log a verifiable audit entry.</p>
+        <textarea id="master-order" rows="3" placeholder="E.g. Launch 50 new leads in Florida today" class="w-full bg-slate-800 border border-slate-700 rounded-xl p-4 text-sm resize-none focus:outline-none focus:border-emerald-500"></textarea>
+        <button onclick="sendMasterOrder()" class="mt-3 bg-emerald-600 hover:bg-emerald-500 text-white px-6 py-3 rounded-xl font-bold text-sm w-full transition-all">
+          <i class="fas fa-paper-plane mr-2"></i>SEND ORDER TO MASTER COO
+        </button>
+        <div id="coo-response" class="mt-4 bg-black/40 border border-slate-700 rounded-xl p-4 text-emerald-400 font-mono text-sm min-h-20 whitespace-pre-wrap">Awaiting order&hellip;</div>
+      </div>
 
-        <script>
-// CLEAN CONSOLIDATED SCRIPT – NO DUPLICATES, NO FLASHING, NO RESETS
-
-const BACKEND_URL = window.location.hostname.includes('localhost') ? window.location.origin : 'https://silvius.world';
-
-function getAdminKey(){ return sessionStorage.getItem('silvius_admin_key') || ''; }
-function hasAdminKey(){ return !!getAdminKey(); }
-function setAdminKey(){
-  const v = prompt('Enter ADMIN_API_KEY:');
-  if(v) sessionStorage.setItem('silvius_admin_key', v.trim());
-  refreshProtectedDashboard();
-}
-
-async function api(path, opts = {}, needsAdmin = false){
-  const headers = {'Content-Type': 'application/json'};
-  if(needsAdmin && hasAdminKey()) headers['X-Admin-Key'] = getAdminKey();
-  const resp = await fetch(BACKEND_URL + path, {
-    method: opts.method || 'GET',
-    headers: Object.assign(headers, opts.headers || {}),
-    body: opts.body
-  });
-  if(!resp.ok) throw new Error((await resp.json()).error || 'HTTP ' + resp.status);
-  return resp.json();
-}
-
-// SINGLE authoritative revenue (no flashing)
-async function updateLiveRevenue(){
-  try {
-    const data = await (await fetch(`${BACKEND_URL}/api/marketing/metrics`)).json();
-    const rev = Number(data.total_revenue || data.revenue || 0).toFixed(2);
-    document.getElementById('live-revenue').textContent = '$' + rev;
-    const metric = document.getElementById('metric-revenue');
-    if(metric) metric.textContent = '$' + rev;
-  } catch(e){}
-}
-setInterval(updateLiveRevenue, 8000);
-updateLiveRevenue();
-
-// Persistent reactor state
-let engineState = localStorage.getItem('engineState') || 'OFFLINE';
-function updateEngineUI(){
-  const text = document.getElementById('engine-status-text');
-  const pulse = document.getElementById('engine-pulse');
-  if(engineState === 'ONLINE'){
-    text.textContent = 'ONLINE';
-    pulse.className = 'w-2 h-2 rounded-full bg-emerald-400 pulse-green';
-  } else {
-    text.textContent = 'OFFLINE';
-    pulse.className = 'w-2 h-2 rounded-full bg-red-400 pulse-red';
-  }
-}
-function toggleEngine(){
-  engineState = engineState === 'ONLINE' ? 'OFFLINE' : 'ONLINE';
-  localStorage.setItem('engineState', engineState);
-  updateEngineUI();
-}
-
-// Human-readable debug log
-async function loadDebugLog(){
-  try {
-    const logs = await (await fetch(`${BACKEND_URL}/api/debug/log`)).json();
-    const el = document.getElementById('debug-log');
-    let html = '', last = '', count = 1;
-    logs.forEach(l => {
-      const msg = `${l.time} | ${l.method} ${l.endpoint} → ${l.status} (${l.duration}ms)`;
-      if(msg === last) count++;
-      else {
-        if(count > 1) html += `<div class="py-1 text-amber-400">... repeated ${count}×</div>`;
-        html += `<div class="py-1 border-b border-slate-800">${msg}</div>`;
-        <!DOCTYPE html>
-        <html lang="en">
-        <head>
-          <meta charset="UTF-8">
-          <meta name="viewport" content="width=device-width, initial-scale=1.0">
-          <title>Newsletter Empire AI Command Center</title>
-          <script src="https://cdn.tailwindcss.com"></script>
-          <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css" rel="stylesheet">
-          <style>
-            body { background:#0a0f1e; font-family:'Inter',-apple-system,sans-serif; color:#e2e8f0; }
-            .glass { background:rgba(15,23,42,0.82); backdrop-filter:blur(14px); border:1px solid rgba(51,65,85,0.5); }
-            .metric-card { transition:transform .2s,border-color .2s; }
-            .metric-card:hover { transform:translateY(-3px); border-color:rgba(16,185,129,.5); }
-            .tab-active { background:#10b981!important; color:#fff!important; border-color:transparent!important; }
-            .pulse-green { animation:pgreen 2s infinite; }
-            .pulse-red   { animation:pred  1.5s infinite; }
-            @keyframes pgreen{0%,100%{box-shadow:0 0 0 0 rgba(16,185,129,.6)}50%{box-shadow:0 0 0 6px rgba(16,185,129,0)}}
-            @keyframes pred  {0%,100%{box-shadow:0 0 0 0 rgba(239,68,68,.6)} 50%{box-shadow:0 0 0 6px rgba(239,68,68,0)}}
-          </style>
-        </head>
-        <body class="antialiased min-h-screen">
-
-        <header class="bg-slate-900 border-b border-slate-800 px-6 py-4 sticky top-0 z-50 flex justify-between items-center">
-          <div class="flex items-center gap-3">
-            <div class="w-10 h-10 bg-emerald-600 rounded-xl flex items-center justify-center text-2xl">&#128081;</div>
+      <div class="glass rounded-2xl p-6">
+        <!-- MASTER POWER CONTROL - inserted by assistant -->
+        <!-- MASTER POWER CONTROL - Nuclear Option -->
+        <div class="bg-red-950/30 border-2 border-red-500 rounded-2xl p-6 mb-6 relative overflow-hidden">
+          <div class="absolute top-0 right-0 w-32 h-32 bg-red-500/10 rounded-full blur-3xl"></div>
+            
+          <div class="flex justify-between items-center mb-4">
             <div>
-              <h1 class="text-xl font-bold leading-tight">Newsletter Empire AI Command Center</h1>
-              <p class="text-xs text-emerald-400">Full Organization &bull; 24/7 Autonomous</p>
+              <h2 class="text-2xl font-bold text-red-400 flex items-center gap-2">
+                <i class="fas fa-radiation"></i> Master Power Control
+              </h2>
+              <p class="text-red-300/70 text-sm">Emergency shutdown for entire fleet or individual divisions</p>
             </div>
-          </div>
-          <div class="flex items-center gap-6 text-sm">
             <div class="text-right">
-              <p class="text-xs text-slate-400">LIVE REVENUE</p>
-              <p id="live-revenue" class="text-2xl font-bold text-emerald-400"><span id="top-nav-revenue">$0.00</span></p>
+              <div class="text-xs text-red-400/70 uppercase tracking-wider">System Status</div>
+              <div id="master-status" class="text-2xl font-bold text-emerald-400">ONLINE</div>
             </div>
-            <div class="flex items-center gap-2">
-              <span id="backend-dot" class="w-2.5 h-2.5 rounded-full bg-slate-600 inline-block"></span>
-              <span id="backend-status-label" class="text-xs text-slate-400">Backend: checking&hellip;</span>
-            </div>
-            <button onclick="setAdminKey()" class="px-3 py-1.5 rounded-lg bg-slate-700 hover:bg-slate-600 text-xs font-semibold transition-all">
-              <i class="fas fa-key mr-1"></i>Set Admin Key
-            </button>
           </div>
-        </header>
 
-        <div class="flex max-w-screen-xl mx-auto">
-
-          <aside class="w-52 flex-shrink-0 p-4 space-y-1 border-r border-slate-800 min-h-screen">
-            <button onclick="switchTab('executive')"  class="tab-btn tab-active w-full text-left px-4 py-2.5 rounded-xl text-slate-300 hover:bg-slate-800 transition-all text-sm" data-tab="executive"><i class="fas fa-crown w-5 mr-2 text-yellow-400"></i>Executive</button>
-            <button onclick="switchTab('marketing')"  class="tab-btn w-full text-left px-4 py-2.5 rounded-xl text-slate-400 hover:bg-slate-800 transition-all text-sm" data-tab="marketing"><i class="fas fa-bullhorn w-5 mr-2 text-pink-400"></i>Marketing</button>
-            <button onclick="switchTab('content')"    class="tab-btn w-full text-left px-4 py-2.5 rounded-xl text-slate-400 hover:bg-slate-800 transition-all text-sm" data-tab="content"><i class="fas fa-newspaper w-5 mr-2 text-blue-400"></i>Content Studio</button>
-            <button onclick="switchTab('growth')"     class="tab-btn w-full text-left px-4 py-2.5 rounded-xl text-slate-400 hover:bg-slate-800 transition-all text-sm" data-tab="growth"><i class="fas fa-users w-5 mr-2 text-cyan-400"></i>Growth &amp; Leads</button>
-            <button onclick="switchTab('service')"    class="tab-btn w-full text-left px-4 py-2.5 rounded-xl text-slate-400 hover:bg-slate-800 transition-all text-sm" data-tab="service"><i class="fas fa-headset w-5 mr-2 text-emerald-400"></i>Customer Service</button>
-            <button onclick="switchTab('finance')"    class="tab-btn w-full text-left px-4 py-2.5 rounded-xl text-slate-400 hover:bg-slate-800 transition-all text-sm" data-tab="finance"><i class="fas fa-dollar-sign w-5 mr-2 text-green-400"></i>Finance</button>
-            <button onclick="switchTab('compliance')" class="tab-btn w-full text-left px-4 py-2.5 rounded-xl text-slate-400 hover:bg-slate-800 transition-all text-sm" data-tab="compliance"><i class="fas fa-shield-alt w-5 mr-2 text-indigo-400"></i>Compliance</button>
-            <button onclick="switchTab('factory')"    class="tab-btn w-full text-left px-4 py-2.5 rounded-xl text-slate-400 hover:bg-slate-800 transition-all text-sm" data-tab="factory"><i class="fas fa-robot w-5 mr-2 text-purple-400"></i>Agent Factory</button>
-            <button onclick="switchTab('personnel')"  class="tab-btn w-full text-left px-4 py-2.5 rounded-xl text-slate-400 hover:bg-slate-800 transition-all text-sm" data-tab="personnel"><i class="fas fa-network-wired w-5 mr-2 text-fuchsia-400"></i>AI Personnel</button>
-            <button onclick="switchTab('audit')"      class="tab-btn w-full text-left px-4 py-2.5 rounded-xl text-slate-400 hover:bg-slate-800 transition-all text-sm" data-tab="audit"><i class="fas fa-clipboard-list w-5 mr-2 text-amber-400"></i>Audit Log</button>
-            <button onclick="switchTab('debug')" class="tab-btn w-full text-left px-4 py-3 rounded-xl border border-transparent text-slate-400 hover:text-white transition-all" data-tab="debug">
-              <i class="fas fa-bug w-5 mr-2"></i> Real-Time Debug
-            </button>
-            <hr class="border-slate-800 my-2">
-            <div class="px-4 py-2 rounded-xl bg-slate-900 text-xs space-y-1">
-              <div class="text-slate-400">System Grade</div>
-              <div id="executive-grade" class="text-2xl font-bold text-emerald-400">--</div>
-              <div id="hq-status" class="text-slate-500 text-xs">Awaiting audit&hellip;</div>
+          <div class="grid md:grid-cols-3 gap-4 mb-4">
+            <!-- Master Switch -->
+            <div class="bg-black/40 rounded-xl p-4 text-center border border-red-500/30">
+              <div class="text-xs text-red-400 mb-2 uppercase">MAIN BREAKER</div>
+              <button id="master-kill-btn" onclick="toggleMasterPower()" 
+                  class="w-full bg-red-600 hover:bg-red-500 text-white font-black py-4 rounded-lg text-lg transition-all transform hover:scale-105 shadow-lg shadow-red-900/50">
+                <i class="fas fa-power-off mr-2"></i>EMERGENCY STOP
+              </button>
+              <div class="text-[10px] text-red-400/50 mt-2">Halts ALL operations immediately</div>
             </div>
-          </aside>
 
-          <main class="flex-1 p-6 space-y-6">
+            <!-- Division 6 Switch -->
+            <div class="bg-black/40 rounded-xl p-4 text-center border border-orange-500/30">
+              <div class="text-xs text-orange-400 mb-2 uppercase">Division 6: Scouts</div>
+              <button id="d6-switch" onclick="toggleDivision('6')" 
+                  class="w-full bg-emerald-600 hover:bg-orange-600 text-white font-bold py-3 rounded-lg transition-all">
+                <i class="fas fa-search mr-2"></i>ACTIVE
+              </button>
+              <div class="text-[10px] text-gray-500 mt-2">Lead discovery agents</div>
+            </div>
 
-            <div class="bg-slate-900 border border-slate-800 rounded-xl p-6 shadow-[0_0_30px_rgba(0,0,0,0.5)]">
-              <div class="flex justify-between items-center mb-4 border-b border-slate-800 pb-4">
-                <h2 class="text-xl font-bold text-white"><i class="fas fa-server text-blue-500 mr-2"></i>Div 1: Main Reactor</h2>
-                <div id="engine-status-badge" class="px-4 py-1.5 rounded-full text-sm font-bold border flex items-center gap-2">
-                  <div id="engine-pulse" class="w-2 h-2 rounded-full"></div>
-                  <span id="engine-status-text">Checking...</span>
+            <!-- Division 2 Switch -->
+            <div class="bg-black/40 rounded-xl p-4 text-center border border-blue-500/30">
+              <div class="text-xs text-blue-400 mb-2 uppercase">Division 2: Closers</div>
+              <button id="d2-switch" onclick="toggleDivision('2')" 
+                  class="w-full bg-emerald-600 hover:bg-blue-600 text-white font-bold py-3 rounded-lg transition-all">
+                <i class="fas fa-envelope mr-2"></i>ACTIVE
+              </button>
+              <div class="text-[10px] text-gray-500 mt-2">Sales/Email agents</div>
+            </div>
+          </div>
+
+          <!-- Agent Factory Override -->
+          <div class="flex items-center justify-between bg-black/40 rounded-lg p-3 border border-yellow-500/30">
+            <div class="flex items-center gap-3">
+              <i class="fas fa-robot text-yellow-500"></i>
+              <div>
+                <div class="text-sm font-bold text-yellow-400">Agent Factory</div>
+                <div class="text-xs text-gray-500">Creation of new agents</div>
+              </div>
+            </div>
+            <label class="relative inline-flex items-center cursor-pointer">
+              <input type="checkbox" id="factory-toggle" class="sr-only peer" checked onchange="toggleFactory()">
+              <div class="w-14 h-7 bg-gray-700 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-0.5 after:left-[4px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-6 after:w-6 after:transition-all peer-checked:bg-yellow-500"></div>
+            </label>
+          </div>
+
+          <div id="kill-log" class="mt-4 p-3 bg-black/60 rounded text-xs font-mono text-red-300 h-24 overflow-y-auto">
+            &gt; System initialized...<br>
+            &gt; All divisions operational...<br>
+            &gt; Awaiting commands...
+          </div>
+        </div>
+
+        <!-- 50K AGENT WORKFORCE COMMAND -->
+        <div class="bg-blue-950/20 border border-blue-500/30 rounded-2xl p-6 mb-6">
+          <div class="flex justify-between items-center mb-6">
+            <div>
+              <h2 class="text-xl font-bold text-blue-400">
+                <i class="fas fa-users-cog mr-2"></i>Workforce Command (Divisions 6 & 2)
+              </h2>
+              <p class="text-blue-300/50 text-sm">50,000 Agent Roster & Deployment</p>
+            </div>
+            <div class="flex gap-2">
+              <span class="bg-blue-500/20 text-blue-300 px-3 py-1 rounded-full text-xs font-bold">
+                <span id="active-agents">0</span> Active
+              </span>
+              <span class="bg-emerald-500/20 text-emerald-300 px-3 py-1 rounded-full text-xs font-bold">
+                <span id="conversion-count">0</span> Conversions
+              </span>
+            </div>
+          </div>
+
+          <!-- Deployment Interface -->
+          <div class="grid md:grid-cols-2 gap-4 mb-6">
+            <div class="bg-gray-900/50 rounded-xl p-4 border border-orange-500/20">
+              <h3 class="text-orange-400 font-bold mb-3 text-sm uppercase">Division 6: Scout Deployment</h3>
+              <div class="space-y-3">
+                <select id="scout-target" class="w-full bg-gray-800 border border-gray-700 rounded px-3 py-2 text-sm text-white">
+                  <option value="cooking_blogs">Cooking Blogs (Senior 65+ Target)</option>
+                  <option value="senior_facebook">Senior Facebook Groups</option>
+                  <option value="aarp_communities">AARP Communities</option>
+                  <option value="retirement_forums">Retirement Forums</option>
+                  <option value="tech_ceo">Tech CEOs (LinkedIn)</option>
+                </select>
+                <div class="flex gap-2">
+                  <input type="number" id="scout-count" value="100" min="10" max="5000" 
+                       class="flex-1 bg-gray-800 border border-gray-700 rounded px-3 py-2 text-sm">
+                  <button onclick="deployScouts()" class="bg-orange-600 hover:bg-orange-500 text-white px-4 py-2 rounded font-bold text-sm">
+                    Deploy
+                  </button>
+                </div>
+                <div class="text-[10px] text-gray-500">
+                  Deploys lead discovery agents. They clock in, find emails, clock out.
                 </div>
               </div>
+            </div>
 
-              <div class="flex gap-4 flex-wrap">
-                <button onclick="toggleEngine()" id="engine-toggle-btn" class="flex-1 py-4 rounded-lg font-bold text-lg transition-all border-b-4 active:border-b-0 active:translate-y-1">
-                  <i class="fas fa-power-off mr-2"></i><span id="btn-text">Turn Engine Key</span>
+            <div class="bg-gray-900/50 rounded-xl p-4 border border-blue-500/20">
+              <h3 class="text-blue-400 font-bold mb-3 text-sm uppercase">Division 2: Closer Deployment</h3>
+              <div class="space-y-3">
+                <div class="flex justify-between text-sm text-gray-400 mb-2">
+                  <span>Leads in Queue:</span>
+                  <span id="queue-count" class="text-white font-bold">0</span>
+                </div>
+                <input type="number" id="closer-count" value="50" min="1" max="1000" 
+                     class="w-full bg-gray-800 border border-gray-700 rounded px-3 py-2 text-sm text-white">
+                <button onclick="deployClosers()" class="w-full bg-blue-600 hover:bg-blue-500 text-white py-2 rounded font-bold text-sm">
+                  Deploy Closer Army
                 </button>
-
-                <button onclick="manualIgnition()" class="flex-1 bg-yellow-600 hover:bg-yellow-500 text-white border-yellow-700 py-4 rounded-lg font-bold text-lg transition-all border-b-4 active:border-b-0 active:translate-y-1">
-                  <i class="fas fa-bolt mr-2"></i>Manual Ignition (Force Run)
-                </button>
+                <div class="text-[10px] text-gray-500">
+                  Sales agents send personalized emails via Resend.
+                </div>
               </div>
             </div>
+          </div>
 
-            <div class="grid grid-cols-2 md:grid-cols-4 xl:grid-cols-6 gap-4">
-              <div class="glass rounded-2xl p-5 metric-card text-center"><p class="text-xs text-slate-400 mb-1">Active Subs</p><p id="metric-subs" class="text-3xl font-bold text-emerald-400">--</p></div>
-              <div class="glass rounded-2xl p-5 metric-card text-center"><p class="text-xs text-slate-400 mb-1">Trial Subs</p><p id="metric-trial" class="text-3xl font-bold text-blue-400">--</p></div>
-              <div class="glass rounded-2xl p-5 metric-card text-center"><p class="text-xs text-slate-400 mb-1">Paid Subs</p><p id="metric-paid" class="text-3xl font-bold text-purple-400">--</p></div>
-              <div class="glass rounded-2xl p-5 metric-card text-center"><p class="text-xs text-slate-400 mb-1">Today</p><p id="metric-today" class="text-3xl font-bold text-amber-400">--</p></div>
-              <div class="glass rounded-2xl p-5 metric-card text-center"><p class="text-xs text-slate-400 mb-1">Conversion</p><p id="metric-conversion" class="text-lg font-bold text-slate-200">--</p></div>
-              <div class="glass rounded-2xl p-5 metric-card text-center"><p class="text-xs text-slate-400 mb-1">Revenue</p><p id="metric-revenue" class="text-lg font-bold text-slate-200">--</p></div>
+          <!-- Live Roster Table -->
+          <div class="bg-black/40 rounded-xl border border-gray-800 overflow-hidden">
+            <div class="px-4 py-3 border-b border-gray-800 flex justify-between items-center">
+              <h4 class="font-bold text-sm text-gray-300">Active Duty Roster (Clocked In)</h4>
+              <button onclick="refreshRoster()" class="text-xs text-blue-400 hover:text-blue-300">
+                <i class="fas fa-sync-alt"></i> Refresh
+              </button>
             </div>
+            <div class="max-h-64 overflow-y-auto">
+              <table class="w-full text-xs">
+                <thead class="bg-gray-900 text-gray-500">
+                  <tr>
+                    <th class="px-3 py-2 text-left">Agent ID</th>
+                    <th class="px-3 py-2 text-left">Division</th>
+                    <th class="px-3 py-2 text-left">Specialty</th>
+                    <th class="px-3 py-2 text-left">Clock In</th>
+                    <th class="px-3 py-2 text-left">Tasks</th>
+                    <th class="px-3 py-2 text-left">Conv.</th>
+                    <th class="px-3 py-2 text-left">Status</th>
+                  </tr>
+                </thead>
+                <tbody id="roster-body" class="divide-y divide-gray-800">
+                  <!-- Populated by JS -->
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
 
-            <!-- EXECUTIVE TAB -->
-            <!-- (full page content preserved up to this point; consolidated script will replace everything from the Kill Switch line onward) -->
-
-                <script>
-        // CLEAN CONSOLIDATED SCRIPT – NO DUPLICATES, NO FLASHING, NO RESETS
-
-        const BACKEND_URL = window.location.hostname.includes('localhost') ? window.location.origin : 'https://silvius.world';
-
-        function getAdminKey(){ return sessionStorage.getItem('silvius_admin_key') || ''; }
-        function hasAdminKey(){ return !!getAdminKey(); }
-        function setAdminKey(){
-          const v = prompt('Enter ADMIN_API_KEY:');
-          if(v) sessionStorage.setItem('silvius_admin_key', v.trim());
-          refreshProtectedDashboard();
-        }
-
-        async function api(path, opts = {}, needsAdmin = false){
-          const headers = {'Content-Type': 'application/json'};
-          if(needsAdmin && hasAdminKey()) headers['X-Admin-Key'] = getAdminKey();
-          const resp = await fetch(BACKEND_URL + path, {
-            method: opts.method || 'GET',
-            headers: Object.assign(headers, opts.headers || {}),
-            body: opts.body
-          });
-          if(!resp.ok) throw new Error((await resp.json()).error || 'HTTP ' + resp.status);
-          return resp.json();
-        }
-
-        // SINGLE authoritative revenue (no flashing)
-        async function updateLiveRevenue(){
-          try {
-            const data = await (await fetch(`${BACKEND_URL}/api/marketing/metrics`)).json();
-            const rev = Number(data.total_revenue || data.revenue || 0).toFixed(2);
-            document.getElementById('live-revenue').textContent = '$' + rev;
-            const metric = document.getElementById('metric-revenue');
-            if(metric) metric.textContent = '$' + rev;
-          } catch(e){}
-        }
-        setInterval(updateLiveRevenue, 8000);
-        updateLiveRevenue();
-
-        // Persistent reactor state
-        let engineState = localStorage.getItem('engineState') || 'OFFLINE';
-        function updateEngineUI(){
-          const text = document.getElementById('engine-status-text');
-          const pulse = document.getElementById('engine-pulse');
-          if(engineState === 'ONLINE'){
-            text.textContent = 'ONLINE';
-            pulse.className = 'w-2 h-2 rounded-full bg-emerald-400 pulse-green';
+        <script>
+        // Kill Switch Logic
+        async function toggleMasterPower() {
+          const btn = document.getElementById('master-kill-btn');
+          const status = document.getElementById('master-status');
+          const log = document.getElementById('kill-log');
+            
+          if (btn.innerHTML.includes('EMERGENCY STOP')) {
+            // KILL EVERYTHING
+            log.innerHTML += '<br>> [!] MASTER KILL SWITCH ACTIVATED...';
+                
+            const res = await fetch(BACKEND_URL + '/api/admin/kill-switch', {
+              method: 'POST',
+              headers: {'Content-Type': 'application/json', 'X-Admin-Key': getAdminKey()},
+              body: JSON.stringify({level: 'master', reason: 'manual_override'})
+            });
+                
+            if (res.ok) {
+              btn.innerHTML = '<i class="fas fa-play mr-2"></i>RESUME OPERATIONS';
+              btn.classList.remove('bg-red-600', 'hover:bg-red-500');
+              btn.classList.add('bg-emerald-600', 'hover:bg-emerald-500');
+              status.innerText = 'OFFLINE';
+              status.classList.replace('text-emerald-400', 'text-red-500');
+              log.innerHTML += '<br>> [Γ£ô] All agents halted. System offline.';
+                    
+              // Update division buttons
+              document.getElementById('d6-switch').classList.replace('bg-emerald-600', 'bg-gray-600');
+              document.getElementById('d2-switch').classList.replace('bg-emerald-600', 'bg-gray-600');
+            }
           } else {
-            text.textContent = 'OFFLINE';
-            pulse.className = 'w-2 h-2 rounded-full bg-red-400 pulse-red';
+            // RESUME
+            log.innerHTML += '<br>> [+] Resuming operations...';
+                
+            const res = await fetch(BACKEND_URL + '/api/admin/resume', {method: 'POST', headers: {'X-Admin-Key': getAdminKey()}});
+                
+            if (res.ok) {
+              btn.innerHTML = '<i class="fas fa-power-off mr-2"></i>EMERGENCY STOP';
+              btn.classList.add('bg-red-600', 'hover:bg-red-500');
+              btn.classList.remove('bg-emerald-600', 'hover:bg-emerald-500');
+              status.innerText = 'ONLINE';
+              status.classList.replace('text-red-500', 'text-emerald-400');
+              log.innerHTML += '<br>> [Γ£ô] System online. All divisions active.';
+                    
+              document.getElementById('d6-switch').classList.replace('bg-gray-600', 'bg-emerald-600');
+              document.getElementById('d2-switch').classList.replace('bg-gray-600', 'bg-emerald-600');
+            }
           }
         }
-        function toggleEngine(){
-          engineState = engineState === 'ONLINE' ? 'OFFLINE' : 'ONLINE';
-          localStorage.setItem('engineState', engineState);
-          updateEngineUI();
+
+        async function toggleDivision(div) {
+          const btn = document.getElementById(`d${div}-switch`);
+          const isActive = btn.innerHTML.includes('ACTIVE');
+            
+          const endpoint = isActive ? `/api/admin/division/${div}/stop` : `/api/admin/division/${div}/start`;
+          const res = await fetch(BACKEND_URL + endpoint, {method: 'POST', headers: {'X-Admin-Key': getAdminKey()}});
+            
+          if (res.ok) {
+            if (isActive) {
+              btn.innerHTML = '<i class="fas fa-pause mr-2"></i>HALTED';
+              btn.classList.replace('bg-emerald-600', 'bg-gray-600');
+            } else {
+              btn.innerHTML = '<i class="fas fa-play mr-2"></i>ACTIVE';
+              btn.classList.replace('bg-gray-600', 'bg-emerald-600');
+            }
+          }
         }
 
-        // Human-readable debug log
-        async function loadDebugLog(){
+        async function toggleFactory() {
+          const checkbox = document.getElementById('factory-toggle');
+          const enabled = checkbox.checked;
+            
+          await fetch(BACKEND_URL + '/api/admin/factory/toggle', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json', 'X-Admin-Key': getAdminKey()},
+            body: JSON.stringify({enabled: enabled})
+          });
+            
+          const log = document.getElementById('kill-log');
+          log.innerHTML += `<br>> [${enabled ? '+' : '!'}] Agent Factory ${enabled ? 'enabled' : 'disabled'}`;
+        }
+
+        // Poll status every 5s
+        setInterval(async () => {
           try {
-            const logs = await (await fetch(`${BACKEND_URL}/api/debug/log`)).json();
-            const el = document.getElementById('debug-log');
-            let html = '', last = '', count = 1;
-            logs.forEach(l => {
-              const msg = `${l.time} | ${l.method} ${l.endpoint} → ${l.status} (${l.duration}ms)`;
-              if(msg === last) count++;
-              else {
-                if(count > 1) html += `<div class="py-1 text-amber-400">... repeated ${count}×</div>`;
-                html += `<div class="py-1 border-b border-slate-800">${msg}</div>`;
-                last = msg; count = 1;
-              }
-            });
-            el.innerHTML = html || 'No API activity yet.';
-          } catch(e){}
+            const res = await fetch(BACKEND_URL + '/api/admin/system-status', {headers: {'X-Admin-Key': getAdminKey()}});
+            const data = await res.json();
+                
+            if (data.master_status === 'killed') {
+              document.getElementById('master-status').innerText = 'OFFLINE';
+              document.getElementById('master-status').className = 'text-2xl font-bold text-red-500';
+            }
+          } catch (e) {
+            // ignore polling errors
+          }
+        }, 5000);
+
+        async function deployScouts() {
+          const target = document.getElementById('scout-target').value;
+          const count = document.getElementById('scout-count').value;
+          addToKillLog(`Deploying ${count} scouts to ${target}...`);
+
+          const res = await fetch(BACKEND_URL + '/api/fleet/deploy', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json', 'X-Admin-Key': getAdminKey()},
+            body: JSON.stringify({division: '6', target: target, count: parseInt(count, 10)})
+          });
+          const data = await res.json().catch(function(){ return {}; });
+          addToKillLog(`[ok] ${data.deployed || 0} scouts deployed. ${data.queue_depth || 0} leads queued.`);
+          refreshRoster();
         }
-        setInterval(() => { if(!document.getElementById('tab-debug').classList.contains('hidden')) loadDebugLog(); }, 1500);
 
-        // All other functions (switchTab, loadAuditLog, etc.) are already in your file and work
-        // This clean block overrides only the broken parts
+        async function deployClosers() {
+          const count = document.getElementById('closer-count').value;
+          addToKillLog(`Deploying ${count} closers...`);
 
-        (async function init(){
-          updateLiveRevenue();
-          updateEngineUI();
-          loadDebugLog();
-          // Your existing init code stays below (it will now work cleanly)
-        })();
+          const res = await fetch(BACKEND_URL + '/api/fleet/deploy', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json', 'X-Admin-Key': getAdminKey()},
+            body: JSON.stringify({division: '2', count: parseInt(count, 10)})
+          });
+          const data = await res.json().catch(function(){ return {}; });
+          addToKillLog(`[ok] ${data.deployed || 0} closers deployed.`);
+          refreshRoster();
+        }
+
+        async function refreshRoster() {
+          const res = await fetch(BACKEND_URL + '/api/fleet/roster', {headers: {'X-Admin-Key': getAdminKey()}});
+          const data = await res.json().catch(function(){ return {agents: [], active_agents: 0, queue_depth: 0}; });
+          const agents = Array.isArray(data.agents) ? data.agents : [];
+          document.getElementById('active-agents').textContent = data.active_agents || 0;
+          document.getElementById('queue-count').textContent = data.queue_depth || 0;
+          document.getElementById('conversion-count').textContent = agents.reduce((acc, a) => acc + (parseInt(a.conversions || 0, 10) || 0), 0);
+
+          const tbody = document.getElementById('roster-body');
+          tbody.innerHTML = agents.map(a => `
+            <tr class="hover:bg-gray-900/50">
+              <td class="px-3 py-2 font-mono text-[10px] text-gray-400">${a.id || ''}</td>
+              <td class="px-3 py-2"><span class="px-2 py-0.5 rounded bg-${a.division === '6' ? 'orange' : 'blue'}-900/30 text-${a.division === '6' ? 'orange' : 'blue'}-400 text-[10px]">Div ${a.division || ''}</span></td>
+              <td class="px-3 py-2 text-gray-300">${a.specialty || ''}</td>
+              <td class="px-3 py-2 text-gray-500">${a.clocked_in ? new Date(a.clocked_in).toLocaleTimeString() : ''}</td>
+              <td class="px-3 py-2 text-gray-400">${a.tasks || 0}</td>
+              <td class="px-3 py-2 text-emerald-400">${a.conversions || 0}</td>
+              <td class="px-3 py-2"><span class="w-2 h-2 rounded-full ${a.status === 'active' ? 'bg-emerald-500' : 'bg-gray-500'} inline-block"></span></td>
+            </tr>
+          `).join('');
+        }
+
+        function addToKillLog(msg) {
+          const log = document.getElementById('kill-log');
+          log.innerHTML += '<br>> ' + msg;
+          log.scrollTop = log.scrollHeight;
+        }
+
+        refreshRoster();
+        setInterval(refreshRoster, 10000);
         </script>
-        </body>
-        </html>
+
+        <!-- END MASTER / WORKFORCE INSERT -->
+
+        <h3 class="font-bold mb-4"><i class="fas fa-stethoscope text-indigo-400 mr-2"></i>System Diagnostics</h3>
+        <div class="flex flex-wrap gap-3 mb-4">
+          <button id="btn-health"    class="px-4 py-2.5 rounded-xl bg-slate-700 hover:bg-slate-600 text-sm font-semibold transition-all"><i class="fas fa-heartbeat mr-1 text-emerald-400"></i>Health</button>
+          <button id="btn-delivery"  class="px-4 py-2.5 rounded-xl bg-slate-700 hover:bg-slate-600 text-sm font-semibold transition-all"><i class="fas fa-envelope mr-1 text-blue-400"></i>Delivery</button>
+          <button id="btn-db"        class="px-4 py-2.5 rounded-xl bg-slate-700 hover:bg-slate-600 text-sm font-semibold transition-all"><i class="fas fa-database mr-1 text-purple-400"></i>Database</button>
+          <button id="btn-audit-run" class="px-4 py-2.5 rounded-xl bg-indigo-700 hover:bg-indigo-600 text-sm font-semibold transition-all"><i class="fas fa-chart-line mr-1"></i>Full Audit</button>
+          <button id="btn-send"      class="px-4 py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-600 text-sm font-semibold transition-all"><i class="fas fa-paper-plane mr-1"></i>Send Test</button>
+        </div>
+        <div id="diag-result" class="p-3 rounded-lg bg-slate-900/80 text-sm text-slate-300 min-h-8">Set Admin Key first.</div>
+      </div>
+
+      <div class="grid grid-cols-2 md:grid-cols-4 gap-4 text-sm">
+        <div class="glass rounded-xl p-4"><p class="text-slate-400 text-xs mb-1">API Health</p><p id="health-status" class="font-bold">--</p><p id="health-detail" class="text-xs text-slate-500">--</p></div>
+        <div class="glass rounded-xl p-4"><p class="text-slate-400 text-xs mb-1">Delivery</p><p id="delivery-status" class="font-bold">--</p></div>
+        <div class="glass rounded-xl p-4"><p class="text-slate-400 text-xs mb-1">Database</p><p id="db-status" class="font-bold">--</p></div>
+        <div class="glass rounded-xl p-4"><p class="text-slate-400 text-xs mb-1">Network</p><p id="net-status" class="font-bold">--</p><p id="net-detail" class="text-xs text-slate-500"></p></div>
+      </div>
+
+      <!-- REAL-TIME ACTIVITY RADIO - Live Feed -->
+      <div class="bg-black border border-gray-800 rounded-2xl p-6 mb-6">
+        <div class="flex justify-between items-center mb-4">
+          <div class="flex items-center gap-3">
+            <div class="w-3 h-3 bg-red-500 rounded-full animate-pulse" id="live-indicator"></div>
+            <h2 class="text-xl font-bold text-white">Live Agent Radio</h2>
+            <span class="text-xs text-gray-500 bg-gray-900 px-2 py-1 rounded">EST Timezone</span>
+          </div>
+          <div class="flex gap-2">
+            <button onclick="toggleLiveFeed()" id="feed-toggle" class="text-xs bg-emerald-600 px-3 py-1 rounded text-white">
+              <i class="fas fa-broadcast-tower mr-1"></i> LIVE
+            </button>
+            <button onclick="refreshFeed()" class="text-xs bg-gray-700 hover:bg-gray-600 px-3 py-1 rounded text-white">
+              <i class="fas fa-sync-alt"></i>
+            </button>
+          </div>
+        </div>
+
+        <div id="live-radio-feed" class="font-mono text-sm h-64 overflow-y-auto bg-gray-950 rounded-lg p-4 space-y-2 border border-gray-800">
+          <div class="text-gray-600 italic">Connecting to live agent stream...</div>
+        </div>
+
+        <div class="mt-4 flex justify-between items-center text-xs text-gray-500 border-t border-gray-800 pt-2">
+          <span id="current-est-time">Loading EST time...</span>
+          <span>Auto-refresh every 3 seconds</span>
+        </div>
+      </div>
+
+      <!-- AGENT HIRING & WORKFORCE STATUS -->
+      <div class="bg-gray-900 border border-gray-700 rounded-2xl p-6 mb-6">
+        <div class="flex justify-between items-center mb-6">
+          <h2 class="text-2xl font-bold text-white">
+            <i class="fas fa-user-tie mr-2 text-blue-400"></i>Agent Workforce
+          </h2>
+          <div class="flex gap-4 text-sm">
+            <div class="text-center">
+              <div class="text-2xl font-bold text-emerald-400" id="hired-count">0</div>
+              <div class="text-xs text-gray-500">Hired</div>
+            </div>
+            <div class="text-center">
+              <div class="text-2xl font-bold text-blue-400" id="working-count">0</div>
+              <div class="text-xs text-gray-500">On Duty</div>
+            </div>
+            <div class="text-center">
+              <div class="text-2xl font-bold text-purple-400" id="active-count">0</div>
+              <div class="text-xs text-gray-500">Active Now</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="grid md:grid-cols-3 gap-4 mb-6">
+          <div class="bg-gray-800 p-4 rounded-xl border border-orange-500/30">
+            <h3 class="text-orange-400 font-bold mb-2">Division 6: Scouts</h3>
+            <p class="text-xs text-gray-400 mb-3">Find leads, scrape sources</p>
+            <div class="flex gap-2">
+              <input type="number" id="hire-scout-count" value="10" min="1" max="1000" class="flex-1 bg-gray-900 border border-gray-700 rounded px-2 text-white text-sm">
+              <button onclick="hireAgents('scout', this)" class="bg-orange-600 hover:bg-orange-500 text-white px-4 py-2 rounded font-bold text-sm">Hire</button>
+            </div>
+          </div>
+
+          <div class="bg-gray-800 p-4 rounded-xl border border-blue-500/30">
+            <h3 class="text-blue-400 font-bold mb-2">Division 2: Closers</h3>
+            <p class="text-xs text-gray-400 mb-3">Send emails, close sales</p>
+            <div class="flex gap-2">
+              <input type="number" id="hire-closer-count" value="5" min="1" max="500" class="flex-1 bg-gray-900 border border-gray-700 rounded px-2 text-white text-sm">
+              <button onclick="hireAgents('closer', this)" class="bg-blue-600 hover:bg-blue-500 text-white px-4 py-2 rounded font-bold text-sm">Hire</button>
+            </div>
+          </div>
+
+          <div class="bg-gray-800 p-4 rounded-xl border border-purple-500/30">
+            <h3 class="text-purple-400 font-bold mb-2">Specialists</h3>
+            <p class="text-xs text-gray-400 mb-3">Support & analysis</p>
+            <div class="flex gap-2">
+              <input type="number" id="hire-specialist-count" value="2" min="1" max="100" class="flex-1 bg-gray-900 border border-gray-700 rounded px-2 text-white text-sm">
+              <button onclick="hireAgents('specialist', this)" class="bg-purple-600 hover:bg-purple-500 text-white px-4 py-2 rounded font-bold text-sm">Hire</button>
+            </div>
+          </div>
+        </div>
+
+        <button onclick="showAgentRoster()" class="w-full bg-gray-800 hover:bg-gray-700 border border-gray-600 text-white py-3 rounded-lg font-bold flex items-center justify-center gap-2">
+          <i class="fas fa-list"></i> View Full Agent Roster (Sub-page)
+        </button>
+      </div>
+
+      <div class="bg-gray-900 border border-gray-700 rounded-2xl p-6 mb-6">
+        <h2 class="text-xl font-bold text-white mb-4">
+          <i class="fas fa-chart-line mr-2 text-emerald-400"></i>Sales Pipeline Live
+        </h2>
+
+        <div class="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
+          <div class="bg-gray-800 p-4 rounded-xl text-center">
+            <div class="text-3xl font-bold text-orange-400" id="pipe-discovered">0</div>
+            <div class="text-xs text-gray-500">Discovered</div>
+          </div>
+          <div class="bg-gray-800 p-4 rounded-xl text-center">
+            <div class="text-3xl font-bold text-blue-400" id="pipe-engaged">0</div>
+            <div class="text-xs text-gray-500">Engaged (3+ opens)</div>
+          </div>
+          <div class="bg-gray-800 p-4 rounded-xl text-center">
+            <div class="text-3xl font-bold text-purple-400" id="pipe-trial">0</div>
+            <div class="text-xs text-gray-500">Trial Active</div>
+          </div>
+          <div class="bg-gray-800 p-4 rounded-xl text-center">
+            <div class="text-3xl font-bold text-emerald-400" id="pipe-converted">0</div>
+            <div class="text-xs text-gray-500">Converted Today</div>
+          </div>
+        </div>
+
+        <div class="bg-gray-800/50 rounded-xl p-4 border border-gray-700">
+          <h3 class="text-sm font-bold text-gray-400 mb-3 uppercase">Monthly Targets</h3>
+          <div class="space-y-3">
+            <div class="flex justify-between items-center gap-3">
+              <span class="text-sm">Revenue Goal: $5,000</span>
+              <div class="flex-1 mx-2 bg-gray-700 h-2 rounded-full overflow-hidden">
+                <div id="progress-revenue" class="bg-emerald-500 h-full" style="width: 0%"></div>
+              </div>
+              <span class="text-sm text-emerald-400" id="revenue-current">$0</span>
+            </div>
+            <div class="flex justify-between items-center gap-3">
+              <span class="text-sm">Conversion Rate: 5%</span>
+              <div class="flex-1 mx-2 bg-gray-700 h-2 rounded-full overflow-hidden">
+                <div id="progress-conversion" class="bg-blue-500 h-full" style="width: 0%"></div>
+              </div>
+              <span class="text-sm text-blue-400" id="conversion-current">0%</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="glass rounded-2xl p-6">
+        <h3 class="font-bold mb-4"><i class="fas fa-scroll text-slate-400 mr-2"></i>Internal Comms Log</h3>
+        <div id="last-logs" class="space-y-1.5 max-h-64 overflow-y-auto text-xs"></div>
+      </div>
+    </div>
+
+    <!-- MARKETING TAB -->
+    <div id="tab-marketing" class="tab-content hidden space-y-6">
+      <div class="glass rounded-2xl p-6">
+        <h2 class="text-xl font-bold mb-4"><i class="fas fa-bullhorn text-pink-400 mr-2"></i>Marketing Division</h2>
+        <div class="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
+          <div class="bg-slate-800 rounded-xl p-4 text-center"><p class="text-xs text-slate-400 mb-1">Leads (30 min)</p><p id="m-leads" class="text-3xl font-bold text-emerald-400">--</p></div>
+          <div class="bg-slate-800 rounded-xl p-4 text-center"><p class="text-xs text-slate-400 mb-1">Conversion Rate</p><p id="m-conversion" class="text-3xl font-bold text-blue-400">--</p></div>
+          <div class="bg-slate-800 rounded-xl p-4 text-center"><p class="text-xs text-slate-400 mb-1">Revenue (Square)</p><p id="m-revenue" class="text-3xl font-bold text-purple-400">--</p></div>
+          <div class="bg-slate-800 rounded-xl p-4 text-center"><p class="text-xs text-slate-400 mb-1">Avg Compliance</p><p id="m-compliance" class="text-3xl font-bold text-amber-400">--</p></div>
+        </div>
+        <div class="grid grid-cols-2 gap-4">
+          <div class="bg-slate-800 rounded-xl p-4">
+            <h4 class="font-semibold mb-2 text-sm">Live Acquisition Stream</h4>
+            <div id="m-live-feed" class="space-y-2 max-h-64 overflow-y-auto text-xs text-slate-400"></div>
+          </div>
+          <div class="bg-slate-800 rounded-xl p-4">
+            <h4 class="font-semibold mb-2 text-sm">Agent Table</h4>
+            <table class="w-full text-xs"><thead><tr class="text-slate-500 border-b border-slate-700"><th class="text-left pb-2">Agent</th><th class="text-left pb-2">Status</th><th class="text-left pb-2">Score</th></tr></thead><tbody id="agent-table-body"></tbody></table>
+            <div id="agent-table-empty" class="text-slate-500 text-xs text-center py-4">No agents deployed yet.</div>
+          </div>
+        </div>
+        <p id="agent-count-label" class="text-xs text-slate-500 mt-3"></p>
+      </div>
+    </div>
+
+    <!-- CONTENT TAB -->
+    <div id="tab-content" class="tab-content hidden space-y-6">
+      <div class="glass rounded-2xl p-6">
+        <h2 class="text-xl font-bold mb-4"><i class="fas fa-newspaper text-blue-400 mr-2"></i>Content Studio</h2>
+        <div class="flex gap-3 mb-3">
+          <input id="theme-input" type="text" placeholder="Editorial theme, e.g. AI Automation" class="flex-1 bg-slate-800 border border-slate-700 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:border-emerald-500">
+          <button onclick="saveTheme()" class="px-4 py-2.5 bg-emerald-600 hover:bg-emerald-500 rounded-xl text-sm font-semibold">Set Theme</button>
+        </div>
+        <button onclick="triggerAssembly()" class="w-full py-3 bg-indigo-700 hover:bg-indigo-600 rounded-xl text-sm font-semibold">
+          <i class="fas fa-play mr-2"></i>Run Autonomous Assembly Line
+        </button>
+        <div id="assembly-result" class="text-xs text-slate-400 bg-slate-900 rounded-xl p-3 mt-3 min-h-10"></div>
+      </div>
+    </div>
+
+    <!-- GROWTH TAB -->
+    <div id="tab-growth" class="tab-content hidden space-y-6">
+      <div class="glass rounded-2xl p-6">
+        <h2 class="text-xl font-bold mb-4"><i class="fas fa-users text-cyan-400 mr-2"></i>Growth &amp; Leads</h2>
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div><h4 class="text-sm font-semibold mb-2">All Subscribers</h4><div id="subscriber-list" class="space-y-1 max-h-80 overflow-y-auto text-xs"></div></div>
+          <div><h4 class="text-sm font-semibold mb-2">New Today</h4><div id="subscriber-today" class="space-y-1 max-h-80 overflow-y-auto text-xs"></div></div>
+        </div>
+        <button onclick="loadSubscribers()" class="mt-3 px-4 py-2 bg-slate-700 hover:bg-slate-600 rounded-xl text-xs font-semibold"><i class="fas fa-sync-alt mr-1"></i>Refresh</button>
+      </div>
+    </div>
+
+    <!-- CUSTOMER SERVICE TAB -->
+    <div id="tab-service" class="tab-content hidden space-y-6">
+      <h2 class="text-xl font-bold"><i class="fas fa-headset text-emerald-400 mr-2"></i>Customer Service Center</h2>
+      <div class="glass rounded-2xl p-6">
+        <h3 class="font-bold mb-4">Square Payment Log</h3>
+        <div id="payment-log" class="space-y-2 text-sm">Loading&hellip;</div>
+      </div>
+      <div class="glass rounded-2xl p-6">
+        <h3 class="font-bold mb-4">Recent Customers</h3>
+        <div id="customer-list" class="space-y-2">Loading&hellip;</div>
+      </div>
+      <div class="grid grid-cols-3 gap-4">
+        <div class="glass p-6 rounded-2xl text-center"><p class="text-slate-400 text-xs">Total Revenue</p><p id="square-revenue" class="text-4xl font-bold text-emerald-400 mt-1">$0.00</p></div>
+        <div class="glass p-6 rounded-2xl text-center"><p class="text-slate-400 text-xs">Avg Order</p><p id="avg-order" class="text-4xl font-bold text-blue-400 mt-1">$0.00</p></div>
+        <div class="glass p-6 rounded-2xl text-center"><p class="text-slate-400 text-xs">Active Customers</p><p id="active-customers" class="text-4xl font-bold text-purple-400 mt-1">0</p></div>
+      </div>
+    </div>
+
+    <!-- FINANCE TAB -->
+    <div id="tab-finance" class="tab-content hidden space-y-6">
+      <div class="glass rounded-2xl p-6">
+        <h2 class="text-xl font-bold mb-4"><i class="fas fa-dollar-sign text-green-400 mr-2"></i>Finance &amp; Revenue</h2>
+        <div class="grid grid-cols-2 md:grid-cols-4 gap-4 mb-4">
+          <div class="bg-slate-800 rounded-xl p-4 text-center"><p class="text-xs text-slate-400">Est. Monthly</p><p id="fin-monthly" class="text-2xl font-bold text-emerald-400">--</p></div>
+          <div class="bg-slate-800 rounded-xl p-4 text-center"><p class="text-xs text-slate-400">Paid Subs</p><p id="fin-paid" class="text-2xl font-bold text-blue-400">--</p></div>
+          <div class="bg-slate-800 rounded-xl p-4 text-center"><p class="text-xs text-slate-400">Conversion</p><p id="fin-conv" class="text-2xl font-bold text-purple-400">--</p></div>
+          <div class="bg-slate-800 rounded-xl p-4 text-center"><p class="text-xs text-slate-400">Today</p><p id="fin-today" class="text-2xl font-bold text-amber-400">--</p></div>
+        </div>
+        <button onclick="loadFinance()" class="px-4 py-2 bg-slate-700 hover:bg-slate-600 rounded-xl text-xs font-semibold"><i class="fas fa-sync-alt mr-1"></i>Refresh</button>
+      </div>
+    </div>
+
+    <!-- COMPLIANCE TAB -->
+    <div id="tab-compliance" class="tab-content hidden space-y-6">
+      <div class="glass rounded-2xl p-6">
+        <h2 class="text-xl font-bold mb-4"><i class="fas fa-shield-alt text-indigo-400 mr-2"></i>Compliance &amp; Audit</h2>
+        <button onclick="runExecutiveAudit()" class="mb-4 px-4 py-2 bg-indigo-700 hover:bg-indigo-600 rounded-xl text-sm font-semibold"><i class="fas fa-clipboard-check mr-1"></i>Run Executive Audit Now</button>
+        <div id="audit-result-block" class="bg-slate-900/60 rounded-xl p-4 text-sm text-slate-300 min-h-24">Run audit to see results.</div>
+      </div>
+    </div>
+
+    <!-- AGENT FACTORY TAB -->
+    <div id="tab-factory" class="tab-content hidden space-y-6">
+      <div class="glass rounded-2xl p-6">
+        <h2 class="text-xl font-bold mb-1"><i class="fas fa-robot text-purple-400 mr-2"></i>Agent Factory</h2>
+        <p class="text-slate-400 text-sm mb-5">Deploy an agent. Each run calls Gemini, generates a real result, and writes a verifiable audit entry.</p>
+        <div id="agent-factory-grid" class="grid grid-cols-2 md:grid-cols-4 gap-4 mb-4"></div>
+        <div id="agent-factory-result" class="hidden p-3 rounded-lg bg-slate-900 text-sm text-slate-300"></div>
+        <div id="active-agents-list" class="mt-5 space-y-3"></div>
+      </div>
+    </div>
+
+    <!-- STATS TAB -->
+    <div id="tab-personnel" class="tab-content hidden space-y-6">
+      <div class="glass rounded-2xl p-6">
+        <div class="flex items-center justify-between mb-4 gap-4 flex-wrap">
+          <div>
+            <h2 class="text-xl font-bold"><i class="fas fa-network-wired text-fuchsia-400 mr-2"></i>Stats Command Center</h2>
+            <p class="text-xs text-slate-400 mt-1">Live inflow/outflow accounting and personnel economics from revenue and token ledgers.</p>
+          </div>
+          <button onclick="loadAgentPersonnel()" class="px-3 py-1.5 bg-slate-700 hover:bg-slate-600 rounded-xl text-xs font-semibold"><i class="fas fa-sync-alt mr-1"></i>Refresh</button>
+        </div>
+
+        <div class="flex gap-2 mb-6">
+          <button id="stats-subtab-economy" onclick="switchStatsSubtab('economy')" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-600 text-white">Economy</button>
+          <button id="stats-subtab-personnel" onclick="switchStatsSubtab('personnel')" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-700 text-slate-200">Personnel</button>
+        </div>
+
+        <div id="stats-economy-panel" class="space-y-6">
+        <div class="grid grid-cols-2 md:grid-cols-5 gap-4 mb-6 text-center">
+          <div class="bg-slate-800 rounded-xl p-4"><p class="text-xs text-slate-400 mb-1">Square Revenue</p><p id="org-revenue" class="text-2xl font-bold text-emerald-400">--</p></div>
+          <div class="bg-slate-800 rounded-xl p-4"><p class="text-xs text-slate-400 mb-1">Input Tokens</p><p id="org-input" class="text-2xl font-bold text-blue-400">--</p></div>
+          <div class="bg-slate-800 rounded-xl p-4"><p class="text-xs text-slate-400 mb-1">Output Tokens</p><p id="org-output" class="text-2xl font-bold text-purple-400">--</p></div>
+          <div class="bg-slate-800 rounded-xl p-4"><p class="text-xs text-slate-400 mb-1">Revenue / 1k</p><p id="org-roi" class="text-2xl font-bold text-amber-400">--</p></div>
+          <div class="bg-slate-800 rounded-xl p-4"><p class="text-xs text-slate-400 mb-1">Total Tokens</p><p id="org-audits" class="text-2xl font-bold text-cyan-400">--</p></div>
+        </div>
+
+        <div class="grid lg:grid-cols-3 gap-4">
+          <div class="bg-slate-800 rounded-xl p-4 lg:col-span-1">
+            <h3 class="font-semibold mb-3 text-sm">Scout Intel</h3>
+            <div id="scout-brief" class="space-y-3 text-xs text-slate-300"></div>
+          </div>
+          <div class="bg-slate-800 rounded-xl p-4 lg:col-span-2">
+            <h3 class="font-semibold mb-3 text-sm">Hired Agents</h3>
+            <div id="personnel-grid" class="grid md:grid-cols-2 gap-4"></div>
+            <div id="personnel-empty" class="text-slate-500 text-sm text-center py-6">No personnel records available yet.</div>
+          </div>
+        </div>
+        </div>
+
+        <div id="stats-personnel-panel" class="hidden">
+          <h3 class="font-semibold mb-3 text-sm">Personnel Roster</h3>
+          <div id="personnel-grid-standalone" class="grid md:grid-cols-2 gap-4"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- AUDIT LOG TAB -->
+    <div id="tab-audit" class="tab-content hidden space-y-6">
+      <div class="glass rounded-2xl p-6">
+        <div class="flex items-center justify-between mb-4">
+          <h2 class="text-xl font-bold"><i class="fas fa-clipboard-list text-amber-400 mr-2"></i>Agent Audit Log</h2>
+          <button onclick="loadAuditLog()" class="px-3 py-1.5 bg-slate-700 hover:bg-slate-600 rounded-xl text-xs font-semibold"><i class="fas fa-sync-alt mr-1"></i>Refresh</button>
+        </div>
+        <p class="text-xs text-slate-400 mb-4">Every agent action is timestamped, sourced, and compliance-scored. Last 100 entries.</p>
+        <div class="overflow-x-auto">
+          <table class="w-full text-xs">
+            <thead><tr class="text-slate-400 border-b border-slate-700 text-left">
+              <th class="pb-2 pr-3 whitespace-nowrap">Timestamp (UTC)</th>
+              <th class="pb-2 pr-3">Agent</th>
+              <th class="pb-2 pr-3">Task</th>
+              <th class="pb-2 pr-3">Source</th>
+              <th class="pb-2 pr-3">Output</th>
+              <th class="pb-2 pr-3 text-center">Score</th>
+              <th class="pb-2">Reason</th>
+            </tr></thead>
+            <tbody id="audit-log-body" class="divide-y divide-slate-800/60"></tbody>
+          </table>
+          <div id="audit-log-empty" class="text-slate-500 text-center py-8 text-sm">No audit entries yet. Deploy an agent or issue a COO order.</div>
+        </div>
+      </div>
+    </div>
+
+  </main>
+</div>
+
+<script>
+const BACKEND_URL = (function(){
+  var h = window.location.hostname;
+  if(h==='localhost'||h==='127.0.0.1') return window.location.origin;
+  return 'https://silvius.world';
+})();
+
+function getAdminKey(){ return sessionStorage.getItem('silvius_admin_key')||''; }
+function hasAdminKey(){ return !!getAdminKey(); }
+function setAdminKey(){
+  var v = prompt('Enter ADMIN_API_KEY for this session:');
+  if(!v) return;
+  sessionStorage.setItem('silvius_admin_key', v.trim());
+  setDiag('Admin key saved.','ok');
+  refreshProtectedDashboard();
+}
+function adminHeaders(){
+  var k=getAdminKey(); return k?{'X-Admin-Key':k}:{};
+}
+
+function setDiag(msg,kind){
+  var el=document.getElementById('diag-result');
+  if(!el) return;
+  el.textContent=msg;
+  el.className='p-3 rounded-lg text-sm '+(kind==='ok'?'bg-green-900/60 text-green-200':kind==='bad'?'bg-red-900/60 text-red-200':'bg-slate-900/80 text-slate-300');
+}
+
+async function api(path,opts,needsAdmin){
+  var options=opts||{};
+  var headers=Object.assign({'Content-Type':'application/json'},options.headers||{});
+  if(needsAdmin) Object.assign(headers,adminHeaders());
+  var resp=await fetch(BACKEND_URL+path,{cache:'no-store',credentials:'include',method:options.method||'GET',headers:headers,body:options.body});
+  var payload=await resp.json().catch(function(){return{};});
+  if(resp.status===401&&needsAdmin){
+    throw new Error('Unauthorized. Click Set Admin Key and try again.');
+  }
+  if(resp.status===403&&needsAdmin){
+    throw new Error('Forbidden. Admin key accepted but permission is denied for this action.');
+  }
+  if(!resp.ok) throw new Error(payload.error||payload.message||'HTTP '+resp.status);
+  return payload;
+}
+
+function switchTab(tab){
+  document.querySelectorAll('.tab-content').forEach(function(el){el.classList.add('hidden');});
+  document.getElementById('tab-'+tab).classList.remove('hidden');
+  document.querySelectorAll('.tab-btn').forEach(function(btn){
+    var active=btn.dataset.tab===tab;
+    btn.classList.toggle('tab-active',active);
+  });
+  if(!hasAdminKey()){
+    if(tab!=='executive') setDiag('Set Admin Key to unlock protected dashboard actions.','bad');
+    return;
+  }
+  if(tab==='service') loadCustomerService();
+  if(tab==='growth')  loadSubscribers();
+  if(tab==='finance') loadFinance();
+  if(tab==='audit')   loadAuditLog();
+  if(tab==='factory') refreshAgentStatus();
+  if(tab==='marketing') loadMarketingMetrics();
+  if(tab==='personnel') loadAgentPersonnel();
+}
+
+function switchStatsSubtab(view){
+  var economyBtn=document.getElementById('stats-subtab-economy');
+  var personnelBtn=document.getElementById('stats-subtab-personnel');
+  var economyPanel=document.getElementById('stats-economy-panel');
+  var personnelPanel=document.getElementById('stats-personnel-panel');
+  if(!economyBtn||!personnelBtn||!economyPanel||!personnelPanel) return;
+  var showEconomy=view!=='personnel';
+  economyPanel.classList.toggle('hidden',!showEconomy);
+  personnelPanel.classList.toggle('hidden',showEconomy);
+  economyBtn.className='px-3 py-1.5 rounded-lg text-xs font-semibold '+(showEconomy?'bg-emerald-600 text-white':'bg-slate-700 text-slate-200');
+  personnelBtn.className='px-3 py-1.5 rounded-lg text-xs font-semibold '+(!showEconomy?'bg-emerald-600 text-white':'bg-slate-700 text-slate-200');
+}
+
+function updateEngineUI(state){
+  var badge=document.getElementById('engine-status-badge');
+  var pulse=document.getElementById('engine-pulse');
+  var text=document.getElementById('engine-status-text');
+  var btn=document.getElementById('engine-toggle-btn');
+  var btnText=document.getElementById('btn-text');
+  if(!badge||!pulse||!text||!btn||!btnText) return;
+
+  if(state==='ONLINE'){
+    badge.className='px-4 py-1.5 rounded-full text-sm font-bold border flex items-center gap-2 bg-emerald-500/10 text-emerald-400 border-emerald-500/30';
+    pulse.className='w-2 h-2 rounded-full bg-emerald-500 animate-pulse';
+    text.textContent='SYSTEM ONLINE';
+    btn.className='flex-1 py-4 rounded-lg font-bold text-lg transition-all border-b-4 active:border-b-0 active:translate-y-1 bg-red-600 hover:bg-red-500 text-white border-red-700';
+    btnText.textContent='SHUTDOWN REACTOR';
+  }else if(state==='LOCKED'){
+    badge.className='px-4 py-1.5 rounded-full text-sm font-bold border flex items-center gap-2 bg-slate-800 text-slate-300 border-slate-700';
+    pulse.className='w-2 h-2 rounded-full bg-slate-400';
+    text.textContent='ADMIN KEY REQUIRED';
+    btn.className='flex-1 py-4 rounded-lg font-bold text-lg transition-all border-b-4 active:border-b-0 active:translate-y-1 bg-slate-700 text-slate-300 border-slate-800';
+    btnText.textContent='LOCKED';
+  }else{
+    badge.className='px-4 py-1.5 rounded-full text-sm font-bold border flex items-center gap-2 bg-slate-800 text-slate-500 border-slate-700';
+    pulse.className='w-2 h-2 rounded-full bg-slate-500';
+    text.textContent='SYSTEM OFFLINE';
+    btn.className='flex-1 py-4 rounded-lg font-bold text-lg transition-all border-b-4 active:border-b-0 active:translate-y-1 bg-emerald-600 hover:bg-emerald-500 text-white border-emerald-700';
+    btnText.textContent='ENGAGE REACTOR';
+  }
+}
+
+async function checkEngineStatus(){
+  if(!hasAdminKey()){
+    updateEngineUI('LOCKED');
+    return;
+  }
+  try{
+    var data=await api('/api/admin/engine/status',{},true);
+    updateEngineUI(data.engine_state||'ONLINE');
+  }catch(e){
+    if(String(e.message||'').indexOf('Unauthorized')===0){
+      updateEngineUI('LOCKED');
+      return;
+    }
+    updateEngineUI('OFFLINE');
+    setDiag('Engine status check failed: '+e.message,'bad');
+  }
+}
+
+async function toggleEngine(){
+  if(!hasAdminKey()){
+    setDiag('Set Admin Key before using the engine controls.','bad');
+    updateEngineUI('LOCKED');
+    return;
+  }
+  try{
+    var data=await api('/api/admin/engine/toggle',{method:'POST'},true);
+    updateEngineUI(data.engine_state||'ONLINE');
+    setDiag('Engine switched to '+(data.engine_state||'ONLINE'),'ok');
+  }catch(e){
+    setDiag('Engine toggle failed: '+e.message,'bad');
+  }
+}
+
+async function manualIgnition(){
+  if(!hasAdminKey()){
+    setDiag('Set Admin Key before running manual ignition.','bad');
+    return;
+  }
+  if(!confirm('Warning: force a live generation cycle now?')) return;
+  try{
+    setDiag('Ignition sequence started. Running cycle...','ok');
+    var data=await api('/api/cron/trigger',{method:'POST'},true);
+    setDiag(data.status||'Ignition completed.','ok');
+  }catch(e){
+    setDiag('Manual ignition failed: '+e.message,'bad');
+  }
+}
+
+async function refreshProtectedDashboard(){
+  if(!hasAdminKey()){
+    updateEngineUI('LOCKED');
+    return;
+  }
+  await Promise.allSettled([updateMetrics(),checkEngineStatus(),runExecutiveAudit(),refreshLivePanels(),refreshAgentStatus()]);
+}
+
+async function runHealthCheck(){
+  try{
+    var j=await api('/api/health',{},false);
+    var ok=!!j.ok;
+    document.getElementById('health-status').textContent=ok?'GREEN':'RED';
+    document.getElementById('health-status').className='font-bold '+(ok?'text-emerald-400':'text-red-400');
+    document.getElementById('health-detail').textContent='v='+j.version+' db='+j.db;
+    var dot=document.getElementById('backend-dot');
+    dot.className='w-2.5 h-2.5 rounded-full inline-block '+(ok?'bg-emerald-500 pulse-green':'bg-red-500 pulse-red');
+    document.getElementById('backend-status-label').textContent=ok?'Backend: Online':'Backend: Degraded';
+    setDiag('Health check passed.','ok');
+  }catch(e){
+    document.getElementById('health-status').textContent='RED';
+    document.getElementById('health-status').className='font-bold text-red-400';
+    document.getElementById('backend-dot').className='w-2.5 h-2.5 rounded-full inline-block bg-red-500 pulse-red';
+    document.getElementById('backend-status-label').textContent='Backend: Offline';
+    setDiag('Health check failed: '+e.message,'bad');
+  }
+}
+
+async function runDeliveryCheck(){
+  try{
+    var j=await api('/api/admin/delivery-status',{},true);
+    document.getElementById('delivery-status').textContent=j.ok?'CONFIGURED':'UNCONFIGURED';
+    document.getElementById('delivery-status').className='font-bold '+(j.ok?'text-emerald-400':'text-amber-400');
+    setDiag('Delivery: '+JSON.stringify(j),j.ok?'ok':'bad');
+  }catch(e){setDiag('Delivery check failed: '+e.message,'bad');}
+}
+
+async function runDbCheck(){
+  try{
+    var j=await api('/api/admin/run-diagnostics',{},true);
+    document.getElementById('db-status').textContent=j.db_ok?'OK ('+j.subscribers_count+' subs)':'ERROR';
+    document.getElementById('db-status').className='font-bold '+(j.db_ok?'text-emerald-400':'text-red-400');
+    setDiag('DB: ok='+j.db_ok+' subs='+j.subscribers_count,j.db_ok?'ok':'bad');
+  }catch(e){setDiag('DB check failed: '+e.message,'bad');}
+}
+
+async function runExecutiveAudit(){
+  try{
+    var j=await api('/api/admin/executive-audit',{},true);
+    var grade=j.system_grade||'--';
+    var score=j.score||0;
+    document.getElementById('executive-grade').textContent=grade;
+    document.getElementById('hq-status').textContent=j.executive_summary||'';
+    // Prefer ledger-backed revenue for the live header when available
+    document.getElementById('live-revenue').textContent='$'+((score/10)*9.99).toFixed(2);
+    try{
+      var s = await api('/api/admin/stats',{},true);
+      var ledgerRev = Number(s.revenue || s.lifetime_revenue || 0);
+      if(ledgerRev && ledgerRev > 0){
+        document.getElementById('live-revenue').textContent='$'+ledgerRev.toFixed(2);
+      }
+    }catch(e){}
+    var net=(j.components&&j.components.network)||{};
+    document.getElementById('net-status').textContent=net.ok?'GREEN':'RED';
+    document.getElementById('net-status').className='font-bold '+(net.ok?'text-emerald-400':'text-red-400');
+    document.getElementById('net-detail').textContent=net.ok?'status='+net.status_code:(net.error||'');
+    setDiag('Audit: grade='+grade+' score='+score,score>=60?'ok':'bad');
+    var rb=document.getElementById('audit-result-block');
+    if(rb) rb.innerHTML='<p class="font-bold text-2xl '+(score>=85?'text-emerald-400':score>=60?'text-amber-400':'text-red-400')+'">'+grade+' &mdash; '+score+'/100</p><p class="text-slate-400 mt-1">'+(j.executive_summary||'')+'</p>';
+  }catch(e){setDiag('Audit failed: '+e.message,'bad');}
+}
+
+async function runSendCheck(){
+  var email=prompt('Target test email:');
+  if(!email) return;
+  try{
+    var j=await api('/api/office/test-fire',{method:'POST',body:JSON.stringify({emails:[email],subject:'Silvius Test',content:'Diagnostics test.'})},true);
+    setDiag('Send test: sent='+j.sent_count+' failed='+j.failed_count,j.sent_count>0?'ok':'bad');
+  }catch(e){setDiag('Send test failed: '+e.message,'bad');}
+}
+
+async function updateMetrics(){
+  try{
+    var j=await api('/api/admin/stats',{},true);
+    document.getElementById('metric-subs').textContent=Number(j.active_subscribers||0).toLocaleString();
+    document.getElementById('metric-trial').textContent=Number(j.leads||0).toLocaleString();
+    document.getElementById('metric-paid').textContent=Number(j.paid_subscribers||0).toLocaleString();
+    document.getElementById('metric-today').textContent=Number(j.today_signups||0).toLocaleString();
+    var total=Number(j.active_subscribers||0),paid=Number(j.paid_subscribers||0);
+    document.getElementById('metric-conversion').textContent=total>0?'Cvr: '+(paid*100/total).toFixed(1)+'%':'Cvr: --';
+    // Prefer authoritative revenue value returned from the API (revenue ledger), fall back to estimate
+    var revenue = Number(j.revenue || (j.totals && j.totals.revenue_total) || 0);
+    if(!revenue){ revenue = Number((paid * 9.99) || 0); }
+    document.getElementById('metric-revenue').textContent='Rev: $'+revenue.toFixed(0);
+    document.getElementById('live-revenue').textContent='$'+revenue.toFixed(2);
+  }catch(e){}
+}
+
+function renderList(id,rows,fmt){
+  var el=document.getElementById(id);
+  if(!el) return;
+  if(!rows||!rows.length){el.innerHTML='<div class="text-slate-500 py-2">No data.</div>';return;}
+  el.innerHTML=rows.map(function(r){return'<div class="p-1.5 rounded bg-slate-900 border border-slate-800 truncate">'+fmt(r)+'</div>';}).join('');
+}
+
+async function refreshLivePanels(){
+  try{var feed=await api('/api/admin/live-feed',{},true);renderList('m-live-feed',feed.feed||[],function(r){return(r.time||'').slice(0,16)+' | '+r.type+' | '+r.text;});}catch(e){}
+  try{var logs=await api('/api/admin/last-emails?n=12',{},true);renderList('last-logs',logs||[],function(r){return(r.timestamp||'').slice(0,16)+' | '+(r.sender||'SYS')+' | '+(r.message||'').slice(0,160);});}catch(e){}
+}
+
+// 12-hour EST live radio feed
+let liveInterval = null;
+let lastTimestamp = null;
+
+function formatESTTime(isoString){
+  if(!isoString) return 'Just now';
+  var d = new Date(isoString);
+  return d.toLocaleString('en-US', {
+    timeZone: 'America/New_York',
+    hour: 'numeric',
+    minute: '2-digit',
+    second: '2-digit',
+    hour12: true,
+    weekday: 'short',
+    month: 'short',
+    day: 'numeric'
+  }) + ' EST';
+}
+
+function updateCurrentTime(){
+  var now = new Date();
+  var label = document.getElementById('current-est-time');
+  if(!label) return;
+  label.textContent = now.toLocaleString('en-US', {
+    timeZone: 'America/New_York',
+    hour: 'numeric',
+    minute: '2-digit',
+    second: '2-digit',
+    hour12: true,
+    weekday: 'long',
+    month: 'long',
+    day: 'numeric',
+    year: 'numeric'
+  }) + ' EST';
+}
+
+function getActivityColor(type){
+  var colors = {
+    scout: 'border-orange-500',
+    closer: 'border-blue-500',
+    system: 'border-red-500',
+    hire: 'border-emerald-500',
+    convert: 'border-purple-500',
+    specialist: 'border-fuchsia-500'
+  };
+  return colors[type] || 'border-gray-500';
+}
+
+async function fetchLiveActivity(){
+  if(!hasAdminKey()) return;
+  try{
+    var q = lastTimestamp ? ('?since=' + encodeURIComponent(lastTimestamp)) : '';
+    var data = await api('/api/live-activity' + q, {}, true);
+    var items = Array.isArray(data.activities) ? data.activities : [];
+    var feed = document.getElementById('live-radio-feed');
+    if(!feed) return;
+
+    if(items.length===0 && feed.children.length===0){
+      feed.innerHTML = '<div class="text-gray-600 italic">Waiting for agent activity...</div>';
+      return;
+    }
+
+    if(feed.children[0] && feed.children[0].classList.contains('italic')){
+      feed.innerHTML='';
+    }
+
+    items.forEach(function(activity){
+      var entry = document.createElement('div');
+      entry.className = 'flex items-start gap-3 border-l-2 pl-3 py-1 ' + getActivityColor(activity.type);
+      entry.innerHTML =
+        '<div class="flex-1">'
+        +'<div class="flex justify-between items-start">'
+        +'<span class="font-bold text-white">'+(activity.agent_name||'SYSTEM')+'</span>'
+        +'<span class="text-xs text-gray-500">'+formatESTTime(activity.timestamp)+'</span>'
+        +'</div>'
+        +'<div class="text-gray-300">'+(activity.description||'')+'</div>'
+        +'<div class="text-xs text-gray-500 mt-1">Target: '+(activity.target||'N/A')+' | Method: '+(activity.method||'N/A')+' | Result: <span class="'+(activity.result==='success'?'text-emerald-400':'text-yellow-400')+'">'+(activity.result||'pending')+'</span></div>'
+        +'</div>'
+        +(activity.clickable ? ('<button onclick="viewAgentProfile(\''+(activity.agent_id||'')+'\')" class="text-xs bg-blue-600 hover:bg-blue-500 px-2 py-1 rounded text-white">View Profile</button>') : '');
+      feed.prepend(entry);
+      lastTimestamp = activity.timestamp || lastTimestamp;
+    });
+
+    while(feed.children.length > 50){
+      feed.removeChild(feed.lastChild);
+    }
+  }catch(e){
+    // silent; radio feed should not crash dashboard
+  }
+}
+
+function toggleLiveFeed(){
+  var btn = document.getElementById('feed-toggle');
+  var indicator = document.getElementById('live-indicator');
+  if(!btn || !indicator) return;
+  if(liveInterval){
+    clearInterval(liveInterval);
+    liveInterval = null;
+    btn.innerHTML = '<i class="fas fa-pause mr-1"></i> PAUSED';
+    btn.classList.replace('bg-emerald-600','bg-yellow-600');
+    indicator.classList.remove('animate-pulse');
+    indicator.classList.replace('bg-red-500','bg-gray-500');
+  }else{
+    liveInterval = setInterval(fetchLiveActivity, 3000);
+    btn.innerHTML = '<i class="fas fa-broadcast-tower mr-1"></i> LIVE';
+    btn.classList.replace('bg-yellow-600','bg-emerald-600');
+    indicator.classList.add('animate-pulse');
+    indicator.classList.replace('bg-gray-500','bg-red-500');
+    fetchLiveActivity();
+  }
+}
+
+function refreshFeed(){
+  lastTimestamp = null;
+  var feed = document.getElementById('live-radio-feed');
+  if(feed) feed.innerHTML = '';
+  fetchLiveActivity();
+}
+
+async function updateWorkforceStats(){
+  if(!hasAdminKey()) return;
+  try{
+    var data = await api('/api/agents/stats', {}, true);
+    var hired = document.getElementById('hired-count');
+    var working = document.getElementById('working-count');
+    var active = document.getElementById('active-count');
+    if(hired) hired.textContent = data.total_hired || 0;
+    if(working) working.textContent = data.currently_working || 0;
+    if(active) active.textContent = data.active_now || 0;
+  }catch(e){
+    // no-op
+  }
+}
+
+async function updatePipelineStats(){
+  if(!hasAdminKey()) return;
+  try{
+    var data = await api('/api/pipeline/stats', {}, true);
+    var discovered = Number(data.discovered || 0);
+    var engaged = Number(data.engaged || 0);
+    var trial = Number(data.trial || 0);
+    var converted = Number(data.converted_today || 0);
+    var revenueMonth = Number(data.revenue_month || 0);
+    var conversionRate = Number(data.conversion_rate || 0);
+
+    document.getElementById('pipe-discovered').textContent = discovered.toLocaleString();
+    document.getElementById('pipe-engaged').textContent = engaged.toLocaleString();
+    document.getElementById('pipe-trial').textContent = trial.toLocaleString();
+    document.getElementById('pipe-converted').textContent = converted.toLocaleString();
+
+    document.getElementById('progress-revenue').style.width = Math.min((revenueMonth / 5000) * 100, 100) + '%';
+    document.getElementById('revenue-current').textContent = '$' + revenueMonth.toFixed(2);
+    document.getElementById('progress-conversion').style.width = Math.min((conversionRate / 5) * 100, 100) + '%';
+    document.getElementById('conversion-current').textContent = conversionRate.toFixed(2) + '%';
+  }catch(e){
+    // keep panel passive when endpoint is unavailable
+  }
+}
+
+async function hireAgents(type, btn){
+  if(!hasAdminKey()){
+    setDiag('Set Admin Key before hiring agents.','bad');
+    return;
+  }
+  var input = document.getElementById('hire-' + type + '-count');
+  var count = parseInt((input && input.value) || '1', 10);
+  if(!count || count < 1) count = 1;
+  var original = btn ? btn.innerText : 'Hire';
+  if(btn){ btn.innerText='Hiring...'; btn.disabled=true; }
+  try{
+    var data = await api('/api/agents/hire', {
+      method:'POST',
+      body: JSON.stringify({type:type, count:count})
+    }, true);
+    alert('Hired ' + (data.hired||0) + ' ' + type + ' agents.');
+    updateWorkforceStats();
+    fetchLiveActivity();
+  }catch(e){
+    alert('Hiring failed: ' + e.message);
+  }finally{
+    if(btn){ btn.innerText = original; btn.disabled=false; }
+  }
+}
+
+function showAgentRoster(){
+  window.open(BACKEND_URL + '/agent-roster', '_blank', 'width=1200,height=800');
+}
+
+function viewAgentProfile(agentId){
+  window.open(BACKEND_URL + '/agent-profile?id=' + encodeURIComponent(agentId || ''), '_blank');
+}
+
+async function sendMasterOrder(){
+  var order=document.getElementById('master-order').value.trim();
+  if(!order) return;
+  var box=document.getElementById('coo-response');
+  box.textContent='Master COO received order. Delegating\u2026';
+  try{
+    var j=await api('/api/coo/command',{method:'POST',body:JSON.stringify({command:order})},true);
+    box.textContent='[COO]: '+(j.coo_plan||j.message||'Order delegated.');
+    if(!document.getElementById('tab-audit').classList.contains('hidden')) loadAuditLog();
+  }catch(e){box.textContent='ERROR: '+e.message;}
+}
+
+async function loadCustomerService(){
+  try{
+    var data=await api('/api/customer-service/payments',{},true);
+    var payments=Array.isArray(data.payments)?data.payments:[];
+    document.getElementById('payment-log').innerHTML=payments.length?payments.map(function(p){return'<div class="flex justify-between bg-slate-800 p-3 rounded-xl"><div><span class="text-emerald-400 font-medium">'+p.customer_email+'</span><br><span class="text-xs text-slate-400">'+p.date+'</span></div><span class="text-xl font-bold">'+p.amount+'</span></div>';}).join(''):'<div class="text-slate-400 text-sm">No completed payments found.</div>';
+    var uniq=[...new Map(payments.map(function(p){return[p.customer_email,p];})).values()].slice(0,20);
+    document.getElementById('customer-list').innerHTML=uniq.length?uniq.map(function(c){return'<div class="flex justify-between items-center bg-slate-800 p-3 rounded-lg"><div><span class="text-sm text-emerald-300">'+c.customer_email+'</span><span class="block text-xs text-slate-400">'+c.date+'</span></div></div>';}).join(''):'<div class="text-slate-400 text-sm">No customers yet.</div>';
+    document.getElementById('square-revenue').textContent=data.total_revenue_today||'$0.00';
+    document.getElementById('avg-order').textContent=data.avg_order||'$0.00';
+    document.getElementById('active-customers').textContent=data.total_customers||'0';
+  }catch(e){document.getElementById('payment-log').innerHTML='<div class="text-red-400 text-sm">Error: '+e.message+'</div>';}
+}
+
+async function loadSubscribers(){
+  try{
+    var all=await api('/api/admin/subscribers?limit=100',{},true);
+    var today=await api('/api/admin/subscribers/today',{},true);
+    var fmt=function(r){return'<div class="p-1.5 rounded bg-slate-800 border border-slate-700 flex justify-between"><span class="text-emerald-300">'+r.email+'</span><span class="text-slate-400">'+(r.plan||'')+'</span></div>';};
+    document.getElementById('subscriber-list').innerHTML=all.length?all.map(fmt).join(''):'<div class="text-slate-500">None yet.</div>';
+    document.getElementById('subscriber-today').innerHTML=today.length?today.map(fmt).join(''):'<div class="text-slate-500">None today.</div>';
+  }catch(e){setDiag('Subscriber load failed: '+e.message,'bad');}
+}
+
+async function loadFinance(){
+  try{
+    var j=await api('/api/admin/stats',{},true);
+    var paid=Number(j.paid_subscribers||0),total=Number(j.active_subscribers||0);
+    // Prefer authoritative ledger revenue when available, fall back to estimate
+    var finRev = Number(j.revenue || (j.totals && j.totals.revenue_total) || 0);
+    if (!finRev || finRev <= 0) finRev = Number((paid * 9.99) || 0);
+    document.getElementById('fin-monthly').textContent='$'+finRev.toFixed(2);
+    document.getElementById('fin-paid').textContent=paid;
+    document.getElementById('fin-conv').textContent=total>0?(paid*100/total).toFixed(1)+'%':'--';
+    document.getElementById('fin-today').textContent=j.today_signups||0;
+  }catch(e){setDiag('Finance load failed: '+e.message,'bad');}
+}
+
+// Fetch and display authoritative revenue in the header and finance widgets
+async function updateLiveRevenue(){
+  try{
+    // Prefer marketing metrics route (Square-backed), fall back to admin stats ledger
+    var m = await api('/api/marketing/metrics',{},true).catch(function(){return null;});
+    var val = 0;
+    if(m && (m.total_revenue !== undefined || m.total_revenue_amount !== undefined)){
+      val = Number(m.total_revenue || m.total_revenue_amount || 0);
+    }
+    if(!val || val <= 0){
+      var s = await api('/api/admin/stats',{},true).catch(function(){return null;});
+      val = Number(s && (s.revenue || (s.totals && s.totals.revenue_total)) || 0);
+    }
+    var display = '$' + (Number(val || 0).toFixed(2));
+    var headerEl = document.getElementById('live-revenue');
+    if(headerEl) headerEl.innerText = display;
+    var mr = document.getElementById('metric-revenue'); if(mr) mr.textContent = display;
+    var sr = document.getElementById('square-revenue'); if(sr) sr.textContent = display;
+  }catch(e){ /* silent */ }
+}
+
+// Run once on load and periodically
+updateLiveRevenue();
+setInterval(updateLiveRevenue, 15000);
+
+async function saveTheme(){
+  var v=document.getElementById('theme-input').value.trim();
+  if(!v) return;
+  try{await api('/api/office/theme',{method:'POST',body:JSON.stringify({theme:v})},true);setDiag('Theme saved: '+v,'ok');}
+  catch(e){setDiag('Theme save: '+e.message,'bad');}
+}
+
+async function triggerAssembly(){
+  var rb=document.getElementById('assembly-result');
+  rb.textContent='Triggering assembly line\u2026';
+  try{var j=await api('/api/cron/trigger',{method:'POST'},true);rb.textContent=j.status||'Done.';}
+  catch(e){rb.textContent='Error: '+e.message;}
+}
+
+async function loadAuditLog(){
+  try{
+    var rows=await api('/api/audit/log',{},true);
+    var tbody=document.getElementById('audit-log-body');
+    var empty=document.getElementById('audit-log-empty');
+    if(!rows||!rows.length){tbody.innerHTML='';empty.style.display='block';return;}
+    empty.style.display='none';
+    function sc(c){return c>=90?'text-emerald-400':c>=60?'text-amber-400':'text-red-400';}
+    tbody.innerHTML=rows.map(function(r){
+      return'<tr class="hover:bg-slate-800/30"><td class="py-2 pr-3 text-slate-400 whitespace-nowrap">'+(r.time||'').slice(0,19)+'</td>'
+        +'<td class="py-2 pr-3 font-semibold text-white">'+(r.agent||'')+'</td>'
+        +'<td class="py-2 pr-3 text-slate-300 max-w-xs truncate">'+(r.task||'')+'</td>'
+        +'<td class="py-2 pr-3 text-blue-400 max-w-xs truncate">'+(r.source||'')+'</td>'
+        +'<td class="py-2 pr-3 text-slate-400 max-w-xs truncate">'+(r.output||'')+'</td>'
+        +'<td class="py-2 pr-3 text-center font-bold '+sc(r.compliance||0)+'">'+(r.compliance||0)+'%</td>'
+        +'<td class="py-2 text-slate-400 text-xs">'+(r.reason||'')+'</td>'
+        +'</tr>';
+    }).join('');
+  }catch(e){setDiag('Audit log: '+e.message,'bad');}
+}
+
+var AGENT_TYPES=[
+  {id:'social',name:'Social Media',icon:'≡ƒô▒',desc:'Automate social strategy'},
+  {id:'seo',name:'SEO Agent',icon:'≡ƒöì',desc:'Optimise headlines & keywords'},
+  {id:'all',name:'All-in-One',icon:'≡ƒñû',desc:'Full empire operations'},
+  {id:'news',name:'Industry News',icon:'≡ƒô░',desc:'Summarise latest AI news'},
+  {id:'competitor',name:'Competitor Strategy',icon:'≡ƒôè',desc:'Analyse competitor tactics'},
+  {id:'event',name:'Event Outreach',icon:'≡ƒÄ»',desc:'Event-based outreach'},
+  {id:'cvr',name:'CVR Optimisation',icon:'≡ƒôê',desc:'Boost free-to-paid conversion'},
+  {id:'growth',name:'Growth Metrics',icon:'≡ƒÜÇ',desc:'Subscriber acquisition'},
+];
+
+function renderAgentFactory(){
+  var grid=document.getElementById('agent-factory-grid');
+  if(!grid) return;
+  grid.innerHTML=AGENT_TYPES.map(function(a){
+    return'<div class="glass rounded-2xl p-4 cursor-pointer hover:border-emerald-500 transition-all select-none" onclick="createAgent(\''+a.id+'\',\''+a.name+'\')"><div class="text-3xl mb-2">'+a.icon+'</div><div class="font-bold text-sm text-white">'+a.name+'</div><div class="text-slate-400 text-xs mt-0.5">'+a.desc+'</div><div id="agent-badge-'+a.id+'" class="mt-2 text-slate-500 text-xs">idle</div></div>';
+  }).join('');
+}
+
+async function createAgent(agentId,agentName){
+  var resultEl=document.getElementById('agent-factory-result');
+  resultEl.classList.remove('hidden');
+  resultEl.textContent='Deploying '+agentName+'\u2026';
+  var badge=document.getElementById('agent-badge-'+agentId);
+  if(badge) badge.textContent='deploying\u2026';
+  try{
+    var j=await api('/api/agent-factory/create',{method:'POST',body:JSON.stringify({type:agentId})},true);
+    resultEl.textContent='\u2705 '+j.agent_name+' activated! '+j.message;
+    if(badge) badge.textContent='working\u2026';
+    setTimeout(refreshAgentStatus,3000);
+  }catch(e){
+    resultEl.textContent='\u274C Deploy failed: '+e.message;
+    if(badge) badge.textContent='error';
+  }
+}
+
+function renderAgentTable(agents){
+  var tbody=document.getElementById('agent-table-body'),empty=document.getElementById('agent-table-empty');
+  if(!tbody) return;
+  if(!agents||!agents.length){tbody.innerHTML='';if(empty)empty.style.display='block';return;}
+  if(empty) empty.style.display='none';
+  var cls=function(s){return s==='active'?'bg-emerald-900 text-emerald-300':s==='working'?'bg-blue-900 text-blue-300':s==='error'?'bg-red-900 text-red-300':'bg-slate-800 text-slate-400';};
+  tbody.innerHTML=agents.map(function(a){return'<tr class="border-b border-slate-800/60"><td class="py-2 pr-3 text-white font-medium">'+(a.name||a.type)+'</td><td class="py-2 pr-3"><span class="px-2 py-0.5 rounded-full text-xs '+cls(a.status)+'">'+a.status+'</span></td><td class="py-2 text-slate-400">'+(a.compliance||0)+'%</td></tr>';}).join('');
+  var lbl=document.getElementById('agent-count-label');
+  if(lbl) lbl.textContent=agents.length+' deployed, '+agents.filter(function(a){return a.status==='working';}).length+' working';
+}
+
+async function refreshAgentStatus(){
+  try{
+    var agents=await api('/api/agent-factory/status',{},true);
+    var list=document.getElementById('active-agents-list');
+    if(!list) return;
+    if(!agents||!agents.length){list.innerHTML='<div class="text-slate-500 text-sm text-center py-4">No agents deployed yet.</div>';renderAgentTable([]);return;}
+    var cls=function(s){return s==='active'?'bg-emerald-900 text-emerald-300':s==='working'?'bg-blue-900 text-blue-300 animate-pulse':s==='error'?'bg-red-900 text-red-300':'bg-slate-800 text-slate-400';};
+    list.innerHTML=agents.map(function(a){
+      return'<div class="p-3 rounded-lg bg-slate-900 border border-slate-800"><div class="flex items-center justify-between mb-1"><span class="font-semibold text-sm text-white">'+a.name+'</span><span class="text-xs px-2 py-0.5 rounded-full '+cls(a.status)+'">'+a.status+'</span></div><div class="text-xs text-slate-400">'+(a.last_report?(a.last_report.slice(0,200)+(a.last_report.length>200?'\u2026':'')):'Waiting for first report\u2026')+'</div><div class="text-xs text-slate-600 mt-1">Compliance: '+(a.compliance||0)+'% | '+(a.created_at||'').slice(0,16)+'</div></div>';
+    }).join('');
+    agents.forEach(function(a){var b=document.getElementById('agent-badge-'+a.type);if(b)b.textContent=a.status;});
+    renderAgentTable(agents);
+  }catch(e){var l=document.getElementById('active-agents-list');if(l)l.textContent='Could not load: '+e.message;}
+}
+
+async function loadMarketingMetrics(){
+  try{
+    var d=await api('/api/marketing/metrics',{},true);
+    document.getElementById('m-leads').textContent=d.leads_acquired;
+    document.getElementById('m-conversion').textContent=d.conversion_rate+'%';
+    document.getElementById('m-revenue').textContent='$'+d.total_revenue;
+    document.getElementById('m-compliance').textContent=d.avg_compliance+'%';
+  }catch(e){
+    document.getElementById('m-leads').textContent='err';
+  }
+}
+
+function renderAgentPersonnel(agents){
+  var grid=document.getElementById('personnel-grid');
+  var standaloneGrid=document.getElementById('personnel-grid-standalone');
+  var empty=document.getElementById('personnel-empty');
+  if(!grid) return;
+  if(!agents||!agents.length){
+    grid.innerHTML='';
+    if(standaloneGrid) standaloneGrid.innerHTML='';
+    if(empty) empty.style.display='block';
+    return;
+  }
+  if(empty) empty.style.display='none';
+  var markup=agents.map(function(agent){
+    var tags=(agent.tags||[]).map(function(tag){
+      return '<span class="px-2 py-1 rounded bg-slate-900 text-slate-300 text-[11px]">'+tag+'</span>';
+    }).join('');
+    var pay=agent.pay||{};
+    var revenueShare=typeof pay.revenue_share==='number' ? '$'+pay.revenue_share.toFixed(2) : '--';
+    var per1k=typeof pay.per_1k_tokens==='number' ? '$'+pay.per_1k_tokens.toFixed(4) : '--';
+    return '<div class="border border-slate-700 rounded-xl p-4 bg-slate-900/70">'
+      +'<div class="flex items-start justify-between gap-3 mb-3"><div><h4 class="font-bold text-white">'+(agent.title||agent.agent_key||'Agent')+'</h4><p class="text-xs text-slate-500 mt-1">'+(agent.id||'--')+' ΓÇó '+(agent.status||'unknown')+'</p></div><span class="text-xs px-2 py-1 rounded-full bg-slate-800 text-fuchsia-300">'+(agent.work_area||'General')+'</span></div>'
+      +'<div class="flex flex-wrap gap-2 mb-3">'+tags+'</div>'
+      +'<p class="text-sm text-slate-300 mb-2">'+(agent.job||'')+'</p>'
+      +'<p class="text-xs text-slate-500 mb-4">'+(agent.description||'')+'</p>'
+      +'<div class="grid grid-cols-2 gap-3 text-xs">'
+        +'<div class="bg-slate-800 rounded-lg p-3"><div class="text-slate-500 mb-1">Reports To</div><div class="text-slate-200">'+(agent.reports_to||'--')+'</div></div>'
+        +'<div class="bg-slate-800 rounded-lg p-3"><div class="text-slate-500 mb-1">Revenue Share</div><div class="text-emerald-400">'+revenueShare+'</div><div class="text-slate-500">'+per1k+' / 1k tokens</div></div>'
+        +'<div class="bg-slate-800 rounded-lg p-3"><div class="text-slate-500 mb-1">Input / Output</div><div class="text-slate-200">'+(agent.input_tokens||0)+' / '+(agent.output_tokens||0)+'</div></div>'
+        +'<div class="bg-slate-800 rounded-lg p-3"><div class="text-slate-500 mb-1">Division</div><div class="text-slate-200">'+(agent.division||'General')+'</div><div class="text-slate-500">'+(agent.pay_metric||'--')+'</div></div>'
+      +'</div>'
+      +'</div>';
+  }).join('');
+  grid.innerHTML=markup;
+  if(standaloneGrid) standaloneGrid.innerHTML=markup;
+}
+
+async function loadAgentPersonnel(){
+  try{
+    var data=await api('/api/admin/agents',{},true);
+    var m=data.org_metrics||{};
+    document.getElementById('org-revenue').textContent='$'+Number(m.square_revenue||0).toFixed(2);
+    document.getElementById('org-input').textContent=Number(m.input_tokens||0).toLocaleString();
+    document.getElementById('org-output').textContent=Number(m.output_tokens||0).toLocaleString();
+    document.getElementById('org-roi').textContent='$'+Number(m.revenue_per_1k_tokens||0).toFixed(4);
+    document.getElementById('org-audits').textContent=Number(m.total_tokens||0).toLocaleString();
+    renderAgentPersonnel(data.agents||[]);
+
+    var scout=document.getElementById('scout-brief');
+    var items=data.scout_brief||[];
+    scout.innerHTML=items.length?items.map(function(item){
+      return '<a href="'+item.url+'" target="_blank" rel="noopener noreferrer" class="block rounded-lg p-3 bg-slate-900 border border-slate-700 hover:border-fuchsia-500 transition-all">'
+        +'<div class="text-slate-100 font-medium leading-snug">'+item.title+'</div>'
+        +'<div class="text-slate-500 mt-2">score '+item.score+' ΓÇó by '+item.by+'</div>'
+        +'</a>';
+    }).join(''):'<div class="text-slate-500">Scout feed unavailable.</div>';
+  }catch(e){
+    var scout=document.getElementById('scout-brief');
+    if(scout) scout.innerHTML='<div class="text-red-400">'+e.message+'</div>';
+  }
+}
+
+(async function init(){
+  document.getElementById('btn-health').addEventListener('click',runHealthCheck);
+  document.getElementById('btn-delivery').addEventListener('click',runDeliveryCheck);
+  document.getElementById('btn-db').addEventListener('click',runDbCheck);
+  document.getElementById('btn-audit-run').addEventListener('click',runExecutiveAudit);
+  document.getElementById('btn-send').addEventListener('click',runSendCheck);
+
+  renderAgentFactory();
+  switchStatsSubtab('economy');
+  if(!getAdminKey()){
+    setDiag('Set Admin Key to unlock protected endpoints.');
+    updateEngineUI('LOCKED');
+  }
+
+  await runHealthCheck();
+  await refreshProtectedDashboard();
+  updateCurrentTime();
+  setInterval(updateCurrentTime, 1000);
+  toggleLiveFeed();
+  updateWorkforceStats();
+  updatePipelineStats();
+
+  setInterval(function(){if(hasAdminKey()) refreshLivePanels();},20000);
+  setInterval(function(){if(hasAdminKey()) checkEngineStatus();},20000);
+  setInterval(function(){if(hasAdminKey()) runExecutiveAudit();},30000);
+  setInterval(function(){if(hasAdminKey()) refreshAgentStatus();},30000);
+  setInterval(function(){if(hasAdminKey()) updateMetrics();},30000);
+  setInterval(function(){if(hasAdminKey()) updateWorkforceStats();},10000);
+  setInterval(function(){if(hasAdminKey()) updatePipelineStats();},10000);
+  setInterval(function(){if(hasAdminKey()&&!document.getElementById('tab-audit').classList.contains('hidden'))loadAuditLog();},30000);
+  setInterval(function(){if(hasAdminKey()&&!document.getElementById('tab-service').classList.contains('hidden'))loadCustomerService();},10000);
+  setInterval(function(){if(hasAdminKey()&&!document.getElementById('tab-marketing').classList.contains('hidden'))loadMarketingMetrics();},10000);
+  setInterval(function(){if(hasAdminKey()&&!document.getElementById('tab-personnel').classList.contains('hidden'))loadAgentPersonnel();},20000);
+})();
+</script>
+</body>
+</html>
