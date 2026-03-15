@@ -25,7 +25,7 @@ import hmac
 import hashlib
 import jwt
 import datetime as _dt
-genai = None  # Initialize genai to None to avoid NameError on import failure
+gemini_client = None  # Initialize gemini_client to None to avoid NameError on import failure
 
 # 1. INITIALIZE ENGINE
 app = Flask(__name__)
@@ -83,16 +83,11 @@ OPENAI_KEY = os.environ.get("OPENAI_API_KEY")
 GROK_KEY = os.environ.get("GROK_API_KEY")
 # --- GEMINI (Free) CONFIG ---
 try:
-    import google.generativeai as genai
+    from google import genai
     GEMINI_KEY = os.environ.get("GEMINI_API_KEY", "").strip()
-    if GEMINI_KEY:
-        genai.configure(api_key=GEMINI_KEY)
-        # gemini-1.5-flash is the current free-tier fast model
-        gemini_model = genai.GenerativeModel('gemini-1.5-flash')
-    else:
-        gemini_model = None
+    gemini_client = genai.Client(api_key=GEMINI_KEY) if GEMINI_KEY else None
 except Exception:
-    gemini_model = None
+    gemini_client = None
 
 # --- FAILOVER MATRIX ---
 # Models to try in order (Plan A, Plan B)
@@ -216,23 +211,49 @@ def execute_with_failover(role_dna, task, agent_id='SYSTEM'):
     Tries each model name in MODELS (Plan A then Plan B). If all models fail,
     returns a static emergency message (Plan C).
     """
-    # If genai is not available, immediately go to static fallback
-    if 'genai' not in globals() or genai is None:
+    # If the new google-genai client is not available, fall back to static message
+    if 'gemini_client' not in globals() or gemini_client is None:
         log_internal_comms("SYSTEM", "GenAI SDK not available; entering STATIC fallback")
         return "Emergency: System maintenance. Please try again later.", "STATIC", "FAILOVER"
 
     for model_name in MODELS:
         try:
             log_internal_comms("SYSTEM", f"Attempting model {model_name} for task")
-            model = genai.GenerativeModel(model_name)
-            resp = model.generate_content(f"DNA: {role_dna}\nTASK: {task}")
-            text = getattr(resp, 'text', None) or getattr(resp, 'output', None) or str(resp)
+            # Use the google-genai client to generate content
+            response = gemini_client.models.generate_content(model=model_name, contents=f"DNA: {role_dna}\nTASK: {task}")
+
+            # Best-effort extraction of text from response shapes
+            text = None
+            try:
+                # Common response shapes: response.candidates[...] or response.text
+                if hasattr(response, 'text') and response.text:
+                    text = response.text
+                elif hasattr(response, 'content') and response.content:
+                    text = response.content
+                elif hasattr(response, 'candidates') and response.candidates:
+                    # candidates -> each candidate may have a 'content' list/dict
+                    try:
+                        cand = response.candidates[0]
+                        if hasattr(cand, 'content') and cand.content:
+                            # content may be list/obj with 'text'
+                            c0 = cand.content[0]
+                            text = getattr(c0, 'text', None) or str(c0)
+                        else:
+                            text = str(cand)
+                    except Exception:
+                        text = str(response)
+                else:
+                    text = str(response)
+            except Exception:
+                text = str(response)
+
             text = sanitize_ai_output(text)
 
-            usage = getattr(resp, 'usage_metadata', None)
+            # Extract usage metadata if available (best-effort)
+            usage = getattr(response, 'usage', None) or getattr(response, 'metadata', None) or getattr(response, 'usage_metadata', None)
             if usage:
-                in_tokens = int(getattr(usage, 'prompt_token_count', 0) or 0)
-                out_tokens = int(getattr(usage, 'candidates_token_count', 0) or 0)
+                in_tokens = int(getattr(usage, 'prompt_tokens', getattr(usage, 'prompt_token_count', 0) or 0) or 0)
+                out_tokens = int(getattr(usage, 'completion_tokens', getattr(usage, 'candidates_token_count', 0) or 0) or 0)
             else:
                 in_tokens = max(1, len(str(role_dna) + str(task)) // 4)
                 out_tokens = max(1, len(str(text)) // 4)
@@ -742,7 +763,7 @@ def log_square_revenue(source, amount_usd):
         log_internal_comms('LEDGER', f'log_square_revenue error: {e}')
 
 
-@app.route('/api/admin/backfill-revenue', methods=['POST'])
+@app.route('/api/admin/backfill-revenue', methods=['GET', 'POST'])
 @require_admin_key
 def admin_backfill_revenue():
     """Non-destructive backfill: if revenue_ledger total < subscribers.lifetime_value total,

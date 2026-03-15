@@ -1266,6 +1266,31 @@ async function loadFinance(){
   }catch(e){setDiag('Finance load failed: '+e.message,'bad');}
 }
 
+// Fetch and display authoritative revenue in the header and finance widgets
+async function updateLiveRevenue(){
+  try{
+    // Prefer marketing metrics route (Square-backed), fall back to admin stats ledger
+    var m = await api('/api/marketing/metrics',{},true).catch(function(){return null;});
+    var val = 0;
+    if(m && (m.total_revenue !== undefined || m.total_revenue_amount !== undefined)){
+      val = Number(m.total_revenue || m.total_revenue_amount || 0);
+    }
+    if(!val || val <= 0){
+      var s = await api('/api/admin/stats',{},true).catch(function(){return null;});
+      val = Number(s && (s.revenue || (s.totals && s.totals.revenue_total)) || 0);
+    }
+    var display = '$' + (Number(val || 0).toFixed(2));
+    var headerEl = document.getElementById('live-revenue');
+    if(headerEl) headerEl.innerText = display;
+    var mr = document.getElementById('metric-revenue'); if(mr) mr.textContent = display;
+    var sr = document.getElementById('square-revenue'); if(sr) sr.textContent = display;
+  }catch(e){ /* silent */ }
+}
+
+// Run once on load and periodically
+updateLiveRevenue();
+setInterval(updateLiveRevenue, 15000);
+
 async function saveTheme(){
   var v=document.getElementById('theme-input').value.trim();
   if(!v) return;
