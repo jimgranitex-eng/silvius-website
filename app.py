@@ -291,48 +291,8 @@ def execute_with_failover(role_dna, task, agent_id='SYSTEM'):
                 MANAGER.record(model_name, 'FAIL', str(e))
             except Exception:
                 pass
-            try:
-                with engine.begin() as conn:
-                    existing = conn.execute(
-                        text("SELECT id FROM subscribers WHERE email = :email LIMIT 1"),
-                        {"email": email}
-                    ).first()
-                    if existing and email not in repeat_allow:
-                        return jsonify({"error": "You've already used your trial, buddy!"}), 400
-
-                    # If the email exists but is explicitly allowed to repeat tests,
-                    # update the existing row rather than attempting an INSERT which
-                    # would violate the UNIQUE constraint.
-                    if existing and email in repeat_allow:
-                        conn.execute(
-                            text('''
-                                UPDATE subscribers SET plan = :plan, join_date = :join_date,
-                                    preferred_language = COALESCE(preferred_language, :lang),
-                                    preferred_topic = COALESCE(preferred_topic, :topic)
-                                WHERE email = :email
-                            '''),
-                            {
-                                "email": email,
-                                "plan": f"Free Trial (Expires: {expiry})",
-                                "join_date": str(datetime.date.today()),
-                                "lang": preferred_language or 'en',
-                                "topic": preferred_topic or ''
-                            }
-                        )
-                    else:
-                        conn.execute(
-                            text('''
-                                INSERT INTO subscribers (email, plan, join_date, preferred_language, preferred_topic)
-                                VALUES (:email, :plan, :join_date, :lang, :topic)
-                            '''),
-                            {
-                                "email": email,
-                                "plan": f"Free Trial (Expires: {expiry})",
-                                "join_date": str(datetime.date.today()),
-                                "lang": preferred_language or 'en',
-                                "topic": preferred_topic or ''
-                            }
-                        )
+            # Continue to next model on failure; DB operations here were injected by mistake.
+            continue
 
 def get_editorial_theme():
     with engine.connect() as conn:
