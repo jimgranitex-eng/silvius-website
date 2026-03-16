@@ -291,28 +291,48 @@ def execute_with_failover(role_dna, task, agent_id='SYSTEM'):
                 MANAGER.record(model_name, 'FAIL', str(e))
             except Exception:
                 pass
-            continue
+            try:
+                with engine.begin() as conn:
+                    existing = conn.execute(
+                        text("SELECT id FROM subscribers WHERE email = :email LIMIT 1"),
+                        {"email": email}
+                    ).first()
+                    if existing and email not in repeat_allow:
+                        return jsonify({"error": "You've already used your trial, buddy!"}), 400
 
-    # Plan C: Static emergency fallback
-    log_internal_comms("SYSTEM", "All models failed; entering STATIC fallback")
-    return "Emergency: System is currently in maintenance. We will return shortly.", "STATIC", "FAILOVER"
-
-
-def run_ai_task(role_name, task_description):
-    """Wrapper to run a task for a named staff role using `delegate_to_ai`."""
-    dna = STAFF_DNA.get(role_name, "You are a helpful executive assistant.")
-    # Use the failover executor which returns (text, model_name, status)
-    try:
-        result = execute_with_failover(dna, task_description, role_name)
-        if isinstance(result, tuple):
-            text = result[0]
-        else:
-            text = str(result)
-        return text
-    except Exception as e:
-        log_internal_comms("SYSTEM", f"run_ai_task error: {e}")
-        return f"ERROR: AI task failed: {e}"
-
+                    # If the email exists but is explicitly allowed to repeat tests,
+                    # update the existing row rather than attempting an INSERT which
+                    # would violate the UNIQUE constraint.
+                    if existing and email in repeat_allow:
+                        conn.execute(
+                            text('''
+                                UPDATE subscribers SET plan = :plan, join_date = :join_date,
+                                    preferred_language = COALESCE(preferred_language, :lang),
+                                    preferred_topic = COALESCE(preferred_topic, :topic)
+                                WHERE email = :email
+                            '''),
+                            {
+                                "email": email,
+                                "plan": f"Free Trial (Expires: {expiry})",
+                                "join_date": str(datetime.date.today()),
+                                "lang": preferred_language or 'en',
+                                "topic": preferred_topic or ''
+                            }
+                        )
+                    else:
+                        conn.execute(
+                            text('''
+                                INSERT INTO subscribers (email, plan, join_date, preferred_language, preferred_topic)
+                                VALUES (:email, :plan, :join_date, :lang, :topic)
+                            '''),
+                            {
+                                "email": email,
+                                "plan": f"Free Trial (Expires: {expiry})",
+                                "join_date": str(datetime.date.today()),
+                                "lang": preferred_language or 'en',
+                                "topic": preferred_topic or ''
+                            }
+                        )
 
 def get_editorial_theme():
     with engine.connect() as conn:
@@ -1599,19 +1619,26 @@ def get_stats():
 
     # Prefer authoritative ledger totals (revenue_ledger). Fall back to subscriber lifetime_value sum.
     revenue_total = 0.0
+    revenue_estimated = False
     try:
         with engine.connect() as conn:
             row = conn.execute(text('SELECT COALESCE(SUM(amount), 0) FROM revenue_ledger')).fetchone()
             revenue_total = float(row[0] or 0.0)
             if revenue_total <= 0:
+                # If ledger is empty, prefer lifetime_value as authoritative; do not fabricate estimates.
                 row2 = conn.execute(text('SELECT COALESCE(SUM(lifetime_value), 0) FROM subscribers')).fetchone()
                 revenue_total = float(row2[0] or 0.0)
+                if revenue_total <= 0:
+                    revenue_estimated = True
+                    revenue_total = 0.0
     except Exception:
-        revenue_total = float(total_subs * 9.99)
+        revenue_total = 0.0
+        revenue_estimated = True
 
     return jsonify({
         "subscribers": total_subs,
         "revenue": round(revenue_total, 2),
+        "revenue_estimated": bool(revenue_estimated),
         "trial_subscribers": int(trial_subs),
         "paid_subscribers": int(paid_subs),
         "conversion_percent": conversion,
@@ -2213,8 +2240,9 @@ def toggle_autopilot():
 @require_admin_key
 def cron_trigger():
     try:
-        autonomous_assembly_line()
-        return jsonify({"status": "Autopilot cycle completed successfully."}), 200
+        # Run the assembly line in a background thread so admin requests don't block.
+        threading.Thread(target=autonomous_assembly_line, daemon=True).start()
+        return jsonify({"status": "Autopilot cycle started (running in background)."}), 202
     except Exception as err:
         log_internal_comms("SYSTEM", f"CRON TRIGGER ERROR: {err}")
         return jsonify({"error": "Failed to run assembly line."}), 500
