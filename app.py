@@ -1388,6 +1388,23 @@ def start_trial():
             except Exception:
                 topic_name = preferred_topic or 'General'
 
+            # === FURTHER REFINED TEMPLATE – 65+ Optimized ===
+            row = conn.execute('''
+                SELECT id, content, niche_topic 
+                FROM content_reservoir 
+                WHERE topic = ? AND is_used = 0
+                ORDER BY created_at DESC 
+                LIMIT 1
+            ''', (preferred_topic or 'General',)).fetchone()
+
+            if row:
+                article_id, real_content, topic_name = row
+                conn.execute('UPDATE content_reservoir SET is_used = 1 WHERE id = ?', (article_id,))
+                conn.commit()
+            else:
+                real_content = "Daily briefing ready (pre-generated stock)."
+                topic_name = preferred_topic or 'General'
+
             body = f"""
 <!DOCTYPE html>
 <html>
@@ -1396,47 +1413,48 @@ def start_trial():
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Your Empire Briefing</title>
 </head>
-<body style="font-family: Arial, Helvetica, sans-serif; background:#f4f4f4; margin:0; padding:20px; line-height:1.6;">
-    <table width="100%" cellpadding="0" cellspacing="0" style="max-width:600px; margin:auto; background:#0f172a; border-radius:12px; overflow:hidden; box-shadow:0 4px 20px rgba(0,0,0,0.1);">
+<body style="font-family: Arial, Helvetica, sans-serif; background:#f4f4f4; margin:0; padding:25px; line-height:1.75;">
+    <table width="100%" cellpadding="0" cellspacing="0" style="max-width:620px; margin:auto; background:#0f172a; border-radius:14px; overflow:hidden;">
         
         <!-- HEADER -->
         <tr>
-            <td style="background:#1e2937; color:white; padding:25px; text-align:center;">
-                <h1 style="margin:0; font-size:28px; font-weight:800;">Silvius Empire</h1>
-                <p style="margin:8px 0 0; font-size:15px; opacity:0.9;">Your Daily Intelligence Briefing • {topic_name}</p>
+            <td style="background:#1e2937; color:white; padding:35px 30px; text-align:center;">
+                <h1 style="margin:0; font-size:32px; font-weight:800;">Silvius Empire</h1>
+                <p style="margin:12px 0 0; font-size:17px; opacity:0.9;">Your Daily Intelligence Briefing • {topic_name}</p>
             </td>
         </tr>
         
         <!-- BODY -->
         <tr>
-            <td style="padding:30px 25px; color:#e2e8f0; font-size:17px;">
-                <p>Welcome to the Empire.</p>
-                <p>Your 3-day free trial is active. Most newsletters make you wait 24 hours for your first issue. We don’t.</p>
+            <td style="padding:40px 32px; color:#e2e8f0; font-size:19px;">
+                <p>Hello,</p>
+                <p>Your 3-day free trial is active. Most newsletters make you wait — we don’t.</p>
                 
-                <div style="background:#1e2937; padding:22px; border-left:5px solid #3b82f6; margin:28px 0; border-radius:8px;">
-                    <p style="margin:0 0 12px; font-weight:bold; color:#60a5fa; font-size:15px; letter-spacing:0.5px;">— LIVE INTEL —</p>
-                    <div style="font-size:16px; line-height:1.7;">{real_content}</div>
+                <div style="background:#1e2937; padding:32px; border-left:6px solid #3b82f6; margin:32px 0; border-radius:10px;">
+                    <p style="margin:0 0 16px; font-weight:bold; color:#60a5fa; font-size:17px;">— TODAY’S INTEL —</p>
+                    <div style="font-size:19px; line-height:1.8;">{real_content}</div>
                 </div>
                 
-                <p style="font-size:17px;">This is the exact caliber of intelligence our Standard operators receive daily.</p>
+                <p style="font-size:19px;">This is the exact caliber of intelligence our Standard members receive every day.</p>
             </td>
         </tr>
         
         <!-- CTA -->
         <tr>
-            <td style="padding:25px; background:#111827; text-align:center;">
-                <a href="https://silvius.world/upgrade" style="background:#10b981; color:white; padding:16px 32px; text-decoration:none; border-radius:10px; font-size:17px; font-weight:700; display:inline-block;">
+            <td style="padding:32px 30px; background:#111827; text-align:center;">
+                <a href="https://silvius.world/upgrade" style="background:#10b981; color:white; padding:18px 40px; text-decoration:none; border-radius:12px; font-size:19px; font-weight:700; display:inline-block;">
                     Upgrade to Standard ($9.99/mo)
                 </a>
-                <p style="margin:18px 0 0; font-size:14px; color:#94a3b8;">
-                    No credit card needed for trial • Cancel anytime
+                <p style="margin:22px 0 0; font-size:15px; color:#94a3b8;">
+                    No credit card needed • Cancel anytime
                 </p>
             </td>
         </tr>
         
         <!-- FOOTER -->
         <tr>
-            <td style="padding:20px; text-align:center; font-size:13px; color:#64748b;">
+            <td style="padding:28px; text-align:center; font-size:15px; color:#64748b;">
+                From the Founder<br>
                 © 2026 Silvius Empire OS • 3-day trial active<br>
                 <a href="https://silvius.world/unsubscribe" style="color:#64748b; text-decoration:underline;">Reply STOP to unsubscribe</a>
             </td>
