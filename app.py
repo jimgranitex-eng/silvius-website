@@ -1037,6 +1037,28 @@ def delivery_agent_send(target_email, subject, content, sender_name="newsletter"
         if wait > 0:
             time.sleep(wait)
 
+        # If the content looks like a full HTML document, send it as-is as the
+        # `html` body to avoid double-wrapping and ensure email clients render it.
+        payload = None
+        stripped = content_str.strip().lower()
+        if stripped.startswith('<!doctype') or stripped.startswith('<html'):
+            # Use the provided HTML document directly
+            payload = {
+                "from": from_field,
+                "to": target_email,
+                "subject": subject,
+                "html": content_str,
+                "text": re.sub(r'<[^>]+>', '', content_str)[:4000],
+            }
+        else:
+            payload = {
+                "from": from_field,
+                "to": target_email,
+                "subject": subject,
+                "html": safe_html,
+                "text": str(re.sub(r'<[^>]+>', '', content_str))[:4000],
+            }
+
         resp = requests_post_with_retries(
             "https://api.resend.com/emails",
             headers={
@@ -1044,13 +1066,7 @@ def delivery_agent_send(target_email, subject, content, sender_name="newsletter"
                 "Content-Type": "application/json",
                 "Accept": "application/json",
             },
-            json={
-                "from": from_field,
-                "to": target_email,
-                "subject": subject,
-                "html": safe_html,
-                "text": str(content),
-            },
+            json=payload,
             timeout=20,
         )
         # Record last attempt timestamp immediately to pace attempts.
@@ -1064,6 +1080,7 @@ def delivery_agent_send(target_email, subject, content, sender_name="newsletter"
                 snippet = (resp.text or '')[:1000]
             except Exception:
                 snippet = ''
+            print(f"Email sent successfully: status={getattr(resp, 'status_code', None)} snippet={snippet}")
             log_internal_comms(
                 "DELIVERY",
                 f"Dispatched email from {from_address} to {target_email} (status={getattr(resp, 'status_code', None)}) {snippet}"
