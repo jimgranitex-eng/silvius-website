@@ -1449,12 +1449,8 @@ def start_trial():
             # Use the standardized delivery helper which enforces throttling
             # and safety sanitization rather than calling Resend directly.
             try:
-<<<<<<< HEAD
                 # Dispatch send asynchronously to avoid blocking the web worker
                 email_sent = _async_send_email(email, welcome_subject, body)
-=======
-                email_sent = delivery_agent_send(email, welcome_subject, body)
->>>>>>> d1bdf4ae897f1e62f100f080133ea318fa8424d2
             except Exception as e:
                 log_internal_comms('DELIVERY', f'start_trial async send failed: {e}')
                 email_sent = False
