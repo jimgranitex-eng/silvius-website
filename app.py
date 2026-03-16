@@ -26,6 +26,7 @@ import hashlib
 import jwt
 import datetime as _dt
 gemini_client = None  # Initialize gemini_client to None to avoid NameError on import failure
+genai = None
 
 # 1. INITIALIZE ENGINE
 app = Flask(__name__)
@@ -681,6 +682,17 @@ def init_db():
                 )
             '''))
             conn.execute(text('''
+                CREATE TABLE IF NOT EXISTS delivery_log (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    email TEXT,
+                    subject TEXT,
+                    sent_at TEXT,
+                    status_code INTEGER,
+                    provider_response TEXT,
+                    rating INTEGER DEFAULT NULL
+                )
+            '''))
+            conn.execute(text('''
                 CREATE TABLE IF NOT EXISTS content_reservoir (
                     id SERIAL PRIMARY KEY,
                     niche_topic TEXT,
@@ -772,6 +784,17 @@ def init_db():
                     conversions INTEGER DEFAULT 0,
                     performance_score DOUBLE PRECISION DEFAULT 0,
                     status VARCHAR(20) DEFAULT 'active'
+                )
+            '''))
+            conn.execute(text('''
+                CREATE TABLE IF NOT EXISTS delivery_log (
+                    id SERIAL PRIMARY KEY,
+                    email VARCHAR(255),
+                    subject TEXT,
+                    sent_at TIMESTAMP,
+                    status_code INTEGER,
+                    provider_response TEXT,
+                    rating INTEGER
                 )
             '''))
             conn.execute(text("INSERT INTO system_config (key, value) VALUES ('engine_state', 'ONLINE') ON CONFLICT (key) DO NOTHING"))
@@ -1060,17 +1083,83 @@ def delivery_agent_send(target_email, subject, content, sender_name="newsletter"
                 log_internal_comms("DELIVERY", json.dumps(rec))
             except Exception:
                 pass
+            # Persist delivery attempt into delivery_log for audit
+            try:
+                with engine.begin() as conn:
+                    conn.execute(text('''
+                        INSERT INTO delivery_log (email, subject, sent_at, status_code, provider_response)
+                        VALUES (:email, :subject, :sent_at, :status_code, :provider_response)
+                    '''), {
+                        'email': target_email,
+                        'subject': subject,
+                        'sent_at': datetime.datetime.utcnow().isoformat(),
+                        'status_code': int(getattr(resp, 'status_code', 0) or 0),
+                        'provider_response': snippet,
+                    })
+            except Exception:
+                pass
             return True
 
         if resp is None:
             log_internal_comms("DELIVERY", f"Delivery failed: network error to resend API")
+            try:
+                with engine.begin() as conn:
+                    conn.execute(text('''
+                        INSERT INTO delivery_log (email, subject, sent_at, status_code, provider_response)
+                        VALUES (:email, :subject, :sent_at, :status_code, :provider_response)
+                    '''), {
+                        'email': target_email,
+                        'subject': subject,
+                        'sent_at': datetime.datetime.utcnow().isoformat(),
+                        'status_code': 0,
+                        'provider_response': 'network error',
+                    })
+            except Exception:
+                pass
             return False
 
-        log_internal_comms("DELIVERY", f"Delivery failed: {resp.status_code} {resp.text}")
+        try:
+            body_snip = (resp.text or '')[:1000]
+        except Exception:
+            body_snip = ''
+        log_internal_comms("DELIVERY", f"Delivery failed: {getattr(resp, 'status_code', None)} {body_snip}")
+        try:
+            with engine.begin() as conn:
+                conn.execute(text('''
+                    INSERT INTO delivery_log (email, subject, sent_at, status_code, provider_response)
+                    VALUES (:email, :subject, :sent_at, :status_code, :provider_response)
+                '''), {
+                    'email': target_email,
+                    'subject': subject,
+                    'sent_at': datetime.datetime.utcnow().isoformat(),
+                    'status_code': int(getattr(resp, 'status_code', 0) or 0),
+                    'provider_response': body_snip,
+                })
+        except Exception:
+            pass
         return False
     except Exception as e:
         log_internal_comms("DELIVERY", f"System error: {e}")
         return False
+
+
+def _async_send_email(target_email, subject, content, sender_name="newsletter"):
+    """Dispatch delivery in a background thread and log the outcome."""
+    def _worker():
+        try:
+            ok = delivery_agent_send(target_email, subject, content, sender_name=sender_name)
+            try:
+                now = datetime.datetime.now().isoformat()
+                rec = {"event": "queued_send_complete", "to": target_email, "subject": subject, "ok": bool(ok), "timestamp": now}
+                log_internal_comms("DELIVERY", json.dumps(rec))
+            except Exception:
+                pass
+        except Exception as e:
+            log_internal_comms('DELIVERY', f'Async send worker error: {e}')
+
+    t = threading.Thread(target=_worker, daemon=True)
+    t.start()
+    return True
 
 
 def _daily_series(days=7):
@@ -1277,27 +1366,97 @@ def start_trial():
 
             real_content = real_content or "Daily briefing ready (pre-generated stock)."
 
+            # === REFINED PROFESSIONAL EMAIL TEMPLATE ===
+            # Pull one unused pre-generated article for the preferred topic (uses our schema fields)
+            try:
+                with engine.begin() as conn3:
+                    row2 = conn3.execute(
+                        text('''
+                            SELECT id, finished_newsletter, niche_topic
+                            FROM content_reservoir
+                            WHERE niche_topic = :topic AND is_used = 0
+                            ORDER BY created_at DESC LIMIT 1
+                        '''),
+                        {"topic": preferred_topic or 'General'}
+                    ).fetchone()
+                    if row2:
+                        article_id, real_content2, topic_name = row2[0], row2[1] or real_content, row2[2] or (preferred_topic or 'General')
+                        conn3.execute(text('UPDATE content_reservoir SET is_used = 1 WHERE id = :id'), {"id": int(article_id)})
+                        real_content = real_content2
+                    else:
+                        topic_name = preferred_topic or 'General'
+            except Exception:
+                topic_name = preferred_topic or 'General'
+
             body = f"""
-Welcome to the Empire.
-
-Your 3-day free trial is active.
-
-While this email was sending, our agents pulled the latest pre-generated briefing for you:
-
---- LIVE INTEL ---
-{real_content}
-
-This is the exact caliber of intelligence our Standard operators receive daily.
-
-Upgrade to Standard ($9.99/mo) when ready.
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Your Empire Briefing</title>
+</head>
+<body style="font-family: Arial, Helvetica, sans-serif; background:#f4f4f4; margin:0; padding:20px; line-height:1.6;">
+    <table width="100%" cellpadding="0" cellspacing="0" style="max-width:600px; margin:auto; background:#0f172a; border-radius:12px; overflow:hidden; box-shadow:0 4px 20px rgba(0,0,0,0.1);">
+        
+        <!-- HEADER -->
+        <tr>
+            <td style="background:#1e2937; color:white; padding:25px; text-align:center;">
+                <h1 style="margin:0; font-size:28px; font-weight:800;">Silvius Empire</h1>
+                <p style="margin:8px 0 0; font-size:15px; opacity:0.9;">Your Daily Intelligence Briefing • {topic_name}</p>
+            </td>
+        </tr>
+        
+        <!-- BODY -->
+        <tr>
+            <td style="padding:30px 25px; color:#e2e8f0; font-size:17px;">
+                <p>Welcome to the Empire.</p>
+                <p>Your 3-day free trial is active. Most newsletters make you wait 24 hours for your first issue. We don’t.</p>
+                
+                <div style="background:#1e2937; padding:22px; border-left:5px solid #3b82f6; margin:28px 0; border-radius:8px;">
+                    <p style="margin:0 0 12px; font-weight:bold; color:#60a5fa; font-size:15px; letter-spacing:0.5px;">— LIVE INTEL —</p>
+                    <div style="font-size:16px; line-height:1.7;">{real_content}</div>
+                </div>
+                
+                <p style="font-size:17px;">This is the exact caliber of intelligence our Standard operators receive daily.</p>
+            </td>
+        </tr>
+        
+        <!-- CTA -->
+        <tr>
+            <td style="padding:25px; background:#111827; text-align:center;">
+                <a href="https://silvius.world/upgrade" style="background:#10b981; color:white; padding:16px 32px; text-decoration:none; border-radius:10px; font-size:17px; font-weight:700; display:inline-block;">
+                    Upgrade to Standard ($9.99/mo)
+                </a>
+                <p style="margin:18px 0 0; font-size:14px; color:#94a3b8;">
+                    No credit card needed for trial • Cancel anytime
+                </p>
+            </td>
+        </tr>
+        
+        <!-- FOOTER -->
+        <tr>
+            <td style="padding:20px; text-align:center; font-size:13px; color:#64748b;">
+                © 2026 Silvius Empire OS • 3-day trial active<br>
+                <a href="https://silvius.world/unsubscribe" style="color:#64748b; text-decoration:underline;">Reply STOP to unsubscribe</a>
+            </td>
+        </tr>
+    </table>
+</body>
+</html>
 """
-            
+
             # Use the standardized delivery helper which enforces throttling
             # and safety sanitization rather than calling Resend directly.
             try:
+<<<<<<< HEAD
+                # Dispatch send asynchronously to avoid blocking the web worker
+                email_sent = _async_send_email(email, welcome_subject, body)
+=======
                 email_sent = delivery_agent_send(email, welcome_subject, body)
+>>>>>>> d1bdf4ae897f1e62f100f080133ea318fa8424d2
             except Exception as e:
-                log_internal_comms('DELIVERY', f'start_trial delivery_agent_send failed: {e}')
+                log_internal_comms('DELIVERY', f'start_trial async send failed: {e}')
                 email_sent = False
 
         except Exception as mail_err:
@@ -1520,12 +1679,13 @@ def admin_resend_welcome():
         if not email:
             return jsonify({"error": "email is required"}), 400
 
-        ok = delivery_agent_send(email, "Welcome — Silvius Empire", "Resending your welcome message.", sender_name="newsletter")
+        # send asynchronously to avoid blocking admin requests
+        ok = _async_send_email(email, "Welcome — Silvius Empire", "Resending your welcome message.", sender_name="newsletter")
         if ok:
-            log_internal_comms('DELIVERY', f'Resent welcome to {email}')
-            return jsonify({"status": "resent"}), 200
+            log_internal_comms('DELIVERY', f'Resent welcome queued for {email}')
+            return jsonify({"status": "resent_queued"}), 200
         else:
-            return jsonify({"error": "delivery failed"}), 502
+            return jsonify({"error": "delivery failed to queue"}), 502
     except Exception as e:
         log_internal_comms('DELIVERY', f'Resend error: {e}')
         return jsonify({"error": "internal error"}), 500
@@ -1586,11 +1746,12 @@ def office_test_fire():
             failed.append({"email": target, "reason": "invalid email format"})
             continue
 
-        ok = delivery_agent_send(target, subject, content, sender_name="ops")
+        # Queue test sends asynchronously to avoid blocking
+        ok = _async_send_email(target, subject, content, sender_name="ops")
         if ok:
             sent.append(target)
         else:
-            failed.append({"email": target, "reason": "delivery failed"})
+            failed.append({"email": target, "reason": "delivery failed to queue"})
 
     log_internal_comms("SYSTEM", f"TEST FIRE completed. Sent={len(sent)} Failed={len(failed)}")
     return jsonify({
