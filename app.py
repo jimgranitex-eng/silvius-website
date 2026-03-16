@@ -1393,17 +1393,19 @@ def start_trial():
                 with engine.begin() as conn4:
                     row = conn4.execute(
                         text('''
-                            SELECT id, content, niche_topic
+                            SELECT id, finished_newsletter, niche_topic
                             FROM content_reservoir
-                            WHERE topic = :topic AND is_used = 0
+                            WHERE niche_topic = :topic AND is_used = 0
                             ORDER BY created_at DESC
                             LIMIT 1
                         '''),
                         {"topic": preferred_topic or 'General'}
                     ).fetchone()
                     if row:
-                        article_id, real_content, topic_name = row[0], row[1] or real_content, row[2] or (preferred_topic or 'General')
-                        conn4.execute(text('UPDATE content_reservoir SET is_used = 1 WHERE id = :id'), {"id": int(article_id)})
+                        article_id = int(row[0])
+                        real_content = row[1] or real_content
+                        topic_name = row[2] or (preferred_topic or 'General')
+                        conn4.execute(text('UPDATE content_reservoir SET is_used = 1 WHERE id = :id'), {"id": article_id})
                     else:
                         real_content = "Daily briefing ready (pre-generated stock)."
                         topic_name = preferred_topic or 'General'
