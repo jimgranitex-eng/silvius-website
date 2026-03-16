@@ -2,6 +2,8 @@ import os
 import datetime
 import threading
 import time
+import subprocess
+import sys
 from functools import wraps
 from flask import Flask, request, jsonify, send_from_directory, make_response
 from flask_cors import CORS
@@ -348,6 +350,32 @@ def fetch_prepped_content(niche_topic):
             return content_id, finished
     except Exception:
         return None, None
+
+
+# === Autonomous refill scheduler (6-hour background refill) ===
+def _refill_reservoir_background_once():
+    try:
+        # Run the refill script in a subprocess so it uses the same virtualenv
+        subprocess.run([sys.executable or "python", "-u", "refill_tank.py"], check=True)
+        log_internal_comms('SYSTEM', '✅ Autonomous refill complete (background)')
+    except Exception as e:
+        log_internal_comms('SYSTEM', f'Refill warning: {e}')
+
+
+def start_autonomous_refill(interval_hours=6):
+    def _loop():
+        while True:
+            try:
+                _refill_reservoir_background_once()
+            except Exception as e:
+                try:
+                    log_internal_comms('SYSTEM', f'Auto-refill loop error: {e}')
+                except Exception:
+                    pass
+            time.sleep(max(60, int(interval_hours * 3600)))
+
+    t = threading.Thread(target=_loop, daemon=True)
+    t.start()
 
 
 
@@ -1451,6 +1479,23 @@ def start_trial():
                 real_content = real_content or "Daily briefing ready (pre-generated stock)."
                 topic_name = preferred_topic or 'General'
 
+            # === FINAL REFINED TEMPLATE – 65+ Mobile-First, Larger Fonts, Warm Personal Touch ===
+            row = conn.execute('''
+    SELECT id, content, niche_topic 
+    FROM content_reservoir 
+    WHERE topic = ? AND is_used = 0
+    ORDER BY created_at DESC 
+    LIMIT 1
+''', (preferred_topic or 'General',)).fetchone()
+
+            if row:
+                article_id, real_content, topic_name = row
+                conn.execute('UPDATE content_reservoir SET is_used = 1 WHERE id = ?', (article_id,))
+                conn.commit()
+            else:
+                real_content = "Daily briefing ready (pre-generated stock)."
+                topic_name = preferred_topic or 'General'
+
             body = f"""
 <!DOCTYPE html>
 <html>
@@ -1459,39 +1504,44 @@ def start_trial():
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Your Empire Briefing</title>
 </head>
-<body style="font-family: Arial, Helvetica, sans-serif; background:#f4f4f4; margin:0; padding:25px; line-height:1.75;">
-    <table width="100%" cellpadding="0" cellspacing="0" style="max-width:620px; margin:auto; background:#0f172a; border-radius:14px; overflow:hidden;">
+<body style="font-family: Arial, Helvetica, sans-serif; background:#f4f4f4; margin:0; padding:30px; line-height:1.85;">
+    <table width="100%" cellpadding="0" cellspacing="0" style="max-width:640px; margin:auto; background:#0f172a; border-radius:16px; overflow:hidden;">
         
         <!-- HEADER -->
         <tr>
-            <td style="background:#1e2937; color:white; padding:35px 30px; text-align:center;">
-                <h1 style="margin:0; font-size:32px; font-weight:800;">Silvius Empire</h1>
-                <p style="margin:12px 0 0; font-size:17px; opacity:0.9;">Your Daily Intelligence Briefing • {topic_name}</p>
+            <td style="background:#1e2937; color:white; padding:40px 30px; text-align:center;">
+                <h1 style="margin:0; font-size:34px; font-weight:800;">Silvius Empire</h1>
+                <p style="margin:12px 0 0; font-size:18px; opacity:0.95;">Your Daily Intelligence Briefing • {topic_name}</p>
             </td>
         </tr>
         
         <!-- BODY -->
         <tr>
-            <td style="padding:40px 32px; color:#e2e8f0; font-size:19px;">
+            <td style="padding:40px 32px; color:#e2e8f0; font-size:21px;">
                 <p>Hello,</p>
                 <p>Your 3-day free trial is active. Most newsletters make you wait — we don’t.</p>
                 
-                <div style="background:#1e2937; padding:32px; border-left:6px solid #3b82f6; margin:32px 0; border-radius:10px;">
-                    <p style="margin:0 0 16px; font-weight:bold; color:#60a5fa; font-size:17px;">— TODAY’S INTEL —</p>
-                    <div style="font-size:19px; line-height:1.8;">{real_content}</div>
+                <div style="background:#1e2937; padding:35px; border-left:7px solid #3b82f6; margin:35px 0; border-radius:10px;">
+                    <p style="margin:0 0 18px; font-weight:bold; color:#60a5fa; font-size:18px;">— TODAY’S BRIEF —</p>
+                    <div style="font-size:21px; line-height:1.8;">{real_content}</div>
                 </div>
                 
-                <p style="font-size:19px;">This is the exact caliber of intelligence our Standard members receive every day.</p>
+                <p style="font-size:21px;">This is the exact caliber of intelligence our Standard members receive every day.</p>
+                
+                <p style="font-size:19px; color:#94a3b8; margin-top:28px;">
+                    Tailored for your <strong>{topic_name}</strong> interests.<br>
+                    <a href="https://silvius.world/preferences" style="color:#60a5fa;">Manage my preferences →</a>
+                </p>
             </td>
         </tr>
         
         <!-- CTA -->
         <tr>
-            <td style="padding:32px 30px; background:#111827; text-align:center;">
-                <a href="https://silvius.world/upgrade" style="background:#10b981; color:white; padding:18px 40px; text-decoration:none; border-radius:12px; font-size:19px; font-weight:700; display:inline-block;">
+            <td style="padding:35px 30px; background:#111827; text-align:center;">
+                <a href="https://silvius.world/upgrade" style="background:#10b981; color:white; padding:20px 44px; text-decoration:none; border-radius:14px; font-size:20px; font-weight:700; display:inline-block;">
                     Upgrade to Standard ($9.99/mo)
                 </a>
-                <p style="margin:22px 0 0; font-size:15px; color:#94a3b8;">
+                <p style="margin:25px 0 0; font-size:16px; color:#94a3b8;">
                     No credit card needed • Cancel anytime
                 </p>
             </td>
@@ -1499,7 +1549,7 @@ def start_trial():
         
         <!-- FOOTER -->
         <tr>
-            <td style="padding:28px; text-align:center; font-size:15px; color:#64748b;">
+            <td style="padding:30px; text-align:center; font-size:16px; color:#64748b;">
                 From the Founder<br>
                 © 2026 Silvius Empire OS • 3-day trial active<br>
                 <a href="https://silvius.world/unsubscribe" style="color:#64748b; text-decoration:underline;">Reply STOP to unsubscribe</a>
@@ -1629,6 +1679,55 @@ def admin_subscribers():
         {"email": row[0], "plan": row[1], "join_date": row[2]}
         for row in rows
     ]), 200
+
+
+@app.route('/api/admin/subscriber/delete', methods=['POST'])
+@require_admin_key
+def admin_delete_subscriber():
+    data = request.get_json() or {}
+    sid = data.get('id')
+    email = (data.get('email') or '').strip()
+    soft = bool(data.get('soft', True))
+
+    if not sid and not email:
+        return jsonify({'error': 'provide id or email'}), 400
+
+    try:
+        with engine.begin() as conn:
+            if sid:
+                row = conn.execute(text('SELECT id, email FROM subscribers WHERE id = :id LIMIT 1'), {'id': int(sid)}).fetchone()
+            else:
+                row = conn.execute(text('SELECT id, email FROM subscribers WHERE LOWER(email) = LOWER(:email) LIMIT 1'), {'email': email}).fetchone()
+
+            if not row:
+                return jsonify({'error': 'subscriber not found'}), 404
+
+            sub_id = int(row[0])
+            sub_email = row[1]
+
+            # Soft-delete preferred: mark status='deleted' when available
+            cols = _get_existing_columns(conn, 'subscribers')
+            if soft and ('status' in cols or 'is_active' in cols):
+                if 'status' in cols:
+                    conn.execute(text("UPDATE subscribers SET status = 'deleted' WHERE id = :id"), {'id': sub_id})
+                else:
+                    conn.execute(text("UPDATE subscribers SET is_active = 0 WHERE id = :id"), {'id': sub_id})
+            else:
+                conn.execute(text('DELETE FROM subscribers WHERE id = :id'), {'id': sub_id})
+
+            # Audit the deletion
+            try:
+                conn.execute(
+                    text('INSERT INTO internal_comms (timestamp, sender, message) VALUES (:ts, :sender, :msg)'),
+                    {'ts': str(datetime.datetime.now()), 'sender': 'ADMIN', 'msg': f'admin deleted subscriber id={sub_id} email={sub_email}'}
+                )
+            except Exception:
+                pass
+
+        return jsonify({'ok': True, 'deleted_id': sub_id, 'email': sub_email}), 200
+    except Exception as e:
+        log_internal_comms('SYSTEM', f'admin_delete_subscriber error: {e}')
+        return jsonify({'error': 'internal error'}), 500
 
 
 @app.route('/api/admin/subscribers/today', methods=['GET'])
@@ -3562,6 +3661,12 @@ def start_heartbeat_if_enabled():
     heartbeat_thread.start()
     heartbeat_thread_started = True
     log_internal_comms("SYSTEM", "Autopilot heartbeat thread started.")
+    try:
+        # Also start the autonomous refill thread (6 hours by default)
+        start_autonomous_refill(interval_hours=int(os.environ.get('REFILL_HOURS', 6)))
+        log_internal_comms('SYSTEM', 'Autonomous refill scheduler started.')
+    except Exception:
+        pass
 
 
 # --- STATIC FILE SERVING (simple, safe helper routes) ---
