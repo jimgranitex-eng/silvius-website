@@ -1345,12 +1345,14 @@ def start_trial():
         preferred_topic = (data.get('preferred_topic') or data.get('topic') or '').strip() if isinstance(data, dict) else ''
 
         try:
+            # Allow repeating trials for specified test emails (comma-separated ENV)
+            repeat_allow = [e.strip().lower() for e in os.environ.get('ALLOW_DUPLICATE_TRIAL_EMAILS', '').split(',') if e.strip()]
             with engine.begin() as conn:
                 existing = conn.execute(
                     text("SELECT id FROM subscribers WHERE email = :email LIMIT 1"),
                     {"email": email}
                 ).first()
-                if existing:
+                if existing and email not in repeat_allow:
                     return jsonify({"error": "You've already used your trial, buddy!"}), 400
 
                 conn.execute(
@@ -2469,18 +2471,18 @@ def autonomous_assembly_line():
                         except Exception:
                             live_data = []
                         final_draft = run_ai_task("CCO", f"Synthesize breaking news on {topic}: {live_data}")
-                        delivery_agent_send(email, f"VIP Live Intel: {topic}", final_draft)
+                        _async_send_email(email, f"VIP Live Intel: {topic}", final_draft)
                         sent += 1
                     else:
                         # Starter/Standard: pull from content_reservoir
                         cid, prepped = fetch_prepped_content(topic)
                         if prepped:
-                            delivery_agent_send(email, f"Your Daily Digest: {topic}", prepped)
+                            _async_send_email(email, f"Your Daily Digest: {topic}", prepped)
                             sent += 1
                         else:
                             # fallback to pipeline draft if tank empty
                             log_internal_comms("WARNING", f"Gas tank empty for topic: {topic}. Falling back to fresh draft.")
-                            delivery_agent_send(email, f"Daily Dispatch: {topic}", newsletter_draft)
+                            _async_send_email(email, f"Daily Dispatch: {topic}", newsletter_draft)
                             sent += 1
                 except Exception as e:
                     log_internal_comms('DELIVERY', f'Failed to send to {email}: {e}')
