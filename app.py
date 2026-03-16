@@ -1059,16 +1059,37 @@ def delivery_agent_send(target_email, subject, content, sender_name="newsletter"
                 "text": str(re.sub(r'<[^>]+>', '', content_str))[:4000],
             }
 
-        resp = requests_post_with_retries(
-            "https://api.resend.com/emails",
-            headers={
-                "Authorization": f"Bearer {api_key}",
-                "Content-Type": "application/json",
-                "Accept": "application/json",
-            },
-            json=payload,
-            timeout=20,
-        )
+        # Try the request with retries on network failures; additionally
+        # implement status-code based retries for 429 and 5xx responses.
+        resp = None
+        max_attempts = 3
+        for attempt in range(1, max_attempts + 1):
+            resp = requests_post_with_retries(
+                "https://api.resend.com/emails",
+                headers={
+                    "Authorization": f"Bearer {api_key}",
+                    "Content-Type": "application/json",
+                    "Accept": "application/json",
+                },
+                json=payload,
+                timeout=20,
+            )
+
+            status = getattr(resp, 'status_code', None) if resp is not None else None
+            # Unauthorized: stop and surface to logs
+            if status == 401:
+                log_internal_comms('DELIVERY', 'Resend API returned 401 Unauthorized — check RESEND_API_KEY')
+                break
+
+            # Retry on rate-limit or server errors
+            if status in (429,) or (status and 500 <= int(status) < 600):
+                wait = 1 * (2 ** (attempt - 1))
+                log_internal_comms('DELIVERY', f'Resend returned {status}; retrying in {wait}s (attempt {attempt}/{max_attempts})')
+                time.sleep(wait)
+                continue
+
+            # For other statuses (including success), break loop and handle below
+            break
         # Record last attempt timestamp immediately to pace attempts.
         try:
             _resend_last_sent = time.time()
