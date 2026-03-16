@@ -1389,20 +1389,26 @@ def start_trial():
                 topic_name = preferred_topic or 'General'
 
             # === FURTHER REFINED TEMPLATE – 65+ Optimized ===
-            row = conn.execute('''
-                SELECT id, content, niche_topic 
-                FROM content_reservoir 
-                WHERE topic = ? AND is_used = 0
-                ORDER BY created_at DESC 
-                LIMIT 1
-            ''', (preferred_topic or 'General',)).fetchone()
-
-            if row:
-                article_id, real_content, topic_name = row
-                conn.execute('UPDATE content_reservoir SET is_used = 1 WHERE id = ?', (article_id,))
-                conn.commit()
-            else:
-                real_content = "Daily briefing ready (pre-generated stock)."
+            try:
+                with engine.begin() as conn4:
+                    row = conn4.execute(
+                        text('''
+                            SELECT id, content, niche_topic
+                            FROM content_reservoir
+                            WHERE topic = :topic AND is_used = 0
+                            ORDER BY created_at DESC
+                            LIMIT 1
+                        '''),
+                        {"topic": preferred_topic or 'General'}
+                    ).fetchone()
+                    if row:
+                        article_id, real_content, topic_name = row[0], row[1] or real_content, row[2] or (preferred_topic or 'General')
+                        conn4.execute(text('UPDATE content_reservoir SET is_used = 1 WHERE id = :id'), {"id": int(article_id)})
+                    else:
+                        real_content = "Daily briefing ready (pre-generated stock)."
+                        topic_name = preferred_topic or 'General'
+            except Exception:
+                real_content = real_content or "Daily briefing ready (pre-generated stock)."
                 topic_name = preferred_topic or 'General'
 
             body = f"""
@@ -1648,6 +1654,46 @@ def admin_get_customer(email):
 
     history = [{'id': r[0], 'subject': r[1], 'date': r[2], 'rating': int(r[3] or 0)} for r in logs]
     return jsonify({'email': normalized, 'plan': sub[0], 'join_date': sub[1], 'history': history})
+
+
+@app.route('/api/admin/delivery-audit', methods=['GET'])
+@require_admin_key
+def admin_delivery_audit():
+    """Return recent delivery_log and internal_comms rows for quick auditing."""
+    limit = min(max(int(request.args.get('limit', 200)), 1), 1000)
+    try:
+        with engine.connect() as conn:
+            dl = conn.execute(
+                text('''
+                    SELECT id, email, subject, sent_at, status_code, substr(provider_response, 1, 2000)
+                    FROM delivery_log
+                    ORDER BY id DESC
+                    LIMIT :l
+                '''),
+                {"l": limit}
+            ).fetchall()
+            ic = conn.execute(
+                text('''
+                    SELECT id, timestamp, sender, message
+                    FROM internal_comms
+                    ORDER BY id DESC
+                    LIMIT :l
+                '''),
+                {"l": limit}
+            ).fetchall()
+
+        deliveries = [
+            {
+                "id": r[0], "email": r[1], "subject": r[2], "sent_at": r[3],
+                "status_code": int(r[4] or 0), "provider_response_snip": r[5]
+            }
+            for r in dl
+        ]
+        comms = [{"id": r[0], "timestamp": r[1], "sender": r[2], "message": r[3]} for r in ic]
+        return jsonify({"deliveries": deliveries, "internal_comms": comms}), 200
+    except Exception as e:
+        log_internal_comms('SYSTEM', f'delivery-audit error: {e}')
+        return jsonify({"error": "internal error"}), 500
 
 
 @app.route('/api/admin/optimize-customer', methods=['POST'])
