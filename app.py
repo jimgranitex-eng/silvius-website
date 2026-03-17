@@ -299,6 +299,27 @@ def execute_with_failover(role_dna, task, agent_id='SYSTEM'):
             # Continue to next model on failure; DB operations here were injected by mistake.
             continue
 
+
+def run_ai_task(role, task, agent_id=None):
+    """Compatibility wrapper used throughout the codebase.
+
+    Uses the centralized failover executor and returns the text output
+    (or a short failure string) so callers can continue operating in
+    static/fallback mode.
+    """
+    try:
+        role_dna = STAFF_DNA.get(role, role) if isinstance(role, str) and 'STAFF_DNA' in globals() else role
+        result = execute_with_failover(role_dna, task, agent_id or role)
+        if isinstance(result, tuple):
+            return result[0]
+        return str(result)
+    except Exception as e:
+        try:
+            log_internal_comms('AI', f'run_ai_task error for role={role}: {e}')
+        except Exception:
+            pass
+        return f'CRITICAL FAILURE: {e}'
+
 def get_editorial_theme():
     with engine.connect() as conn:
         row = conn.execute(text('SELECT value FROM settings WHERE key = :k'), {"k": "theme"}).fetchone()
