@@ -804,6 +804,15 @@
             </table>
           </div>
 
+          <!-- SELF-REPAIR ROBOT (Arduino-style) -->
+          <div class="mt-8 flex items-center gap-3 bg-gray-900 p-4 rounded-xl border border-gray-700">
+            <button onclick="runRepairRobot()" class="flex items-center gap-3 bg-emerald-600 hover:bg-emerald-500 text-white px-6 py-3 rounded-xl font-bold transition-all">
+              <span class="text-2xl">🤖</span>
+              Repair Bot (Auto-Fix)
+            </button>
+            <span class="text-sm text-gray-400">Click to attempt self-repair + get detailed report</span>
+          </div>
+
           <div id="crm-profile-board" class="lg:col-span-2 bg-slate-900/70 p-5 rounded-xl border border-slate-700 hidden">
             <h3 id="crm-profile-email" class="text-lg font-bold text-slate-100 mb-1">Operator Profile</h3>
             <p class="text-slate-400 text-sm"><strong>Tier:</strong> <span id="crm-profile-tier">Standard</span></p>
@@ -1929,6 +1938,32 @@ async function loadAgentPersonnel(){
   setInterval(function(){if(hasAdminKey()&&!document.getElementById('tab-marketing').classList.contains('hidden'))loadMarketingMetrics();},10000);
   setInterval(function(){if(hasAdminKey()&&!document.getElementById('tab-personnel').classList.contains('hidden'))loadAgentPersonnel();},20000);
 })();
+
+// Repair Robot: attempts safe self-repair and shows a modal report
+window.runRepairRobot = async function(){
+  const modal = document.createElement('div');
+  modal.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.9);display:flex;align-items:center;justify-content:center;z-index:9999';
+  modal.innerHTML = `
+    <div style="background:#1e2937;color:white;padding:30px;border-radius:16px;max-width:500px;width:90%;max-height:80vh;overflow:auto">
+      <h3 style="margin:0 0 20px;font-size:22px">🤖 Repair Bot Running...</h3>
+      <div id="repair-report" style="font-size:15px;line-height:1.7">Running diagnostics...</div>
+      <button id="repair-close" style="margin-top:20px;background:#3b82f6;color:white;padding:12px 24px;border-radius:8px">Close Report</button>
+    </div>
+  `;
+  document.body.appendChild(modal);
+  document.getElementById('repair-close').addEventListener('click', ()=> modal.remove());
+  try{
+    const res = await fetch('/api/admin/self-repair', { headers: Object.assign({'Content-Type':'application/json'}, adminHeaders()) });
+    const report = await res.json();
+    let html = `<strong>Summary:</strong> ${report.summary || 'No summary'}<br><br><strong>Details:</strong><ul style="margin-top:10px">`;
+    (report.details||[]).forEach(d => html += `<li>${d}</li>`);
+    html += '</ul>';
+    document.getElementById('repair-report').innerHTML = html;
+  }catch(e){
+    document.getElementById('repair-report').textContent = 'Repair failed to connect. Check logs: ' + (e.message || e);
+  }
+};
+
 </script>
 </body>
 </html>
