@@ -970,13 +970,10 @@ def executive_review(draft_content, agent_role):
 def delivery_agent_send(target_email, subject, content, sender_name="newsletter"):
     """Industrial delivery agent via Resend API."""
     try:
-        # Dev: allow simulated delivery when RESEND is not configured but
-        # `SIMULATE_DELIVERY` is enabled. This helps local testing of the
-        # Start Trial flow and admin UI without external API keys.
-        # Respect the hardcoded SIMULATE_DELIVERY flag first, then fall back
-        # to the environment value for explicit local testing.
-        simulate_env = str(os.environ.get('SIMULATE_DELIVERY', '')).lower() in {'1', 'true', 'yes'}
-        simulate = bool(SIMULATE_DELIVERY) or simulate_env
+        # Delivery simulation: respect the hardcoded source of truth only.
+        # For safety, ignore any runtime env var that may re-enable simulation
+        # in production. To enable simulation, change the constant in source.
+        simulate = bool(SIMULATE_DELIVERY)
         if simulate:
             # Keep the plain-text simulation log for humans
             log_internal_comms("DELIVERY", f"SIMULATED dispatch to {target_email} (subject={subject})")
@@ -1491,15 +1488,20 @@ def start_trial():
                 real_content = real_content or "Daily briefing ready (pre-generated stock)."
                 topic_name = preferred_topic or 'General'
 
-            # === FINAL REFINED TEMPLATE – 65+ Mobile-First, Larger Fonts, Warm Personal Touch ===
-            # NOTE: removed a duplicated/incorrect DB access that caused runtime errors.
-            # Ensure `topic_name` is defined from earlier attempts; fall back to preference.
+            # Day-1 static welcome copy (zero-token) used for trial welcome emails.
+            draft_1 = """
+            <p style="font-size: 16px; color: #cbd5e1; line-height: 1.6;">Welcome to your new daily digest. We are thrilled to have you join our community.</p>
+            <p style="font-size: 16px; color: #cbd5e1; line-height: 1.6;">Every day, our editorial AI curates fascinating insights and practical guides specifically tailored to your interests.</p>
+            <p style="font-size: 16px; color: #cbd5e1; line-height: 1.6;">Starting tomorrow morning, you will receive your first full-length feature article. Sit back and enjoy.</p>
+            """
+
+            # Ensure topic_name is defined for footer/links
             try:
-                # If previous blocks set topic_name, keep it; otherwise fall back.
                 topic_name = topic_name
             except Exception:
                 topic_name = preferred_topic or 'General'
 
+            # Use the zero-token draft as the welcome email body to avoid AI calls on signup
             body = f"""
 <!DOCTYPE html>
 <html>
@@ -1907,6 +1909,53 @@ def admin_resend_welcome():
     except Exception as e:
         log_internal_comms('DELIVERY', f'Resend error: {e}')
         return jsonify({"error": "internal error"}), 500
+
+
+@app.route('/api/admin/morning-prep', methods=['GET', 'POST'])
+@require_admin_key
+def morning_prep_bot():
+    """Run daily at 06:00 by cron to pre-generate briefs for active topics.
+
+    Protected by admin key/JWT. Inserts pre-written HTML briefs into
+    `content_reservoir` with `is_used = 0` so the delivery pipeline can
+    pick them up without spending tokens at send-time.
+    """
+    try:
+        log_internal_comms("SYSTEM", "Morning Prep Bot activated: Gathering daily intelligence...")
+
+        active_topics = [
+            "General AI Automation",
+            "Everyday AI & Simple Tech",
+            "Smart Retirement & Savings",
+        ]
+
+        articles_prepped = 0
+
+        for topic in active_topics:
+            try:
+                raw_intel = agent_scout_intel(limit=2) or []
+                prompt = f"Write a professional, engaging 3-paragraph daily briefing about {topic} based on this raw data: {raw_intel}. Format with HTML <p> tags."
+                finished_brief = run_ai_task("CCO", prompt)
+
+                if finished_brief and str(finished_brief).strip():
+                    with engine.begin() as conn:
+                        conn.execute(text('''
+                            INSERT INTO content_reservoir (niche_topic, finished_newsletter, is_used, created_at)
+                            VALUES (:t, :content, 0, :ts)
+                        '''), {
+                            't': topic,
+                            'content': str(finished_brief),
+                            'ts': datetime.datetime.utcnow().isoformat() + 'Z'
+                        })
+                    articles_prepped += 1
+            except Exception as e:
+                log_internal_comms("ERROR", f"Morning Prep failed for {topic}: {e}")
+
+        log_internal_comms("SYSTEM", f"Morning Prep complete. {articles_prepped} briefs ready for delivery.")
+        return jsonify({"status": "success", "briefs_generated": articles_prepped}), 200
+    except Exception as e:
+        log_internal_comms('SYSTEM', f'morning_prep_bot error: {e}')
+        return jsonify({'error': 'internal error'}), 500
 
 
 @app.route('/api/storefront-preview', methods=['GET'])
