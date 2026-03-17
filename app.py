@@ -2124,7 +2124,8 @@ def issue_order_test():
         if data.get('send_email') and os.environ.get('RESEND_API_KEY'):
             target = (data.get('email') or '').strip()[:320]
             if target and '@' in target:
-                sent_email = delivery_agent_send(target, f"Test: {master_command[:40]}", response_text)
+                # Use async send to avoid blocking the request worker
+                sent_email = _async_send_email(target, f"Test: {master_command[:40]}", response_text)
                 email_info = target
 
         log_internal_comms('COO', f'Keyless test produced: {str(response_text)[:200]}')
