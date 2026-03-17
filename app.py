@@ -244,6 +244,14 @@ def execute_with_failover(role_dna, task, agent_id='SYSTEM'):
     for model_name in MODELS:
         try:
             log_internal_comms("SYSTEM", f"Attempting model {model_name} for task")
+            # Diagnostic prints for autopsy
+            try:
+                print("PROMPT SENT TO AI:", task)
+                print("MODEL ATTEMPT:", model_name)
+                print("GEMINI_KEY_EXISTS:", bool(os.environ.get('GEMINI_API_KEY') or GEMINI_KEY))
+            except Exception:
+                pass
+
             # Use the google-genai client to generate content
             response = gemini_client.models.generate_content(model=model_name, contents=f"DNA: {role_dna}\nTASK: {task}")
 
@@ -272,7 +280,17 @@ def execute_with_failover(role_dna, task, agent_id='SYSTEM'):
             except Exception:
                 text = str(response)
 
+            # Print raw provider response for debugging
+            try:
+                print("RAW AI RESPONSE:", response)
+            except Exception:
+                pass
+
             text = sanitize_ai_output(text)
+            try:
+                print("SANITIZED TEXT:", text[:1000] if isinstance(text, str) else str(text))
+            except Exception:
+                pass
 
             # Extract usage metadata if available (best-effort)
             usage = getattr(response, 'usage', None) or getattr(response, 'metadata', None) or getattr(response, 'usage_metadata', None)
