@@ -1624,6 +1624,7 @@ def admin_analytics():
 
     # Real revenue: prefer ledger totals, fallback to subscriber lifetime sums or simple estimate
     revenue_total = 0.0
+    revenue_estimated = False
     try:
         with engine.connect() as conn:
             row = conn.execute(text('SELECT COALESCE(SUM(amount), 0) FROM revenue_ledger')).fetchone()
@@ -1631,20 +1632,27 @@ def admin_analytics():
             if revenue_total <= 0:
                 row2 = conn.execute(text('SELECT COALESCE(SUM(lifetime_value), 0) FROM subscribers')).fetchone()
                 revenue_total = float(row2[0] or 0.0)
+            if revenue_total <= 0:
+                # Ledger and lifetime_value are empty — mark revenue as estimated/unknown rather than fabricating a number
+                revenue_estimated = True
+                revenue_total = 0.0
     except Exception:
-        revenue_total = float(total_subs * 9.99)
+        # On DB failure, do not fabricate revenue numbers; report unknown state
+        revenue_total = 0.0
+        revenue_estimated = True
 
     return jsonify({
         "labels": labels,
         "daily_signups": daily_signups,
-        "estimated_daily_revenue": estimated_daily_revenue,
+        "estimated_daily_revenue": [round(v * 9.99, 2) for v in daily_signups] if not revenue_estimated else [0.0 for _ in daily_signups],
         "totals": {
             "subscribers": int(total_subs),
             "trial_subscribers": int(trial_subs),
             "paid_subscribers": int(paid_subs),
             "conversion_percent": conversion,
-            "estimated_revenue": round(total_subs * 9.99, 2),
+            "estimated_revenue": round(revenue_total, 2),
             "revenue_total": round(revenue_total, 2),
+            "revenue_estimated": bool(revenue_estimated),
         },
     }), 200
 
