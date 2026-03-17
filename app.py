@@ -75,6 +75,11 @@ else:
 VERSION = os.environ.get("APP_VERSION", "1.0.5 - Stabilization Alpha")
 EXECUTION_MODE = os.environ.get('EXECUTION_MODE', 'REAL').strip().upper()
 
+# WARNING: For production safety, this flag is deliberately hardcoded to False here
+# to ensure we do not accidentally simulate deliveries in production. To re-enable
+# simulation for local development, change this constant explicitly in source.
+SIMULATE_DELIVERY = False
+
 # Global AI safety switch: disabled by default to prevent background model churn.
 USE_GEMINI = os.getenv("USE_GEMINI", "0").lower() in ("1", "true", "yes")
 if not USE_GEMINI:
@@ -947,7 +952,11 @@ def delivery_agent_send(target_email, subject, content, sender_name="newsletter"
         # Dev: allow simulated delivery when RESEND is not configured but
         # `SIMULATE_DELIVERY` is enabled. This helps local testing of the
         # Start Trial flow and admin UI without external API keys.
-        if str(os.environ.get('SIMULATE_DELIVERY', '')).lower() in {'1', 'true', 'yes'}:
+        # Respect the hardcoded SIMULATE_DELIVERY flag first, then fall back
+        # to the environment value for explicit local testing.
+        simulate_env = str(os.environ.get('SIMULATE_DELIVERY', '')).lower() in {'1', 'true', 'yes'}
+        simulate = bool(SIMULATE_DELIVERY) or simulate_env
+        if simulate:
             # Keep the plain-text simulation log for humans
             log_internal_comms("DELIVERY", f"SIMULATED dispatch to {target_email} (subject={subject})")
             # Also write a structured recovery-friendly record (Email success v2.0)
@@ -2215,6 +2224,19 @@ def cron_trigger():
     except Exception as err:
         log_internal_comms("SYSTEM", f"CRON TRIGGER ERROR: {err}")
         return jsonify({"error": "Failed to run assembly line."}), 500
+
+
+@app.route('/api/admin/force-delivery', methods=['POST'])
+@require_admin_key
+def admin_force_delivery():
+    """Admin convenience alias to trigger the autonomous assembly line immediately."""
+    try:
+        threading.Thread(target=autonomous_assembly_line, daemon=True).start()
+        log_internal_comms('ADMIN', 'Force delivery invoked by admin')
+        return jsonify({'status': 'force_delivery_started'}), 202
+    except Exception as e:
+        log_internal_comms('ADMIN', f'force_delivery error: {e}')
+        return jsonify({'error': 'failed to start force delivery'}), 500
 
 
 def generate_intelligence_report():
