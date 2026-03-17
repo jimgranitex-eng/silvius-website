@@ -88,6 +88,12 @@ def main():
                     (niche, raw, body),
                 )
                 conn.commit()
+                # Diagnostic: print a preview of the generated HTML to help debug pipeline
+                try:
+                    preview = body.replace('\n', ' ')[:400]
+                    print(f"GENERATED_BRIEF_PREVIEW for {niche}: {preview}")
+                except Exception:
+                    pass
                 total += 1
                 print(f"[SUCCESS] Banked article {idx + 1}/{ARTICLES_PER_NICHE} for {niche}")
                 time.sleep(0.15)

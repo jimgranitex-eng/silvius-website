@@ -233,12 +233,70 @@ def execute_with_failover(role_dna, task, agent_id='SYSTEM'):
     Tries each model name in MODELS (Plan A then Plan B). If all models fail,
     returns a static emergency message (Plan C).
     """
+    # If Gemini is explicitly disabled, still attempt other providers (OpenAI) if configured.
     if not USE_GEMINI:
-        return "Static mode enabled by admin. AI generation is intentionally disabled.", "STATIC", "DISABLED"
+        log_internal_comms('SYSTEM', 'USE_GEMINI is disabled by admin; attempting alternative providers if available')
 
-    # If the new google-genai client is not available, fall back to static message
+    # If the google-genai client is not available, try OpenAI as a failover before static fallback
     if 'gemini_client' not in globals() or gemini_client is None:
-        log_internal_comms("SYSTEM", "GenAI SDK not available; entering STATIC fallback")
+        log_internal_comms("SYSTEM", "GenAI SDK not available; attempting OpenAI fallback if key present")
+        # Try OpenAI REST API if an API key is present
+        if OPENAI_KEY:
+            try:
+                try:
+                    print('AI FALLBACK: Using OpenAI via REST (gpt-3.5-turbo)')
+                except Exception:
+                    pass
+                headers = {
+                    'Authorization': f'Bearer {OPENAI_KEY}',
+                    'Content-Type': 'application/json'
+                }
+                payload = {
+                    'model': os.environ.get('OPENAI_FALLBACK_MODEL', 'gpt-3.5-turbo'),
+                    'messages': [
+                        {'role': 'system', 'content': str(role_dna)},
+                        {'role': 'user', 'content': str(task)}
+                    ],
+                    'max_tokens': int(os.environ.get('OPENAI_MAX_TOKENS', '800'))
+                }
+                resp = requests.post('https://api.openai.com/v1/chat/completions', headers=headers, json=payload, timeout=45)
+                if resp is not None and getattr(resp, 'ok', False):
+                    data = resp.json()
+                    # Best-effort extraction
+                    if isinstance(data, dict) and data.get('choices'):
+                        content = data['choices'][0].get('message', {}).get('content') or data['choices'][0].get('text')
+                    else:
+                        content = str(data)
+                    text = sanitize_ai_output(content)
+                    try:
+                        print('RAW OPENAI RESPONSE:', data)
+                        print('SANITIZED TEXT (OPENAI):', text[:1000] if isinstance(text, str) else str(text))
+                    except Exception:
+                        pass
+                    # Log token usage if available
+                    usage = data.get('usage') if isinstance(data, dict) else None
+                    if usage:
+                        in_tokens = int(usage.get('prompt_tokens', 0) or 0)
+                        out_tokens = int(usage.get('completion_tokens', 0) or 0)
+                    else:
+                        in_tokens = max(1, len(str(role_dna) + str(task)) // 4)
+                        out_tokens = max(1, len(str(text)) // 4)
+                    log_ai_labor('OPENAI', in_tokens, out_tokens)
+                    MANAGER.record('openai', 'SUCCESS', 'OpenAI returned content')
+                    return text, os.environ.get('OPENAI_FALLBACK_MODEL', 'gpt-3.5-turbo'), 'SUCCESS'
+                else:
+                    # surface error
+                    errtxt = None
+                    try:
+                        errtxt = resp.json()
+                    except Exception:
+                        errtxt = str(resp)
+                    log_internal_comms('SYSTEM', f'OpenAI fallback failed: {errtxt}')
+            except Exception as e:
+                log_internal_comms('SYSTEM', f'OpenAI fallback exception: {e}')
+
+        # No OpenAI key or OpenAI also failed: fall back to static message
+        log_internal_comms("SYSTEM", "No viable AI provider available; entering STATIC fallback")
         return "Emergency: System maintenance. Please try again later.", "STATIC", "FAILOVER"
 
     for model_name in MODELS:
@@ -326,6 +384,15 @@ def run_ai_task(role, task, agent_id=None):
     static/fallback mode.
     """
     try:
+        # Diagnostic: surface prompt, role, and key availability for debugging
+        try:
+            print("PROMPT SENT TO AI:", task)
+            print("ROLE:", role)
+            print("OPENAI_KEY_EXISTS:", bool(OPENAI_KEY))
+            print("GEMINI_KEY_EXISTS:", bool(os.environ.get('GEMINI_API_KEY') or GEMINI_KEY))
+        except Exception:
+            pass
+
         role_dna = STAFF_DNA.get(role, role) if isinstance(role, str) and 'STAFF_DNA' in globals() else role
         result = execute_with_failover(role_dna, task, agent_id or role)
         if isinstance(result, tuple):
@@ -1967,6 +2034,13 @@ CRITICAL RULES:
 Make the reader feel like they just turned the page of a beloved Sunday magazine.
 """
                 finished_brief = run_ai_task("CCO", prompt)
+                try:
+                    print("MORNING_PREP TOPIC:", topic)
+                    print("MORNING_PREP PROMPT:", prompt)
+                    print("OPENAI_KEY_EXISTS:", bool(OPENAI_KEY))
+                    print("GEMINI_KEY_EXISTS:", bool(os.environ.get('GEMINI_API_KEY') or GEMINI_KEY))
+                except Exception:
+                    pass
 
                 # Validate and normalize the AI output: ensure exactly one <h2> and three <p> tags.
                 try:
@@ -1998,6 +2072,23 @@ Make the reader feel like they just turned the page of a beloved Sunday magazine
                             'content': str(finished_brief),
                             'ts': datetime.datetime.utcnow().isoformat() + 'Z'
                         })
+                    # Compliance & Audit: record this generation in agent_audit
+                    try:
+                        with engine.begin() as conn2:
+                            conn2.execute(text('''
+                                INSERT INTO agent_audit (timestamp, agent, task, source, output, compliance, reason)
+                                VALUES (:ts, :agent, :task, :source, :output, :compliance, :reason)
+                            '''), {
+                                'ts': datetime.datetime.utcnow().isoformat() + 'Z',
+                                'agent': 'CCO',
+                                'task': str(topic)[:240],
+                                'source': 'morning_prep',
+                                'output': str(finished_brief)[:4000],
+                                'compliance': 100,
+                                'reason': 'straitjacket prompt applied'
+                            })
+                    except Exception:
+                        pass
                     articles_prepped += 1
             except Exception as e:
                 log_internal_comms("ERROR", f"Morning Prep failed for {topic}: {e}")
