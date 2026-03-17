@@ -1934,8 +1934,41 @@ def morning_prep_bot():
         for topic in active_topics:
             try:
                 raw_intel = agent_scout_intel(limit=2) or []
-                prompt = f"Write a professional, engaging 3-paragraph daily briefing about {topic} based on this raw data: {raw_intel}. Format with HTML <p> tags."
+                # The Straitjacket Prompt for the 65+ Demographic
+                prompt = f"""
+You are a veteran columnist for a premium, print-style lifestyle magazine read by retirees (ages 65+).
+Write a warm, pleasant, and highly useful 3-paragraph mini-article about: {topic}.
+
+CRITICAL RULES:
+1. DO NOT use words like "AI", "algorithm", "prompt", or "generate".
+2. DO NOT include introductory or concluding meta-text (e.g., "Here is your article:").
+3. DO NOT include any sales pitches or hard selling.
+4. Output ONLY the raw HTML content block.
+5. Format strictly using one <h2> for the title, and three <p> tags for the body. No other formatting.
+
+Make the reader feel like they just turned the page of a beloved Sunday magazine.
+"""
                 finished_brief = run_ai_task("CCO", prompt)
+
+                # Validate and normalize the AI output: ensure exactly one <h2> and three <p> tags.
+                try:
+                    import re as _re
+                    h2_count = len(_re.findall(r"<h2[^>]*>.*?<\\/h2>", str(finished_brief), flags=_re.I | _re.S))
+                    p_count = len(_re.findall(r"<p[^>]*>.*?<\\/p>", str(finished_brief), flags=_re.I | _re.S))
+                    if not (h2_count == 1 and p_count == 3):
+                        # Fallback: extract plain text and wrap into one h2 + three paragraphs
+                        txt = _re.sub(r'<[^>]+>', '', str(finished_brief) or '').strip()
+                        parts = [line.strip() for line in txt.split('\n') if line.strip()]
+                        title = parts[0] if parts else f"{topic}"
+                        body_parts = parts[1:4] if len(parts) > 1 else [txt[:300]]
+                        # Ensure three paragraphs
+                        while len(body_parts) < 3:
+                            body_parts.append('')
+                        finished_brief = '<h2>' + _re.escape(title) + '</h2>' + ''.join(f'<p>{_re.escape(p)}</p>' for p in body_parts[:3])
+                except Exception:
+                    # If validation fails, fall back to a safe local template
+                    safe_title = html.escape(str(topic))
+                    finished_brief = f"<h2>{safe_title}</h2>" + ''.join(f"<p>{html.escape('Daily briefing placeholder.')}</p>" for _ in range(3))
 
                 if finished_brief and str(finished_brief).strip():
                     with engine.begin() as conn:

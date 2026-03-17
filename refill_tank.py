@@ -51,6 +51,9 @@ def ensure_table(conn):
 
 def local_generator(niche):
     title = f"{niche} - Practical Briefing"
+    # This local generator intentionally produces a strict structure:
+    # one <h2> followed by exactly three <p> elements to match the
+    # delivery wrapper's expectations (Straitjacket-compliant).
     openers = [
         "Start with one change you can apply this week.",
         "A simple routine beats a complicated plan every time.",
