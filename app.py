@@ -1471,20 +1471,12 @@ def start_trial():
                 topic_name = preferred_topic or 'General'
 
             # === FINAL REFINED TEMPLATE – 65+ Mobile-First, Larger Fonts, Warm Personal Touch ===
-            row = conn.execute('''
-    SELECT id, content, niche_topic 
-    FROM content_reservoir 
-    WHERE topic = ? AND is_used = 0
-    ORDER BY created_at DESC 
-    LIMIT 1
-''', (preferred_topic or 'General',)).fetchone()
-
-            if row:
-                article_id, real_content, topic_name = row
-                conn.execute('UPDATE content_reservoir SET is_used = 1 WHERE id = ?', (article_id,))
-                conn.commit()
-            else:
-                real_content = "Daily briefing ready (pre-generated stock)."
+            # NOTE: removed a duplicated/incorrect DB access that caused runtime errors.
+            # Ensure `topic_name` is defined from earlier attempts; fall back to preference.
+            try:
+                # If previous blocks set topic_name, keep it; otherwise fall back.
+                topic_name = topic_name
+            except Exception:
                 topic_name = preferred_topic or 'General'
 
             body = f"""
