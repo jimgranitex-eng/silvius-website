@@ -92,7 +92,7 @@ JWT_EXP_SECONDS = int(os.environ.get('JWT_EXP_SECONDS', 3600))
 JWT_COOKIE_SECURE = os.environ.get('JWT_COOKIE_SECURE', '1') == '1'
 
 # Load both AI providers from environment
-OPENAI_KEY = os.environ.get("OPENAI_API_KEY")
+OPENAI_KEY = (os.environ.get("OPENAI_API_KEY") or "").strip()
 GROK_KEY = os.environ.get("GROK_API_KEY")
 # --- GEMINI (Free) CONFIG ---
 try:
@@ -1486,22 +1486,13 @@ def start_trial():
 
         email_sent = False
         try:
-            # --- WAKE UP THE AI FOR LIVE CONTENT ---
-            log_internal_comms("SYSTEM", f"Pulling live trial content for {email}")
+            # --- LIVE AI generation disabled in delivery path (Batch Printing Press) ---
+            # For reliability and cost control, do NOT call live AI during the
+            # `/start-trial` path. Delivery must fetch pre-generated content
+            # from the `content_reservoir` only. If needed, background jobs
+            # (morning-prep / auto-refill) should populate the reservoir.
+            log_internal_comms("SYSTEM", f"Live AI generation skipped for delivery to {email}; using reservoir only")
             live_news = "Live market synthesis is currently syncing. Your full briefing arrives at 0700."
-            
-            try:
-                # 1. Scout pulls top Hacker News story
-                intel = agent_scout_intel(limit=1)
-                if intel:
-                    story = intel[0]
-                    # 2. CCO drafts a live insight
-                    live_news = run_ai_task(
-                        "CCO", 
-                        f"Write a punchy, 2-paragraph summary and actionable tip for an AI operator based on this breaking news: {story['title']} - {story['url']}. Do not use HTML tags, just plain text."
-                    )
-            except Exception as e:
-                log_internal_comms("ERROR", f"Failed to generate live trial content: {e}")
 
             welcome_subject = "Welcome to the Empire: Your First Live Briefing"
             
