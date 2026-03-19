@@ -91,37 +91,8 @@ JWT_ALGO = 'HS256'
 JWT_EXP_SECONDS = int(os.environ.get('JWT_EXP_SECONDS', 3600))
 JWT_COOKIE_SECURE = os.environ.get('JWT_COOKIE_SECURE', '1') == '1'
 
-# Load both AI providers from environment
+# Load OpenAI env value (validation moved after DB engine initialization)
 OPENAI_KEY = (os.environ.get("OPENAI_API_KEY") or "").strip()
-# Validate OPENAI key early to catch malformed values (e.g., trailing newlines)
-try:
-    if OPENAI_KEY:
-        # Simple sanity checks: no whitespace inside key and reasonable length
-        if any(ch.isspace() for ch in OPENAI_KEY) or len(OPENAI_KEY) < 20:
-            try:
-                with engine.begin() as conn_audit:
-                    conn_audit.execute(text('''
-                        INSERT INTO agent_audit (timestamp, agent, task, source, output, compliance, reason)
-                        VALUES (:ts, :agent, :task, :source, :output, :comp, :reason)
-                    '''), {
-                        'ts': datetime.datetime.utcnow().isoformat() + 'Z',
-                        'agent': 'startup',
-                        'task': 'validate_keys',
-                        'source': 'env',
-                        'output': 'OPENAI_KEY_INVALID',
-                        'comp': 0,
-                        'reason': 'openai_key_malformed'
-                    })
-            except Exception:
-                try:
-                    log_internal_comms('AUDIT', 'Failed writing malformed OPENAI_KEY audit')
-                except Exception:
-                    pass
-except Exception:
-    try:
-        log_internal_comms('AUDIT', 'OPENAI key validation error')
-    except Exception:
-        pass
 GROK_KEY = os.environ.get("GROK_API_KEY")
 # --- GEMINI (Free) CONFIG ---
 try:
@@ -180,6 +151,38 @@ DATABASE_URL = _normalize_database_url(
     os.environ.get("DATABASE_URL", "sqlite:///empire_customers.db")
 )
 engine = create_engine(DATABASE_URL, pool_pre_ping=True, future=True)
+
+# Post-DB initialization: validate OpenAI key and record a masked audit if malformed.
+OPENAI_KEY_VALID = False
+try:
+    if OPENAI_KEY:
+        if any(ch.isspace() for ch in OPENAI_KEY) or len(OPENAI_KEY) < 20:
+            try:
+                with engine.begin() as conn_audit:
+                    conn_audit.execute(text('''
+                        INSERT INTO agent_audit (timestamp, agent, task, source, output, compliance, reason)
+                        VALUES (:ts, :agent, :task, :source, :output, :comp, :reason)
+                    '''), {
+                        'ts': datetime.datetime.utcnow().isoformat() + 'Z',
+                        'agent': 'startup',
+                        'task': 'validate_keys',
+                        'source': 'env',
+                        'output': 'OPENAI_KEY_INVALID',
+                        'comp': 0,
+                        'reason': 'openai_key_malformed'
+                    })
+            except Exception:
+                try:
+                    log_internal_comms('AUDIT', 'Failed writing malformed OPENAI_KEY audit')
+                except Exception:
+                    pass
+        else:
+            OPENAI_KEY_VALID = True
+except Exception as e:
+    try:
+        log_internal_comms('AUDIT', f'OPENAI key validation error: {e}')
+    except Exception:
+        pass
 
 # Resend delivery throttle: minimum seconds between outbound API calls.
 # Default to 1.0s to avoid common provider rate limits; configurable via env var.
@@ -256,12 +259,45 @@ def delegate_to_ai(system_prompt, user_prompt, role="Worker"):
         return f"CRITICAL FAILURE: {e}"
 
 
+def _openai_fallback(role_dna, task):
+    """Call OpenAI Chat Completions as a fallback when Gemini is disabled.
+
+    Returns tuple (text, raw_response_dict)
+    """
+    if not OPENAI_KEY_VALID:
+        raise RuntimeError('OpenAI key not available or invalid')
+    model = os.environ.get('OPENAI_MODEL', 'gpt-3.5-turbo')
+    endpoint = 'https://api.openai.com/v1/chat/completions'
+    headers = {
+        'Authorization': f'Bearer {OPENAI_KEY}',
+        'Content-Type': 'application/json'
+    }
+    payload = {
+        'model': model,
+        'messages': [
+            {'role': 'system', 'content': role_dna},
+            {'role': 'user', 'content': task}
+        ],
+        'temperature': float(os.environ.get('OPENAI_TEMP', '0.7'))
+    }
+    resp = requests_post_with_retries(endpoint, headers=headers, json=payload, timeout=45)
+    if not resp or not getattr(resp, 'ok', False):
+        raise RuntimeError(f'OpenAI fallback failed: status={getattr(resp, "status_code", None)}')
+    data = resp.json()
+    try:
+        text = data['choices'][0]['message']['content']
+    except Exception:
+        text = str(data)
+    return text, data
+
+
 def execute_with_failover(role_dna, task, agent_id='SYSTEM'):
     """Execution engine with Plan A/B failover and Plan C static fallback.
 
     Tries each model name in MODELS (Plan A then Plan B). If all models fail,
     returns a static emergency message (Plan C).
     """
+<<<<<<< HEAD
     # If Gemini is explicitly disabled, still attempt other providers (OpenAI) if configured.
     if not USE_GEMINI:
         log_internal_comms('SYSTEM', 'USE_GEMINI is disabled by admin; attempting alternative providers if available')
@@ -327,6 +363,40 @@ def execute_with_failover(role_dna, task, agent_id='SYSTEM'):
         # No OpenAI key or OpenAI also failed: fall back to static message
         log_internal_comms("SYSTEM", "No viable AI provider available; entering STATIC fallback")
         return "Emergency: System maintenance. Please try again later.", "STATIC", "FAILOVER"
+=======
+    # If Gemini explicitly disabled, attempt OpenAI fallback if possible
+    if not USE_GEMINI:
+        log_internal_comms("SYSTEM", "Gemini disabled; attempting OpenAI fallback")
+        try:
+            text, raw = _openai_fallback(role_dna, task)
+            out = sanitize_ai_output(text)
+            # best-effort token accounting
+            in_tokens = max(1, len(str(role_dna) + str(task)) // 4)
+            out_tokens = max(1, len(out) // 4)
+            log_ai_labor('OPENAI-FALLBACK', in_tokens, out_tokens)
+            MANAGER.record('openai', 'SUCCESS', 'Fallback OpenAI generated content')
+            return out, 'openai', 'SUCCESS'
+        except Exception as e:
+            log_internal_comms('SYSTEM', f'OpenAI fallback failed while Gemini disabled: {e}')
+            MANAGER.record('openai', 'FAIL', str(e))
+            # continue to Plan C below
+
+    # If the new google-genai client is not available, attempt OpenAI before static
+    if 'gemini_client' not in globals() or gemini_client is None:
+        log_internal_comms("SYSTEM", "GenAI SDK not available; attempting OpenAI fallback")
+        try:
+            text, raw = _openai_fallback(role_dna, task)
+            out = sanitize_ai_output(text)
+            in_tokens = max(1, len(str(role_dna) + str(task)) // 4)
+            out_tokens = max(1, len(out) // 4)
+            log_ai_labor('OPENAI-FALLBACK', in_tokens, out_tokens)
+            MANAGER.record('openai', 'SUCCESS', 'Fallback OpenAI generated content')
+            return out, 'openai', 'SUCCESS'
+        except Exception as e:
+            log_internal_comms('SYSTEM', f'OpenAI fallback failed: {e}')
+            MANAGER.record('openai', 'FAIL', str(e))
+            # fall through to Plan C static fallback
+>>>>>>> bc1e363 (Fix subscriber delete: add DELETE route + instant UI removal)
 
     for model_name in MODELS:
         try:
@@ -433,6 +503,30 @@ def run_ai_task(role, task, agent_id=None):
         except Exception:
             pass
         return f'CRITICAL FAILURE: {e}'
+
+def _ai_provider_available():
+    if USE_GEMINI and ('gemini_client' in globals()) and gemini_client is not None:
+        return True
+    if OPENAI_KEY_VALID:
+        return True
+    return False
+
+
+def _ai_output_is_unusable(output_text):
+    text_value = str(output_text or '').strip().lower()
+    if not text_value:
+        return True
+    bad_markers = (
+        'static mode enabled by admin',
+        'emergency: system is currently in maintenance',
+        'emergency: system maintenance',
+        'please try again later',
+        'system is undergoing routine maintenance',
+        'live market synthesis is currently recalibrating',
+        'live market synthesis is currently syncing',
+    )
+    return any(marker in text_value for marker in bad_markers)
+
 
 def get_editorial_theme():
     with engine.connect() as conn:
@@ -649,6 +743,10 @@ def _bootstrap_growth_schema(conn):
         _ensure_column(conn, 'subscribers', 'status', 'status TEXT DEFAULT \'lead\'')
         _ensure_column(conn, 'subscribers', 'preferred_language', "preferred_language TEXT")
         _ensure_column(conn, 'subscribers', 'preferred_topic', "preferred_topic TEXT")
+        _ensure_column(conn, 'subscribers', 'preferred_send_day', 'preferred_send_day INTEGER')
+        _ensure_column(conn, 'subscribers', 'preferred_send_time', 'preferred_send_time TEXT')
+        _ensure_column(conn, 'subscribers', 'preferred_frequency', 'preferred_frequency TEXT')
+        _ensure_column(conn, 'subscribers', 'schedule_anchor_date', 'schedule_anchor_date TEXT')
     else:
         _ensure_column(conn, 'subscribers', 'requests_remaining', 'requests_remaining INTEGER DEFAULT 0')
         _ensure_column(conn, 'subscribers', 'lifetime_value', 'lifetime_value DOUBLE PRECISION DEFAULT 0')
@@ -656,6 +754,10 @@ def _bootstrap_growth_schema(conn):
         _ensure_column(conn, 'subscribers', 'status', 'status TEXT DEFAULT \'lead\'')
         _ensure_column(conn, 'subscribers', 'preferred_language', "preferred_language TEXT")
         _ensure_column(conn, 'subscribers', 'preferred_topic', "preferred_topic TEXT")
+        _ensure_column(conn, 'subscribers', 'preferred_send_day', 'preferred_send_day INTEGER')
+        _ensure_column(conn, 'subscribers', 'preferred_send_time', 'preferred_send_time TEXT')
+        _ensure_column(conn, 'subscribers', 'preferred_frequency', 'preferred_frequency TEXT')
+        _ensure_column(conn, 'subscribers', 'schedule_anchor_date', 'schedule_anchor_date TEXT')
 
     conn.execute(text("UPDATE subscribers SET requests_remaining = COALESCE(requests_remaining, 0)"))
     conn.execute(text("UPDATE subscribers SET lifetime_value = COALESCE(lifetime_value, 0)"))
@@ -1464,6 +1566,20 @@ def start_trial():
         # Capture optional preferences from the request body
         preferred_language = (data.get('preferred_language') or data.get('language') or '').strip() if isinstance(data, dict) else ''
         preferred_topic = (data.get('preferred_topic') or data.get('topic') or '').strip() if isinstance(data, dict) else ''
+        preferred_send_time = (data.get('preferred_send_time') or '07:30').strip() if isinstance(data, dict) else '07:30'
+        preferred_frequency = (data.get('preferred_frequency') or '').strip().lower() if isinstance(data, dict) else ''
+        preferred_send_day_raw = (data.get('preferred_send_day') or '').strip() if isinstance(data, dict) else ''
+        schedule_anchor_date = (data.get('schedule_anchor_date') or str(datetime.date.today())).strip() if isinstance(data, dict) else str(datetime.date.today())
+
+        # Keep frequency intentionally simple and safe.
+        if preferred_frequency not in {'daily', 'monthly'}:
+            preferred_frequency = 'daily'
+
+        try:
+            preferred_send_day = int(preferred_send_day_raw) if preferred_send_day_raw else datetime.date.today().day
+        except Exception:
+            preferred_send_day = datetime.date.today().day
+        preferred_send_day = max(1, min(28, preferred_send_day))
 
         try:
             # Allow repeating trials for specified test emails (comma-separated ENV)
@@ -1478,15 +1594,25 @@ def start_trial():
 
                 conn.execute(
                     text('''
-                        INSERT INTO subscribers (email, plan, join_date, preferred_language, preferred_topic)
-                        VALUES (:email, :plan, :join_date, :lang, :topic)
+                        INSERT INTO subscribers (
+                            email, plan, join_date, preferred_language, preferred_topic,
+                            preferred_send_day, preferred_send_time, preferred_frequency, schedule_anchor_date
+                        )
+                        VALUES (
+                            :email, :plan, :join_date, :lang, :topic,
+                            :send_day, :send_time, :freq, :anchor
+                        )
                     '''),
                     {
                         "email": email,
                         "plan": f"Free Trial (Expires: {expiry})",
                         "join_date": str(datetime.date.today()),
                         "lang": preferred_language or 'en',
-                        "topic": preferred_topic or ''
+                        "topic": preferred_topic or '',
+                        "send_day": preferred_send_day,
+                        "send_time": preferred_send_time or '07:30',
+                        "freq": preferred_frequency,
+                        "anchor": schedule_anchor_date
                     }
                 )
         except IntegrityError:
@@ -1500,10 +1626,22 @@ def start_trial():
                         SET status = 'trial',
                             requests_remaining = COALESCE(requests_remaining, 0),
                             preferred_language = COALESCE(preferred_language, :lang),
-                            preferred_topic = COALESCE(preferred_topic, :topic)
+                            preferred_topic = COALESCE(preferred_topic, :topic),
+                            preferred_send_day = COALESCE(preferred_send_day, :send_day),
+                            preferred_send_time = COALESCE(preferred_send_time, :send_time),
+                            preferred_frequency = COALESCE(preferred_frequency, :freq),
+                            schedule_anchor_date = COALESCE(schedule_anchor_date, :anchor)
                         WHERE email = :email
                     '''),
-                    {"email": email, "lang": preferred_language or 'en', "topic": preferred_topic or ''}
+                    {
+                        "email": email,
+                        "lang": preferred_language or 'en',
+                        "topic": preferred_topic or '',
+                        "send_day": preferred_send_day,
+                        "send_time": preferred_send_time or '07:30',
+                        "freq": preferred_frequency,
+                        "anchor": schedule_anchor_date,
+                    }
                 )
         except Exception:
             pass
@@ -1837,21 +1975,13 @@ def admin_analytics():
     }), 200
 
 
-@app.route('/api/admin/morning-prep', methods=['GET', 'POST'])
-def admin_morning_prep():
-    """Admin endpoint to pre-generate and store briefs for all niches.
-    Secured by `X-Admin-Key` header matching `ADMIN_API_KEY` env var.
-    Accepts GET or POST so cron robots using GET won't be blocked.
-    """
-    expected = (os.environ.get('ADMIN_API_KEY') or '').strip()
-    provided = request.headers.get('X-Admin-Key', '')
-    if not expected or provided != expected:
-        return jsonify({"error": "Unauthorized"}), 401
+def _run_morning_prep_job(niches=None):
+    if not isinstance(niches, list) or not niches:
+        niches = [
+            'General', 'AI', 'Productivity', 'Startups', 'Marketing', 'Crypto', 'Health',
+            'Finance', 'Career', 'Leadership', 'Design', 'Privacy', 'Policy', 'Science'
+        ]
 
-    niches = [
-        'General','AI','Productivity','Startups','Marketing','Crypto','Health',
-        'Finance','Career','Leadership','Design','Privacy','Policy','Science'
-    ]
     results = []
     for niche in niches:
         try:
@@ -1860,10 +1990,28 @@ def admin_morning_prep():
                 "Output must be valid HTML: one <h2> title followed by three <p> paragraphs. "
                 "Keep each paragraph concise and actionable."
             )
-            html_out = run_ai_task('CCO', prompt)
-            # sanitize minimal: ensure it contains an <h2>
+            html_out, model_name, status = execute_with_failover(STAFF_DNA.get('CCO', ''), prompt, 'CCO')
+            if _ai_output_is_unusable(html_out) or status != 'SUCCESS':
+                try:
+                    with engine.begin() as conn2:
+                        conn2.execute(text('''
+                            INSERT INTO agent_audit (timestamp, agent, task, source, output, compliance, reason)
+                            VALUES (:ts, :agent, :task, :src, :output, :comp, :reason)
+                        '''), {
+                            'ts': datetime.datetime.utcnow().isoformat() + 'Z',
+                            'agent': 'morning_prep',
+                            'task': 'generate_brief',
+                            'src': model_name,
+                            'output': str(html_out)[:500],
+                            'comp': 0,
+                            'reason': 'generated_fallback_or_unusable'
+                        })
+                except Exception:
+                    pass
+                results.append({'niche': niche, 'status': 'error', 'error': 'ai output unusable', 'model': model_name})
+                continue
+
             if not isinstance(html_out, str) or '<h2' not in html_out.lower():
-                # Wrap simple text into minimal structure
                 safe_html = f"<h2>{niche} Brief</h2><p>{html.escape(str(html_out)[:800])}</p>"
             else:
                 safe_html = html_out
@@ -1879,7 +2027,6 @@ def admin_morning_prep():
                     'ts': datetime.datetime.utcnow().isoformat() + 'Z'
                 })
 
-            # audit record
             try:
                 with engine.begin() as conn2:
                     conn2.execute(text('''
@@ -1891,7 +2038,7 @@ def admin_morning_prep():
                         'task': 'generate_brief',
                         'src': 'auto_refill',
                         'output': f'generated for {niche}',
-                        'comp': 0,
+                        'comp': 100,
                         'reason': 'generated_success'
                     })
             except Exception:
@@ -1904,8 +2051,68 @@ def admin_morning_prep():
         except Exception as e:
             log_internal_comms('MORNING_PREP', f'Failed for {niche}: {e}')
             results.append({'niche': niche, 'status': 'error', 'error': str(e)})
+    return results
+
+
+@app.route('/api/admin/morning-prep', methods=['GET', 'POST'])
+def admin_morning_prep():
+    """Admin endpoint to pre-generate and store briefs for all niches.
+    Secured by `X-Admin-Key` header matching `ADMIN_API_KEY` env var.
+    Accepts GET or POST so cron robots using GET won't be blocked.
+    """
+    expected = (os.environ.get('ADMIN_API_KEY') or '').strip()
+    provided = request.headers.get('X-Admin-Key', '')
+    if not expected or provided != expected:
+        return jsonify({"error": "Unauthorized"}), 401
+
+    payload = request.get_json(silent=True) or {}
+    requested_niches = payload.get('niches') if isinstance(payload, dict) else None
+    if isinstance(requested_niches, list):
+        clean = []
+        for n in requested_niches:
+            s = str(n or '').strip()
+            if s:
+                clean.append(s[:40])
+        results = _run_morning_prep_job(clean)
+    else:
+        results = _run_morning_prep_job()
 
     return jsonify({'status': 'completed', 'results': results}), 200
+
+
+@app.route('/api/admin/force-fill-reservoir', methods=['POST'])
+@require_admin_key
+def admin_force_fill_reservoir():
+    """Queue a background refill of the content reservoir.
+
+    Returns immediately so the admin UI is never blocked by generation latency.
+    """
+    payload = request.get_json(silent=True) or {}
+    requested_niches = payload.get('niches') if isinstance(payload, dict) else None
+    clean_niches = None
+    if isinstance(requested_niches, list):
+        clean_niches = []
+        for n in requested_niches:
+            s = str(n or '').strip()
+            if s:
+                clean_niches.append(s[:40])
+
+    def _job(niches):
+        try:
+            log_internal_comms('ADMIN', 'force-fill-reservoir background job started')
+            results = _run_morning_prep_job(niches)
+            ok_count = len([r for r in results if r.get('status') == 'ok'])
+            err_count = len([r for r in results if r.get('status') == 'error'])
+            log_internal_comms('ADMIN', f'force-fill-reservoir completed ok={ok_count} error={err_count}')
+        except Exception as e:
+            log_internal_comms('ADMIN', f'force-fill-reservoir job failed: {e}')
+
+    threading.Thread(target=_job, args=(clean_niches,), daemon=True).start()
+    return jsonify({
+        'status': 'accepted',
+        'message': 'Reservoir refill started in background',
+        'niches': clean_niches or 'default'
+    }), 202
 
 
 @app.route('/debug-tank', methods=['GET'])
@@ -1964,10 +2171,28 @@ CRITICAL RULES: No "AI" talk. Output ONLY the raw HTML content block (one <h2>, 
 def admin_subscribers():
     limit = min(max(int(request.args.get('limit', 100)), 1), 500)
     with engine.connect() as conn:
+        cols = _get_existing_columns(conn, 'subscribers')
+        where_parts = []
+        if 'status' in cols:
+            where_parts.append("(status IS NULL OR LOWER(status) <> 'deleted')")
+        if 'is_active' in cols:
+            where_parts.append("(is_active IS NULL OR is_active <> 0)")
+        where_sql = ('WHERE ' + ' AND '.join(where_parts)) if where_parts else ''
         rows = conn.execute(
-            text('''
-                SELECT email, COALESCE(plan, 'Unknown') AS plan, COALESCE(join_date, '') AS join_date
+            text(f'''
+                SELECT
+                    id,
+                    email,
+                    COALESCE(plan, 'Unknown') AS plan,
+                    COALESCE(join_date, '') AS join_date,
+                    COALESCE(preferred_topic, 'Lifestyle') AS preferred_topic,
+                    COALESCE(preferred_language, 'en') AS preferred_language,
+                    COALESCE(preferred_send_day, 1) AS preferred_send_day,
+                    COALESCE(preferred_send_time, '07:30') AS preferred_send_time,
+                    COALESCE(preferred_frequency, '') AS preferred_frequency,
+                    COALESCE(lifetime_value, 0) AS lifetime_value
                 FROM subscribers
+                {where_sql}
                 ORDER BY id DESC
                 LIMIT :limit
             '''),
@@ -1975,7 +2200,18 @@ def admin_subscribers():
         ).fetchall()
 
     return jsonify([
-        {"email": row[0], "plan": row[1], "join_date": row[2]}
+        {
+            "id": int(row[0]),
+            "email": row[1],
+            "plan": row[2],
+            "join_date": row[3],
+            "preferred_topic": row[4],
+            "preferred_language": row[5],
+            "preferred_send_day": int(row[6] or 1),
+            "preferred_send_time": row[7] or '07:30',
+            "preferred_frequency": (row[8] or ''),
+            "lifetime_value": float(row[9] or 0),
+        }
         for row in rows
     ]), 200
 
@@ -1983,10 +2219,18 @@ def admin_subscribers():
 @app.route('/api/admin/subscriber/delete', methods=['POST'])
 @require_admin_key
 def admin_delete_subscriber():
+<<<<<<< HEAD
     data = request.get_json() or {}
     sid = data.get('id')
     email = (data.get('email') or '').strip()
     soft = bool(data.get('soft', True))
+=======
+    data = request.get_json(silent=True) or request.form.to_dict() or {}
+    sid = data.get('id')
+    email = str(data.get('email') or '').strip().lower()
+    soft_raw = str(data.get('soft', 'true')).strip().lower()
+    soft = soft_raw not in {'0', 'false', 'no'}
+>>>>>>> bc1e363 (Fix subscriber delete: add DELETE route + instant UI removal)
 
     if not sid and not email:
         return jsonify({'error': 'provide id or email'}), 400
@@ -1994,22 +2238,40 @@ def admin_delete_subscriber():
     try:
         with engine.begin() as conn:
             if sid:
+<<<<<<< HEAD
                 row = conn.execute(text('SELECT id, email FROM subscribers WHERE id = :id LIMIT 1'), {'id': int(sid)}).fetchone()
             else:
                 row = conn.execute(text('SELECT id, email FROM subscribers WHERE LOWER(email) = LOWER(:email) LIMIT 1'), {'email': email}).fetchone()
+=======
+                row = conn.execute(
+                    text('SELECT id, email FROM subscribers WHERE id = :id LIMIT 1'),
+                    {'id': int(sid)}
+                ).fetchone()
+            else:
+                row = conn.execute(
+                    text('SELECT id, email FROM subscribers WHERE LOWER(email) = :email LIMIT 1'),
+                    {'email': email}
+                ).fetchone()
+>>>>>>> bc1e363 (Fix subscriber delete: add DELETE route + instant UI removal)
 
             if not row:
                 return jsonify({'error': 'subscriber not found'}), 404
 
             sub_id = int(row[0])
             sub_email = row[1]
+<<<<<<< HEAD
 
             # Soft-delete preferred: mark status='deleted' when available
             cols = _get_existing_columns(conn, 'subscribers')
+=======
+            cols = _get_existing_columns(conn, 'subscribers')
+
+>>>>>>> bc1e363 (Fix subscriber delete: add DELETE route + instant UI removal)
             if soft and ('status' in cols or 'is_active' in cols):
                 if 'status' in cols:
                     conn.execute(text("UPDATE subscribers SET status = 'deleted' WHERE id = :id"), {'id': sub_id})
                 else:
+<<<<<<< HEAD
                     conn.execute(text("UPDATE subscribers SET is_active = 0 WHERE id = :id"), {'id': sub_id})
             else:
                 conn.execute(text('DELETE FROM subscribers WHERE id = :id'), {'id': sub_id})
@@ -2019,6 +2281,20 @@ def admin_delete_subscriber():
                 conn.execute(
                     text('INSERT INTO internal_comms (timestamp, sender, message) VALUES (:ts, :sender, :msg)'),
                     {'ts': str(datetime.datetime.now()), 'sender': 'ADMIN', 'msg': f'admin deleted subscriber id={sub_id} email={sub_email}'}
+=======
+                    conn.execute(text('UPDATE subscribers SET is_active = 0 WHERE id = :id'), {'id': sub_id})
+            else:
+                conn.execute(text('DELETE FROM subscribers WHERE id = :id'), {'id': sub_id})
+
+            try:
+                conn.execute(
+                    text('INSERT INTO internal_comms (timestamp, sender, message) VALUES (:ts, :sender, :msg)'),
+                    {
+                        'ts': str(datetime.datetime.now()),
+                        'sender': 'ADMIN',
+                        'msg': f'admin deleted subscriber id={sub_id} email={sub_email}'
+                    }
+>>>>>>> bc1e363 (Fix subscriber delete: add DELETE route + instant UI removal)
                 )
             except Exception:
                 pass
@@ -2035,11 +2311,18 @@ def admin_subscribers_today():
     today = str(datetime.date.today())
     limit = min(max(int(request.args.get('limit', 500)), 1), 1000)
     with engine.connect() as conn:
+        cols = _get_existing_columns(conn, 'subscribers')
+        where_parts = ["join_date = :today"]
+        if 'status' in cols:
+            where_parts.append("(status IS NULL OR LOWER(status) <> 'deleted')")
+        if 'is_active' in cols:
+            where_parts.append("(is_active IS NULL OR is_active <> 0)")
+        where_sql = ' AND '.join(where_parts)
         rows = conn.execute(
-            text('''
-                SELECT email, COALESCE(plan, 'Unknown') AS plan, COALESCE(join_date, '') AS join_date
+            text(f'''
+                SELECT id, email, COALESCE(plan, 'Unknown') AS plan, COALESCE(join_date, '') AS join_date
                 FROM subscribers
-                WHERE join_date = :today
+                WHERE {where_sql}
                 ORDER BY id DESC
                 LIMIT :limit
             '''),
@@ -2047,9 +2330,150 @@ def admin_subscribers_today():
         ).fetchall()
 
     return jsonify([
-        {"email": row[0], "plan": row[1], "join_date": row[2]}
+        {"id": int(row[0]), "email": row[1], "plan": row[2], "join_date": row[3]}
         for row in rows
     ]), 200
+
+
+def _safe_parse_date(value, fallback=None):
+    if fallback is None:
+        fallback = datetime.date.today()
+    try:
+        s = str(value or '').strip()
+        if not s:
+            return fallback
+        return datetime.date.fromisoformat(s[:10])
+    except Exception:
+        return fallback
+
+
+def _plan_monthly_price(plan_name):
+    p = str(plan_name or '').lower()
+    if 'premium' in p:
+        return 19.99
+    if 'starter' in p:
+        return 4.99
+    if 'free trial' in p:
+        return 0.0
+    return 9.99
+
+
+def _schedule_frequency(plan_name, preferred_frequency):
+    pref = str(preferred_frequency or '').strip().lower()
+    if pref in {'daily', 'monthly'}:
+        return pref
+    p = str(plan_name or '').lower()
+    if 'starter' in p or 'monthly' in p:
+        return 'monthly'
+    return 'daily'
+
+
+def _is_scheduled_for_date(plan_name, preferred_frequency, preferred_send_day, anchor_date, target_date):
+    freq = _schedule_frequency(plan_name, preferred_frequency)
+    if freq == 'daily':
+        return True
+    try:
+        day = int(preferred_send_day or anchor_date.day)
+    except Exception:
+        day = anchor_date.day
+    day = max(1, min(28, day))
+    return int(target_date.day) == day
+
+
+@app.route('/api/admin/schedule-board', methods=['GET'])
+@require_admin_key
+def admin_schedule_board():
+    selected_date = _safe_parse_date(request.args.get('date'))
+    days = min(max(int(request.args.get('days', 14)), 1), 60)
+
+    with engine.connect() as conn:
+        cols = _get_existing_columns(conn, 'subscribers')
+        where_parts = []
+        if 'status' in cols:
+            where_parts.append("(status IS NULL OR LOWER(status) <> 'deleted')")
+        if 'is_active' in cols:
+            where_parts.append("(is_active IS NULL OR is_active <> 0)")
+        where_sql = ('WHERE ' + ' AND '.join(where_parts)) if where_parts else ''
+        rows = conn.execute(text(f'''
+            SELECT
+                id,
+                email,
+                COALESCE(plan, 'Standard') AS plan,
+                COALESCE(join_date, '') AS join_date,
+                COALESCE(preferred_topic, 'Lifestyle') AS preferred_topic,
+                COALESCE(preferred_language, 'en') AS preferred_language,
+                COALESCE(preferred_send_day, 1) AS preferred_send_day,
+                COALESCE(preferred_send_time, '07:30') AS preferred_send_time,
+                COALESCE(preferred_frequency, '') AS preferred_frequency,
+                COALESCE(schedule_anchor_date, '') AS schedule_anchor_date
+            FROM subscribers
+            {where_sql}
+            ORDER BY id DESC
+        ''')).fetchall()
+
+    subscribers = []
+    for r in rows:
+        anchor = _safe_parse_date(r[9] or r[3] or str(datetime.date.today()))
+        subscribers.append({
+            'id': int(r[0]),
+            'email': r[1],
+            'plan': r[2],
+            'join_date': r[3],
+            'preferred_topic': r[4],
+            'preferred_language': r[5],
+            'preferred_send_day': int(r[6] or anchor.day),
+            'preferred_send_time': str(r[7] or '07:30'),
+            'preferred_frequency': str(r[8] or ''),
+            'anchor_date': anchor,
+        })
+
+    # Timeline summary for calendar-like quick insight.
+    timeline = []
+    for i in range(days):
+        day = selected_date + datetime.timedelta(days=i)
+        day_count = 0
+        day_rev = 0.0
+        for s in subscribers:
+            if _is_scheduled_for_date(
+                s['plan'], s['preferred_frequency'], s['preferred_send_day'], s['anchor_date'], day
+            ):
+                day_count += 1
+                day_rev += _plan_monthly_price(s['plan'])
+        timeline.append({
+            'date': day.isoformat(),
+            'count': day_count,
+            'estimated_revenue': round(day_rev, 2),
+        })
+
+    # Detail list for selected date.
+    scheduled = []
+    total_est = 0.0
+    for s in subscribers:
+        if _is_scheduled_for_date(
+            s['plan'], s['preferred_frequency'], s['preferred_send_day'], s['anchor_date'], selected_date
+        ):
+            price = _plan_monthly_price(s['plan'])
+            total_est += price
+            scheduled.append({
+                'id': s['id'],
+                'email': s['email'],
+                'plan': s['plan'],
+                'price': round(price, 2),
+                'send_time': s['preferred_send_time'] or '07:30',
+                'topic': s['preferred_topic'] or 'Lifestyle',
+                'language': s['preferred_language'] or 'en',
+                'frequency': _schedule_frequency(s['plan'], s['preferred_frequency']),
+            })
+
+    scheduled.sort(key=lambda x: (x['send_time'], x['email']))
+
+    return jsonify({
+        'selected_date': selected_date.isoformat(),
+        'scheduled_count': len(scheduled),
+        'estimated_revenue': round(total_est, 2),
+        'timeline': timeline,
+        'scheduled': scheduled,
+    }), 200
 
 
 @app.route('/api/rate/<int:log_id>/<int:score>', methods=['GET'])
@@ -2073,7 +2497,21 @@ def admin_get_customer(email):
     normalized = str(email or '').strip().lower()
     with engine.connect() as conn:
         sub = conn.execute(
-            text('SELECT plan, join_date FROM subscribers WHERE lower(email) = :e LIMIT 1'),
+            text('''
+                SELECT
+                    plan,
+                    join_date,
+                    COALESCE(lifetime_value, 0) AS lifetime_value,
+                    COALESCE(preferred_topic, 'Lifestyle') AS preferred_topic,
+                    COALESCE(preferred_language, 'en') AS preferred_language,
+                    COALESCE(preferred_send_day, 1) AS preferred_send_day,
+                    COALESCE(preferred_send_time, '07:30') AS preferred_send_time,
+                    COALESCE(preferred_frequency, '') AS preferred_frequency,
+                    COALESCE(payment_id, '') AS payment_id
+                FROM subscribers
+                WHERE lower(email) = :e
+                LIMIT 1
+            '''),
             {'e': normalized}
         ).fetchone()
         logs = conn.execute(
@@ -2091,7 +2529,48 @@ def admin_get_customer(email):
         return jsonify({'error': 'Not found'}), 404
 
     history = [{'id': r[0], 'subject': r[1], 'date': r[2], 'rating': int(r[3] or 0)} for r in logs]
-    return jsonify({'email': normalized, 'plan': sub[0], 'join_date': sub[1], 'history': history})
+    rated = [h['rating'] for h in history if int(h.get('rating') or 0) > 0]
+    avg_rating = round(sum(rated) / len(rated), 2) if rated else None
+
+    if avg_rating is None:
+        grade = 'Unrated'
+    elif avg_rating >= 4.6:
+        grade = 'A+'
+    elif avg_rating >= 4.2:
+        grade = 'A'
+    elif avg_rating >= 3.8:
+        grade = 'B+'
+    elif avg_rating >= 3.3:
+        grade = 'B'
+    elif avg_rating >= 2.8:
+        grade = 'C'
+    else:
+        grade = 'D'
+
+    payment_history = []
+    if sub[8]:
+        payment_history.append({
+            'payment_id': sub[8],
+            'amount': float(sub[2] or 0),
+            'date': sub[1],
+            'source': 'Square Checkout'
+        })
+
+    return jsonify({
+        'email': normalized,
+        'plan': sub[0],
+        'join_date': sub[1],
+        'lifetime_value': float(sub[2] or 0),
+        'preferred_topic': sub[3],
+        'preferred_language': sub[4],
+        'preferred_send_day': int(sub[5] or 1),
+        'preferred_send_time': sub[6] or '07:30',
+        'preferred_frequency': sub[7] or '',
+        'rating_average': avg_rating,
+        'rating_grade': grade,
+        'history': history,
+        'payment_history': payment_history,
+    })
 
 
 @app.route('/api/admin/delivery-audit', methods=['GET'])
@@ -3104,15 +3583,23 @@ def admin_empire_stats():
     """Live empire metrics pulled directly from the DB — powers the dashboard boxes."""
     try:
         with engine.connect() as conn:
-            total_subs = conn.execute(text("SELECT COUNT(*) FROM subscribers")).scalar() or 0
+            cols = _get_existing_columns(conn, 'subscribers')
+            active_filter_parts = []
+            if 'status' in cols:
+                active_filter_parts.append("(status IS NULL OR LOWER(status) <> 'deleted')")
+            if 'is_active' in cols:
+                active_filter_parts.append("(is_active IS NULL OR is_active <> 0)")
+            active_filter = ('WHERE ' + ' AND '.join(active_filter_parts)) if active_filter_parts else ''
+
+            total_subs = conn.execute(text(f"SELECT COUNT(*) FROM subscribers {active_filter}")).scalar() or 0
             trial_subs = conn.execute(
-                text("SELECT COUNT(*) FROM subscribers WHERE plan LIKE :p"),
+                text(f"SELECT COUNT(*) FROM subscribers {(active_filter + ' AND ') if active_filter else 'WHERE '}plan LIKE :p"),
                 {"p": "Free Trial%"}
             ).scalar() or 0
             paid_subs = max(0, total_subs - trial_subs)
             today = str(datetime.date.today())
             today_subs = conn.execute(
-                text("SELECT COUNT(*) FROM subscribers WHERE join_date = :d"),
+                text(f"SELECT COUNT(*) FROM subscribers {(active_filter + ' AND ') if active_filter else 'WHERE '}join_date = :d"),
                 {"d": today}
             ).scalar() or 0
             missions = conn.execute(
@@ -3288,7 +3775,8 @@ def _check_network_pulse():
     try:
         r = requests.head('https://api.resend.com', timeout=5)
         status = getattr(r, 'status_code', None)
-        ok = status in (200, 301, 302)
+        # 401/403 still prove the provider is reachable; they are auth failures, not network failures.
+        ok = status in (200, 301, 302, 401, 403)
     except Exception as e:
         return {'ok': False, 'error': str(e)}
     return {'ok': ok, 'status_code': status}
@@ -3319,9 +3807,18 @@ def _check_last_dispatch_metrics(limit=50):
 def _check_db_integrity():
     try:
         with engine.connect() as conn:
-            total = conn.execute(text('SELECT COUNT(*) FROM subscribers')).scalar() or 0
+            cols = _get_existing_columns(conn, 'subscribers')
+            active_filter_parts = []
+            if 'status' in cols:
+                active_filter_parts.append("(status IS NULL OR LOWER(status) <> 'deleted')")
+            if 'is_active' in cols:
+                active_filter_parts.append("(is_active IS NULL OR is_active <> 0)")
+            active_filter = ('WHERE ' + ' AND '.join(active_filter_parts)) if active_filter_parts else ''
+
+            total = conn.execute(text(f'SELECT COUNT(*) FROM subscribers {active_filter}')).scalar() or 0
             today = str(datetime.date.today())
-            today_subs = conn.execute(text('SELECT COUNT(*) FROM subscribers WHERE join_date = :d'), {"d": today}).scalar() or 0
+            today_where = (active_filter + ' AND ') if active_filter else 'WHERE '
+            today_subs = conn.execute(text(f'SELECT COUNT(*) FROM subscribers {today_where} join_date = :d'), {"d": today}).scalar() or 0
         cognitive_load = min(100, int((today_subs / max(total, 1)) * 100))
         return {'ok': True, 'subscribers': int(total), 'today_signups': int(today_subs), 'cognitive_load': cognitive_load}
     except Exception as e:
@@ -3329,15 +3826,21 @@ def _check_db_integrity():
 
 
 def _check_ai_brain():
-    # Quick check for availability of genai and recent manager status
+    # Quick check for availability of at least one configured AI provider and recent manager status.
     try:
-        ai_ok = genai is not None
+        ai_ok = _ai_provider_available()
         mgr_status = None
         try:
             mgr_status = MANAGER.as_dict().get('last_status')
         except Exception:
             mgr_status = None
-        return {'ok': ai_ok, 'manager_status': mgr_status}
+        return {
+            'ok': ai_ok,
+            'manager_status': mgr_status,
+            'gemini_enabled': bool(USE_GEMINI),
+            'gemini_ready': bool(('gemini_client' in globals()) and gemini_client is not None),
+            'openai_ready': bool(OPENAI_KEY_VALID),
+        }
     except Exception as e:
         return {'ok': False, 'error': str(e)}
 
@@ -3882,8 +4385,27 @@ def create_agent():
         try:
             _active_agents[agent_type]['status'] = 'working'
             result = run_ai_task('CGO', task)
+            if _ai_output_is_unusable(result):
+                compliance_score = 0
+                reason = 'Agent task returned fallback or maintenance output'
+                _active_agents[agent_type].update({
+                    'status': 'degraded',
+                    'compliance': compliance_score,
+                    'last_report': str(result)[:500],
+                    'last_action': datetime.datetime.now().isoformat(),
+                })
+                log_internal_comms('AGENT-FACTORY', f'{agent_name} produced unusable output: {str(result)[:150]}')
+                log_agent_action(
+                    agent_name, task,
+                    'ai-fallback (agent-factory)',
+                    str(result)[:400],
+                    compliance_score,
+                    reason,
+                )
+                return
+
             compliance_score = 92
-            reason = 'Task completed successfully via Gemini'
+            reason = 'Task completed successfully via active AI provider'
             _active_agents[agent_type].update({
                 'status': 'active',
                 'compliance': compliance_score,
@@ -3893,7 +4415,7 @@ def create_agent():
             log_internal_comms('AGENT-FACTORY', f'{agent_name} first task done: {str(result)[:150]}')
             log_agent_action(
                 agent_name, task,
-                'gemini-2.5-flash (agent-factory)',
+                'ai-provider (agent-factory)',
                 str(result)[:400],
                 compliance_score,
                 reason,
@@ -5216,6 +5738,30 @@ def agent_profile_page():
 def bootstrap_runtime():
     init_db()
     start_heartbeat_if_enabled()
+
+
+# Admin: delete subscriber (hard-delete). Supports admin-key protection.
+@app.route('/api/subscribers/<int:sub_id>', methods=['DELETE'])
+@require_admin_key
+def delete_subscriber(sub_id):
+    try:
+        # Prefer a hard delete here for immediate cleanup. Use soft-delete
+        # logic (status/is_active) if you want reversible deletions.
+        with engine.begin() as conn:
+            conn.execute(text('DELETE FROM subscribers WHERE id = :id'), {'id': sub_id})
+            # Write an audit/activity entry for traceability when the table exists
+            try:
+                conn.execute(text('INSERT INTO activity_log (event, source, details) VALUES (:ev, :src, :det)'), {
+                    'ev': 'subscriber_deleted',
+                    'src': 'admin_dashboard',
+                    'det': f'Subscriber ID {sub_id} removed'
+                })
+            except Exception:
+                # If activity_log/schema isn't present, silently continue deletion.
+                pass
+        return jsonify({'success': True, 'message': f'Subscriber {sub_id} removed'})
+    except Exception as e:
+        return jsonify({'success': False, 'error': str(e)}), 500
 
 
 if __name__ == '__main__':

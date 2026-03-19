@@ -96,6 +96,10 @@
         <button onclick="manualIgnition()" class="flex-1 bg-yellow-600 hover:bg-yellow-500 text-white border-yellow-700 py-4 rounded-lg font-bold text-lg transition-all border-b-4 active:border-b-0 active:translate-y-1">
           <i class="fas fa-bolt mr-2"></i>Manual Ignition (Force Run)
         </button>
+
+        <button onclick="forceFillReservoir()" class="flex-1 bg-cyan-600 hover:bg-cyan-500 text-white border-cyan-700 py-4 rounded-lg font-bold text-lg transition-all border-b-4 active:border-b-0 active:translate-y-1">
+          <i class="fas fa-layer-group mr-2"></i>Force Fill Reservoir
+        </button>
       </div>
     </div>
 
@@ -822,6 +826,11 @@
           <div id="crm-profile-board" class="lg:col-span-2 bg-slate-900/70 p-5 rounded-xl border border-slate-700 hidden">
             <h3 id="crm-profile-email" class="text-lg font-bold text-slate-100 mb-1">Operator Profile</h3>
             <p class="text-slate-400 text-sm"><strong>Tier:</strong> <span id="crm-profile-tier">Standard</span></p>
+            <div class="grid md:grid-cols-3 gap-3 mt-3 text-sm">
+              <div class="bg-slate-800 rounded p-3 border border-slate-700"><div class="text-slate-400 text-xs">Rating Avg</div><div id="crm-profile-rating-avg" class="text-emerald-300 font-bold">--</div></div>
+              <div class="bg-slate-800 rounded p-3 border border-slate-700"><div class="text-slate-400 text-xs">Grade</div><div id="crm-profile-rating-grade" class="text-cyan-300 font-bold">--</div></div>
+              <div class="bg-slate-800 rounded p-3 border border-slate-700"><div class="text-slate-400 text-xs">Lifetime Value</div><div id="crm-profile-ltv" class="text-yellow-300 font-bold">$0.00</div></div>
+            </div>
 
             <h4 class="mt-5 mb-2 text-emerald-400 font-semibold">Content Schedule &amp; History</h4>
             <div class="overflow-x-auto">
@@ -837,8 +846,54 @@
               </table>
             </div>
 
+            <h4 class="mt-5 mb-2 text-cyan-400 font-semibold">Payment History</h4>
+            <div class="overflow-x-auto">
+              <table class="w-full text-left text-sm text-slate-300">
+                <thead>
+                  <tr class="border-b border-slate-700 text-slate-400">
+                    <th class="py-2">Date</th>
+                    <th class="py-2">Source</th>
+                    <th class="py-2">Payment ID</th>
+                    <th class="py-2">Amount</th>
+                  </tr>
+                </thead>
+                <tbody id="crm-payment-table"></tbody>
+              </table>
+            </div>
+
             <button onclick="deployAIAnalyst()" class="mt-4 bg-blue-600 hover:bg-blue-500 text-white px-4 py-2 rounded-lg text-sm font-semibold">Deploy Agent A-501 (Content Analyst)</button>
             <div id="crm-ai-strategy" class="mt-3 text-blue-300 text-sm italic"></div>
+          </div>
+        </div>
+
+        <div class="mt-5 bg-slate-900/60 rounded-xl border border-slate-700 p-4">
+          <div class="flex flex-wrap items-center justify-between gap-3 mb-3">
+            <h3 class="font-semibold text-cyan-300">Schedule Board</h3>
+            <div class="flex items-center gap-2">
+              <input id="schedule-date" type="date" class="bg-slate-800 border border-slate-700 rounded px-3 py-2 text-sm" />
+              <button onclick="loadScheduleBoard()" class="px-3 py-2 rounded bg-cyan-600 hover:bg-cyan-500 text-white text-sm">Load Schedule</button>
+            </div>
+          </div>
+          <div class="grid md:grid-cols-3 gap-3 mb-3 text-sm">
+            <div class="bg-slate-800 rounded p-3 border border-slate-700"><div class="text-slate-400 text-xs">Scheduled Today</div><div id="schedule-count" class="text-emerald-300 text-xl font-bold">0</div></div>
+            <div class="bg-slate-800 rounded p-3 border border-slate-700"><div class="text-slate-400 text-xs">Estimated Revenue</div><div id="schedule-revenue" class="text-yellow-300 text-xl font-bold">$0.00</div></div>
+            <div class="bg-slate-800 rounded p-3 border border-slate-700"><div class="text-slate-400 text-xs">Date</div><div id="schedule-date-label" class="text-cyan-300 text-xl font-bold">--</div></div>
+          </div>
+          <div id="schedule-timeline" class="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-7 gap-2 mb-4"></div>
+          <div class="overflow-x-auto">
+            <table class="w-full text-sm text-slate-300">
+              <thead>
+                <tr class="border-b border-slate-700 text-slate-400">
+                  <th class="py-2 text-left">Time</th>
+                  <th class="py-2 text-left">Email</th>
+                  <th class="py-2 text-left">Plan</th>
+                  <th class="py-2 text-left">Price</th>
+                  <th class="py-2 text-left">Topic</th>
+                  <th class="py-2 text-left">Frequency</th>
+                </tr>
+              </thead>
+              <tbody id="schedule-list"></tbody>
+            </table>
           </div>
         </div>
       </div>
@@ -955,86 +1010,64 @@ async function setAdminKey(){
       return;
     }
     setDiag('Admin key accepted by server. Dashboard unlocked.','ok');
-    await refreshProtectedDashboard();
-  }catch(e){
-    setDiag('Admin verification request failed: '+(e.message||e),'bad');
-  }
+    var fmt=function(r){
+      var em = String(r.email || '');
+      return '<div data-sub-id="'+Number(r.id||0)+'" data-sub-email="'+(em.replace(/\"/g,'&quot;'))+'" class="p-1.5 rounded bg-slate-800 border border-slate-700 flex justify-between items-center gap-3">'
+        + '<div class="flex-1 truncate"><span class="text-emerald-300">'+em+'</span><div class="text-xs text-slate-400">'+(r.plan||'')+'</div></div>'
+        + '<button onclick="deleteSubscriber('+Number(r.id||0)+',\''+em.replace(/'/g,"\\'")+'\')" class="bg-red-600 hover:bg-red-500 text-white text-xs px-3 py-1 rounded">Remove</button>'
+        + '</div>';
+    };
+    document.getElementById('subscriber-list').innerHTML=all.length?all.map(fmt).join(''):'<div class="text-slate-500">None yet.</div>';
+    document.getElementById('subscriber-today').innerHTML=today.length?today.map(fmt).join(''):'<div class="text-slate-500">None today.</div>';
+  }catch(e){setDiag('Subscriber load failed: '+e.message,'bad');}
 }
-function showAdminKeyInput(){
-  // Toggle visibility of inline admin key input for more reliable UX
+
+async function deleteSubscriber(id, email, soft){
+  if(!email && !id) return;
+  var useSoft = (soft !== false);
+  if(!confirm('Remove subscriber '+(email||('#'+id))+' from active dashboard list?')) return;
   try{
-    var wrapper = document.getElementById('admin-key-inline');
-    var btn = document.getElementById('set-admin-btn');
-    if(!wrapper || !btn) return setAdminKey();
-    if(wrapper.style.display === 'none' || wrapper.style.display === ''){
-      wrapper.style.display = 'flex';
-      // focus input
-      setTimeout(function(){ try{ document.getElementById('admin-key-input').focus(); }catch(e){} }, 50);
-      btn.textContent = 'Hide Admin Key';
+    // If we have a numeric id, prefer the new DELETE endpoint for immediacy.
+    if(id && Number(id) > 0){
+      const res = await fetch(BACKEND_URL + '/api/subscribers/' + Number(id), { method: 'DELETE', headers: adminHeaders() });
+      if(!res.ok){
+        const data = await res.json().catch(()=>({}));
+        throw new Error(data.error || ('HTTP '+res.status));
+      }
     } else {
-      wrapper.style.display = 'none';
-      btn.innerHTML = '<i class="fas fa-key mr-1"></i>Set Admin Key';
+      // Fallback: preserve existing server-side delete-by-email behavior
+      var payload = { soft: useSoft };
+      if(email) payload.email = String(email);
+      await api('/api/admin/subscriber/delete', {
+        method:'POST',
+        body: JSON.stringify(payload)
+      }, true);
     }
-  }catch(e){ console.error('showAdminKeyInput error', e); }
-}
 
-async function saveAdminKeyFromInput(){
-  try{
-    var v = (document.getElementById('admin-key-input')||{}).value || '';
-    if(!v) { setDiag('No Admin Key entered.','bad'); return; }
-    try{ sessionStorage.setItem('silvius_admin_key', v.trim()); }catch(e){}
-    try{ document.cookie = 'silvius_admin_key=' + encodeURIComponent(v.trim()) + '; path=/'; }catch(e){}
-    setDiag('Admin key saved locally. Verifying against server...','ok');
-    const resp = await fetch(BACKEND_URL + '/api/admin/debug-config', {method: 'GET', headers: adminHeaders()});
-    if(!resp.ok){ const payload = await resp.json().catch(()=>({})); setDiag('Admin key rejected by server: '+(payload.error||('HTTP '+resp.status)),'bad'); return; }
-    setDiag('Admin key accepted by server. Dashboard unlocked.','ok');
-    document.getElementById('admin-key-inline').style.display = 'none';
-    document.getElementById('set-admin-btn').innerHTML = '<i class="fas fa-key mr-1"></i>Set Admin Key';
-    await refreshProtectedDashboard();
-  }catch(e){ setDiag('Admin save failed: '+(e.message||e),'bad'); }
-}
+    // Instant UI removal: remove any element that has the matching data-sub-id or data-sub-email
+    try{
+      if(id){
+        const el = document.querySelector('[data-sub-id="'+Number(id)+'"]');
+        if(el) el.remove();
+      }
+      if(email){
+        const el2 = document.querySelector('[data-sub-email="'+(String(email).replace(/\"/g,'&quot;'))+'"]');
+        if(el2) el2.remove();
+      }
+    }catch(e){/* ignore UI removal failures */}
 
-function clearAdminKeyFromInput(){
-  try{ sessionStorage.removeItem('silvius_admin_key'); }catch(e){}
-  try{ document.cookie = 'silvius_admin_key=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT'; }catch(e){}
-  try{ document.getElementById('admin-key-input').value=''; }catch(e){}
-  setDiag('Admin key cleared.','ok');
-  updateEngineUI('LOCKED');
-}
-function adminHeaders(){
-  var k = getAdminKey();
-  if(!k) return {};
-  // Include both X-Admin-Key and Authorization Bearer for compatibility
-  return {'X-Admin-Key': k, 'Authorization': 'Bearer ' + k};
-}
-
-function setDiag(msg,kind){
-  var el=document.getElementById('diag-result');
-  if(!el) return;
-  el.textContent=msg;
-  el.className='p-3 rounded-lg text-sm '+(kind==='ok'?'bg-green-900/60 text-green-200':kind==='bad'?'bg-red-900/60 text-red-200':'bg-slate-900/80 text-slate-300');
-}
-
-async function api(path,opts,needsAdmin){
-  var options=opts||{};
-  var headers=Object.assign({'Content-Type':'application/json'},options.headers||{});
-  if(needsAdmin) Object.assign(headers,adminHeaders());
-  var resp=await fetch(BACKEND_URL+path,{cache:'no-store',credentials:'include',method:options.method||'GET',headers:headers,body:options.body});
-  var payload=await resp.json().catch(function(){return{};});
-  if(resp.status===401&&needsAdmin){
-    throw new Error('Unauthorized. Click Set Admin Key and try again.');
+    setDiag('Subscriber removed: '+(email||('#'+id)),'ok');
+    await Promise.all([loadSubscribers(), loadCrmData(), loadScheduleBoard()]);
+  }catch(e){
+    setDiag('Remove failed: '+e.message,'bad');
   }
-  if(resp.status===403&&needsAdmin){
-    throw new Error('Forbidden. Admin key accepted but permission is denied for this action.');
-  }
-  if(!resp.ok) throw new Error(payload.error||payload.message||'HTTP '+resp.status);
-  return payload;
 }
 
-function switchTab(tab){
-  document.querySelectorAll('.tab-content').forEach(function(el){el.classList.add('hidden');});
-  document.getElementById('tab-'+tab).classList.remove('hidden');
-  document.querySelectorAll('.tab-btn').forEach(function(btn){
+async function loadCrmOperators(){
+  return loadCrmData();
+}
+
+async function loadCrmData(){
     var active=btn.dataset.tab===tab;
     btn.classList.toggle('tab-active',active);
   });
@@ -1049,7 +1082,10 @@ function switchTab(tab){
   if(tab==='factory') refreshAgentStatus();
   if(tab==='marketing') loadMarketingMetrics();
   if(tab==='personnel') loadAgentPersonnel();
-  if(tab==='crm') loadCrmOperators();
+  if(tab==='crm'){
+    loadCrmData();
+    loadScheduleBoard();
+  }
   if(tab==='pass') {
     loadPassQaFeed();
     ensurePassPolling(true);
@@ -1227,6 +1263,25 @@ async function manualIgnition(){
     setDiag(data.status||'Ignition completed.','ok');
   }catch(e){
     setDiag('Manual ignition failed: '+e.message,'bad');
+  }
+}
+
+async function forceFillReservoir(){
+  if(!hasAdminKey()){
+    setDiag('Set Admin Key before force-filling the reservoir.','bad');
+    return;
+  }
+  if(!confirm('Start background reservoir refill now? This can take up to a minute.')) return;
+  try{
+    setDiag('Submitting background reservoir refill...','ok');
+    var data = await api('/api/admin/force-fill-reservoir', {
+      method:'POST',
+      headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({})
+    }, true);
+    setDiag((data && data.message) ? data.message : 'Reservoir refill accepted.','ok');
+  }catch(e){
+    setDiag('Force-fill request failed: '+e.message,'bad');
   }
 }
 
@@ -1585,6 +1640,7 @@ async function loadSubscribers(){
     var all=await api('/api/admin/subscribers?limit=100',{},true);
     var today=await api('/api/admin/subscribers/today',{},true);
     var fmt=function(r){
+<<<<<<< HEAD
       var email = String(r.email || '');
       var safeEmail = email.replace(/'/g, "\\'");
       return '<div class="p-1.5 rounded bg-slate-800 border border-slate-700 flex justify-between items-center gap-3">'
@@ -1592,6 +1648,12 @@ async function loadSubscribers(){
         + '<div class="flex-shrink-0">'
         + '<button onclick="deleteSubscriber(\''+safeEmail+'\')" class="ml-2 bg-red-600 hover:bg-red-500 text-white text-xs px-3 py-1 rounded">Remove</button>'
         + '</div>'
+=======
+      var em = String(r.email || '');
+      return '<div data-sub-id="'+Number(r.id||0)+'" data-sub-email="'+(em.replace(/\"/g,'&quot;'))+'" class="p-1.5 rounded bg-slate-800 border border-slate-700 flex justify-between items-center gap-3">'
+        + '<div class="flex-1 truncate"><span class="text-emerald-300">'+em+'</span><div class="text-xs text-slate-400">'+(r.plan||'')+'</div></div>'
+        + '<button onclick="deleteSubscriber('+Number(r.id||0)+',\''+em.replace(/'/g,"\\'")+"')" class="bg-red-600 hover:bg-red-500 text-white text-xs px-3 py-1 rounded">Remove</button>'
+>>>>>>> bc1e363 (Fix subscriber delete: add DELETE route + instant UI removal)
         + '</div>';
     };
     document.getElementById('subscriber-list').innerHTML=all.length?all.map(fmt).join(''):'<div class="text-slate-500">None yet.</div>';
@@ -1599,6 +1661,7 @@ async function loadSubscribers(){
   }catch(e){setDiag('Subscriber load failed: '+e.message,'bad');}
 }
 
+<<<<<<< HEAD
 async function deleteSubscriber(email, soft=true){
   if(!email) return;
   if(!confirm('Delete subscriber '+email+'? This will soft-delete by default.')) return;
@@ -1616,21 +1679,74 @@ async function deleteSubscriber(email, soft=true){
 }
 
 async function loadCrmOperators(){
+=======
+async function deleteSubscriber(id, email, soft){
+  if(!email && !id) return;
+  var useSoft = (soft !== false);
+  if(!confirm('Remove subscriber '+(email||('#'+id))+' from active dashboard list?')) return;
+>>>>>>> bc1e363 (Fix subscriber delete: add DELETE route + instant UI removal)
   try{
-    var rows = await api('/api/admin/subscribers?limit=100',{},true);
-    var list = document.getElementById('crm-subscriber-list');
-    if(!list) return;
+    // If we have a numeric id, prefer the new DELETE endpoint for immediacy.
+    if(id && Number(id) > 0){
+      const res = await fetch(BACKEND_URL + '/api/subscribers/' + Number(id), { method: 'DELETE', headers: adminHeaders() });
+      if(!res.ok){
+        const data = await res.json().catch(()=>({}));
+        throw new Error(data.error || ('HTTP '+res.status));
+      }
+    } else {
+      // Fallback: preserve existing server-side delete-by-email behavior
+      var payload = { soft: useSoft };
+      if(email) payload.email = String(email);
+      await api('/api/admin/subscriber/delete', {
+        method:'POST',
+        body: JSON.stringify(payload)
+      }, true);
+    }
+
+    // Instant UI removal: remove any element that has the matching data-sub-id or data-sub-email
+    try{
+      if(id){
+        const el = document.querySelector('[data-sub-id="'+Number(id)+'"]');
+        if(el) el.remove();
+      }
+      if(email){
+        const el2 = document.querySelector('[data-sub-email="'+(String(email).replace(/"/g,'&quot;'))+'"]');
+        if(el2) el2.remove();
+      }
+    }catch(e){/* ignore UI removal failures */}
+
+    setDiag('Subscriber removed: '+(email||('#'+id)),'ok');
+    await Promise.all([loadSubscribers(), loadCrmData(), loadScheduleBoard()]);
+  }catch(e){
+    setDiag('Remove failed: '+e.message,'bad');
+  }
+}
+
+async function loadCrmOperators(){
+  return loadCrmData();
+}
+
+async function loadCrmData(){
+  try{
+    var rows = await api('/api/admin/subscribers?limit=200',{},true);
+    var tbody = document.getElementById('crm-table');
+    if(!tbody) return;
     if(!rows || !rows.length){
-      list.innerHTML = '<li class="text-slate-500">No operators found.</li>';
+      tbody.innerHTML = '<tr><td colspan="4" class="p-3 text-slate-500">No operators found.</td></tr>';
       return;
     }
-    list.innerHTML = rows.map(function(r){
+    tbody.innerHTML = rows.map(function(r){
       var email = r.email || '';
-      return '<li><button class="w-full text-left px-3 py-2 rounded bg-slate-900 hover:bg-slate-700 border border-slate-700" onclick="loadCustomerProfile(\''+email.replace(/'/g,"\\'")+'\')">'+email+'</button></li>';
+      return '<tr data-sub-id="'+(r.id||'')+'" data-sub-email="'+(email.replace(/\"/g,'&quot;'))+'" class="border-t border-gray-800 hover:bg-slate-800/50 cursor-pointer" onclick="loadCustomerProfile(\''+email.replace(/'/g,"\\'")+"')">'
+        +'<td class="p-3">'+email.replace(/</g,'&lt;')+'</td>'
+        +'<td class="p-3">'+(r.preferred_topic||'Lifestyle')+'</td>'
+        +'<td class="p-3">'+(r.preferred_language||'en')+'</td>'
+        +'<td class="p-3">'+(r.preferred_send_time||'07:30')+'</td>'
+        +'</tr>';
     }).join('');
   }catch(e){
-    var list = document.getElementById('crm-subscriber-list');
-    if(list) list.innerHTML = '<li class="text-red-400">'+e.message+'</li>';
+    var tbody = document.getElementById('crm-table');
+    if(tbody) tbody.innerHTML = '<tr><td colspan="4" class="p-3 text-red-400">'+e.message+'</td></tr>';
   }
 }
 
@@ -1643,6 +1759,12 @@ async function loadCustomerProfile(email){
     if(pEmail) pEmail.textContent = email;
     var pTier = document.getElementById('crm-profile-tier');
     if(pTier) pTier.textContent = data.plan || data.tier || 'Standard';
+    var pAvg = document.getElementById('crm-profile-rating-avg');
+    if(pAvg) pAvg.textContent = data.rating_average!=null ? String(data.rating_average) : '--';
+    var pGrade = document.getElementById('crm-profile-rating-grade');
+    if(pGrade) pGrade.textContent = data.rating_grade || 'Unrated';
+    var pLtv = document.getElementById('crm-profile-ltv');
+    if(pLtv) pLtv.textContent = '$'+Number(data.lifetime_value||0).toFixed(2);
     var history = Array.isArray(data.history) ? data.history : [];
     var tbody = document.getElementById('crm-history-table');
     if(tbody){
@@ -1654,10 +1776,66 @@ async function loadCustomerProfile(email){
           +'</tr>';
       }).join('') : '<tr><td colspan="3" class="py-3 text-slate-500">No history yet.</td></tr>';
     }
+    var payRows = Array.isArray(data.payment_history) ? data.payment_history : [];
+    var payBody = document.getElementById('crm-payment-table');
+    if(payBody){
+      payBody.innerHTML = payRows.length ? payRows.map(function(p){
+        return '<tr class="border-b border-slate-800">'
+          +'<td class="py-2">'+(p.date||'--')+'</td>'
+          +'<td class="py-2">'+(p.source||'--')+'</td>'
+          +'<td class="py-2">'+(p.payment_id||'--')+'</td>'
+          +'<td class="py-2">$'+Number(p.amount||0).toFixed(2)+'</td>'
+          +'</tr>';
+      }).join('') : '<tr><td colspan="4" class="py-3 text-slate-500">No payment records available.</td></tr>';
+    }
     window.__crmSelectedEmail = email;
   }catch(e){
     alert('Could not load profile: '+e.message);
   }
+}
+
+async function loadScheduleBoard(){
+  if(!hasAdminKey()) return;
+  var dateInput = document.getElementById('schedule-date');
+  if(dateInput && !dateInput.value){
+    dateInput.value = new Date().toISOString().slice(0,10);
+  }
+  var selected = dateInput && dateInput.value ? dateInput.value : new Date().toISOString().slice(0,10);
+  try{
+    var data = await api('/api/admin/schedule-board?date='+encodeURIComponent(selected)+'&days=14',{},true);
+    document.getElementById('schedule-count').textContent = Number(data.scheduled_count||0).toLocaleString();
+    document.getElementById('schedule-revenue').textContent = '$'+Number(data.estimated_revenue||0).toFixed(2);
+    document.getElementById('schedule-date-label').textContent = data.selected_date || selected;
+
+    var timeline = Array.isArray(data.timeline) ? data.timeline : [];
+    document.getElementById('schedule-timeline').innerHTML = timeline.map(function(d){
+      return '<button class="text-left bg-slate-800 hover:bg-slate-700 border border-slate-700 rounded p-2" onclick="pickScheduleDate(\''+(d.date||'')+'\')">'
+        +'<div class="text-[11px] text-slate-400">'+(d.date||'')+'</div>'
+        +'<div class="text-emerald-300 font-bold">'+Number(d.count||0).toLocaleString()+' sends</div>'
+        +'<div class="text-yellow-300 text-xs">$'+Number(d.estimated_revenue||0).toFixed(2)+'</div>'
+        +'</button>';
+    }).join('');
+
+    var rows = Array.isArray(data.scheduled) ? data.scheduled : [];
+    document.getElementById('schedule-list').innerHTML = rows.length ? rows.map(function(r){
+      return '<tr class="border-b border-slate-800">'
+        +'<td class="py-2">'+(r.send_time||'07:30')+'</td>'
+        +'<td class="py-2"><button class="text-cyan-300 hover:underline" onclick="loadCustomerProfile(\''+String(r.email||'').replace(/'/g,"\\'")+'\')">'+(r.email||'')+'</button></td>'
+        +'<td class="py-2">'+(r.plan||'')+'</td>'
+        +'<td class="py-2">$'+Number(r.price||0).toFixed(2)+'</td>'
+        +'<td class="py-2">'+(r.topic||'Lifestyle')+'</td>'
+        +'<td class="py-2">'+(r.frequency||'daily')+'</td>'
+        +'</tr>';
+    }).join('') : '<tr><td colspan="6" class="py-3 text-slate-500">No scheduled recipients for this date.</td></tr>';
+  }catch(e){
+    setDiag('Schedule board failed: '+e.message,'bad');
+  }
+}
+
+function pickScheduleDate(dateStr){
+  var dateInput = document.getElementById('schedule-date');
+  if(dateInput) dateInput.value = dateStr;
+  loadScheduleBoard();
 }
 
 async function deployAIAnalyst(){
@@ -1703,26 +1881,9 @@ async function updateLiveRevenue() {
 setInterval(updateLiveRevenue, 8000);
 updateLiveRevenue();
 
-// Load Operator CRM table
-async function loadCrmData() {
-  try {
-    const res = await fetch('/api/subscribers');
-    const subs = await res.json().catch(() => []);
-    let html = '';
-    (subs || []).forEach(s => {
-      html += `<tr class="border-t border-gray-800">
-        <td class="p-3">${(s.email||'').replace(/</g,'&lt;')}</td>
-        <td class="p-3">${(s.preferred_topic||'General')}</td>
-        <td class="p-3">${(s.preferred_language||'en')}</td>
-        <td class="p-3">${(s.last_sent||'Never')}</td>
-      </tr>`;
-    });
-    const tbody = document.getElementById('crm-table');
-    if (tbody) tbody.innerHTML = html || '<tr><td colspan="4" class="p-3 text-slate-500">No operators found.</td></tr>';
-  } catch (e) { /* silent */ }
-}
 loadCrmData();
-setInterval(loadCrmData, 15000);
+setInterval(function(){ if(hasAdminKey()) loadCrmData(); }, 15000);
+setInterval(function(){ if(hasAdminKey() && !document.getElementById('tab-crm').classList.contains('hidden')) loadScheduleBoard(); }, 30000);
 
 // QA.CHEF live feed loader
 async function loadQaFeed() {
