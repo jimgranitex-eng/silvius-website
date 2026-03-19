@@ -93,6 +93,35 @@ JWT_COOKIE_SECURE = os.environ.get('JWT_COOKIE_SECURE', '1') == '1'
 
 # Load both AI providers from environment
 OPENAI_KEY = (os.environ.get("OPENAI_API_KEY") or "").strip()
+# Validate OPENAI key early to catch malformed values (e.g., trailing newlines)
+try:
+    if OPENAI_KEY:
+        # Simple sanity checks: no whitespace inside key and reasonable length
+        if any(ch.isspace() for ch in OPENAI_KEY) or len(OPENAI_KEY) < 20:
+            try:
+                with engine.begin() as conn_audit:
+                    conn_audit.execute(text('''
+                        INSERT INTO agent_audit (timestamp, agent, task, source, output, compliance, reason)
+                        VALUES (:ts, :agent, :task, :source, :output, :comp, :reason)
+                    '''), {
+                        'ts': datetime.datetime.utcnow().isoformat() + 'Z',
+                        'agent': 'startup',
+                        'task': 'validate_keys',
+                        'source': 'env',
+                        'output': 'OPENAI_KEY_INVALID',
+                        'comp': 0,
+                        'reason': 'openai_key_malformed'
+                    })
+            except Exception:
+                try:
+                    log_internal_comms('AUDIT', 'Failed writing malformed OPENAI_KEY audit')
+                except Exception:
+                    pass
+except Exception:
+    try:
+        log_internal_comms('AUDIT', 'OPENAI key validation error')
+    except Exception:
+        pass
 GROK_KEY = os.environ.get("GROK_API_KEY")
 # --- GEMINI (Free) CONFIG ---
 try:
@@ -1806,6 +1835,128 @@ def admin_analytics():
             "revenue_estimated": bool(revenue_estimated),
         },
     }), 200
+
+
+@app.route('/api/admin/morning-prep', methods=['GET', 'POST'])
+def admin_morning_prep():
+    """Admin endpoint to pre-generate and store briefs for all niches.
+    Secured by `X-Admin-Key` header matching `ADMIN_API_KEY` env var.
+    Accepts GET or POST so cron robots using GET won't be blocked.
+    """
+    expected = (os.environ.get('ADMIN_API_KEY') or '').strip()
+    provided = request.headers.get('X-Admin-Key', '')
+    if not expected or provided != expected:
+        return jsonify({"error": "Unauthorized"}), 401
+
+    niches = [
+        'General','AI','Productivity','Startups','Marketing','Crypto','Health',
+        'Finance','Career','Leadership','Design','Privacy','Policy','Science'
+    ]
+    results = []
+    for niche in niches:
+        try:
+            prompt = (
+                f"Produce a short newsletter for the niche '{niche}'. "
+                "Output must be valid HTML: one <h2> title followed by three <p> paragraphs. "
+                "Keep each paragraph concise and actionable."
+            )
+            html_out = run_ai_task('CCO', prompt)
+            # sanitize minimal: ensure it contains an <h2>
+            if not isinstance(html_out, str) or '<h2' not in html_out.lower():
+                # Wrap simple text into minimal structure
+                safe_html = f"<h2>{niche} Brief</h2><p>{html.escape(str(html_out)[:800])}</p>"
+            else:
+                safe_html = html_out
+
+            with engine.begin() as conn:
+                conn.execute(text('''
+                    INSERT INTO content_reservoir (niche_topic, raw_source_data, finished_newsletter, is_used, created_at)
+                    VALUES (:niche, :raw, :html, 0, :ts)
+                '''), {
+                    'niche': niche,
+                    'raw': prompt,
+                    'html': safe_html,
+                    'ts': datetime.datetime.utcnow().isoformat() + 'Z'
+                })
+
+            # audit record
+            try:
+                with engine.begin() as conn2:
+                    conn2.execute(text('''
+                        INSERT INTO agent_audit (timestamp, agent, task, source, output, compliance, reason)
+                        VALUES (:ts, :agent, :task, :src, :output, :comp, :reason)
+                    '''), {
+                        'ts': datetime.datetime.utcnow().isoformat() + 'Z',
+                        'agent': 'morning_prep',
+                        'task': 'generate_brief',
+                        'src': 'auto_refill',
+                        'output': f'generated for {niche}',
+                        'comp': 0,
+                        'reason': 'generated_success'
+                    })
+            except Exception:
+                try:
+                    log_internal_comms('AUDIT', f'Failed to audit morning-prep for {niche}')
+                except Exception:
+                    pass
+
+            results.append({'niche': niche, 'status': 'ok'})
+        except Exception as e:
+            log_internal_comms('MORNING_PREP', f'Failed for {niche}: {e}')
+            results.append({'niche': niche, 'status': 'error', 'error': str(e)})
+
+    return jsonify({'status': 'completed', 'results': results}), 200
+
+
+@app.route('/debug-tank', methods=['GET'])
+def debug_tank():
+    """Temporary debug route: checks reservoir and forces one 'General' brief if empty.
+    Secured by X-Admin-Key header matching ADMIN_API_KEY. Remove after use.
+    """
+    try:
+        expected = (os.environ.get('ADMIN_API_KEY') or '').strip()
+        provided = request.headers.get('X-Admin-Key', '')
+        if expected and provided != expected:
+            return jsonify({'error': 'unauthorized'}), 401
+
+        with engine.connect() as conn:
+            cnt = conn.execute(text("SELECT COUNT(*) FROM content_reservoir WHERE is_used = 0")).scalar() or 0
+
+        if int(cnt) > 0:
+            return f"<h1>Tank Status: GOOD</h1><p>You have {int(cnt)} unused articles ready for delivery.</p>"
+
+        # Tank empty: force-generate one 'General' brief via run_ai_task
+        prompt = '''
+You are a veteran columnist for a premium lifestyle magazine.
+Write a warm, pleasant, and highly useful 3-paragraph mini-article about General life advice and timeless wisdom.
+CRITICAL RULES: No "AI" talk. Output ONLY the raw HTML content block (one <h2>, three <p> tags).
+'''
+        new_content = run_ai_task('CCO', prompt)
+        if not new_content:
+            return "<h1>Tank Status: ERROR</h1><p>Failed to generate content. Check AI provider and keys.</p>"
+
+        try:
+            with engine.begin() as conn2:
+                conn2.execute(text('''
+                    INSERT INTO content_reservoir (niche_topic, raw_source_data, finished_newsletter, is_used, created_at)
+                    VALUES (:niche, :raw, :html, 0, :ts)
+                '''), {
+                    'niche': 'General',
+                    'raw': 'debug_tank_force_fill',
+                    'html': new_content,
+                    'ts': datetime.datetime.utcnow().isoformat() + 'Z'
+                })
+        except Exception as e:
+            log_internal_comms('DEBUG_TANK', f'Failed to insert forced brief: {e}')
+            return "<h1>Tank Status: ERROR</h1><p>Failed to write to DB.</p>"
+
+        return "<h1>Tank Status: REFILLED</h1><p>Tank was empty. Forced generation added 1 article for 'General'.</p>"
+    except Exception as e:
+        try:
+            log_internal_comms('DEBUG_TANK', f'debug_tank runtime error: {e}')
+        except Exception:
+            pass
+        return ("<h1>System Crash</h1><p>An error occurred while checking or refilling the tank.</p>"), 500
 
 
 @app.route('/api/admin/subscribers', methods=['GET'])
