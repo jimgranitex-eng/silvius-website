@@ -44,7 +44,35 @@
         
         <div id="trial-form-content">
             <p class="text-sm text-gray-400 my-3">Full access for 3 days. No credit card required.</p>
-                <div class="flex gap-2">
+            <div class="grid grid-cols-1 gap-2 mb-3 text-left">
+                <label class="text-xs text-gray-300" for="trial-topic">Choose your newsletter topic</label>
+                <select id="trial-topic" class="bg-gray-900 border border-gray-700 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500">
+                    <option value="Lifestyle">Lifestyle</option>
+                    <option value="Home Renovation">Home Renovation</option>
+                    <option value="Kitchen">Kitchen Ideas</option>
+                    <option value="Fashion">Fashion</option>
+                    <option value="Travel">Travel</option>
+                    <option value="Health">Health</option>
+                    <option value="Food">Food</option>
+                    <option value="Productivity">Productivity</option>
+                </select>
+                <div class="grid grid-cols-2 gap-2">
+                    <div>
+                        <label class="text-xs text-gray-300" for="trial-send-date">Preferred date</label>
+                        <input type="date" id="trial-send-date" class="w-full bg-gray-900 border border-gray-700 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500">
+                    </div>
+                    <div>
+                        <label class="text-xs text-gray-300" for="trial-send-time">Preferred time</label>
+                        <input type="time" id="trial-send-time" value="07:30" class="w-full bg-gray-900 border border-gray-700 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500">
+                    </div>
+                </div>
+                <label class="text-xs text-gray-300" for="trial-frequency">Frequency</label>
+                <select id="trial-frequency" class="bg-gray-900 border border-gray-700 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500">
+                    <option value="daily">Daily (Standard/Premium)</option>
+                    <option value="monthly">Monthly (Starter-style)</option>
+                </select>
+            </div>
+            <div class="flex gap-2">
                 <input type="email" id="trial-email" placeholder="Enter email" class="flex-1 bg-gray-900 border border-gray-700 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500">
                 <button type="button" onclick="activateTrial()" class="bg-blue-600 hover:bg-blue-500 text-white px-4 py-2 rounded-lg font-bold text-sm transition-all">Start Trial</button>
             </div>
@@ -147,6 +175,10 @@
 
         async function activateTrial() {
             const email = document.getElementById('trial-email')?.value?.trim();
+            const topic = document.getElementById('trial-topic')?.value?.trim() || 'Lifestyle';
+            const preferredDate = document.getElementById('trial-send-date')?.value || '';
+            const preferredTime = document.getElementById('trial-send-time')?.value || '07:30';
+            const preferredFrequency = document.getElementById('trial-frequency')?.value || 'daily';
             const msg = document.getElementById('trial-msg');
             const formContent = document.getElementById('trial-form-content');
             const emailOk = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email || '');
@@ -159,6 +191,14 @@
                 return;
             }
 
+            let preferredSendDay = null;
+            if (preferredDate) {
+                const dt = new Date(preferredDate + 'T00:00:00');
+                if (!Number.isNaN(dt.getTime())) {
+                    preferredSendDay = Math.max(1, Math.min(28, dt.getDate()));
+                }
+            }
+
             if (msg) {
                 msg.className = 'text-xs mt-3 text-gray-300';
                 msg.innerText = 'Activating... (first launch may take up to 30s)';
@@ -167,7 +207,14 @@
                 const resp = await fetchWithFailover('/start-trial', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ email: email })
+                    body: JSON.stringify({
+                        email: email,
+                        preferred_topic: topic,
+                        preferred_send_time: preferredTime,
+                        preferred_frequency: preferredFrequency,
+                        preferred_send_day: preferredSendDay,
+                        schedule_anchor_date: preferredDate || undefined,
+                    })
                 });
 
                 const payload = await resp.json().catch(() => ({}));
@@ -244,6 +291,11 @@
             document.getElementById('trial-email')?.focus();
             document.getElementById('trial-container')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
         });
+
+        const trialDateInput = document.getElementById('trial-send-date');
+        if (trialDateInput && !trialDateInput.value) {
+            trialDateInput.value = new Date().toISOString().slice(0, 10);
+        }
 
         // Initialize
         loadStorefront();

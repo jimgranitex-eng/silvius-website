@@ -45,3 +45,4 @@ npm-debug.log
 
 # IDE files
 .vscode/
+empire_customers.db
