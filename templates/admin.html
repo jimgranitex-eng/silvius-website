@@ -33,11 +33,17 @@
       <p class="text-xs text-slate-400">LIVE REVENUE</p>
       <p id="live-revenue" class="text-2xl font-bold text-emerald-400">$0.00</p>
     </div>
+    <!-- Admin key inline input (hidden by default) -->
+    <div id="admin-key-inline" style="display:none;" class="flex items-center gap-2">
+      <input id="admin-key-input" type="password" placeholder="Admin key" class="px-2 py-1 rounded-lg bg-slate-800 border border-slate-700 text-xs" />
+      <button onclick="saveAdminKeyFromInput()" class="px-2 py-1 rounded-lg bg-emerald-600 text-xs">Save</button>
+      <button onclick="clearAdminKeyFromInput()" class="px-2 py-1 rounded-lg bg-red-600 text-xs">Clear</button>
+    </div>
     <div class="flex items-center gap-2">
       <span id="backend-dot" class="w-2.5 h-2.5 rounded-full bg-slate-600 inline-block"></span>
       <span id="backend-status-label" class="text-xs text-slate-400">Backend: checking&hellip;</span>
     </div>
-    <button onclick="setAdminKey()" class="px-3 py-1.5 rounded-lg bg-slate-700 hover:bg-slate-600 text-xs font-semibold transition-all">
+    <button id="set-admin-btn" onclick="showAdminKeyInput()" class="px-3 py-1.5 rounded-lg bg-slate-700 hover:bg-slate-600 text-xs font-semibold transition-all">
       <i class="fas fa-key mr-1"></i>Set Admin Key
     </button>
   </div>
@@ -906,17 +912,100 @@ const BACKEND_URL = (function(){
   return 'https://silvius.world';
 })();
 
-function getAdminKey(){ return sessionStorage.getItem('silvius_admin_key')||''; }
+function getAdminKey(){
+  // Prefer sessionStorage but fall back to cookie for cross-refresh persistence
+  var k = '';
+  try{ k = sessionStorage.getItem('silvius_admin_key') || ''; }catch(e){ k = ''; }
+  if(!k){
+    var m = document.cookie.match(/(?:^|; )silvius_admin_key=([^;]+)/);
+    if(m) k = decodeURIComponent(m[1] || '');
+  }
+  return (k||'');
+}
 function hasAdminKey(){ return !!getAdminKey(); }
-function setAdminKey(){
+async function setAdminKey(){
+  console.log('setAdminKey() invoked');
   var v = prompt('Enter ADMIN_API_KEY for this session:');
   if(!v) return;
-  sessionStorage.setItem('silvius_admin_key', v.trim());
-  setDiag('Admin key saved.','ok');
-  refreshProtectedDashboard();
+  var key = v.trim();
+  try{ sessionStorage.setItem('silvius_admin_key', key); }catch(e){}
+  try{ document.cookie = 'silvius_admin_key=' + encodeURIComponent(key) + '; path=/'; }catch(e){}
+  setDiag('Admin key saved locally. Verifying against server...','ok');
+  // Try a lightweight admin probe to validate the key and server-side config
+  try{
+    const resp = await fetch(BACKEND_URL + '/api/admin/debug-config', {method: 'GET', headers: adminHeaders()});
+    if(!resp.ok){
+      // If server rejects the key (401) or endpoint blocked, probe health to distinguish causes
+      try{
+        const health = await fetch(BACKEND_URL + '/api/health', {method:'GET'}).then(r=>r.json()).catch(()=>null);
+        if(health && health.ok){
+          // Server healthy: key likely rejected
+          const payload = await resp.json().catch(()=>({}));
+          setDiag('Admin key rejected by server: '+(payload.error||('HTTP '+resp.status)),'bad');
+        } else {
+          // Server unhealthy or not reachable
+          setDiag('Server health check failed. Ensure backend is running and reachable.','bad');
+        }
+      }catch(e){
+        setDiag('Verification failed: '+(e.message||e),'bad');
+      }
+      // Clear stored key to avoid false confidence
+      try{ sessionStorage.removeItem('silvius_admin_key'); }catch(e){}
+      try{ document.cookie = 'silvius_admin_key=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT'; }catch(e){}
+      return;
+    }
+    setDiag('Admin key accepted by server. Dashboard unlocked.','ok');
+    await refreshProtectedDashboard();
+  }catch(e){
+    setDiag('Admin verification request failed: '+(e.message||e),'bad');
+  }
+}
+function showAdminKeyInput(){
+  // Toggle visibility of inline admin key input for more reliable UX
+  try{
+    var wrapper = document.getElementById('admin-key-inline');
+    var btn = document.getElementById('set-admin-btn');
+    if(!wrapper || !btn) return setAdminKey();
+    if(wrapper.style.display === 'none' || wrapper.style.display === ''){
+      wrapper.style.display = 'flex';
+      // focus input
+      setTimeout(function(){ try{ document.getElementById('admin-key-input').focus(); }catch(e){} }, 50);
+      btn.textContent = 'Hide Admin Key';
+    } else {
+      wrapper.style.display = 'none';
+      btn.innerHTML = '<i class="fas fa-key mr-1"></i>Set Admin Key';
+    }
+  }catch(e){ console.error('showAdminKeyInput error', e); }
+}
+
+async function saveAdminKeyFromInput(){
+  try{
+    var v = (document.getElementById('admin-key-input')||{}).value || '';
+    if(!v) { setDiag('No Admin Key entered.','bad'); return; }
+    try{ sessionStorage.setItem('silvius_admin_key', v.trim()); }catch(e){}
+    try{ document.cookie = 'silvius_admin_key=' + encodeURIComponent(v.trim()) + '; path=/'; }catch(e){}
+    setDiag('Admin key saved locally. Verifying against server...','ok');
+    const resp = await fetch(BACKEND_URL + '/api/admin/debug-config', {method: 'GET', headers: adminHeaders()});
+    if(!resp.ok){ const payload = await resp.json().catch(()=>({})); setDiag('Admin key rejected by server: '+(payload.error||('HTTP '+resp.status)),'bad'); return; }
+    setDiag('Admin key accepted by server. Dashboard unlocked.','ok');
+    document.getElementById('admin-key-inline').style.display = 'none';
+    document.getElementById('set-admin-btn').innerHTML = '<i class="fas fa-key mr-1"></i>Set Admin Key';
+    await refreshProtectedDashboard();
+  }catch(e){ setDiag('Admin save failed: '+(e.message||e),'bad'); }
+}
+
+function clearAdminKeyFromInput(){
+  try{ sessionStorage.removeItem('silvius_admin_key'); }catch(e){}
+  try{ document.cookie = 'silvius_admin_key=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT'; }catch(e){}
+  try{ document.getElementById('admin-key-input').value=''; }catch(e){}
+  setDiag('Admin key cleared.','ok');
+  updateEngineUI('LOCKED');
 }
 function adminHeaders(){
-  var k=getAdminKey(); return k?{'X-Admin-Key':k}:{};
+  var k = getAdminKey();
+  if(!k) return {};
+  // Include both X-Admin-Key and Authorization Bearer for compatibility
+  return {'X-Admin-Key': k, 'Authorization': 'Bearer ' + k};
 }
 
 function setDiag(msg,kind){
