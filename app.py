@@ -296,74 +296,6 @@ def execute_with_failover(role_dna, task, agent_id='SYSTEM'):
 
     Tries each model name in MODELS (Plan A then Plan B). If all models fail,
     returns a static emergency message (Plan C).
-    """
-<<<<<<< HEAD
-    # If Gemini is explicitly disabled, still attempt other providers (OpenAI) if configured.
-    if not USE_GEMINI:
-        log_internal_comms('SYSTEM', 'USE_GEMINI is disabled by admin; attempting alternative providers if available')
-
-    # If the google-genai client is not available, try OpenAI as a failover before static fallback
-    if 'gemini_client' not in globals() or gemini_client is None:
-        log_internal_comms("SYSTEM", "GenAI SDK not available; attempting OpenAI fallback if key present")
-        # Try OpenAI REST API if an API key is present
-        if OPENAI_KEY:
-            try:
-                try:
-                    print('AI FALLBACK: Using OpenAI via REST (gpt-3.5-turbo)')
-                except Exception:
-                    pass
-                headers = {
-                    'Authorization': f'Bearer {OPENAI_KEY}',
-                    'Content-Type': 'application/json'
-                }
-                payload = {
-                    'model': os.environ.get('OPENAI_FALLBACK_MODEL', 'gpt-3.5-turbo'),
-                    'messages': [
-                        {'role': 'system', 'content': str(role_dna)},
-                        {'role': 'user', 'content': str(task)}
-                    ],
-                    'max_tokens': int(os.environ.get('OPENAI_MAX_TOKENS', '800'))
-                }
-                resp = requests.post('https://api.openai.com/v1/chat/completions', headers=headers, json=payload, timeout=45)
-                if resp is not None and getattr(resp, 'ok', False):
-                    data = resp.json()
-                    # Best-effort extraction
-                    if isinstance(data, dict) and data.get('choices'):
-                        content = data['choices'][0].get('message', {}).get('content') or data['choices'][0].get('text')
-                    else:
-                        content = str(data)
-                    text = sanitize_ai_output(content)
-                    try:
-                        print('RAW OPENAI RESPONSE:', data)
-                        print('SANITIZED TEXT (OPENAI):', text[:1000] if isinstance(text, str) else str(text))
-                    except Exception:
-                        pass
-                    # Log token usage if available
-                    usage = data.get('usage') if isinstance(data, dict) else None
-                    if usage:
-                        in_tokens = int(usage.get('prompt_tokens', 0) or 0)
-                        out_tokens = int(usage.get('completion_tokens', 0) or 0)
-                    else:
-                        in_tokens = max(1, len(str(role_dna) + str(task)) // 4)
-                        out_tokens = max(1, len(str(text)) // 4)
-                    log_ai_labor('OPENAI', in_tokens, out_tokens)
-                    MANAGER.record('openai', 'SUCCESS', 'OpenAI returned content')
-                    return text, os.environ.get('OPENAI_FALLBACK_MODEL', 'gpt-3.5-turbo'), 'SUCCESS'
-                else:
-                    # surface error
-                    errtxt = None
-                    try:
-                        errtxt = resp.json()
-                    except Exception:
-                        errtxt = str(resp)
-                    log_internal_comms('SYSTEM', f'OpenAI fallback failed: {errtxt}')
-            except Exception as e:
-                log_internal_comms('SYSTEM', f'OpenAI fallback exception: {e}')
-
-        # No OpenAI key or OpenAI also failed: fall back to static message
-        log_internal_comms("SYSTEM", "No viable AI provider available; entering STATIC fallback")
-        return "Emergency: System maintenance. Please try again later.", "STATIC", "FAILOVER"
-=======
     # If Gemini explicitly disabled, attempt OpenAI fallback if possible
     if not USE_GEMINI:
         log_internal_comms("SYSTEM", "Gemini disabled; attempting OpenAI fallback")
@@ -396,7 +328,6 @@ def execute_with_failover(role_dna, task, agent_id='SYSTEM'):
             log_internal_comms('SYSTEM', f'OpenAI fallback failed: {e}')
             MANAGER.record('openai', 'FAIL', str(e))
             # fall through to Plan C static fallback
->>>>>>> bc1e363 (Fix subscriber delete: add DELETE route + instant UI removal)
 
     for model_name in MODELS:
         try:
@@ -2194,17 +2125,11 @@ def admin_subscribers():
 @require_admin_key
 def admin_delete_subscriber():
 <<<<<<< HEAD
-    data = request.get_json() or {}
-    sid = data.get('id')
-    email = (data.get('email') or '').strip()
-    soft = bool(data.get('soft', True))
-=======
     data = request.get_json(silent=True) or request.form.to_dict() or {}
     sid = data.get('id')
     email = str(data.get('email') or '').strip().lower()
     soft_raw = str(data.get('soft', 'true')).strip().lower()
     soft = soft_raw not in {'0', 'false', 'no'}
->>>>>>> bc1e363 (Fix subscriber delete: add DELETE route + instant UI removal)
 
     if not sid and not email:
         return jsonify({'error': 'provide id or email'}), 400
@@ -2212,11 +2137,6 @@ def admin_delete_subscriber():
     try:
         with engine.begin() as conn:
             if sid:
-<<<<<<< HEAD
-                row = conn.execute(text('SELECT id, email FROM subscribers WHERE id = :id LIMIT 1'), {'id': int(sid)}).fetchone()
-            else:
-                row = conn.execute(text('SELECT id, email FROM subscribers WHERE LOWER(email) = LOWER(:email) LIMIT 1'), {'email': email}).fetchone()
-=======
                 row = conn.execute(
                     text('SELECT id, email FROM subscribers WHERE id = :id LIMIT 1'),
                     {'id': int(sid)}
@@ -2226,36 +2146,18 @@ def admin_delete_subscriber():
                     text('SELECT id, email FROM subscribers WHERE LOWER(email) = :email LIMIT 1'),
                     {'email': email}
                 ).fetchone()
->>>>>>> bc1e363 (Fix subscriber delete: add DELETE route + instant UI removal)
 
             if not row:
                 return jsonify({'error': 'subscriber not found'}), 404
 
             sub_id = int(row[0])
             sub_email = row[1]
-<<<<<<< HEAD
-
-            # Soft-delete preferred: mark status='deleted' when available
-            cols = _get_existing_columns(conn, 'subscribers')
-=======
             cols = _get_existing_columns(conn, 'subscribers')
 
->>>>>>> bc1e363 (Fix subscriber delete: add DELETE route + instant UI removal)
             if soft and ('status' in cols or 'is_active' in cols):
                 if 'status' in cols:
                     conn.execute(text("UPDATE subscribers SET status = 'deleted' WHERE id = :id"), {'id': sub_id})
                 else:
-<<<<<<< HEAD
-                    conn.execute(text("UPDATE subscribers SET is_active = 0 WHERE id = :id"), {'id': sub_id})
-            else:
-                conn.execute(text('DELETE FROM subscribers WHERE id = :id'), {'id': sub_id})
-
-            # Audit the deletion
-            try:
-                conn.execute(
-                    text('INSERT INTO internal_comms (timestamp, sender, message) VALUES (:ts, :sender, :msg)'),
-                    {'ts': str(datetime.datetime.now()), 'sender': 'ADMIN', 'msg': f'admin deleted subscriber id={sub_id} email={sub_email}'}
-=======
                     conn.execute(text('UPDATE subscribers SET is_active = 0 WHERE id = :id'), {'id': sub_id})
             else:
                 conn.execute(text('DELETE FROM subscribers WHERE id = :id'), {'id': sub_id})
@@ -2263,12 +2165,7 @@ def admin_delete_subscriber():
             try:
                 conn.execute(
                     text('INSERT INTO internal_comms (timestamp, sender, message) VALUES (:ts, :sender, :msg)'),
-                    {
-                        'ts': str(datetime.datetime.now()),
-                        'sender': 'ADMIN',
-                        'msg': f'admin deleted subscriber id={sub_id} email={sub_email}'
-                    }
->>>>>>> bc1e363 (Fix subscriber delete: add DELETE route + instant UI removal)
+                    {'ts': str(datetime.datetime.now()), 'sender': 'ADMIN', 'msg': f'admin deleted subscriber id={sub_id} email={sub_email}'}
                 )
             except Exception:
                 pass
