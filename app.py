@@ -2118,14 +2118,13 @@ def admin_force_fill_reservoir():
 @app.route('/debug-tank', methods=['GET'])
 def debug_tank():
     """Temporary debug route: checks reservoir and forces one 'General' brief if empty.
-    Secured by X-Admin-Key header matching ADMIN_API_KEY. Remove after use.
+    Public (temporary): this diagnostic endpoint is intentionally unprotected so
+    it can be hit from a standard browser for troubleshooting. Remove this
+    public access after diagnostics are complete.
     """
     try:
-        expected = (os.environ.get('ADMIN_API_KEY') or '').strip()
-        provided = request.headers.get('X-Admin-Key', '')
-        if expected and provided != expected:
-            return jsonify({'error': 'unauthorized'}), 401
-
+        # NOTE: security checks intentionally removed for temporary public access
+        # to allow Director-level diagnostics from a standard browser.
         with engine.connect() as conn:
             cnt = conn.execute(text("SELECT COUNT(*) FROM content_reservoir WHERE is_used = 0")).scalar() or 0
 
