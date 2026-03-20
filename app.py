@@ -1778,7 +1778,7 @@ def start_trial():
                 
                 <p style="font-size:19px; color:#94a3b8; margin-top:28px;">
                     Tailored for your <strong>{topic_name}</strong> interests.<br>
-                    <a href="https://silvius.world/preferences" style="color:#60a5fa;">Manage my preferences →</a>
+                    <a href="https://silvius.world/preferences?email={email}" style="color:#60a5fa;">Manage my preferences →</a>
                 </p>
             </td>
         </tr>
@@ -3101,6 +3101,44 @@ def admin_force_delivery():
     except Exception as e:
         log_internal_comms('ADMIN', f'force_delivery error: {e}')
         return jsonify({'error': 'failed to start force delivery'}), 500
+
+
+def _cron_delivery_auth_ok(req):
+    """Allow cron-trigger auth by admin key or CRON_TRIGGER_TOKEN."""
+    if _admin_key_valid(req):
+        return True
+
+    expected = (os.environ.get('CRON_TRIGGER_TOKEN') or '').strip()
+    if not expected:
+        return False
+
+    provided = (
+        (req.headers.get('X-Cron-Token') or '').strip()
+        or (req.args.get('token') or '').strip()
+        or (req.form.get('token') or '').strip()
+        or str((req.get_json(silent=True) or {}).get('token') or '').strip()
+    )
+    return bool(provided) and hmac.compare_digest(provided, expected)
+
+
+@app.route('/api/admin/trigger-delivery', methods=['POST', 'GET'])
+def admin_trigger_delivery():
+    """Cron-friendly delivery trigger for daily outbound dispatch.
+
+    Auth options:
+    - Admin key (X-Admin-Key / Authorization bearer)
+    - CRON_TRIGGER_TOKEN via X-Cron-Token header or token query/form/json field
+    """
+    if not _cron_delivery_auth_ok(request):
+        return jsonify({'error': 'unauthorized'}), 401
+
+    try:
+        threading.Thread(target=autonomous_assembly_line, daemon=True).start()
+        log_internal_comms('SYSTEM', 'Delivery trigger accepted via /api/admin/trigger-delivery')
+        return jsonify({'status': 'delivery_trigger_started'}), 202
+    except Exception as e:
+        log_internal_comms('SYSTEM', f'admin_trigger_delivery error: {e}')
+        return jsonify({'error': 'failed to start delivery'}), 500
 
 
 def generate_intelligence_report():
@@ -4635,6 +4673,172 @@ def serve_admin():
     if os.path.exists(alt):
         return send_from_directory('.', alt)
     return jsonify({'error': 'admin dashboard not found'}), 404
+
+
+@app.route('/preferences', methods=['GET', 'POST'])
+def preferences_page():
+    """Simple subscriber preferences page for welcome-email links."""
+    notice = ''
+    error = ''
+
+    if request.method == 'POST':
+        action = (request.form.get('action') or '').strip().lower()
+        email = (request.form.get('email') or '').strip().lower()
+        topic = (request.form.get('topic') or '').strip()
+
+        if not email or '@' not in email:
+            error = 'Please provide a valid email address.'
+        else:
+            try:
+                with engine.begin() as conn:
+                    row = conn.execute(
+                        text('SELECT id FROM subscribers WHERE LOWER(email) = :email LIMIT 1'),
+                        {'email': email}
+                    ).fetchone()
+
+                    if not row:
+                        error = 'Subscriber not found for that email.'
+                    elif action == 'unsubscribe':
+                        cols = _get_existing_columns(conn, 'subscribers')
+                        if 'status' in cols:
+                            conn.execute(text("UPDATE subscribers SET status = 'deleted' WHERE LOWER(email) = :email"), {'email': email})
+                        elif 'is_active' in cols:
+                            conn.execute(text('UPDATE subscribers SET is_active = 0 WHERE LOWER(email) = :email'), {'email': email})
+                        else:
+                            conn.execute(text('DELETE FROM subscribers WHERE LOWER(email) = :email'), {'email': email})
+                        notice = 'You have been unsubscribed successfully.'
+                    elif action == 'update_topic':
+                        if not topic:
+                            error = 'Please enter a topic before saving.'
+                        else:
+                            conn.execute(
+                                text('UPDATE subscribers SET preferred_topic = :topic WHERE LOWER(email) = :email'),
+                                {'topic': topic[:120], 'email': email}
+                            )
+                            notice = f'Preferences updated. New topic: {topic[:120]}'
+                    else:
+                        error = 'Unknown action.'
+            except Exception as e:
+                log_internal_comms('PREFERENCES', f'preferences_page POST error: {e}')
+                error = 'We could not update your preferences right now.'
+
+    email = (request.values.get('email') or '').strip().lower()
+    current_topic = ''
+    plan_name = ''
+    subscriber_found = False
+
+    if email and '@' in email:
+        try:
+            with engine.connect() as conn:
+                row = conn.execute(
+                    text('''
+                        SELECT
+                            COALESCE(preferred_topic, ''),
+                            COALESCE(plan, '')
+                        FROM subscribers
+                        WHERE LOWER(email) = :email
+                        LIMIT 1
+                    '''),
+                    {'email': email}
+                ).fetchone()
+            if row:
+                subscriber_found = True
+                current_topic = row[0] or ''
+                plan_name = row[1] or ''
+        except Exception as e:
+            log_internal_comms('PREFERENCES', f'preferences_page GET error: {e}')
+
+    safe_email = html.escape(email)
+    safe_topic = html.escape(current_topic)
+    safe_plan = html.escape(plan_name)
+    safe_notice = html.escape(notice)
+    safe_error = html.escape(error)
+
+    found_block = (
+        f'<p class="meta">Subscriber: <strong>{safe_email}</strong></p>'
+        f'<p class="meta">Current plan: <strong>{safe_plan or "Unknown"}</strong></p>'
+        f'<p class="meta">Current topic: <strong>{safe_topic or "General"}</strong></p>'
+    ) if subscriber_found else (
+        '<p class="meta">Enter your email to view and manage your preferences.</p>'
+    )
+
+    notice_block = f'<div class="notice">{safe_notice}</div>' if safe_notice else ''
+    error_block = f'<div class="error">{safe_error}</div>' if safe_error else ''
+
+    page = f"""
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Manage Preferences | Silvius</title>
+  <style>
+    body {{
+      margin: 0;
+      font-family: Georgia, 'Times New Roman', serif;
+      background: linear-gradient(160deg, #f8fafc, #e2e8f0);
+      color: #0f172a;
+      min-height: 100vh;
+      display: grid;
+      place-items: center;
+      padding: 20px;
+    }}
+    .card {{
+      width: min(680px, 100%);
+      background: #ffffff;
+      border: 1px solid #cbd5e1;
+      border-radius: 16px;
+      box-shadow: 0 16px 40px rgba(15, 23, 42, 0.12);
+      padding: 28px;
+    }}
+    h1 {{ margin: 0 0 8px 0; font-size: 30px; }}
+    .meta {{ margin: 6px 0; color: #334155; }}
+    .notice {{ background: #ecfdf5; border: 1px solid #34d399; padding: 12px; border-radius: 10px; margin: 14px 0; }}
+    .error {{ background: #fef2f2; border: 1px solid #f87171; padding: 12px; border-radius: 10px; margin: 14px 0; }}
+    .row {{ display: grid; gap: 10px; margin-top: 16px; }}
+    input[type="email"], input[type="text"] {{
+      width: 100%;
+      border: 1px solid #94a3b8;
+      border-radius: 10px;
+      padding: 12px;
+      font-size: 16px;
+      box-sizing: border-box;
+    }}
+    .actions {{ display: flex; gap: 12px; flex-wrap: wrap; margin-top: 14px; }}
+    button {{
+      border: 0;
+      border-radius: 10px;
+      padding: 10px 14px;
+      cursor: pointer;
+      font-size: 15px;
+    }}
+    .primary {{ background: #0ea5e9; color: #fff; }}
+    .danger {{ background: #ef4444; color: #fff; }}
+    .ghost {{ background: #e2e8f0; color: #0f172a; }}
+  </style>
+</head>
+<body>
+  <section class="card">
+    <h1>Manage Your Preferences</h1>
+    <p class="meta">Silvius Daily Briefing</p>
+    {notice_block}
+    {error_block}
+    {found_block}
+
+    <form method="POST" action="/preferences" class="row">
+      <input type="email" name="email" placeholder="you@example.com" value="{safe_email}" required />
+      <input type="text" name="topic" placeholder="Preferred topic (e.g., Retirement Wellness)" value="{safe_topic}" />
+      <div class="actions">
+        <button class="primary" type="submit" name="action" value="update_topic">Save Topic</button>
+        <button class="danger" type="submit" name="action" value="unsubscribe">Unsubscribe</button>
+        <a class="ghost" href="/" style="text-decoration:none;padding:10px 14px;border-radius:10px;display:inline-block;">Back to Home</a>
+      </div>
+    </form>
+  </section>
+</body>
+</html>
+"""
+    return page, 200, {'Content-Type': 'text/html; charset=utf-8'}
 
 
 @app.route('/<path:filename>')
