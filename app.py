@@ -500,6 +500,31 @@ def fetch_prepped_content(niche_topic):
         return None, None
 
 
+def fetch_timeless_stockpile_content():
+    """Fetch oldest unused historical fallback content and mark it used."""
+    try:
+        with engine.begin() as conn:
+            row = conn.execute(
+                text('''
+                    SELECT id, historical_content
+                    FROM timeless_stockpile
+                    WHERE COALESCE(is_used, 0) = 0
+                    ORDER BY id ASC
+                    LIMIT 1
+                ''')
+            ).fetchone()
+            if not row:
+                return None, None
+            stock_id, historical_html = int(row[0]), row[1]
+            conn.execute(
+                text('UPDATE timeless_stockpile SET is_used = 1 WHERE id = :id'),
+                {'id': stock_id}
+            )
+            return stock_id, historical_html
+    except Exception:
+        return None, None
+
+
 # === Autonomous refill scheduler (6-hour background refill) ===
 def _refill_reservoir_background_once():
     try:
@@ -591,6 +616,13 @@ def _bootstrap_growth_schema(conn):
             )
         '''))
         conn.execute(text('''
+            CREATE TABLE IF NOT EXISTS timeless_stockpile (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                historical_content TEXT,
+                is_used INTEGER DEFAULT 0
+            )
+        '''))
+        conn.execute(text('''
             CREATE TABLE IF NOT EXISTS billing_intent (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 email TEXT UNIQUE,
@@ -641,6 +673,13 @@ def _bootstrap_growth_schema(conn):
                 status VARCHAR(50) DEFAULT 'pending',
                 ai_response TEXT,
                 created_at TIMESTAMP DEFAULT NOW()
+            )
+        '''))
+        conn.execute(text('''
+            CREATE TABLE IF NOT EXISTS timeless_stockpile (
+                id SERIAL PRIMARY KEY,
+                historical_content TEXT,
+                is_used BOOLEAN DEFAULT FALSE
             )
         '''))
         conn.execute(text('''
@@ -3318,15 +3357,32 @@ def autonomous_assembly_line():
                         _async_send_email(email, f"VIP Live Intel: {topic}", final_draft)
                         sent += 1
                     else:
-                        # Starter/Standard: pull from content_reservoir
+                        # Starter/Standard failover chain:
+                        # Stage 1 -> content_reservoir topic match
+                        # Stage 2 -> timeless_stockpile oldest unused
+                        # Stage 3 -> static emergency message
                         cid, prepped = fetch_prepped_content(topic)
                         if prepped:
                             _async_send_email(email, f"Your Daily Digest: {topic}", prepped)
                             sent += 1
                         else:
-                            # fallback to pipeline draft if tank empty
-                            log_internal_comms("WARNING", f"Gas tank empty for topic: {topic}. Falling back to fresh draft.")
-                            _async_send_email(email, f"Daily Dispatch: {topic}", newsletter_draft)
+                            stock_id, historical_piece = fetch_timeless_stockpile_content()
+                            if historical_piece:
+                                log_internal_comms(
+                                    "WARNING",
+                                    f"Primary tank empty for topic: {topic}. Using timeless_stockpile id={stock_id}."
+                                )
+                                _async_send_email(email, f"Your Daily Digest: {topic}", historical_piece)
+                            else:
+                                emergency_copy = (
+                                    "<p>Emergency System Maintenance in progress. "
+                                    "Your next full briefing will resume shortly.</p>"
+                                )
+                                log_internal_comms(
+                                    "WARNING",
+                                    f"Both primary and backup tanks empty for topic: {topic}. Sending emergency static fallback."
+                                )
+                                _async_send_email(email, f"Daily Dispatch: {topic}", emergency_copy)
                             sent += 1
                 except Exception as e:
                     log_internal_comms('DELIVERY', f'Failed to send to {email}: {e}')
