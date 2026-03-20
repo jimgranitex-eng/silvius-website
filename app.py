@@ -296,13 +296,14 @@ def execute_with_failover(role_dna, task, agent_id='SYSTEM'):
 
     Tries each model name in MODELS (Plan A then Plan B). If all models fail,
     returns a static emergency message (Plan C).
-    # If Gemini explicitly disabled, attempt OpenAI fallback if possible
+    """
+
+    # If Gemini explicitly disabled, attempt OpenAI fallback if possible.
     if not USE_GEMINI:
         log_internal_comms("SYSTEM", "Gemini disabled; attempting OpenAI fallback")
         try:
-            text, raw = _openai_fallback(role_dna, task)
+            text, _raw = _openai_fallback(role_dna, task)
             out = sanitize_ai_output(text)
-            # best-effort token accounting
             in_tokens = max(1, len(str(role_dna) + str(task)) // 4)
             out_tokens = max(1, len(out) // 4)
             log_ai_labor('OPENAI-FALLBACK', in_tokens, out_tokens)
@@ -317,7 +318,7 @@ def execute_with_failover(role_dna, task, agent_id='SYSTEM'):
     if 'gemini_client' not in globals() or gemini_client is None:
         log_internal_comms("SYSTEM", "GenAI SDK not available; attempting OpenAI fallback")
         try:
-            text, raw = _openai_fallback(role_dna, task)
+            text, _raw = _openai_fallback(role_dna, task)
             out = sanitize_ai_output(text)
             in_tokens = max(1, len(str(role_dna) + str(task)) // 4)
             out_tokens = max(1, len(out) // 4)
@@ -402,8 +403,10 @@ def execute_with_failover(role_dna, task, agent_id='SYSTEM'):
                 MANAGER.record(model_name, 'FAIL', str(e))
             except Exception:
                 pass
-            # Continue to next model on failure; DB operations here were injected by mistake.
             continue
+
+    log_internal_comms("SYSTEM", "No viable AI provider available; entering STATIC fallback")
+    return "Emergency: System maintenance. Please try again later.", "STATIC", "FAILOVER"
 
 
 def run_ai_task(role, task, agent_id=None):
@@ -2124,7 +2127,6 @@ def admin_subscribers():
 @app.route('/api/admin/subscriber/delete', methods=['POST'])
 @require_admin_key
 def admin_delete_subscriber():
-<<<<<<< HEAD
     data = request.get_json(silent=True) or request.form.to_dict() or {}
     sid = data.get('id')
     email = str(data.get('email') or '').strip().lower()
