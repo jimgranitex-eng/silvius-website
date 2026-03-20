@@ -1731,7 +1731,6 @@ def start_trial():
                 real_content = real_content or "Daily briefing ready (pre-generated stock)."
                 topic_name = preferred_topic or 'General'
 
-<<<<<<< HEAD
             # Zero-token welcome copy used for trial welcome emails to avoid AI calls on signup.
             draft_1 = """
             <p style="font-size: 16px; color: #cbd5e1; line-height: 1.6;">Welcome to your new daily digest. We are thrilled to have you join our community.</p>
@@ -1771,31 +1770,7 @@ def start_trial():
             # Prefer the zero-token draft as the welcome email body when reservoir contains only the generic placeholder
             if real_content and "Daily briefing ready" in str(real_content):
                 real_content = draft_1
-=======
-            # If we are about to use the generic fallback content, persist an audit
-            # row so production telemetry explains why a fallback was used.
-            try:
-                if real_content and "Daily briefing ready" in str(real_content):
-                    with engine.begin() as conn_audit:
-                        conn_audit.execute(text('''
-                            INSERT INTO agent_audit (timestamp, agent, task, source, output, compliance, reason)
-                            VALUES (:ts, :agent, :task, :source, :output, :comp, :reason)
-                        '''), {
-                            'ts': datetime.datetime.utcnow().isoformat() + 'Z',
-                            'agent': 'start_trial',
-                            'task': 'welcome_email',
-                            'source': 'reservoir_fallback',
-                            'output': str(real_content)[:2000],
-                            'comp': 0,
-                            'reason': 'reservoir_empty_or_static_fallback'
-                        })
-            except Exception:
-                try:
-                    log_internal_comms('AUDIT', 'Failed to write fallback audit row')
-                except Exception:
-                    pass
 
->>>>>>> 9959ca9 (Log welcome-email fallback reason to agent_audit for production telemetry)
             body = f"""
 <!DOCTYPE html>
 <html>
