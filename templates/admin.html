@@ -6,6 +6,22 @@
   <title>Newsletter Empire AI Command Center</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <script>
+    // Strip inline onclick attributes on DOMContentLoaded and record simple function names
+    document.addEventListener('DOMContentLoaded', function(){
+      try{
+        document.querySelectorAll('[onclick]').forEach(function(el){
+          try{
+            var v = el.getAttribute('onclick') || '';
+            var m = v.trim().match(/^([a-zA-Z0-9_$]+)\s*\(\s*(["']?)([^"')]+)?/);
+            if(m && m[1]){
+              el.dataset.call = m[1];
+              if(m[3]) el.dataset.callArg = m[3];
+            }
+            el.removeAttribute('onclick');
+          }catch(e){}
+        });
+      }catch(e){}
+    });
     // Ensure BACKEND_URL is available early so inline scripts don't error
     try{
       if(!window.BACKEND_URL){
@@ -59,13 +75,21 @@
           if(id === 'btn-audit-run'){ e.preventDefault(); if(safeCall('runExecutiveAudit')) return; }
           if(id === 'btn-send'){ e.preventDefault(); if(safeCall('runSendCheck')) return; }
 
-          // If element has an inline onclick that names a single function like foo(), call it in our realm
-          var inline = btn.getAttribute && btn.getAttribute('onclick');
-          if(inline){
-            var m = inline.trim().match(/^([a-zA-Z0-9_$]+)\s*\(/);
-            if(m && m[1]){
-              e.preventDefault(); safeCall(m[1], e);
-            }
+          // Support dataset-based call mapping (we strip inline onclicks to avoid SES execution)
+          if(btn.dataset && btn.dataset.call){
+            try{
+              e.preventDefault();
+              var fnName = btn.dataset.call;
+              var arg = btn.dataset.callArg;
+              if(arg){
+                // try to call with single string arg
+                var fn = (window && window[fnName]);
+                if(typeof fn === 'function') { fn(arg); }
+              } else {
+                safeCall(fnName, e);
+              }
+              return;
+            }catch(e){}
           }
         }catch(err){/* ignore */}
       }, true);
@@ -427,7 +451,7 @@
           if (isKill) {
             log.innerHTML += '<br>> [!] MASTER KILL SWITCH ACTIVATED...';
             try{
-              const res = await fetch((typeof getBackendBase === 'function' ? getBackendBase() : (typeof BACKEND_URL !== 'undefined' && BACKEND_URL ? BACKEND_URL : '')) + '/api/admin/kill-switch', {method: 'POST', headers: {'X-Admin-Key': getAdminKey()}});
+              const res = await fetch((typeof getBackendBase === 'function' ? getBackendBase() : (typeof BACKEND_URL !== 'undefined' && BACKEND_URL ? BACKEND_URL : '')) + '/api/admin/kill-switch', {method: 'POST', headers: {'X-Admin-Key': getAdminKey(), 'Content-Type':'application/json'}, body: JSON.stringify({})});
               if (res.ok) {
                 log.innerHTML += '<br>> [✓] All agents halted. System offline (persists).';
                 await syncControlTruth();
@@ -436,7 +460,7 @@
           } else {
             log.innerHTML += '<br>> [+] Clearing kill latch; reactor remains OFFLINE until manual ignition...';
             try{
-              const res = await fetch((typeof getBackendBase === 'function' ? getBackendBase() : (typeof BACKEND_URL !== 'undefined' && BACKEND_URL ? BACKEND_URL : '')) + '/api/admin/resume', {method: 'POST', headers: {'X-Admin-Key': getAdminKey()}});
+              const res = await fetch((typeof getBackendBase === 'function' ? getBackendBase() : (typeof BACKEND_URL !== 'undefined' && BACKEND_URL ? BACKEND_URL : '')) + '/api/admin/resume', {method: 'POST', headers: {'X-Admin-Key': getAdminKey(), 'Content-Type':'application/json'}, body: JSON.stringify({})});
               if (res.ok) {
                 log.innerHTML += '<br>> [✓] Kill latch released. Use Reactor key to go ONLINE.';
                 await syncControlTruth();
@@ -450,7 +474,7 @@
           const isActive = btn.innerHTML.includes('ACTIVE');
             
           const endpoint = isActive ? `/api/admin/division/${div}/stop` : `/api/admin/division/${div}/start`;
-          const res = await fetch((typeof getBackendBase === 'function' ? getBackendBase() : (typeof BACKEND_URL !== 'undefined' && BACKEND_URL ? BACKEND_URL : '')) + endpoint, {method: 'POST', headers: {'X-Admin-Key': getAdminKey()}});
+          const res = await fetch((typeof getBackendBase === 'function' ? getBackendBase() : (typeof BACKEND_URL !== 'undefined' && BACKEND_URL ? BACKEND_URL : '')) + endpoint, {method: 'POST', headers: {'X-Admin-Key': getAdminKey(), 'Content-Type':'application/json'}, body: JSON.stringify({})});
             
           if (res.ok) {
             if (isActive) {
