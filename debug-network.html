@@ -30,8 +30,8 @@ function log(msg){
   console.log('[debug-network]', msg);
 }
 
-function backendCandidates(){
-  const PRIMARY = (window.BACKEND_URL || 'https://silvius.world').replace(/\/$/,'');
+  function backendCandidates(){
+  const PRIMARY = (window.BACKEND_URL || '').replace(/\/$/,'');
   const SAME = window.location.origin.replace(/\/$/,'');
   const list = [PRIMARY];
   const isLocal = ['localhost','127.0.0.1'].includes(window.location.hostname);

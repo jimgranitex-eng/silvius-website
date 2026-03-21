@@ -28,12 +28,12 @@
         (function(){
           var h = window.location.hostname;
           if(h==='localhost' || h==='127.0.0.1') window.BACKEND_URL = window.location.origin;
-          else window.BACKEND_URL = 'https://silvius.world';
+          else window.BACKEND_URL = '';
         })();
       }
-    }catch(e){ window.BACKEND_URL = 'https://silvius.world'; }
+    }catch(e){ window.BACKEND_URL = ''; }
     // Also create a global identifier so earlier script-level references work
-    try{ if(typeof BACKEND_URL === 'undefined') { var BACKEND_URL = window.BACKEND_URL; } }catch(e){ window.BACKEND_URL = window.BACKEND_URL || 'https://silvius.world'; }
+    try{ if(typeof BACKEND_URL === 'undefined') { var BACKEND_URL = window.BACKEND_URL; } }catch(e){ window.BACKEND_URL = window.BACKEND_URL || ''; }
   </script>
   <script>
     // Safe accessor for backend base so scripts running in locked-down realms
@@ -1084,7 +1084,7 @@ if(typeof BACKEND_URL === 'undefined' || !BACKEND_URL){
   (function(){
     var h = window.location.hostname;
     if(h==='localhost'||h==='127.0.0.1') BACKEND_URL = window.location.origin;
-    else BACKEND_URL = 'https://silvius.world';
+    else BACKEND_URL = '';
   })();
 }
 
@@ -2199,7 +2199,7 @@ async function generateAllTrackedLinks() {
     const agents = await api('/api/agent-factory/status', {}, true);
     let html = '';
     (agents || []).forEach(a => {
-      const link = 'https://silvius.world/index.html?agent=' + encodeURIComponent(a.id) + '&subject=cooking';
+      const link = '/index.html?agent=' + encodeURIComponent(a.id) + '&subject=cooking';
       html += `<div class="bg-slate-900 p-3 rounded text-xs"><span class="text-blue-400">${a.name||a.id}</span><br><a href="${link}" target="_blank" class="text-slate-200 underline">${link}</a></div>`;
     });
     linksDiv.innerHTML = html || 'No active agents yet.';

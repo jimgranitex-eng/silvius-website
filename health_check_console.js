@@ -1,6 +1,6 @@
 // Paste this entire function into the browser console on admin page (F12 -> Console)
 (async function masterHealthCheck() {
-  const BACKEND = window.BACKEND_URL || (prompt('Backend URL', 'https://silvius.world') || '').trim();
+  const BACKEND = window.BACKEND_URL || (prompt('Backend URL', '') || '').trim();
   // For security do not persist admin key in localStorage. If provided, we will
   // call the login endpoint to receive an HttpOnly cookie for protected checks.
   const adminKey = (prompt('Admin API key (optional - leave blank to skip protected checks)', '') || '').trim();

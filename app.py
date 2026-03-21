@@ -71,6 +71,33 @@ else:
         }
     }, supports_credentials=True)
 
+    # Safety net: ensure Access-Control headers are present on responses.
+    # This helps diagnose and temporarily mitigate missing CORS headers in
+    # environments where the Flask-CORS extension may not be applied (or a
+    # reverse proxy strips headers). In production, prefer configuring the
+    # allowed origins via the `CORS_ORIGINS` env var and remove permissive
+    # fallbacks.
+    @app.after_request
+    def _ensure_cors_headers(response):
+        try:
+            path = (request.path or '')
+            # Only add for API-like routes and the start-trial endpoint
+            if path.startswith('/api') or path.startswith('/start-trial') or path == '/start-trial':
+                origin = request.headers.get('Origin') or ''
+                # If explicit CORS env configured, only echo allowed origins
+                if cors_env:
+                    if origin and origin in allowed_origins:
+                        response.headers['Access-Control-Allow-Origin'] = origin
+                else:
+                    # Permissive diagnostic mode: echo Origin if present, else allow all
+                    response.headers['Access-Control-Allow-Origin'] = origin or '*'
+                response.headers.setdefault('Access-Control-Allow-Credentials', 'true')
+                response.headers.setdefault('Access-Control-Allow-Headers', 'Content-Type, X-Admin-Key, Authorization')
+                response.headers.setdefault('Access-Control-Allow-Methods', 'GET, POST, OPTIONS')
+        except Exception:
+            pass
+        return response
+
 # Application version for frontend visibility
 VERSION = os.environ.get("APP_VERSION", "1.0.5 - Stabilization Alpha")
 EXECUTION_MODE = os.environ.get('EXECUTION_MODE', 'REAL').strip().upper()
