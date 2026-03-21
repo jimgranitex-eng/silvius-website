@@ -746,7 +746,7 @@ def _bootstrap_growth_schema(conn):
         _ensure_column(conn, 'subscribers', 'preferred_send_day', 'preferred_send_day INTEGER')
         _ensure_column(conn, 'subscribers', 'preferred_send_time', 'preferred_send_time TEXT')
         _ensure_column(conn, 'subscribers', 'preferred_frequency', 'preferred_frequency TEXT')
-            _ensure_column(conn, 'subscribers', 'theme_preference', "theme_preference TEXT DEFAULT 'light'")
+        _ensure_column(conn, 'subscribers', 'theme_preference', "theme_preference TEXT DEFAULT 'light'")
         _ensure_column(conn, 'subscribers', 'schedule_anchor_date', 'schedule_anchor_date TEXT')
     else:
         _ensure_column(conn, 'subscribers', 'requests_remaining', 'requests_remaining INTEGER DEFAULT 0')
@@ -758,7 +758,7 @@ def _bootstrap_growth_schema(conn):
         _ensure_column(conn, 'subscribers', 'preferred_send_day', 'preferred_send_day INTEGER')
         _ensure_column(conn, 'subscribers', 'preferred_send_time', 'preferred_send_time TEXT')
         _ensure_column(conn, 'subscribers', 'preferred_frequency', 'preferred_frequency TEXT')
-            _ensure_column(conn, 'subscribers', 'theme_preference', "theme_preference TEXT DEFAULT 'light'")
+        _ensure_column(conn, 'subscribers', 'theme_preference', "theme_preference TEXT DEFAULT 'light'")
         _ensure_column(conn, 'subscribers', 'schedule_anchor_date', 'schedule_anchor_date TEXT')
 
     conn.execute(text("UPDATE subscribers SET requests_remaining = COALESCE(requests_remaining, 0)"))
