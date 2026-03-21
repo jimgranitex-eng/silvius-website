@@ -1869,12 +1869,9 @@ def start_trial():
             try:
                 # Dispatch send asynchronously to avoid blocking the web worker
                 email_sent = _async_send_email(email, welcome_subject, body)
-            except Exception as e:
-                log_internal_comms('DELIVERY', f'start_trial async send failed: {e}')
+            except Exception as mail_err:
+                log_internal_comms('DELIVERY', f'start_trial async send failed: {mail_err}')
                 email_sent = False
-
-        except Exception as mail_err:
-            log_internal_comms("SUCCESS", f"Welcome email failed for {email}: {mail_err}")
 
         if email_sent:
             return jsonify({"status": "Success", "message": "Trial activated! Check your inbox.", "email_sent": True}), 200
@@ -2001,36 +1998,66 @@ def preferences():
     data = request.form.to_dict() or request.get_json(silent=True) or {}
     email = str(data.get('email') or '').strip().lower()
     if not email:
-        return jsonify({'error': 'email required'}), 400
-    preferred_topic = str(data.get('preferred_topic') or '').strip()
-    preferred_frequency = str(data.get('preferred_frequency') or '').strip().lower()
-    try:
-        with engine.begin() as conn:
-            conn.execute(text('''
-                UPDATE subscribers SET
-                    preferred_topic = COALESCE(:topic, preferred_topic),
-                    preferred_frequency = COALESCE(:freq, preferred_frequency)
-                WHERE LOWER(email) = :email
-            '''), {'topic': preferred_topic or None, 'freq': preferred_frequency or None, 'email': email})
-        except Exception as e:
-                log_internal_comms('PREFERENCES', f'update failed for {email}: {e}')
-                return jsonify({'error': 'update failed'}), 500
-
-        # Return a friendly HTML confirmation for end users (not JSON)
-        page = f"""
+        page = """
 <!doctype html>
-<html><head><meta charset="utf-8"><title>Preferences Updated</title></head>
+<html><head><meta charset="utf-8"><title>Preferences</title></head>
 <body style="font-family:Arial,Helvetica,sans-serif;padding:24px;background:#ffffff;color:#111;">
-    <div style="max-width:640px;margin:auto;text-align:center;padding:28px;">
-        <h2>Preferences saved</h2>
-        <p>Your preferences have been updated for <strong>{html.escape(email)}</strong>.</p>
-        <p style="margin-top:18px;"><a href="/" style="color:#1e88e5;text-decoration:underline;">Return to home</a></p>
-    </div>
+  <div style="max-width:640px;margin:auto;text-align:center;padding:28px;">
+    <h2>Preferences</h2>
+    <p style="color:#b00020;">Please provide a valid email address.</p>
+    <p style="margin-top:18px;"><a href="/" style="color:#1e88e5;text-decoration:underline;">Return to home</a></p>
+  </div>
 </body></html>
 """
         resp = make_response(page)
         resp.headers['Content-Type'] = 'text/html; charset=utf-8'
         return resp
+
+    preferred_topic = str(data.get('preferred_topic') or '').strip()
+    preferred_frequency = str(data.get('preferred_frequency') or '').strip().lower()
+
+    try:
+        with engine.begin() as conn:
+            conn.execute(text(
+                """
+                UPDATE subscribers SET
+                    preferred_topic = COALESCE(:topic, preferred_topic),
+                    preferred_frequency = COALESCE(:freq, preferred_frequency)
+                WHERE LOWER(email) = :email
+                """
+            ), {'topic': preferred_topic or None, 'freq': preferred_frequency or None, 'email': email})
+    except Exception as e:
+        log_internal_comms('PREFERENCES', f'update failed for {email}: {e}')
+        page = f"""
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Preferences Error</title></head>
+<body style="font-family:Arial,Helvetica,sans-serif;padding:24px;background:#ffffff;color:#111;">
+  <div style="max-width:640px;margin:auto;text-align:center;padding:28px;">
+    <h2>Update failed</h2>
+    <p>We were unable to save your preferences for <strong>{html.escape(email)}</strong>. Please try again later.</p>
+    <p style="margin-top:18px;"><a href="/" style="color:#1e88e5;text-decoration:underline;">Return to home</a></p>
+  </div>
+</body></html>
+"""
+        resp = make_response(page)
+        resp.headers['Content-Type'] = 'text/html; charset=utf-8'
+        return resp
+
+    # Return a friendly HTML confirmation for end users (not JSON)
+    page = f"""
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Preferences Updated</title></head>
+<body style="font-family:Arial,Helvetica,sans-serif;padding:24px;background:#ffffff;color:#111;">
+  <div style="max-width:640px;margin:auto;text-align:center;padding:28px;">
+    <h2>Preferences saved</h2>
+    <p>Your preferences have been updated for <strong>{html.escape(email)}</strong>.</p>
+    <p style="margin-top:18px;"><a href="/" style="color:#1e88e5;text-decoration:underline;">Return to home</a></p>
+  </div>
+</body></html>
+"""
+    resp = make_response(page)
+    resp.headers['Content-Type'] = 'text/html; charset=utf-8'
+    return resp
 
 
 @app.route('/unsubscribe', methods=['GET', 'POST'])
