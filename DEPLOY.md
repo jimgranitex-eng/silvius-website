@@ -33,7 +33,8 @@ Browser diagnostic (paste into DevTools Console on admin page):
 
 ```javascript
 (async () => {
-  const BACKEND = window.BACKEND_URL || 'https://silvius.world';
+  // Leave blank to use same-origin by default when running on staging/local.
+  const BACKEND = window.BACKEND_URL || '';
   const out = { backend: BACKEND };
   try {
     const r = await fetch(`${BACKEND}/api/health`, { cache: 'no-store' });
