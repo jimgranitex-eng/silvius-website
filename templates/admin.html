@@ -649,7 +649,7 @@
             <p class="text-xs text-gray-400 mb-3">Find leads, scrape sources</p>
             <div class="flex gap-2">
               <input type="number" id="hire-scout-count" value="10" min="1" max="1000" class="flex-1 bg-gray-900 border border-gray-700 rounded px-2 text-white text-sm">
-              <button onclick="hireAgents('scout', this)" class="bg-orange-600 hover:bg-orange-500 text-white px-4 py-2 rounded font-bold text-sm">Hire</button>
+              <button data-call="hireAgents" data-call-arg='["scout"]' class="bg-orange-600 hover:bg-orange-500 text-white px-4 py-2 rounded font-bold text-sm">Hire</button>
             </div>
           </div>
 
@@ -658,7 +658,7 @@
             <p class="text-xs text-gray-400 mb-3">Send emails, close sales</p>
             <div class="flex gap-2">
               <input type="number" id="hire-closer-count" value="5" min="1" max="500" class="flex-1 bg-gray-900 border border-gray-700 rounded px-2 text-white text-sm">
-              <button onclick="hireAgents('closer', this)" class="bg-blue-600 hover:bg-blue-500 text-white px-4 py-2 rounded font-bold text-sm">Hire</button>
+              <button data-call="hireAgents" data-call-arg='["closer"]' class="bg-blue-600 hover:bg-blue-500 text-white px-4 py-2 rounded font-bold text-sm">Hire</button>
             </div>
           </div>
 
@@ -667,12 +667,12 @@
             <p class="text-xs text-gray-400 mb-3">Support & analysis</p>
             <div class="flex gap-2">
               <input type="number" id="hire-specialist-count" value="2" min="1" max="100" class="flex-1 bg-gray-900 border border-gray-700 rounded px-2 text-white text-sm">
-              <button onclick="hireAgents('specialist', this)" class="bg-purple-600 hover:bg-purple-500 text-white px-4 py-2 rounded font-bold text-sm">Hire</button>
+              <button data-call="hireAgents" data-call-arg='["specialist"]' class="bg-purple-600 hover:bg-purple-500 text-white px-4 py-2 rounded font-bold text-sm">Hire</button>
             </div>
           </div>
         </div>
 
-        <button onclick="showAgentRoster()" class="w-full bg-gray-800 hover:bg-gray-700 border border-gray-600 text-white py-3 rounded-lg font-bold flex items-center justify-center gap-2">
+        <button data-call="showAgentRoster" class="w-full bg-gray-800 hover:bg-gray-700 border border-gray-600 text-white py-3 rounded-lg font-bold flex items-center justify-center gap-2">
           <i class="fas fa-list"></i> View Full Agent Roster (Sub-page)
         </button>
       </div>
@@ -759,9 +759,9 @@
         <h2 class="text-xl font-bold mb-4"><i class="fas fa-newspaper text-blue-400 mr-2"></i>Content Studio</h2>
         <div class="flex gap-3 mb-3">
           <input id="theme-input" type="text" placeholder="Editorial theme, e.g. AI Automation" class="flex-1 bg-slate-800 border border-slate-700 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:border-emerald-500">
-          <button onclick="saveTheme()" class="px-4 py-2.5 bg-emerald-600 hover:bg-emerald-500 rounded-xl text-sm font-semibold">Set Theme</button>
+          <button data-call="saveTheme" class="px-4 py-2.5 bg-emerald-600 hover:bg-emerald-500 rounded-xl text-sm font-semibold">Set Theme</button>
         </div>
-        <button onclick="triggerAssembly()" class="w-full py-3 bg-indigo-700 hover:bg-indigo-600 rounded-xl text-sm font-semibold">
+        <button data-call="triggerAssembly" class="w-full py-3 bg-indigo-700 hover:bg-indigo-600 rounded-xl text-sm font-semibold">
           <i class="fas fa-play mr-2"></i>Run Autonomous Assembly Line
         </button>
         <div id="assembly-result" class="text-xs text-slate-400 bg-slate-900 rounded-xl p-3 mt-3 min-h-10"></div>
@@ -776,7 +776,7 @@
           <div><h4 class="text-sm font-semibold mb-2">All Subscribers</h4><div id="subscriber-list" class="space-y-1 max-h-80 overflow-y-auto text-xs"></div></div>
           <div><h4 class="text-sm font-semibold mb-2">New Today</h4><div id="subscriber-today" class="space-y-1 max-h-80 overflow-y-auto text-xs"></div></div>
         </div>
-        <button onclick="loadSubscribers()" class="mt-3 px-4 py-2 bg-slate-700 hover:bg-slate-600 rounded-xl text-xs font-semibold"><i class="fas fa-sync-alt mr-1"></i>Refresh</button>
+        <button data-call="loadSubscribers" class="mt-3 px-4 py-2 bg-slate-700 hover:bg-slate-600 rounded-xl text-xs font-semibold"><i class="fas fa-sync-alt mr-1"></i>Refresh</button>
       </div>
     </div>
 
@@ -808,7 +808,7 @@
           <div class="bg-slate-800 rounded-xl p-4 text-center"><p class="text-xs text-slate-400">Conversion</p><p id="fin-conv" class="text-2xl font-bold text-purple-400">--</p></div>
           <div class="bg-slate-800 rounded-xl p-4 text-center"><p class="text-xs text-slate-400">Today</p><p id="fin-today" class="text-2xl font-bold text-amber-400">--</p></div>
         </div>
-        <button onclick="loadFinance()" class="px-4 py-2 bg-slate-700 hover:bg-slate-600 rounded-xl text-xs font-semibold"><i class="fas fa-sync-alt mr-1"></i>Refresh</button>
+        <button data-call="loadFinance" class="px-4 py-2 bg-slate-700 hover:bg-slate-600 rounded-xl text-xs font-semibold"><i class="fas fa-sync-alt mr-1"></i>Refresh</button>
       </div>
     </div>
 
@@ -816,7 +816,7 @@
     <div id="tab-compliance" class="tab-content hidden space-y-6">
       <div class="glass rounded-2xl p-6">
         <h2 class="text-xl font-bold mb-4"><i class="fas fa-shield-alt text-indigo-400 mr-2"></i>Compliance &amp; Audit</h2>
-        <button onclick="runExecutiveAudit()" class="mb-4 px-4 py-2 bg-indigo-700 hover:bg-indigo-600 rounded-xl text-sm font-semibold"><i class="fas fa-clipboard-check mr-1"></i>Run Executive Audit Now</button>
+        <button data-call="runExecutiveAudit" class="mb-4 px-4 py-2 bg-indigo-700 hover:bg-indigo-600 rounded-xl text-sm font-semibold"><i class="fas fa-clipboard-check mr-1"></i>Run Executive Audit Now</button>
         <div id="audit-result-block" class="bg-slate-900/60 rounded-xl p-4 text-sm text-slate-300 min-h-24">Run audit to see results.</div>
       </div>
     </div>
@@ -832,7 +832,7 @@
             <div class="glass rounded-2xl p-6 border border-blue-500/30">
               <h3 class="font-bold mb-4 text-blue-400">Generate Tracked Links (Autonomous)</h3>
               <div id="auto-tracked-links" class="space-y-2"></div>
-              <button onclick="generateAllTrackedLinks()" class="mt-4 w-full bg-blue-600 hover:bg-blue-500 text-white py-3 rounded font-bold">Auto-Generate for All Active Agents</button>
+              <button data-call="generateAllTrackedLinks" class="mt-4 w-full bg-blue-600 hover:bg-blue-500 text-white py-3 rounded font-bold">Auto-Generate for All Active Agents</button>
             </div>
       </div>
     </div>
@@ -845,12 +845,12 @@
             <h2 class="text-xl font-bold"><i class="fas fa-network-wired text-fuchsia-400 mr-2"></i>Stats Command Center</h2>
             <p class="text-xs text-slate-400 mt-1">Live inflow/outflow accounting and personnel economics from revenue and token ledgers.</p>
           </div>
-          <button onclick="loadAgentPersonnel()" class="px-3 py-1.5 bg-slate-700 hover:bg-slate-600 rounded-xl text-xs font-semibold"><i class="fas fa-sync-alt mr-1"></i>Refresh</button>
+          <button data-call="loadAgentPersonnel" class="px-3 py-1.5 bg-slate-700 hover:bg-slate-600 rounded-xl text-xs font-semibold"><i class="fas fa-sync-alt mr-1"></i>Refresh</button>
         </div>
 
         <div class="flex gap-2 mb-6">
-          <button id="stats-subtab-economy" onclick="switchStatsSubtab('economy')" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-600 text-white">Economy</button>
-          <button id="stats-subtab-personnel" onclick="switchStatsSubtab('personnel')" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-700 text-slate-200">Personnel</button>
+          <button id="stats-subtab-economy" data-call="switchStatsSubtab" data-call-arg='["economy"]' class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-600 text-white">Economy</button>
+          <button id="stats-subtab-personnel" data-call="switchStatsSubtab" data-call-arg='["personnel"]' class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-700 text-slate-200">Personnel</button>
         </div>
 
         <div id="stats-economy-panel" class="space-y-6">
@@ -887,8 +887,8 @@
               <p id="agent-detail-sub" class="text-xs text-slate-400">Select an agent card to inspect full traceability.</p>
             </div>
             <div class="flex gap-2">
-              <button id="agent-kill-btn" onclick="killSelectedAgent()" class="px-3 py-2 rounded-lg bg-red-600 hover:bg-red-500 text-white text-xs font-bold">Terminate Agent</button>
-              <button onclick="document.getElementById('agent-detail-panel').classList.add('hidden')" class="px-3 py-2 rounded-lg bg-slate-700 hover:bg-slate-600 text-xs">Close</button>
+              <button id="agent-kill-btn" data-call="killSelectedAgent" class="px-3 py-2 rounded-lg bg-red-600 hover:bg-red-500 text-white text-xs font-bold">Terminate Agent</button>
+              <button data-call="closeAgentDetail" class="px-3 py-2 rounded-lg bg-slate-700 hover:bg-slate-600 text-xs">Close</button>
             </div>
           </div>
           <div class="grid md:grid-cols-4 gap-3 text-xs mb-3">
@@ -934,7 +934,7 @@
 
           <!-- SELF-REPAIR ROBOT (Arduino-style) -->
           <div class="mt-8 flex items-center gap-3 bg-gray-900 p-4 rounded-xl border border-gray-700">
-            <button onclick="runRepairRobot()" class="flex items-center gap-3 bg-emerald-600 hover:bg-emerald-500 text-white px-6 py-3 rounded-xl font-bold transition-all">
+            <button data-call="runRepairRobot" class="flex items-center gap-3 bg-emerald-600 hover:bg-emerald-500 text-white px-6 py-3 rounded-xl font-bold transition-all">
               <span class="text-2xl">🤖</span>
               Repair Bot (Auto-Fix)
             </button>
@@ -979,7 +979,7 @@
               </table>
             </div>
 
-            <button onclick="deployAIAnalyst()" class="mt-4 bg-blue-600 hover:bg-blue-500 text-white px-4 py-2 rounded-lg text-sm font-semibold">Deploy Agent A-501 (Content Analyst)</button>
+            <button data-call="deployAIAnalyst" class="mt-4 bg-blue-600 hover:bg-blue-500 text-white px-4 py-2 rounded-lg text-sm font-semibold">Deploy Agent A-501 (Content Analyst)</button>
             <div id="crm-ai-strategy" class="mt-3 text-blue-300 text-sm italic"></div>
           </div>
         </div>
@@ -989,7 +989,7 @@
             <h3 class="font-semibold text-cyan-300">Schedule Board</h3>
             <div class="flex items-center gap-2">
               <input id="schedule-date" type="date" class="bg-slate-800 border border-slate-700 rounded px-3 py-2 text-sm" />
-              <button onclick="loadScheduleBoard()" class="px-3 py-2 rounded bg-cyan-600 hover:bg-cyan-500 text-white text-sm">Load Schedule</button>
+              <button data-call="loadScheduleBoard" class="px-3 py-2 rounded bg-cyan-600 hover:bg-cyan-500 text-white text-sm">Load Schedule</button>
             </div>
           </div>
           <div class="grid md:grid-cols-3 gap-3 mb-3 text-sm">
@@ -1022,7 +1022,7 @@
       <div class="glass rounded-2xl p-6">
         <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
           <h2 class="text-xl font-bold"><i class="fas fa-passport text-amber-300 mr-2"></i>Division 5: The Pass</h2>
-          <button onclick="loadPassQaFeed()" class="px-3 py-1.5 bg-slate-700 hover:bg-slate-600 rounded-xl text-xs font-semibold"><i class="fas fa-sync-alt mr-1"></i>Refresh QA Feed</button>
+          <button data-call="loadPassQaFeed" class="px-3 py-1.5 bg-slate-700 hover:bg-slate-600 rounded-xl text-xs font-semibold"><i class="fas fa-sync-alt mr-1"></i>Refresh QA Feed</button>
         </div>
         <p class="text-xs text-slate-400 mb-4">A-502 now self-corrects drafts automatically. This board is read-only telemetry so you can monitor what QA catches and fixes while delivery runs autonomously.</p>
 
@@ -1054,7 +1054,7 @@
       <div class="glass rounded-2xl p-6">
         <div class="flex items-center justify-between mb-4">
           <h2 class="text-xl font-bold"><i class="fas fa-clipboard-list text-amber-400 mr-2"></i>Agent Audit Log</h2>
-          <button onclick="loadAuditLog()" class="px-3 py-1.5 bg-slate-700 hover:bg-slate-600 rounded-xl text-xs font-semibold"><i class="fas fa-sync-alt mr-1"></i>Refresh</button>
+          <button data-call="loadAuditLog" class="px-3 py-1.5 bg-slate-700 hover:bg-slate-600 rounded-xl text-xs font-semibold"><i class="fas fa-sync-alt mr-1"></i>Refresh</button>
         </div>
         <p class="text-xs text-slate-400 mb-4">Every agent action is timestamped, sourced, and compliance-scored. Last 100 entries.</p>
         <div class="overflow-x-auto">
@@ -1707,7 +1707,7 @@ async function fetchLiveActivity(){
         +'<div class="text-gray-300">'+(activity.description||'')+'</div>'
         +'<div class="text-xs text-gray-500 mt-1">Target: '+(activity.target||'N/A')+' | Method: '+(activity.method||'N/A')+' | Result: <span class="'+(activity.result==='success'?'text-emerald-400':'text-yellow-400')+'">'+(activity.result||'pending')+'</span></div>'
         +'</div>'
-        +(activity.clickable ? ('<button onclick="viewAgentProfile(\''+(activity.agent_id||'')+'\')" class="text-xs bg-blue-600 hover:bg-blue-500 px-2 py-1 rounded text-white">View Profile</button>') : '');
+        +(activity.clickable ? ('<button data-call="viewAgentProfile" data-call-arg=\'["'+(activity.agent_id||'')+'"]\' class="text-xs bg-blue-600 hover:bg-blue-500 px-2 py-1 rounded text-white">View Profile</button>') : '');
       feed.prepend(entry);
       lastTimestamp = activity.timestamp || lastTimestamp;
     });
@@ -1854,7 +1854,7 @@ async function loadSubscribers(){
       var em = String(r.email || '');
       return '<div data-sub-id="'+Number(r.id||0)+'" data-sub-email="'+(em.replace(/\"/g,'&quot;'))+'" class="p-1.5 rounded bg-slate-800 border border-slate-700 flex justify-between items-center gap-3">'
         + '<div class="flex-1 truncate"><span class="text-emerald-300">'+em+'</span><div class="text-xs text-slate-400">'+(r.plan||'')+'</div></div>'
-        + '<button onclick="deleteSubscriber('+Number(r.id||0)+',\''+em.replace(/'/g,"\\'")+"')" class="bg-red-600 hover:bg-red-500 text-white text-xs px-3 py-1 rounded">Remove</button>'
+        + '<button data-call="deleteSubscriber" data-call-arg=\'["'+(Number(r.id||0))+'","'+em.replace(/'/g,"\\'")+'"]\' class="bg-red-600 hover:bg-red-500 text-white text-xs px-3 py-1 rounded">Remove</button>'
         + '</div>';
     };
     document.getElementById('subscriber-list').innerHTML=all.length?all.map(fmt).join(''):'<div class="text-slate-500">None yet.</div>';
@@ -1918,7 +1918,7 @@ async function loadCrmData(){
     }
     tbody.innerHTML = rows.map(function(r){
       var email = r.email || '';
-      return '<tr data-sub-id="'+(r.id||'')+'" data-sub-email="'+(email.replace(/\"/g,'&quot;'))+'" class="border-t border-gray-800 hover:bg-slate-800/50 cursor-pointer" onclick="loadCustomerProfile(\''+email.replace(/'/g,"\\'")+"')">'
+      return '<tr data-sub-id="'+(r.id||'')+'" data-sub-email="'+(email.replace(/\"/g,'&quot;'))+'" class="border-t border-gray-800 hover:bg-slate-800/50 cursor-pointer" data-call="loadCustomerProfile" data-call-arg=\'["'+email.replace(/'/g,"\\'")+'"]\''
         +'<td class="p-3">'+email.replace(/</g,'&lt;')+'</td>'
         +'<td class="p-3">'+(r.preferred_topic||'Lifestyle')+'</td>'
         +'<td class="p-3">'+(r.preferred_language||'en')+'</td>'
@@ -2386,6 +2386,7 @@ try{
   window.clearAdminKeyFromInput = clearAdminKeyFromInput;
   window.setAdminKey = setAdminKey;
   window.refreshProtectedDashboard = refreshProtectedDashboard;
+  window.closeAgentDetail = function(el){ try{ var panel = document.getElementById('agent-detail-panel'); if(panel) panel.classList.add('hidden'); }catch(e){} };
   // Defensive listeners: some environments ignore inline onclick attributes
   var setBtn = document.getElementById('set-admin-btn');
   if(setBtn && !setBtn._bound_showAdmin) { setBtn.addEventListener('click', showAdminKeyInput); setBtn._bound_showAdmin = true; }
