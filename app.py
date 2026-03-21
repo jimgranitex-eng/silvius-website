@@ -833,6 +833,9 @@ def _admin_key_valid(req):
 def require_admin_key(func):
     @wraps(func)
     def wrapper(*args, **kwargs):
+        # Allow CORS preflight requests to pass through without admin key checks
+        if request.method == 'OPTIONS':
+            return jsonify({'ok': True}), 200
         # If the system is not configured with an ADMIN_API_KEY, fail closed
         # without surfacing an internal server error to clients.
         # If no ADMIN_API_KEY configured, still allow JWT-based admin via login
@@ -2458,7 +2461,7 @@ _last_pump_ts = 0.0
 _PUMP_MIN_INTERVAL = float(os.environ.get('PUMP_MIN_INTERVAL', '30'))
 
 
-@app.route('/api/admin/pump-water-tower', methods=['GET', 'POST'])
+@app.route('/api/admin/pump-water-tower', methods=['GET', 'POST', 'OPTIONS'])
 @require_admin_key
 def admin_pump_water_tower():
     """Generate 3 curator-formatted evergreen articles and insert into content_reservoir.
