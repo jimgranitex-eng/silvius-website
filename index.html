@@ -91,6 +91,20 @@
                     <option value="Food">Food</option>
                     <option value="Productivity">Productivity</option>
                 </select>
+                <!-- Reading Theme Selector -->
+                <div class="mt-3">
+                    <label class="text-xs text-gray-300">How would you like your newsletter delivered?</label>
+                    <div class="flex gap-2 mt-2">
+                        <button type="button" class="js-theme-btn bg-white text-gray-900 px-3 py-2 rounded-lg flex-1" data-theme="light">Classic Paper (Light)</button>
+                        <button type="button" class="js-theme-btn bg-gray-800 text-gray-100 border border-gray-700 px-3 py-2 rounded-lg flex-1" data-theme="dark">Evening Coffee (Dark)</button>
+                    </div>
+                    <div id="theme-preview" class="mt-3 p-4 rounded-lg" style="background:#ffffff;color:#111111;">
+                        <h4 class="font-bold">Preview — Classic Paper</h4>
+                        <p class="text-sm text-gray-700">This is an example of how your newsletter will look.</p>
+                    </div>
+                    <p class="italic text-xs text-gray-400 mt-2">This is an example of what it would look like. This is not a real newsletter. It is only to show your style.</p>
+                    <input type="hidden" id="trial-theme" value="light">
+                </div>
                 <div class="grid grid-cols-2 gap-2">
                     <div>
                         <label class="text-xs text-gray-300" for="trial-send-date">Preferred date</label>
@@ -216,6 +230,7 @@
             const preferredFrequency = document.getElementById('trial-frequency')?.value || 'daily';
             const msg = document.getElementById('trial-msg');
             const formContent = document.getElementById('trial-form-content');
+            const theme = document.getElementById('trial-theme')?.value || 'light';
             const emailOk = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email || '');
             if (!email) {
                 alert('Please enter a valid email.');
@@ -248,6 +263,7 @@
                         preferred_send_time: preferredTime,
                         preferred_frequency: preferredFrequency,
                         preferred_send_day: preferredSendDay,
+                        theme_preference: theme,
                         schedule_anchor_date: preferredDate || undefined,
                     })
                 });
@@ -326,6 +342,34 @@
             document.getElementById('trial-email')?.focus();
             document.getElementById('trial-container')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
         });
+
+        // Theme selector behavior
+        (function(){
+            const preview = document.getElementById('theme-preview');
+            const hidden = document.getElementById('trial-theme');
+            if(!preview || !hidden) return;
+            function setTheme(t){
+                hidden.value = t;
+                if(t === 'dark'){
+                    preview.style.background = '#2c2c2c';
+                    preview.style.color = '#e0e0e0';
+                    preview.innerHTML = '<h4 class="font-bold">Preview — Evening Coffee</h4><p class="text-sm">A dark, high-contrast reading style for low-light comfort.</p>';
+                } else {
+                    preview.style.background = '#ffffff';
+                    preview.style.color = '#111111';
+                    preview.innerHTML = '<h4 class="font-bold">Preview — Classic Paper</h4><p class="text-sm text-gray-700">A bright, paper-like reading style with large type.</p>';
+                }
+                document.querySelectorAll('.js-theme-btn').forEach(b=>{
+                    b.classList.remove('ring-2','ring-blue-400');
+                    if(b.dataset.theme === t){ b.classList.add('ring-2','ring-blue-400'); }
+                });
+            }
+            document.querySelectorAll('.js-theme-btn').forEach(b=>{
+                b.addEventListener('click', ()=> setTheme(b.dataset.theme));
+            });
+            // initialize
+            setTheme(hidden.value || 'light');
+        })();
 
         const trialDateInput = document.getElementById('trial-send-date');
         if (trialDateInput && !trialDateInput.value) {

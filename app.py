@@ -746,6 +746,7 @@ def _bootstrap_growth_schema(conn):
         _ensure_column(conn, 'subscribers', 'preferred_send_day', 'preferred_send_day INTEGER')
         _ensure_column(conn, 'subscribers', 'preferred_send_time', 'preferred_send_time TEXT')
         _ensure_column(conn, 'subscribers', 'preferred_frequency', 'preferred_frequency TEXT')
+            _ensure_column(conn, 'subscribers', 'theme_preference', "theme_preference TEXT DEFAULT 'light'")
         _ensure_column(conn, 'subscribers', 'schedule_anchor_date', 'schedule_anchor_date TEXT')
     else:
         _ensure_column(conn, 'subscribers', 'requests_remaining', 'requests_remaining INTEGER DEFAULT 0')
@@ -757,6 +758,7 @@ def _bootstrap_growth_schema(conn):
         _ensure_column(conn, 'subscribers', 'preferred_send_day', 'preferred_send_day INTEGER')
         _ensure_column(conn, 'subscribers', 'preferred_send_time', 'preferred_send_time TEXT')
         _ensure_column(conn, 'subscribers', 'preferred_frequency', 'preferred_frequency TEXT')
+            _ensure_column(conn, 'subscribers', 'theme_preference', "theme_preference TEXT DEFAULT 'light'")
         _ensure_column(conn, 'subscribers', 'schedule_anchor_date', 'schedule_anchor_date TEXT')
 
     conn.execute(text("UPDATE subscribers SET requests_remaining = COALESCE(requests_remaining, 0)"))
@@ -1579,6 +1581,7 @@ def start_trial():
         preferred_topic = _safe_strip(data.get('preferred_topic') or data.get('topic') or '')
         preferred_send_time = _safe_strip(data.get('preferred_send_time') or '07:30') or '07:30'
         preferred_frequency = (_safe_strip(data.get('preferred_frequency') or '') or '').lower()
+        preferred_theme = (_safe_strip(data.get('theme_preference') or data.get('theme') or 'light') or 'light').lower()
         preferred_send_day_raw = _safe_strip(data.get('preferred_send_day') or '')
         schedule_anchor_date = _safe_strip(data.get('schedule_anchor_date') or str(datetime.date.today())) or str(datetime.date.today())
 
@@ -1607,11 +1610,11 @@ def start_trial():
                     text('''
                         INSERT INTO subscribers (
                             email, plan, join_date, preferred_language, preferred_topic,
-                            preferred_send_day, preferred_send_time, preferred_frequency, schedule_anchor_date
+                            preferred_send_day, preferred_send_time, preferred_frequency, theme_preference, schedule_anchor_date
                         )
                         VALUES (
                             :email, :plan, :join_date, :lang, :topic,
-                            :send_day, :send_time, :freq, :anchor
+                            :send_day, :send_time, :freq, :theme, :anchor
                         )
                     '''),
                     {
@@ -1623,6 +1626,7 @@ def start_trial():
                         "send_day": preferred_send_day,
                         "send_time": preferred_send_time or '07:30',
                         "freq": preferred_frequency,
+                        "theme": preferred_theme,
                         "anchor": schedule_anchor_date
                     }
                 )
@@ -1641,6 +1645,7 @@ def start_trial():
                             preferred_send_day = COALESCE(preferred_send_day, :send_day),
                             preferred_send_time = COALESCE(preferred_send_time, :send_time),
                             preferred_frequency = COALESCE(preferred_frequency, :freq),
+                            theme_preference = COALESCE(theme_preference, :theme),
                             schedule_anchor_date = COALESCE(schedule_anchor_date, :anchor)
                         WHERE email = :email
                     '''),
@@ -1651,6 +1656,7 @@ def start_trial():
                         "send_day": preferred_send_day,
                         "send_time": preferred_send_time or '07:30',
                         "freq": preferred_frequency,
+                        "theme": preferred_theme,
                         "anchor": schedule_anchor_date,
                     }
                 )
@@ -1742,46 +1748,79 @@ def start_trial():
                 real_content = real_content or "Daily briefing ready (pre-generated stock)."
                 topic_name = preferred_topic or 'General'
 
-            # Zero-token welcome copy used for trial welcome emails to avoid AI calls on signup.
-            draft_1 = """
-            <p style="font-size: 16px; color: #cbd5e1; line-height: 1.6;">Welcome to your new daily digest. We are thrilled to have you join our community.</p>
-            <p style="font-size: 16px; color: #cbd5e1; line-height: 1.6;">Every day, our editorial AI curates fascinating insights and practical guides specifically tailored to your interests.</p>
-            <p style="font-size: 16px; color: #cbd5e1; line-height: 1.6;">Starting tomorrow morning, you will receive your first full-length feature article. Sit back and enjoy.</p>
-            """
-
-            # Ensure topic_name is defined for footer/links
+            # Immediate welcome: prefer pre-banked content, but generate synchronously
+            # if nothing is available so the user receives a real newsletter right away.
             try:
-                topic_name = topic_name
+                article_id, article_html = fetch_prepped_content(preferred_topic or 'General')
             except Exception:
-                topic_name = preferred_topic or 'General'
+                article_id, article_html = None, None
 
-            # If we are about to use the generic fallback content, persist an audit
-            # row so production telemetry explains why a fallback was used.
-            try:
-                if real_content and "Daily briefing ready" in str(real_content):
-                    with engine.begin() as conn_audit:
-                        conn_audit.execute(text('''
-                            INSERT INTO agent_audit (timestamp, agent, task, source, output, compliance, reason)
-                            VALUES (:ts, :agent, :task, :source, :output, :comp, :reason)
-                        '''), {
-                            'ts': datetime.datetime.utcnow().isoformat() + 'Z',
-                            'agent': 'start_trial',
-                            'task': 'welcome_email',
-                            'source': 'reservoir_fallback',
-                            'output': str(real_content)[:2000],
-                            'comp': 0,
-                            'reason': 'reservoir_empty_or_static_fallback'
-                        })
-            except Exception:
+            if not article_html:
+                # Try a fast AI generation as a last resort (best-effort).
+                prompt = (
+                    "You are a veteran columnist for a premium lifestyle newsletter. "
+                    "Write a warm, useful 3-paragraph mini-article. Output valid HTML: one <h2> and three <p> tags."
+                )
                 try:
-                    log_internal_comms('AUDIT', 'Failed to write fallback audit row')
+                    gen_html = run_ai_task('CCO', prompt)
+                    if gen_html and '<h2' in gen_html.lower():
+                        article_html = gen_html
+                        # Persist generated piece so future deliveries can reuse it
+                        try:
+                            with engine.begin() as conn5:
+                                ts = datetime.datetime.utcnow().isoformat() + 'Z'
+                                conn5.execute(text('''
+                                    INSERT INTO content_reservoir (niche_topic, raw_source_data, finished_newsletter, is_used, created_at)
+                                    VALUES (:n, :raw, :html, 1, :ts)
+                                '''), {'n': preferred_topic or 'General', 'raw': 'start_trial_generated', 'html': article_html, 'ts': ts})
+                                # retrieve id of the last inserted row
+                                rowid = conn5.execute(text('SELECT id FROM content_reservoir ORDER BY id DESC LIMIT 1')).fetchone()
+                                if rowid:
+                                    article_id = int(rowid[0])
+                        except Exception:
+                            pass
+                except Exception:
+                    article_html = None
+
+            # Fall back to a safe human-friendly message if still missing
+            if not article_html:
+                # Final safety: try the Emergency_Vault before falling back to a generic placeholder
+                try:
+                    with engine.begin() as conn_v:
+                        row_v = conn_v.execute(
+                            text("SELECT id, finished_newsletter FROM content_reservoir WHERE niche_topic = 'Emergency_Vault' AND COALESCE(is_used, 0) = 0 ORDER BY created_at DESC LIMIT 1")
+                        ).fetchone()
+                        if row_v:
+                            try:
+                                conn_v.execute(text('UPDATE content_reservoir SET is_used = 1 WHERE id = :id'), {'id': int(row_v[0])})
+                            except Exception:
+                                pass
+                            article_html = row_v[1] or ''
                 except Exception:
                     pass
 
-            # Prefer the zero-token draft as the welcome email body when reservoir contains only the generic placeholder
-            if real_content and "Daily briefing ready" in str(real_content):
-                real_content = draft_1
+                if not article_html:
+                    article_html = "<h2>Your Brief</h2><p>We saved you a quick briefing. Full editions arrive soon.</p>"
 
+            # Build a print-friendly link (prefer configured FRONTEND_URL, else production domain)
+            frontend_base = os.environ.get('FRONTEND_URL', 'https://silvius.world').rstrip('/')
+            print_link = f"{frontend_base}/print-view/{article_id or 'preview'}"
+
+            # Prepare theme-aware colors for email body (light/dark)
+            try:
+                theme = (preferred_theme or 'light').lower()
+            except Exception:
+                theme = 'light'
+            if theme == 'dark':
+                card_bg = '#2c2c2c'
+                text_color = '#e0e0e0'
+                header_bg = '#111214'
+            else:
+                card_bg = '#0f172a'
+                text_color = '#e2e8f0'
+                header_bg = '#1e2937'
+
+            # Welcome email body: remove aggressive upgrade CTA for day-0 welcome.
             body = f"""
 <!DOCTYPE html>
 <html>
@@ -1789,56 +1828,32 @@ def start_trial():
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Your Empire Briefing</title>
+    <style> a.print-link{{color:#0ea5a4;font-weight:700;text-decoration:none}} </style>
 </head>
 <body style="font-family: Arial, Helvetica, sans-serif; background:#f4f4f4; margin:0; padding:30px; line-height:1.85;">
-    <table width="100%" cellpadding="0" cellspacing="0" style="max-width:640px; margin:auto; background:#0f172a; border-radius:16px; overflow:hidden;">
-        
-        <!-- HEADER -->
+    <table width="100%" cellpadding="0" cellspacing="0" style="max-width:640px; margin:auto; background:{card_bg}; border-radius:16px; overflow:hidden;">
         <tr>
-            <td style="background:#1e2937; color:white; padding:40px 30px; text-align:center;">
-                <h1 style="margin:0; font-size:34px; font-weight:800;">Silvius Empire</h1>
-                <p style="margin:12px 0 0; font-size:18px; opacity:0.95;">Your Daily Intelligence Briefing • {topic_name}</p>
+            <td style="background:{header_bg}; color:white; padding:28px 24px; text-align:center;">
+                <h1 style="margin:0; font-size:30px; font-weight:800;">Silvius Empire</h1>
+                <p style="margin:8px 0 0; font-size:14px; opacity:0.95;">Your Daily Intelligence Briefing • {preferred_topic or 'General'}</p>
+                <p style="margin:8px 0 0; font-size:14px; opacity:0.95;"><a class="print-link" href="{print_link}">🖨️ Print this Newsletter</a></p>
             </td>
         </tr>
-        
-        <!-- BODY -->
         <tr>
-            <td style="padding:40px 32px; color:#e2e8f0; font-size:21px;">
+            <td style="padding:32px 28px; color:{text_color}; font-size:18px;">
                 <p>Hello,</p>
-                <p>Your 3-day free trial is active. Most newsletters make you wait — we don’t.</p>
-                
-                <div style="background:#1e2937; padding:35px; border-left:7px solid #3b82f6; margin:35px 0; border-radius:10px;">
-                    <p style="margin:0 0 18px; font-weight:bold; color:#60a5fa; font-size:18px;">— TODAY’S BRIEF —</p>
-                    <div style="font-size:21px; line-height:1.8;">{real_content}</div>
+                <p>Your 3-day free trial is active — and here is your first full briefing, delivered instantly.</p>
+                <div style="background:{card_bg}; padding:28px; border-left:7px solid #3b82f6; margin:24px 0; border-radius:10px;">
+                    <p style="margin:0 0 12px; font-weight:bold; color:#60a5fa; font-size:16px;">— TODAY’S BRIEF —</p>
+                    <div style="font-size:18px; line-height:1.7;">{article_html}</div>
                 </div>
-                
-                <p style="font-size:21px;">This is the exact caliber of intelligence our Standard members receive every day.</p>
-                
-                <p style="font-size:19px; color:#94a3b8; margin-top:28px;">
-                    Tailored for your <strong>{topic_name}</strong> interests.<br>
-                    <a href="https://silvius.world/preferences?email={email}" style="color:#60a5fa;">Manage my preferences →</a>
-                </p>
+                <p style="font-size:16px; color:#94a3b8; margin-top:18px;">Tailored for your <strong>{preferred_topic or 'General'}</strong> interests.</p>
+                <p style="font-size:15px; color:#94a3b8; margin-top:8px;"><a href="{frontend_base}/preferences?email={email}" style="color:#60a5fa;">Manage my preferences →</a></p>
             </td>
         </tr>
-        
-        <!-- CTA -->
         <tr>
-            <td style="padding:35px 30px; background:#111827; text-align:center;">
-                <a href="https://silvius.world/upgrade" style="background:#10b981; color:white; padding:20px 44px; text-decoration:none; border-radius:14px; font-size:20px; font-weight:700; display:inline-block;">
-                    Upgrade to Standard ($9.99/mo)
-                </a>
-                <p style="margin:25px 0 0; font-size:16px; color:#94a3b8;">
-                    No credit card needed • Cancel anytime
-                </p>
-            </td>
-        </tr>
-        
-        <!-- FOOTER -->
-        <tr>
-            <td style="padding:30px; text-align:center; font-size:16px; color:#64748b;">
-                From the Founder<br>
-                © 2026 Silvius Empire OS • 3-day trial active<br>
-                <a href="https://silvius.world/unsubscribe" style="color:#64748b; text-decoration:underline;">Reply STOP to unsubscribe</a>
+            <td style="padding:20px; text-align:center; font-size:13px; color:#94a3b8; background:#0b1220;">
+                <p style="margin:0">© 2026 Silvius Empire — 3-day trial active • <a href="{frontend_base}/unsubscribe?email={email}" style="color:#94a3b8; text-decoration:underline;">Unsubscribe</a></p>
             </td>
         </tr>
     </table>
@@ -1908,6 +1923,132 @@ def get_stats():
         "conversion_percent": conversion,
         "status": "Operational"
     }), 200
+
+
+@app.route('/print-view/<article_id>', methods=['GET'])
+def print_view(article_id):
+    """Serve a simple, high-contrast, large-text print view for an article.
+    If the article_id is 'preview' or the article cannot be found, render
+    a friendly fallback page showing the most recent reservoir item.
+    """
+    try:
+        with engine.connect() as conn:
+            row = None
+            if str(article_id).isdigit():
+                row = conn.execute(text('SELECT finished_newsletter, niche_topic FROM content_reservoir WHERE id = :id LIMIT 1'), {'id': int(article_id)}).fetchone()
+            if not row:
+                row = conn.execute(text('SELECT finished_newsletter, niche_topic FROM content_reservoir WHERE is_used = 0 ORDER BY created_at DESC LIMIT 1')).fetchone()
+            if not row:
+                html_body = '<h2>No printable article available</h2><p>Please try again later.</p>'
+                topic = 'General'
+            else:
+                html_body = row[0] or '<p>No content available.</p>'
+                topic = row[1] or 'General'
+    except Exception:
+        html_body = '<h2>Unable to load article for printing</h2><p>Please try again later.</p>'
+        topic = 'General'
+
+    page = f"""
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Print - {topic}</title>
+  <style>
+    body{{font-family: Georgia, 'Times New Roman', serif; color:#000; background:#fff; margin:24px;}}
+    .print-btn{{position:fixed; top:12px; right:12px; background:#111; color:#fff; padding:10px 14px; border-radius:8px; text-decoration:none;}}
+    .content{{max-width:800px; margin:60px auto; font-size:20px; line-height:1.7;}}
+  </style>
+</head>
+<body>
+  <a class="print-btn" href="#" onclick="window.print();return false;">🖨️ PRINT</a>
+  <div class="content">{html_body}</div>
+</body>
+</html>
+"""
+    resp = make_response(page)
+    resp.headers['Content-Type'] = 'text/html; charset=utf-8'
+    return resp
+
+
+@app.route('/preferences', methods=['GET', 'POST'])
+def preferences():
+    """Simple preferences page allowing users to set preferred topic/frequency.
+    Uses `email` query param or POST form value to identify the subscriber.
+    """
+    if request.method == 'GET':
+        email = (request.args.get('email') or '').strip()
+        page = f"""
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Manage Preferences</title></head>
+<body style="font-family:Arial,Helvetica,sans-serif;padding:24px;">
+  <h2>Manage preferences</h2>
+  <form method="post">
+    <label>Email: <input name="email" value="{html.escape(email)}" required></label><br><br>
+    <label>Preferred topic: <input name="preferred_topic"></label><br><br>
+    <label>Frequency: <select name="preferred_frequency"><option value="daily">Daily</option><option value="monthly">Monthly</option></select></label><br><br>
+    <button type="submit">Save preferences</button>
+  </form>
+</body></html>
+"""
+        return make_response(page)
+
+    # POST: update preferences
+    data = request.form.to_dict() or request.get_json(silent=True) or {}
+    email = str(data.get('email') or '').strip().lower()
+    if not email:
+        return jsonify({'error': 'email required'}), 400
+    preferred_topic = str(data.get('preferred_topic') or '').strip()
+    preferred_frequency = str(data.get('preferred_frequency') or '').strip().lower()
+    try:
+        with engine.begin() as conn:
+            conn.execute(text('''
+                UPDATE subscribers SET
+                    preferred_topic = COALESCE(:topic, preferred_topic),
+                    preferred_frequency = COALESCE(:freq, preferred_frequency)
+                WHERE LOWER(email) = :email
+            '''), {'topic': preferred_topic or None, 'freq': preferred_frequency or None, 'email': email})
+    except Exception as e:
+        log_internal_comms('PREFERENCES', f'update failed for {email}: {e}')
+        return jsonify({'error': 'update failed'}), 500
+    return jsonify({'status': 'updated', 'email': email}), 200
+
+
+@app.route('/unsubscribe', methods=['GET', 'POST'])
+def unsubscribe():
+    # Support direct GET links with ?email= and POST form submissions.
+    if request.method == 'GET':
+        email = (request.args.get('email') or '').strip()
+        page = f"""
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Unsubscribe</title></head>
+<body style="font-family:Arial,Helvetica,sans-serif;padding:24px;">
+  <h2>Unsubscribe</h2>
+  <p>If you want to stop receiving our emails, enter your email below and click Unsubscribe.</p>
+  <form method="post">
+    <label>Email: <input name="email" value="{html.escape(email)}" required></label><br><br>
+    <button type="submit">Unsubscribe</button>
+  </form>
+</body></html>
+"""
+        return make_response(page)
+
+    data = request.form.to_dict() or request.get_json(silent=True) or {}
+    email = str(data.get('email') or '').strip().lower()
+    if not email:
+        return jsonify({'error': 'email required'}), 400
+    try:
+        with engine.begin() as conn:
+            cols = _get_existing_columns(conn, 'subscribers')
+            if 'status' in cols:
+                conn.execute(text("UPDATE subscribers SET status = 'unsubscribed' WHERE LOWER(email) = :email"), {'email': email})
+            else:
+                conn.execute(text('DELETE FROM subscribers WHERE LOWER(email) = :email'), {'email': email})
+    except Exception as e:
+        log_internal_comms('UNSUBSCRIBE', f'failed for {email}: {e}')
+        return jsonify({'error': 'unsubscribe failed'}), 500
+    return jsonify({'status': 'unsubscribed', 'email': email}), 200
 
 
 @app.route('/api/admin/analytics', methods=['GET'])
@@ -2052,18 +2193,85 @@ def admin_morning_prep():
         return jsonify({"error": "Unauthorized"}), 401
 
     payload = request.get_json(silent=True) or {}
-    requested_niches = payload.get('niches') if isinstance(payload, dict) else None
-    if isinstance(requested_niches, list):
-        clean = []
-        for n in requested_niches:
-            s = str(n or '').strip()
-            if s:
-                clean.append(s[:40])
-        results = _run_morning_prep_job(clean)
-    else:
-        results = _run_morning_prep_job()
+    send_now = bool(payload.get('send'))
+    limit = min(max(int(payload.get('limit', 100)), 1), 1000)
 
-    return jsonify({'status': 'completed', 'results': results}), 200
+    # Helper: fetch next available article (tries reservoir, then Emergency_Vault)
+    def _fetch_next_article(conn):
+        row = conn.execute(text("SELECT id, finished_newsletter, niche_topic FROM content_reservoir WHERE COALESCE(is_used,0) = 0 ORDER BY created_at ASC LIMIT 1")).fetchone()
+        if row:
+            return int(row[0]), row[1]
+        # try Emergency_Vault
+        rowv = conn.execute(text("SELECT id, finished_newsletter FROM content_reservoir WHERE niche_topic = 'Emergency_Vault' AND COALESCE(is_used,0) = 0 ORDER BY created_at ASC LIMIT 1")).fetchone()
+        if rowv:
+            return int(rowv[0]), rowv[1]
+        return None, None
+
+    try:
+        with engine.connect() as conn:
+            # Preview mode: count available
+            cnt = conn.execute(text("SELECT COUNT(*) FROM content_reservoir WHERE COALESCE(is_used,0) = 0")).scalar() or 0
+            if not send_now:
+                sample = conn.execute(text("SELECT id, niche_topic FROM content_reservoir WHERE COALESCE(is_used,0) = 0 ORDER BY created_at ASC LIMIT 5")).fetchall()
+                return jsonify({'ready_count': int(cnt), 'sample': [{'id': int(r[0]), 'niche': r[1]} for r in sample]}), 200
+
+            # Delivery mode: retrieve subscribers scheduled for today
+            today = datetime.date.today()
+            cols = _get_existing_columns(conn, 'subscribers')
+            where_parts = []
+            if 'status' in cols:
+                where_parts.append("(status IS NULL OR LOWER(status) <> 'deleted')")
+            if 'is_active' in cols:
+                where_parts.append("(is_active IS NULL OR is_active <> 0)")
+            where_sql = ('WHERE ' + ' AND '.join(where_parts)) if where_parts else ''
+            rows = conn.execute(text(f"SELECT id, email, COALESCE(preferred_topic, 'General'), COALESCE(theme_preference, 'light'), COALESCE(preferred_frequency, 'daily'), COALESCE(preferred_send_day, 1), COALESCE(preferred_send_time, '07:30'), COALESCE(schedule_anchor_date, :today) FROM subscribers {where_sql} ORDER BY id DESC LIMIT :limit"), {"limit": limit, "today": str(today)}).fetchall()
+
+            sent = 0
+            errors = []
+            for s in rows:
+                try:
+                    sub_email = s[1]
+                    sub_topic = s[2] or 'General'
+                    sub_theme = (s[3] or 'light')
+                    # fetch next article and mark used
+                    art_id, art_html = None, None
+                    art_row = conn.execute(text("SELECT id, finished_newsletter FROM content_reservoir WHERE COALESCE(is_used,0) = 0 ORDER BY created_at ASC LIMIT 1")).fetchone()
+                    if art_row:
+                        art_id = int(art_row[0]); art_html = art_row[1]
+                        try:
+                            conn.execute(text('UPDATE content_reservoir SET is_used = 1 WHERE id = :id'), {'id': art_id})
+                        except Exception:
+                            pass
+                    else:
+                        # try Emergency_Vault
+                        ev = conn.execute(text("SELECT id, finished_newsletter FROM content_reservoir WHERE niche_topic = 'Emergency_Vault' AND COALESCE(is_used,0) = 0 ORDER BY created_at ASC LIMIT 1")).fetchone()
+                        if ev:
+                            art_id = int(ev[0]); art_html = ev[1]
+                            try:
+                                conn.execute(text('UPDATE content_reservoir SET is_used = 1 WHERE id = :id'), {'id': art_id})
+                            except Exception:
+                                pass
+
+                    if not art_html:
+                        errors.append({'email': sub_email, 'error': 'no content available'})
+                        continue
+
+                    # Build theme-aware email body (simple wrapper)
+                    if (str(sub_theme).lower() or 'light') == 'dark':
+                        body_html = f"<div style='background:#2c2c2c;color:#e0e0e0;padding:20px;border-radius:8px;'>{art_html}</div>"
+                    else:
+                        body_html = f"<div style='background:#ffffff;color:#111111;padding:20px;border-radius:8px;'>{art_html}</div>"
+
+                    subject = f"Your Daily Briefing • {sub_topic}"
+                    _async_send_email(sub_email, subject, body_html)
+                    sent += 1
+                except Exception as e:
+                    errors.append({'email': s[1] if len(s) > 1 else None, 'error': str(e)})
+
+            return jsonify({'status': 'sent', 'count': sent, 'errors': errors}), 200
+    except Exception as e:
+        log_internal_comms('MORNING_PREP', f'admin_morning_prep failed: {e}')
+        return jsonify({'error': str(e)}), 500
 
 
 @app.route('/api/admin/force-fill-reservoir', methods=['POST'])
@@ -2099,6 +2307,73 @@ def admin_force_fill_reservoir():
         'message': 'Reservoir refill started in background',
         'niches': clean_niches or 'default'
     }), 202
+
+
+# Simple in-memory pump rate-limit
+_last_pump_ts = 0.0
+_PUMP_MIN_INTERVAL = float(os.environ.get('PUMP_MIN_INTERVAL', '30'))
+
+
+@app.route('/api/admin/pump-water-tower', methods=['GET', 'POST'])
+@require_admin_key
+def admin_pump_water_tower():
+    """Generate 3 curator-formatted evergreen articles and insert into content_reservoir.
+
+    Protected by admin key. Rate-limited by `_PUMP_MIN_INTERVAL` seconds.
+    """
+    global _last_pump_ts
+    now = time.time()
+    if now - _last_pump_ts < _PUMP_MIN_INTERVAL:
+        return jsonify({'error': 'rate_limited', 'retry_after': int(_PUMP_MIN_INTERVAL - (now - _last_pump_ts))}), 429
+
+    # Safely parse article count from JSON payload when present; default to 3
+    article_count = 3
+    try:
+        if request.is_json:
+            # request.json may be a dict or None
+            j = request.get_json(silent=True) or {}
+            article_count = int(j.get('count', 3) or 3)
+    except Exception:
+        article_count = 3
+    count = max(1, min(12, int(article_count)))
+    generated = []
+    try:
+        for i in range(count):
+            prompt = (
+                "You are a human curator compiling a daily digest for seniors. "
+                "Do not write an essay. Provide: 1 fascinating historical fact, 1 short practical tip for daily life, and 1 uplifting quote. "
+                "Format output as valid HTML with one <h2> title and three <p> tags (fact, tip, quote). Zero AI terminology."
+            )
+            try:
+                html_out = run_ai_task('CCO', prompt)
+            except Exception as e:
+                html_out = None
+
+            if not html_out or '<h2' not in str(html_out).lower():
+                # best-effort fallback
+                html_out = f"<h2>Curator Brief #{int(time.time()) % 10000}</h2><p>Interesting history snippet.</p><p>Practical tip.</p><p>Uplifting quote.</p>"
+
+            ts = datetime.datetime.utcnow().isoformat() + 'Z'
+            try:
+                with engine.begin() as conn:
+                    conn.execute(text('''
+                        INSERT INTO content_reservoir (niche_topic, raw_source_data, finished_newsletter, is_used, created_at)
+                        VALUES (:niche, :raw, :html, 0, :ts)
+                    '''), {
+                        'niche': 'Curated',
+                        'raw': 'pump_water_tower',
+                        'html': str(html_out),
+                        'ts': ts,
+                    })
+                generated.append({'ok': True})
+            except Exception as e:
+                generated.append({'ok': False, 'error': str(e)})
+
+        _last_pump_ts = time.time()
+        return jsonify({'status': 'completed', 'generated': generated}), 200
+    except Exception as e:
+        log_internal_comms('PUMP', f'pump failed: {e}')
+        return jsonify({'error': str(e)}), 500
 
 
 @app.route('/debug-tank', methods=['GET'])
