@@ -20,6 +20,58 @@
     try{ if(typeof BACKEND_URL === 'undefined') { var BACKEND_URL = window.BACKEND_URL; } }catch(e){ window.BACKEND_URL = window.BACKEND_URL || 'https://silvius.world'; }
   </script>
   <script>
+    // Safe accessor for backend base so scripts running in locked-down realms
+    // can call without triggering ReferenceError for `BACKEND_URL`.
+    try{
+      window.getBackendBase = function(){
+        try{ if(typeof BACKEND_URL !== 'undefined' && BACKEND_URL) return BACKEND_URL; }catch(e){}
+        try{ if(window && window.BACKEND_URL) return window.BACKEND_URL; }catch(e){}
+        try{ return window.location.origin; }catch(e){ return ''; }
+      };
+    }catch(e){ /* ignore */ }
+  </script>
+  <script>
+    // Capture clicks at document level and invoke mapped handlers in-page.
+    // This avoids relying on inline `onclick` attributes which may execute
+    // in a different SES compartment and not see our globals.
+    (function(){
+      function safeCall(fnName, evt){
+        try{
+          var fn = (window && window[fnName]);
+          if(typeof fn === 'function') { fn(evt); return true; }
+        }catch(e){}
+        return false;
+      }
+
+      document.addEventListener('click', function(e){
+        try{
+          var btn = e.target.closest && e.target.closest('button, a');
+          if(!btn) return;
+          var id = btn.id || '';
+
+          // Known ID mappings
+          if(id === 'set-admin-btn'){ e.preventDefault(); if(safeCall('showAdminKeyInput')) return; }
+          if(id === 'engine-toggle-btn'){ e.preventDefault(); if(safeCall('toggleEngine')) return; }
+          if(id === 'master-kill-btn'){ e.preventDefault(); if(safeCall('toggleMasterPower')) return; }
+          if(id === 'btn-health'){ e.preventDefault(); if(safeCall('runHealthCheck')) return; }
+          if(id === 'btn-delivery'){ e.preventDefault(); if(safeCall('runDeliveryCheck')) return; }
+          if(id === 'btn-db'){ e.preventDefault(); if(safeCall('runDbCheck')) return; }
+          if(id === 'btn-audit-run'){ e.preventDefault(); if(safeCall('runExecutiveAudit')) return; }
+          if(id === 'btn-send'){ e.preventDefault(); if(safeCall('runSendCheck')) return; }
+
+          // If element has an inline onclick that names a single function like foo(), call it in our realm
+          var inline = btn.getAttribute && btn.getAttribute('onclick');
+          if(inline){
+            var m = inline.trim().match(/^([a-zA-Z0-9_$]+)\s*\(/);
+            if(m && m[1]){
+              e.preventDefault(); safeCall(m[1], e);
+            }
+          }
+        }catch(err){/* ignore */}
+      }, true);
+    })();
+  </script>
+  <script>
     // Minimal, SES-friendly admin-key shim: avoids async/await and fetch so
     // basic admin UI (Set Admin Key, Save, Clear) works even when modern
     // scripts are blocked by lockdown injectors.
@@ -375,7 +427,7 @@
           if (isKill) {
             log.innerHTML += '<br>> [!] MASTER KILL SWITCH ACTIVATED...';
             try{
-              const res = await fetch(BACKEND_URL + '/api/admin/kill-switch', {method: 'POST', headers: {'X-Admin-Key': getAdminKey()}});
+              const res = await fetch((typeof getBackendBase === 'function' ? getBackendBase() : (typeof BACKEND_URL !== 'undefined' && BACKEND_URL ? BACKEND_URL : '')) + '/api/admin/kill-switch', {method: 'POST', headers: {'X-Admin-Key': getAdminKey()}});
               if (res.ok) {
                 log.innerHTML += '<br>> [✓] All agents halted. System offline (persists).';
                 await syncControlTruth();
@@ -384,7 +436,7 @@
           } else {
             log.innerHTML += '<br>> [+] Clearing kill latch; reactor remains OFFLINE until manual ignition...';
             try{
-              const res = await fetch(BACKEND_URL + '/api/admin/resume', {method: 'POST', headers: {'X-Admin-Key': getAdminKey()}});
+              const res = await fetch((typeof getBackendBase === 'function' ? getBackendBase() : (typeof BACKEND_URL !== 'undefined' && BACKEND_URL ? BACKEND_URL : '')) + '/api/admin/resume', {method: 'POST', headers: {'X-Admin-Key': getAdminKey()}});
               if (res.ok) {
                 log.innerHTML += '<br>> [✓] Kill latch released. Use Reactor key to go ONLINE.';
                 await syncControlTruth();
@@ -398,7 +450,7 @@
           const isActive = btn.innerHTML.includes('ACTIVE');
             
           const endpoint = isActive ? `/api/admin/division/${div}/stop` : `/api/admin/division/${div}/start`;
-          const res = await fetch(BACKEND_URL + endpoint, {method: 'POST', headers: {'X-Admin-Key': getAdminKey()}});
+          const res = await fetch((typeof getBackendBase === 'function' ? getBackendBase() : (typeof BACKEND_URL !== 'undefined' && BACKEND_URL ? BACKEND_URL : '')) + endpoint, {method: 'POST', headers: {'X-Admin-Key': getAdminKey()}});
             
           if (res.ok) {
             if (isActive) {
@@ -415,7 +467,7 @@
           const checkbox = document.getElementById('factory-toggle');
           const enabled = checkbox.checked;
             
-          await fetch(BACKEND_URL + '/api/admin/factory/toggle', {
+          await fetch((typeof getBackendBase === 'function' ? getBackendBase() : (typeof BACKEND_URL !== 'undefined' && BACKEND_URL ? BACKEND_URL : '')) + '/api/admin/factory/toggle', {
             method: 'POST',
             headers: {'Content-Type': 'application/json', 'X-Admin-Key': getAdminKey()},
             body: JSON.stringify({enabled: enabled})
@@ -439,7 +491,7 @@
           const count = document.getElementById('scout-count').value;
           addToKillLog(`Deploying ${count} scouts to ${target}...`);
 
-          const res = await fetch(BACKEND_URL + '/api/fleet/deploy', {
+          const res = await fetch((typeof getBackendBase === 'function' ? getBackendBase() : (typeof BACKEND_URL !== 'undefined' && BACKEND_URL ? BACKEND_URL : '')) + '/api/fleet/deploy', {
             method: 'POST',
             headers: {'Content-Type': 'application/json', 'X-Admin-Key': getAdminKey()},
             body: JSON.stringify({division: '6', target: target, count: parseInt(count, 10)})
@@ -453,7 +505,7 @@
           const count = document.getElementById('closer-count').value;
           addToKillLog(`Deploying ${count} closers...`);
 
-          const res = await fetch(BACKEND_URL + '/api/fleet/deploy', {
+          const res = await fetch((typeof getBackendBase === 'function' ? getBackendBase() : (typeof BACKEND_URL !== 'undefined' && BACKEND_URL ? BACKEND_URL : '')) + '/api/fleet/deploy', {
             method: 'POST',
             headers: {'Content-Type': 'application/json', 'X-Admin-Key': getAdminKey()},
             body: JSON.stringify({division: '2', count: parseInt(count, 10)})
@@ -464,7 +516,7 @@
         }
 
         async function refreshRoster() {
-          const res = await fetch(BACKEND_URL + '/api/fleet/roster', {headers: {'X-Admin-Key': getAdminKey()}});
+          const res = await fetch((typeof getBackendBase === 'function' ? getBackendBase() : (typeof BACKEND_URL !== 'undefined' && BACKEND_URL ? BACKEND_URL : '')) + '/api/fleet/roster', {headers: {'X-Admin-Key': getAdminKey()}});
           const data = await res.json().catch(function(){ return {agents: [], active_agents: 0, queue_depth: 0}; });
           const agents = Array.isArray(data.agents) ? data.agents : [];
           document.getElementById('active-agents').textContent = data.active_agents || 0;
@@ -1071,6 +1123,7 @@ async function api(path, opts, needsAdmin){
   var headers = Object.assign({}, needsAdmin ? adminHeaders() : {'Content-Type':'application/json'}, options.headers || {});
   options.headers = headers;
   var url = (BACKEND_URL || '') + path;
+  var url = (typeof getBackendBase === 'function' ? getBackendBase() : ((typeof BACKEND_URL !== 'undefined' && BACKEND_URL) ? BACKEND_URL : '')) + path;
   var res = await fetch(url, options);
   var data = await res.json().catch(function(){ return {}; });
   if(!res.ok){
@@ -1151,11 +1204,11 @@ async function setAdminKey(){
   setDiag('Admin key saved locally. Verifying against server...','ok');
   // Try a lightweight admin probe to validate the key and server-side config
   try{
-    const resp = await fetch(BACKEND_URL + '/api/admin/debug-config', {method: 'GET', headers: adminHeaders()});
+    const resp = await fetch((typeof getBackendBase === 'function' ? getBackendBase() : (typeof BACKEND_URL !== 'undefined' && BACKEND_URL ? BACKEND_URL : '')) + '/api/admin/debug-config', {method: 'GET', headers: adminHeaders()});
     if(!resp.ok){
       // If server rejects the key (401) or endpoint blocked, probe health to distinguish causes
       try{
-        const health = await fetch(BACKEND_URL + '/api/health', {method:'GET'}).then(r=>r.json()).catch(()=>null);
+        const health = await fetch((typeof getBackendBase === 'function' ? getBackendBase() : (typeof BACKEND_URL !== 'undefined' && BACKEND_URL ? BACKEND_URL : '')) + '/api/health', {method:'GET'}).then(r=>r.json()).catch(()=>null);
         if(health && health.ok){
           // Server healthy: key likely rejected
           const payload = await resp.json().catch(()=>({}));
@@ -1184,7 +1237,7 @@ async function deleteSubscriber(id, email, soft){
   try{
     // If we have a numeric id, prefer the new DELETE endpoint for immediacy.
     if(id && Number(id) > 0){
-      const res = await fetch(BACKEND_URL + '/api/subscribers/' + Number(id), { method: 'DELETE', headers: adminHeaders() });
+      const res = await fetch((typeof getBackendBase === 'function' ? getBackendBase() : (typeof BACKEND_URL !== 'undefined' && BACKEND_URL ? BACKEND_URL : '')) + '/api/subscribers/' + Number(id), { method: 'DELETE', headers: adminHeaders() });
       if(!res.ok){
         const data = await res.json().catch(()=>({}));
         throw new Error(data.error || ('HTTP '+res.status));
@@ -1735,11 +1788,11 @@ async function hireAgents(type, btn){
 }
 
 function showAgentRoster(){
-  window.open(BACKEND_URL + '/agent-roster', '_blank', 'width=1200,height=800');
+  window.open((typeof getBackendBase === 'function' ? getBackendBase() : (typeof BACKEND_URL !== 'undefined' && BACKEND_URL ? BACKEND_URL : '')) + '/agent-roster', '_blank', 'width=1200,height=800');
 }
 
 function viewAgentProfile(agentId){
-  window.open(BACKEND_URL + '/agent-profile?id=' + encodeURIComponent(agentId || ''), '_blank');
+  window.open((typeof getBackendBase === 'function' ? getBackendBase() : (typeof BACKEND_URL !== 'undefined' && BACKEND_URL ? BACKEND_URL : '')) + '/agent-profile?id=' + encodeURIComponent(agentId || ''), '_blank');
 }
 
 async function sendMasterOrder(){
@@ -1790,7 +1843,7 @@ async function deleteSubscriber(id, email, soft){
   try{
     // If we have a numeric id, prefer the new DELETE endpoint for immediacy.
     if(id && Number(id) > 0){
-      const res = await fetch(BACKEND_URL + '/api/subscribers/' + Number(id), { method: 'DELETE', headers: adminHeaders() });
+      const res = await fetch((typeof getBackendBase === 'function' ? getBackendBase() : (typeof BACKEND_URL !== 'undefined' && BACKEND_URL ? BACKEND_URL : '')) + '/api/subscribers/' + Number(id), { method: 'DELETE', headers: adminHeaders() });
       if(!res.ok){
         const data = await res.json().catch(()=>({}));
         throw new Error(data.error || ('HTTP '+res.status));
