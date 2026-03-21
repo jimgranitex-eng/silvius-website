@@ -833,13 +833,18 @@ def _admin_key_valid(req):
 def require_admin_key(func):
     @wraps(func)
     def wrapper(*args, **kwargs):
-        # Allow CORS preflight requests to pass through without admin key checks
-        if request.method == 'OPTIONS':
-            return jsonify({'ok': True}), 200
+        # Allow preflight OPTIONS requests to succeed quickly so browsers and
+        # cron-like systems performing preflight checks do not receive 405s
+        # or fail due to auth gating. CORS headers are applied in after_request
+        # or by the Flask-CORS extension.
+        try:
+            if request.method == 'OPTIONS':
+                return make_response('', 200)
+        except Exception:
+            pass
         # If the system is not configured with an ADMIN_API_KEY, fail closed
-        # without surfacing an internal server error to clients.
-        # If no ADMIN_API_KEY configured, still allow JWT-based admin via login
-        # Validate JWT cookie first
+        # without surfacing an internal server error to clients. Allow JWT-based
+        # admin via login if set.
         try:
             token = request.cookies.get('admin_token') or ''
             if token:
@@ -1556,335 +1561,87 @@ def square_webhook():
 # 4. FREE TRIAL HELPER
 @app.route('/start-trial', methods=['POST', 'OPTIONS'])
 def start_trial():
-    try:
-        if request.method == 'OPTIONS':
-            return jsonify({"ok": True}), 200
+    if request.method == 'OPTIONS':
+        return jsonify({"ok": True}), 200
 
-        data = request.json or {}
-        # Helper to safely strip non-string values without raising AttributeError
-        def _safe_strip(v):
-            try:
-                if isinstance(v, str):
-                    return v.strip()
-                if v is None:
-                    return ''
-                return str(v).strip()
-            except Exception:
+    data = request.json or request.form.to_dict() or {}
+
+    def _safe_strip(v):
+        try:
+            if isinstance(v, str):
+                return v.strip()
+            if v is None:
                 return ''
-
-        email = (_safe_strip(data.get('email')) or '').lower()
-        if not email:
-            return jsonify({"error": "Email required"}), 400
-        if '@' not in email or '.' not in email.split('@')[-1]:
-            return jsonify({"error": "Invalid email format"}), 400
-
-        expiry = (datetime.date.today() + datetime.timedelta(days=3)).isoformat()
-        # Capture optional preferences from the request body
-        preferred_language = _safe_strip(data.get('preferred_language') or data.get('language') or '')
-        preferred_topic = _safe_strip(data.get('preferred_topic') or data.get('topic') or '')
-        preferred_send_time = _safe_strip(data.get('preferred_send_time') or '07:30') or '07:30'
-        preferred_frequency = (_safe_strip(data.get('preferred_frequency') or '') or '').lower()
-        preferred_theme = (_safe_strip(data.get('theme_preference') or data.get('theme') or 'light') or 'light').lower()
-        preferred_send_day_raw = _safe_strip(data.get('preferred_send_day') or '')
-        schedule_anchor_date = _safe_strip(data.get('schedule_anchor_date') or str(datetime.date.today())) or str(datetime.date.today())
-
-        # Keep frequency intentionally simple and safe.
-        if preferred_frequency not in {'daily', 'monthly'}:
-            preferred_frequency = 'daily'
-
-        try:
-            preferred_send_day = int(preferred_send_day_raw) if preferred_send_day_raw else datetime.date.today().day
+            return str(v).strip()
         except Exception:
-            preferred_send_day = datetime.date.today().day
-        preferred_send_day = max(1, min(28, preferred_send_day))
+            return ''
 
-        try:
-            # Allow repeating trials for specified test emails (comma-separated ENV)
-            repeat_allow = [e.strip().lower() for e in os.environ.get('ALLOW_DUPLICATE_TRIAL_EMAILS', '').split(',') if e.strip()]
-            with engine.begin() as conn:
-                existing = conn.execute(
-                    text("SELECT id FROM subscribers WHERE email = :email LIMIT 1"),
-                    {"email": email}
-                ).first()
-                if existing and email not in repeat_allow:
-                    return jsonify({"error": "You've already used your trial, buddy!"}), 400
+    email = (_safe_strip(data.get('email') or '')).lower()
+    if not email or '@' not in email:
+        return jsonify({"error": "Email required"}), 400
 
-                conn.execute(
-                    text('''
-                        INSERT INTO subscribers (
-                            email, plan, join_date, preferred_language, preferred_topic,
-                            preferred_send_day, preferred_send_time, preferred_frequency, theme_preference, schedule_anchor_date
-                        )
-                        VALUES (
-                            :email, :plan, :join_date, :lang, :topic,
-                            :send_day, :send_time, :freq, :theme, :anchor
-                        )
-                    '''),
-                    {
-                        "email": email,
-                        "plan": f"Free Trial (Expires: {expiry})",
-                        "join_date": str(datetime.date.today()),
-                        "lang": preferred_language or 'en',
-                        "topic": preferred_topic or '',
-                        "send_day": preferred_send_day,
-                        "send_time": preferred_send_time or '07:30',
-                        "freq": preferred_frequency,
-                        "theme": preferred_theme,
-                        "anchor": schedule_anchor_date
-                    }
-                )
-        except IntegrityError:
-            return jsonify({"error": "You've already used your trial, buddy!"}), 400
+    expiry = (datetime.date.today() + datetime.timedelta(days=3)).isoformat()
+    preferred_topic = _safe_strip(data.get('preferred_topic') or data.get('topic') or '') or 'General'
+    preferred_frequency = (_safe_strip(data.get('preferred_frequency') or '') or 'daily').lower()
+    preferred_theme = (_safe_strip(data.get('theme_preference') or data.get('theme') or 'light') or 'light').lower()
 
-        try:
-            with engine.begin() as conn:
-                conn.execute(
-                    text('''
-                        UPDATE subscribers
-                        SET status = 'trial',
-                            requests_remaining = COALESCE(requests_remaining, 0),
-                            preferred_language = COALESCE(preferred_language, :lang),
-                            preferred_topic = COALESCE(preferred_topic, :topic),
-                            preferred_send_day = COALESCE(preferred_send_day, :send_day),
-                            preferred_send_time = COALESCE(preferred_send_time, :send_time),
-                            preferred_frequency = COALESCE(preferred_frequency, :freq),
-                            theme_preference = COALESCE(theme_preference, :theme),
-                            schedule_anchor_date = COALESCE(schedule_anchor_date, :anchor)
-                        WHERE email = :email
-                    '''),
-                    {
-                        "email": email,
-                        "lang": preferred_language or 'en',
-                        "topic": preferred_topic or '',
-                        "send_day": preferred_send_day,
-                        "send_time": preferred_send_time or '07:30',
-                        "freq": preferred_frequency,
-                        "theme": preferred_theme,
-                        "anchor": schedule_anchor_date,
-                    }
-                )
-        except Exception:
-            pass
+    try:
+        with engine.begin() as conn:
+            # Upsert subscriber minimally
+            conn.execute(text('''
+                INSERT INTO subscribers (email, plan, join_date, preferred_topic, preferred_frequency, theme_preference)
+                VALUES (:email, :plan, :join_date, :topic, :freq, :theme)
+                ON CONFLICT(email) DO UPDATE SET
+                    plan = excluded.plan,
+                    preferred_topic = COALESCE(excluded.preferred_topic, subscribers.preferred_topic),
+                    preferred_frequency = COALESCE(excluded.preferred_frequency, subscribers.preferred_frequency),
+                    theme_preference = COALESCE(excluded.theme_preference, subscribers.theme_preference)
+            '''), {
+                'email': email,
+                'plan': f'Free Trial (Expires: {expiry})',
+                'join_date': str(datetime.date.today()),
+                'topic': preferred_topic,
+                'freq': preferred_frequency,
+                'theme': preferred_theme,
+            })
+    except Exception:
+        # best-effort: ignore DB write failures but continue gracefully
+        pass
 
-        try:
-            LeadPipelineManager.mark_trial(email)
-        except Exception:
-            pass
+    try:
+        LeadPipelineManager.mark_trial(email)
+    except Exception:
+        pass
 
-        email_sent = False
-        try:
-            # --- LIVE AI generation disabled in delivery path (Batch Printing Press) ---
-            # For reliability and cost control, do NOT call live AI during the
-            # `/start-trial` path. Delivery must fetch pre-generated content
-            # from the `content_reservoir` only. If needed, background jobs
-            # (morning-prep / auto-refill) should populate the reservoir.
-            log_internal_comms("SYSTEM", f"Live AI generation skipped for delivery to {email}; using reservoir only")
-            live_news = "Live market synthesis is currently syncing. Your full briefing arrives at 0700."
+    # Attempt to fetch a pre-prepared article; fallback to Emergency_Vault or placeholder
+    try:
+        art_id, art_html = fetch_prepped_content(preferred_topic)
+        if not art_html:
+            _, art_html = fetch_timeless_stockpile_content()
+        if not art_html:
+            art_html = '<h2>Your Brief</h2><p>Welcome — full editions arrive soon.</p>'
+    except Exception:
+        art_id, art_html = None, '<h2>Your Brief</h2><p>Welcome — full editions arrive soon.</p>'
 
-            welcome_subject = "Welcome to the Empire: Your First Live Briefing"
-            
-            # --- CUSTOM BEAUTIFUL HTML NEWSLETTER ---
-            # Pull real pre-generated content from reservoir (based on customer's chosen topic)
-            real_content = None
-            try:
-                with engine.connect() as conn2:
-                    row = conn2.execute(
-                        text('''
-                            SELECT finished_newsletter FROM content_reservoir
-                            WHERE niche_topic = :topic
-                            ORDER BY created_at DESC LIMIT 1
-                        '''),
-                        {"topic": preferred_topic or 'General'}
-                    ).fetchone()
-                    if row:
-                        # finished_newsletter column holds our pre-banked HTML
-                        real_content = row[0]
-            except Exception:
-                real_content = None
+    frontend_base = os.environ.get('FRONTEND_URL', 'https://silvius.world').rstrip('/')
+    print_link = f"{frontend_base}/print-view/{art_id or 'preview'}"
 
-            real_content = real_content or "Daily briefing ready (pre-generated stock)."
-
-            # === REFINED PROFESSIONAL EMAIL TEMPLATE ===
-            # Pull one unused pre-generated article for the preferred topic (uses our schema fields)
-            try:
-                with engine.begin() as conn3:
-                    row2 = conn3.execute(
-                        text('''
-                            SELECT id, finished_newsletter, niche_topic
-                            FROM content_reservoir
-                            WHERE niche_topic = :topic AND is_used = 0
-                            ORDER BY created_at DESC LIMIT 1
-                        '''),
-                        {"topic": preferred_topic or 'General'}
-                    ).fetchone()
-                    if row2:
-                        article_id, real_content2, topic_name = row2[0], row2[1] or real_content, row2[2] or (preferred_topic or 'General')
-                        conn3.execute(text('UPDATE content_reservoir SET is_used = 1 WHERE id = :id'), {"id": int(article_id)})
-                        real_content = real_content2
-                    else:
-                        topic_name = preferred_topic or 'General'
-            except Exception:
-                topic_name = preferred_topic or 'General'
-
-            # === FURTHER REFINED TEMPLATE – 65+ Optimized ===
-            try:
-                with engine.begin() as conn4:
-                    row = conn4.execute(
-                        text('''
-                            SELECT id, finished_newsletter, niche_topic
-                            FROM content_reservoir
-                            WHERE niche_topic = :topic AND is_used = 0
-                            ORDER BY created_at DESC
-                            LIMIT 1
-                        '''),
-                        {"topic": preferred_topic or 'General'}
-                    ).fetchone()
-                    if row:
-                        article_id = int(row[0])
-                        real_content = row[1] or real_content
-                        topic_name = row[2] or (preferred_topic or 'General')
-                        conn4.execute(text('UPDATE content_reservoir SET is_used = 1 WHERE id = :id'), {"id": article_id})
-                    else:
-                        real_content = "Daily briefing ready (pre-generated stock)."
-                        topic_name = preferred_topic or 'General'
-            except Exception:
-                real_content = real_content or "Daily briefing ready (pre-generated stock)."
-                topic_name = preferred_topic or 'General'
-
-            # Immediate welcome: prefer pre-banked content, but generate synchronously
-            # if nothing is available so the user receives a real newsletter right away.
-            try:
-                article_id, article_html = fetch_prepped_content(preferred_topic or 'General')
-            except Exception:
-                article_id, article_html = None, None
-
-            if not article_html:
-                # Try a fast AI generation as a last resort (best-effort).
-                prompt = (
-                    "You are a veteran columnist for a premium lifestyle newsletter. "
-                    "Write a warm, useful 3-paragraph mini-article. Output valid HTML: one <h2> and three <p> tags."
-                )
-                try:
-                    gen_html = run_ai_task('CCO', prompt)
-                    if gen_html and '<h2' in gen_html.lower():
-                        article_html = gen_html
-                        # Persist generated piece so future deliveries can reuse it
-                        try:
-                            with engine.begin() as conn5:
-                                ts = datetime.datetime.utcnow().isoformat() + 'Z'
-                                conn5.execute(text('''
-                                    INSERT INTO content_reservoir (niche_topic, raw_source_data, finished_newsletter, is_used, created_at)
-                                    VALUES (:n, :raw, :html, 1, :ts)
-                                '''), {'n': preferred_topic or 'General', 'raw': 'start_trial_generated', 'html': article_html, 'ts': ts})
-                                # retrieve id of the last inserted row
-                                rowid = conn5.execute(text('SELECT id FROM content_reservoir ORDER BY id DESC LIMIT 1')).fetchone()
-                                if rowid:
-                                    article_id = int(rowid[0])
-                        except Exception:
-                            pass
-                except Exception:
-                    article_html = None
-
-            # Fall back to a safe human-friendly message if still missing
-            if not article_html:
-                # Final safety: try the Emergency_Vault before falling back to a generic placeholder
-                try:
-                    with engine.begin() as conn_v:
-                        row_v = conn_v.execute(
-                            text("SELECT id, finished_newsletter FROM content_reservoir WHERE niche_topic = 'Emergency_Vault' AND COALESCE(is_used, 0) = 0 ORDER BY created_at DESC LIMIT 1")
-                        ).fetchone()
-                        if row_v:
-                            try:
-                                conn_v.execute(text('UPDATE content_reservoir SET is_used = 1 WHERE id = :id'), {'id': int(row_v[0])})
-                            except Exception:
-                                pass
-                            article_html = row_v[1] or ''
-                except Exception:
-                    pass
-
-                if not article_html:
-                    article_html = "<h2>Your Brief</h2><p>We saved you a quick briefing. Full editions arrive soon.</p>"
-
-            # Build a print-friendly link (prefer configured FRONTEND_URL, else production domain)
-            frontend_base = os.environ.get('FRONTEND_URL', 'https://silvius.world').rstrip('/')
-            print_link = f"{frontend_base}/print-view/{article_id or 'preview'}"
-
-            # Prepare theme-aware colors for email body (light/dark)
-            try:
-                theme = (preferred_theme or 'light').lower()
-            except Exception:
-                theme = 'light'
-            if theme == 'dark':
-                card_bg = '#2c2c2c'
-                text_color = '#e0e0e0'
-                header_bg = '#111214'
-            else:
-                card_bg = '#0f172a'
-                text_color = '#e2e8f0'
-                header_bg = '#1e2937'
-
-            # Welcome email body: remove aggressive upgrade CTA for day-0 welcome.
-            body = f"""
-<!DOCTYPE html>
-<html>
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Your Empire Briefing</title>
-    <style> a.print-link{{color:#0ea5a4;font-weight:700;text-decoration:none}} </style>
-</head>
-<body style="font-family: Arial, Helvetica, sans-serif; background:#f4f4f4; margin:0; padding:30px; line-height:1.85;">
-    <table width="100%" cellpadding="0" cellspacing="0" style="max-width:640px; margin:auto; background:{card_bg}; border-radius:16px; overflow:hidden;">
-        <tr>
-            <td style="background:{header_bg}; color:white; padding:28px 24px; text-align:center;">
-                <h1 style="margin:0; font-size:30px; font-weight:800;">Silvius Empire</h1>
-                <p style="margin:8px 0 0; font-size:14px; opacity:0.95;">Your Daily Intelligence Briefing • {preferred_topic or 'General'}</p>
-                <p style="margin:8px 0 0; font-size:14px; opacity:0.95;">
-                    <a href="{print_link}" style="display:inline-block;padding:14px 28px;background-color:#2E7D32;color:#ffffff;text-decoration:none;border-radius:6px;font-weight:bold;font-size:18px;margin-top:15px;margin-bottom:15px;">🖨️ PRINT</a>
-                </p>
-            </td>
-        </tr>
-        <tr>
-            <td style="padding:32px 28px; color:{text_color}; font-size:18px;">
-                <p>Hello,</p>
-                <p>Your 3-day free trial is active — and here is your first full briefing, delivered instantly.</p>
-                <div style="background:{card_bg}; padding:28px; border-left:7px solid #3b82f6; margin:24px 0; border-radius:10px;">
-                    <p style="margin:0 0 12px; font-weight:bold; color:#60a5fa; font-size:16px;">— TODAY’S BRIEF —</p>
-                    <div style="font-size:18px; line-height:1.7;">{article_html}</div>
-                </div>
-                <p style="font-size:16px; color:#94a3b8; margin-top:18px;">Tailored for your <strong>{preferred_topic or 'General'}</strong> interests.</p>
-                <p style="font-size:15px; color:#94a3b8; margin-top:8px;"><a href="{frontend_base}/preferences?email={email}" style="color:#60a5fa;">Manage my preferences →</a></p>
-            </td>
-        </tr>
-        <tr>
-            <td style="padding:20px; text-align:center; font-size:13px; color:#94a3b8; background:#0b1220;">
-                <p style="margin:0">© 2026 Silvius Empire — 3-day trial active • <a href="{frontend_base}/unsubscribe?email={email}" style="color:#94a3b8; text-decoration:underline;">Unsubscribe</a></p>
-                <p style="margin:6px 0 0; font-size:11px; color:#94a3b8; opacity:0.95;">Privacy Note: We respect your data. We only collect your email address strictly for newsletter delivery. <a href="{frontend_base}/privacy-policy" style="color:#9bd6ff; text-decoration:underline;">Learn more</a></p>
-            </td>
-        </tr>
-    </table>
-</body>
-</html>
+    body = f"""
+<html><body style="font-family:Arial,Helvetica,sans-serif;">
+  <h2>Welcome to Silvius Empire</h2>
+  <div>{art_html}</div>
+  <p><a href="{print_link}">Print this article</a></p>
+  <p><a href="{frontend_base}/preferences?email={email}">Manage preferences</a> • <a href="{frontend_base}/unsubscribe?email={email}">Unsubscribe</a></p>
+</body></html>
 """
 
-            # Use the standardized delivery helper which enforces throttling
-            # and safety sanitization rather than calling Resend directly.
-            try:
-                # Dispatch send asynchronously to avoid blocking the web worker
-                email_sent = _async_send_email(email, welcome_subject, body)
-            except Exception as mail_err:
-                log_internal_comms('DELIVERY', f'start_trial async send failed: {mail_err}')
-                email_sent = False
+    sent = False
+    try:
+        sent = bool(_async_send_email(email, "Welcome — Silvius Empire", body))
+    except Exception:
+        sent = False
 
-        if email_sent:
-            return jsonify({"status": "Success", "message": "Trial activated! Check your inbox.", "email_sent": True}), 200
-        return jsonify({
-            "status": "Success",
-            "message": "Trial activated, but welcome email could not be sent yet. Please verify RESEND_API_KEY and SENDER_EMAIL.",
-            "email_sent": False,
-        }), 200
-    except Exception as e:
-        return jsonify({"error": str(e)}), 500
+    return jsonify({"status": "Success", "message": "Trial activated.", "email_sent": bool(sent)}), 200
 
 # 5. DASHBOARD STATS
 @app.route('/api/stats', methods=['GET'])
@@ -2131,7 +1888,7 @@ def privacy_policy():
         return resp
 
 
-@app.route('/api/admin/force-trial-dump', methods=['GET', 'POST'])
+@app.route('/api/admin/force-trial-dump', methods=['GET', 'POST', 'OPTIONS'])
 @require_admin_key
 def admin_force_trial_dump():
         """Admin-only: immediately generate and send the 3-day trial sequence to a target email for QA.
@@ -3040,7 +2797,7 @@ def admin_resend_welcome():
         return jsonify({"error": "internal error"}), 500
 
 
-@app.route('/api/admin/morning-prep', methods=['GET', 'POST'])
+@app.route('/api/admin/morning-prep', methods=['GET', 'POST', 'OPTIONS'])
 @require_admin_key
 def morning_prep_bot():
     """Run daily at 06:00 by cron to pre-generate briefs for active topics.
@@ -3581,7 +3338,7 @@ def _cron_delivery_auth_ok(req):
     return bool(provided) and hmac.compare_digest(provided, expected)
 
 
-@app.route('/api/admin/trigger-delivery', methods=['POST', 'GET'])
+@app.route('/api/admin/trigger-delivery', methods=['POST', 'GET', 'OPTIONS'])
 def admin_trigger_delivery():
     """Cron-friendly delivery trigger for daily outbound dispatch.
 
