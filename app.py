@@ -2101,14 +2101,30 @@ def privacy_policy():
         return resp
 
 
-@app.route('/api/admin/force-trial-dump', methods=['POST'])
+@app.route('/api/admin/force-trial-dump', methods=['GET', 'POST'])
 @require_admin_key
 def admin_force_trial_dump():
-        """Admin-only: immediately generate and send the 3-day trial sequence to a target email for QA."""
-        data = request.get_json(silent=True) or {}
-        target = (data.get('target_email') or data.get('email') or '').strip().lower()
-        if not target:
-                return jsonify({'error': 'target_email required'}), 400
+        """Admin-only: immediately generate and send the 3-day trial sequence to a target email for QA.
+
+        Accepts GET and POST. Handles JSON POST, form POST, or querystring GET. Falls back to a sane default
+        so cron-job redirects (or accidental GETs) won't fail with 405/400.
+        """
+        # Default fallback target for safety during QA
+        target = "uubjin@gmail.com"
+
+        # Prefer JSON payload when present
+        try:
+            if request.is_json:
+                data = request.get_json(silent=True) or {}
+                target = (data.get('target_email') or data.get('email') or target).strip().lower()
+            else:
+                # Support form-encoded POSTs and simple GET query params
+                form = request.form.to_dict() or {}
+                qs = (request.args.get('target_email') or request.args.get('email') or '').strip()
+                target = (form.get('target_email') or form.get('email') or qs or target).strip().lower()
+        except Exception:
+            # Keep default target on any parse error
+            target = target
 
         frontend_base = os.environ.get('FRONTEND_URL', 'https://silvius.world').rstrip('/')
         print_link = f"{frontend_base}/print-view/force-dump"
