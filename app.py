@@ -1836,7 +1836,9 @@ def start_trial():
             <td style="background:{header_bg}; color:white; padding:28px 24px; text-align:center;">
                 <h1 style="margin:0; font-size:30px; font-weight:800;">Silvius Empire</h1>
                 <p style="margin:8px 0 0; font-size:14px; opacity:0.95;">Your Daily Intelligence Briefing • {preferred_topic or 'General'}</p>
-                <p style="margin:8px 0 0; font-size:14px; opacity:0.95;"><a class="print-link" href="{print_link}">🖨️ Print this Newsletter</a></p>
+                <p style="margin:8px 0 0; font-size:14px; opacity:0.95;">
+                    <a href="{print_link}" style="display:inline-block;padding:14px 28px;background-color:#2E7D32;color:#ffffff;text-decoration:none;border-radius:6px;font-weight:bold;font-size:18px;margin-top:15px;margin-bottom:15px;">🖨️ PRINT</a>
+                </p>
             </td>
         </tr>
         <tr>
@@ -1854,6 +1856,7 @@ def start_trial():
         <tr>
             <td style="padding:20px; text-align:center; font-size:13px; color:#94a3b8; background:#0b1220;">
                 <p style="margin:0">© 2026 Silvius Empire — 3-day trial active • <a href="{frontend_base}/unsubscribe?email={email}" style="color:#94a3b8; text-decoration:underline;">Unsubscribe</a></p>
+                <p style="margin:6px 0 0; font-size:11px; color:#94a3b8; opacity:0.95;">Privacy Note: We respect your data. We only collect your email address strictly for newsletter delivery. <a href="{frontend_base}/privacy-policy" style="color:#9bd6ff; text-decoration:underline;">Learn more</a></p>
             </td>
         </tr>
     </table>
@@ -2009,10 +2012,25 @@ def preferences():
                     preferred_frequency = COALESCE(:freq, preferred_frequency)
                 WHERE LOWER(email) = :email
             '''), {'topic': preferred_topic or None, 'freq': preferred_frequency or None, 'email': email})
-    except Exception as e:
-        log_internal_comms('PREFERENCES', f'update failed for {email}: {e}')
-        return jsonify({'error': 'update failed'}), 500
-    return jsonify({'status': 'updated', 'email': email}), 200
+        except Exception as e:
+                log_internal_comms('PREFERENCES', f'update failed for {email}: {e}')
+                return jsonify({'error': 'update failed'}), 500
+
+        # Return a friendly HTML confirmation for end users (not JSON)
+        page = f"""
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Preferences Updated</title></head>
+<body style="font-family:Arial,Helvetica,sans-serif;padding:24px;background:#ffffff;color:#111;">
+    <div style="max-width:640px;margin:auto;text-align:center;padding:28px;">
+        <h2>Preferences saved</h2>
+        <p>Your preferences have been updated for <strong>{html.escape(email)}</strong>.</p>
+        <p style="margin-top:18px;"><a href="/" style="color:#1e88e5;text-decoration:underline;">Return to home</a></p>
+    </div>
+</body></html>
+"""
+        resp = make_response(page)
+        resp.headers['Content-Type'] = 'text/html; charset=utf-8'
+        return resp
 
 
 @app.route('/unsubscribe', methods=['GET', 'POST'])
@@ -2048,7 +2066,90 @@ def unsubscribe():
     except Exception as e:
         log_internal_comms('UNSUBSCRIBE', f'failed for {email}: {e}')
         return jsonify({'error': 'unsubscribe failed'}), 500
-    return jsonify({'status': 'unsubscribed', 'email': email}), 200
+        # Friendly HTML confirmation for end users (avoid sending raw JSON pages)
+        page = f"""
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Unsubscribed</title></head>
+<body style="font-family:Arial,Helvetica,sans-serif;padding:24px;background:#ffffff;color:#111;">
+    <div style="max-width:640px;margin:auto;text-align:center;padding:28px;">
+        <h2>You have been unsubscribed</h2>
+        <p>We are sorry to see you go. <strong>{html.escape(email)}</strong> has been removed from our mailing list.</p>
+        <p style="margin-top:18px;"><a href="/" style="color:#1e88e5;text-decoration:underline;">Return to home</a></p>
+    </div>
+</body></html>
+"""
+        resp = make_response(page)
+        resp.headers['Content-Type'] = 'text/html; charset=utf-8'
+        return resp
+
+
+@app.route('/privacy-policy', methods=['GET'])
+def privacy_policy():
+        page = """
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Privacy Policy</title></head>
+<body style="font-family:Arial,Helvetica,sans-serif;padding:24px;background:#ffffff;color:#111;">
+    <div style="max-width:760px;margin:auto;">
+        <h2>Privacy Policy</h2>
+        <p>We only collect your email address for newsletter delivery. We do not sell your data. For questions, contact support.</p>
+        <p style="margin-top:12px;"><a href="/" style="color:#1e88e5;text-decoration:underline;">Return to home</a></p>
+    </div>
+</body></html>
+"""
+        resp = make_response(page)
+        resp.headers['Content-Type'] = 'text/html; charset=utf-8'
+        return resp
+
+
+@app.route('/api/admin/force-trial-dump', methods=['POST'])
+@require_admin_key
+def admin_force_trial_dump():
+        """Admin-only: immediately generate and send the 3-day trial sequence to a target email for QA."""
+        data = request.get_json(silent=True) or {}
+        target = (data.get('target_email') or data.get('email') or '').strip().lower()
+        if not target:
+                return jsonify({'error': 'target_email required'}), 400
+
+        frontend_base = os.environ.get('FRONTEND_URL', 'https://silvius.world').rstrip('/')
+        print_link = f"{frontend_base}/print-view/force-dump"
+
+        # Day 1 (welcome)
+        subj1 = "Welcome — Silvius Empire (Day 1)"
+        body1 = f"""
+<html><body style="font-family:Arial,Helvetica,sans-serif;">
+    <h1>Welcome (Test)</h1>
+    <p>This is a QA test of the Day 1 welcome email.</p>
+    <p><a href="{print_link}" style="display:inline-block;padding:14px 28px;background-color:#2E7D32;color:#ffffff;text-decoration:none;border-radius:6px;font-weight:bold;font-size:18px;margin-top:15px;margin-bottom:15px;">🖨️ PRINT</a></p>
+    <p><a href="{frontend_base}/preferences?email={html.escape(target)}">Manage preferences</a> • <a href="{frontend_base}/unsubscribe?email={html.escape(target)}">Unsubscribe</a></p>
+</body></html>
+"""
+        _async_send_email(target, subj1, body1)
+
+        # Day 2
+        subj2 = "Day 2 — More from Silvius Empire"
+        body2 = f"""
+<html><body style="font-family:Arial,Helvetica,sans-serif;">
+    <h1>Day 2 (Test)</h1>
+    <p>This is a QA test of the Day 2 email.</p>
+    <p><a href="{print_link}" style="display:inline-block;padding:14px 28px;background-color:#2E7D32;color:#ffffff;text-decoration:none;border-radius:6px;font-weight:bold;font-size:18px;margin-top:15px;margin-bottom:15px;">🖨️ PRINT</a></p>
+    <p><a href="{frontend_base}/preferences?email={html.escape(target)}">Manage preferences</a> • <a href="{frontend_base}/unsubscribe?email={html.escape(target)}">Unsubscribe</a></p>
+</body></html>
+"""
+        _async_send_email(target, subj2, body2)
+
+        # Day 3
+        subj3 = "Day 3 — Final trial briefing"
+        body3 = f"""
+<html><body style="font-family:Arial,Helvetica,sans-serif;">
+    <h1>Day 3 (Test)</h1>
+    <p>This is a QA test of the Day 3 email.</p>
+    <p><a href="{print_link}" style="display:inline-block;padding:14px 28px;background-color:#2E7D32;color:#ffffff;text-decoration:none;border-radius:6px;font-weight:bold;font-size:18px;margin-top:15px;margin-bottom:15px;">🖨️ PRINT</a></p>
+    <p><a href="{frontend_base}/preferences?email={html.escape(target)}">Manage preferences</a> • <a href="{frontend_base}/unsubscribe?email={html.escape(target)}">Unsubscribe</a></p>
+</body></html>
+"""
+        _async_send_email(target, subj3, body3)
+
+        return jsonify({'status': 'queued', 'target': target}), 200
 
 
 @app.route('/api/admin/analytics', methods=['GET'])
