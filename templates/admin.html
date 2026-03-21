@@ -40,9 +40,19 @@
     // can call without triggering ReferenceError for `BACKEND_URL`.
     try{
       window.getBackendBase = function(){
-        try{ if(typeof BACKEND_URL !== 'undefined' && BACKEND_URL) return BACKEND_URL; }catch(e){}
-        try{ if(window && window.BACKEND_URL) return window.BACKEND_URL; }catch(e){}
-        try{ return window.location.origin; }catch(e){ return ''; }
+        try{ var _b=''; if(typeof BACKEND_URL !== 'undefined' && BACKEND_URL) _b = BACKEND_URL; }catch(e){ var _b=''; }
+        try{ if(window && window.BACKEND_URL) _b = window.BACKEND_URL || _b; }catch(e){}
+        try{
+          // If the detected backend base points to the production domain but
+          // we're running on a different host (staging), prefer relative paths
+          // so same-origin requests go to the current host instead of silvius.world.
+          var host = (window && window.location && window.location.hostname) ? window.location.hostname : '';
+          if(_b && _b.indexOf('silvius.world') !== -1 && host && host.indexOf('silvius.world') === -1){
+            return '';
+          }
+        }catch(e){}
+        try{ if(_b) return _b; }catch(e){}
+        try{ return (window && window.location && window.location.origin) || ''; }catch(e){ return ''; }
       };
     }catch(e){ /* ignore */ }
   </script>
@@ -1091,7 +1101,10 @@ if(typeof BACKEND_URL === 'undefined' || !BACKEND_URL){
 // Health probe: reveal admin-key input if backend unreachable or admin key missing
 async function checkBackendAndRevealAdmin(){
   try{
-    const res = await fetch((BACKEND_URL||'') + '/api/health', {method: 'GET'});
+    const base = (typeof getBackendBase === 'function' ? getBackendBase() : ((typeof BACKEND_URL !== 'undefined' && BACKEND_URL) ? BACKEND_URL : '')) || '';
+    const host = (window && window.location && window.location.hostname) ? window.location.hostname : '';
+    const effectiveBase = (base && base.indexOf('silvius.world') !== -1 && host && host.indexOf('silvius.world') === -1) ? '' : base;
+    const res = await fetch(effectiveBase + '/api/health', {method: 'GET'});
     const j = await res.json().catch(()=>null);
     const label = document.getElementById('backend-status-label');
     const dot = document.getElementById('backend-dot');
@@ -1148,8 +1161,12 @@ async function api(path, opts, needsAdmin){
   var options = Object.assign({method:'GET'}, opts || {});
   var headers = Object.assign({}, needsAdmin ? adminHeaders() : {'Content-Type':'application/json'}, options.headers || {});
   options.headers = headers;
-  var url = (BACKEND_URL || '') + path;
-  var url = (typeof getBackendBase === 'function' ? getBackendBase() : ((typeof BACKEND_URL !== 'undefined' && BACKEND_URL) ? BACKEND_URL : '')) + path;
+  var base = (typeof getBackendBase === 'function' ? getBackendBase() : ((typeof BACKEND_URL !== 'undefined' && BACKEND_URL) ? BACKEND_URL : '')) || '';
+  try{
+    var host = (window && window.location && window.location.hostname) ? window.location.hostname : '';
+    if(base && base.indexOf('silvius.world') !== -1 && host && host.indexOf('silvius.world') === -1){ base = ''; }
+  }catch(e){}
+  var url = base + path;
   var res = await fetch(url, options);
   var data = await res.json().catch(function(){ return {}; });
   if(!res.ok){

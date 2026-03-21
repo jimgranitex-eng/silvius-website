@@ -1556,7 +1556,18 @@ def start_trial():
             return jsonify({"ok": True}), 200
 
         data = request.json or {}
-        email = (data.get('email') or '').strip().lower()
+        # Helper to safely strip non-string values without raising AttributeError
+        def _safe_strip(v):
+            try:
+                if isinstance(v, str):
+                    return v.strip()
+                if v is None:
+                    return ''
+                return str(v).strip()
+            except Exception:
+                return ''
+
+        email = (_safe_strip(data.get('email')) or '').lower()
         if not email:
             return jsonify({"error": "Email required"}), 400
         if '@' not in email or '.' not in email.split('@')[-1]:
@@ -1564,12 +1575,12 @@ def start_trial():
 
         expiry = (datetime.date.today() + datetime.timedelta(days=3)).isoformat()
         # Capture optional preferences from the request body
-        preferred_language = (data.get('preferred_language') or data.get('language') or '').strip() if isinstance(data, dict) else ''
-        preferred_topic = (data.get('preferred_topic') or data.get('topic') or '').strip() if isinstance(data, dict) else ''
-        preferred_send_time = (data.get('preferred_send_time') or '07:30').strip() if isinstance(data, dict) else '07:30'
-        preferred_frequency = (data.get('preferred_frequency') or '').strip().lower() if isinstance(data, dict) else ''
-        preferred_send_day_raw = (data.get('preferred_send_day') or '').strip() if isinstance(data, dict) else ''
-        schedule_anchor_date = (data.get('schedule_anchor_date') or str(datetime.date.today())).strip() if isinstance(data, dict) else str(datetime.date.today())
+        preferred_language = _safe_strip(data.get('preferred_language') or data.get('language') or '')
+        preferred_topic = _safe_strip(data.get('preferred_topic') or data.get('topic') or '')
+        preferred_send_time = _safe_strip(data.get('preferred_send_time') or '07:30') or '07:30'
+        preferred_frequency = (_safe_strip(data.get('preferred_frequency') or '') or '').lower()
+        preferred_send_day_raw = _safe_strip(data.get('preferred_send_day') or '')
+        schedule_anchor_date = _safe_strip(data.get('schedule_anchor_date') or str(datetime.date.today())) or str(datetime.date.today())
 
         # Keep frequency intentionally simple and safe.
         if preferred_frequency not in {'daily', 'monthly'}:
