@@ -38,7 +38,7 @@
 
     <div class="bg-gray-900 rounded-2xl p-8 border border-gray-800 mb-8">
         <h3 class="font-bold mb-4 text-center">Step 1: Get Your Sample First</h3>
-        <form onsubmit="generateLink(event)" class="space-y-3">
+        <form data-submit="generateLink" class="space-y-3">
             <input type="email" id="ref-email" placeholder="Your email address" required class="w-full bg-gray-950 border border-gray-700 rounded-lg px-4 py-3 focus:border-blue-500 focus:outline-none">
             <button type="submit" class="w-full bg-blue-600 hover:bg-blue-500 text-white font-bold py-3 rounded-lg transition-all">
                 Get My Sample &amp; Referral Link →
@@ -49,7 +49,7 @@
             <p class="text-sm text-gray-400 mb-3 text-center">Your unique referral link:</p>
             <div class="bg-gray-950 rounded-lg p-3 flex items-center gap-2 border border-gray-700">
                 <input type="text" id="ref-link" readonly class="bg-transparent flex-1 text-sm text-gray-300 outline-none" value="https://silvius.world/?ref=x7s9m2">
-                <button onclick="copyLink()" class="text-blue-400 hover:text-white text-sm font-semibold whitespace-nowrap">Copy</button>
+                <button type="button" data-call="copyLink" class="text-blue-400 hover:text-white text-sm font-semibold whitespace-nowrap">Copy</button>
             </div>
             <div class="flex justify-center gap-4 mt-4">
                 <button class="text-gray-400 hover:text-blue-400 transition-colors"><i class="fab fa-twitter text-xl"></i></button>
@@ -76,6 +76,21 @@
         document.execCommand('copy');
         alert('Link copied!');
     }
+        // Delegator for data-call and data-submit in this standalone page
+        document.addEventListener('click', function(ev){
+            var el = ev.target && ev.target.closest ? ev.target.closest('[data-call]') : null;
+            if (!el) return;
+            ev.preventDefault();
+            var fn = window[el.dataset.call];
+            if (typeof fn === 'function') try{ fn(el); } catch(e){ console.error(e); }
+        });
+        document.addEventListener('submit', function(ev){
+            var form = ev.target;
+            if (!form || !form.dataset || !form.dataset.submit) return;
+            ev.preventDefault();
+            var fn = window[form.dataset.submit];
+            if (typeof fn === 'function') try{ fn(ev); } catch(e){ console.error(e); }
+        });
 </script>
 </body>
 </html>

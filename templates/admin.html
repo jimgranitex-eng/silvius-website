@@ -81,12 +81,13 @@
               e.preventDefault();
               var fnName = btn.dataset.call;
               var arg = btn.dataset.callArg;
-              if(arg){
-                // try to call with single string arg
-                var fn = (window && window[fnName]);
-                if(typeof fn === 'function') { fn(arg); }
-              } else {
-                safeCall(fnName, e);
+              var fn = (window && window[fnName]);
+              if(typeof fn === 'function'){
+                if(typeof arg !== 'undefined' && arg !== null && String(arg).length > 0){
+                  try{ fn(arg, btn); }catch(e){ try{ fn(arg); }catch(e){} }
+                } else {
+                  try{ fn(e, btn); }catch(e){ try{ fn(e); }catch(e){} }
+                }
               }
               return;
             }catch(e){}
@@ -152,14 +153,14 @@
     <!-- Admin key inline input (hidden by default; shown automatically when backend unreachable) -->
     <div id="admin-key-inline" style="display:none;" class="flex items-center gap-2">
       <input id="admin-key-input" type="password" placeholder="Admin key" class="px-2 py-1 rounded-lg bg-slate-800 border border-slate-700 text-xs" />
-      <button onclick="saveAdminKeyFromInput()" class="px-2 py-1 rounded-lg bg-emerald-600 text-xs">Save</button>
-      <button onclick="clearAdminKeyFromInput()" class="px-2 py-1 rounded-lg bg-red-600 text-xs">Clear</button>
+      <button data-call="saveAdminKeyFromInput" class="px-2 py-1 rounded-lg bg-emerald-600 text-xs">Save</button>
+      <button data-call="clearAdminKeyFromInput" class="px-2 py-1 rounded-lg bg-red-600 text-xs">Clear</button>
     </div>
     <div class="flex items-center gap-2">
       <span id="backend-dot" class="w-2.5 h-2.5 rounded-full bg-slate-600 inline-block"></span>
       <span id="backend-status-label" class="text-xs text-slate-400">Backend: checking&hellip;</span>
     </div>
-    <button id="set-admin-btn" onclick="showAdminKeyInput()" class="px-3 py-1.5 rounded-lg bg-slate-700 hover:bg-slate-600 text-xs font-semibold transition-all">
+    <button id="set-admin-btn" data-call="showAdminKeyInput" class="px-3 py-1.5 rounded-lg bg-slate-700 hover:bg-slate-600 text-xs font-semibold transition-all">
       <i class="fas fa-key mr-1"></i>Set Admin Key
     </button>
   </div>
@@ -168,18 +169,18 @@
 <div class="flex max-w-screen-xl mx-auto">
 
   <aside class="w-52 flex-shrink-0 p-4 space-y-1 border-r border-slate-800 min-h-screen">
-    <button onclick="switchTab('executive')"  class="tab-btn tab-active w-full text-left px-4 py-2.5 rounded-xl text-slate-300 hover:bg-slate-800 transition-all text-sm" data-tab="executive"><i class="fas fa-crown w-5 mr-2 text-yellow-400"></i>Executive</button>
-    <button onclick="switchTab('marketing')"  class="tab-btn w-full text-left px-4 py-2.5 rounded-xl text-slate-400 hover:bg-slate-800 transition-all text-sm" data-tab="marketing"><i class="fas fa-bullhorn w-5 mr-2 text-pink-400"></i>Marketing</button>
-    <button onclick="switchTab('content')"    class="tab-btn w-full text-left px-4 py-2.5 rounded-xl text-slate-400 hover:bg-slate-800 transition-all text-sm" data-tab="content"><i class="fas fa-newspaper w-5 mr-2 text-blue-400"></i>Content Studio</button>
-    <button onclick="switchTab('growth')"     class="tab-btn w-full text-left px-4 py-2.5 rounded-xl text-slate-400 hover:bg-slate-800 transition-all text-sm" data-tab="growth"><i class="fas fa-users w-5 mr-2 text-cyan-400"></i>Growth &amp; Leads</button>
-    <button onclick="switchTab('service')"    class="tab-btn w-full text-left px-4 py-2.5 rounded-xl text-slate-400 hover:bg-slate-800 transition-all text-sm" data-tab="service"><i class="fas fa-headset w-5 mr-2 text-emerald-400"></i>Customer Service</button>
-    <button onclick="switchTab('finance')"    class="tab-btn w-full text-left px-4 py-2.5 rounded-xl text-slate-400 hover:bg-slate-800 transition-all text-sm" data-tab="finance"><i class="fas fa-dollar-sign w-5 mr-2 text-green-400"></i>Finance</button>
-    <button onclick="switchTab('compliance')" class="tab-btn w-full text-left px-4 py-2.5 rounded-xl text-slate-400 hover:bg-slate-800 transition-all text-sm" data-tab="compliance"><i class="fas fa-shield-alt w-5 mr-2 text-indigo-400"></i>Compliance</button>
-    <button onclick="switchTab('pass')"       class="tab-btn w-full text-left px-4 py-2.5 rounded-xl text-slate-400 hover:bg-slate-800 transition-all text-sm" data-tab="pass"><i class="fas fa-passport w-5 mr-2 text-amber-300"></i>The Pass (QC)</button>
-    <button onclick="switchTab('factory')"    class="tab-btn w-full text-left px-4 py-2.5 rounded-xl text-slate-400 hover:bg-slate-800 transition-all text-sm" data-tab="factory"><i class="fas fa-robot w-5 mr-2 text-purple-400"></i>Agent Factory</button>
-    <button onclick="switchTab('personnel')"  class="tab-btn w-full text-left px-4 py-2.5 rounded-xl text-slate-400 hover:bg-slate-800 transition-all text-sm" data-tab="personnel"><i class="fas fa-network-wired w-5 mr-2 text-fuchsia-400"></i>AI Personnel</button>
-    <button onclick="switchTab('crm')" class="tab-btn w-full text-left px-4 py-2.5 rounded-xl text-slate-400 hover:bg-slate-800 transition-all text-sm" data-tab="crm"><i class="fas fa-calendar-check w-5 mr-2 text-cyan-300"></i>Operator CRM &amp; Scheduling</button>
-    <button onclick="switchTab('audit')"      class="tab-btn w-full text-left px-4 py-2.5 rounded-xl text-slate-400 hover:bg-slate-800 transition-all text-sm" data-tab="audit"><i class="fas fa-clipboard-list w-5 mr-2 text-amber-400"></i>Audit Log</button>
+    <button data-call="switchTab" data-call-arg="executive"  class="tab-btn tab-active w-full text-left px-4 py-2.5 rounded-xl text-slate-300 hover:bg-slate-800 transition-all text-sm" data-tab="executive"><i class="fas fa-crown w-5 mr-2 text-yellow-400"></i>Executive</button>
+    <button data-call="switchTab" data-call-arg="marketing"  class="tab-btn w-full text-left px-4 py-2.5 rounded-xl text-slate-400 hover:bg-slate-800 transition-all text-sm" data-tab="marketing"><i class="fas fa-bullhorn w-5 mr-2 text-pink-400"></i>Marketing</button>
+    <button data-call="switchTab" data-call-arg="content"    class="tab-btn w-full text-left px-4 py-2.5 rounded-xl text-slate-400 hover:bg-slate-800 transition-all text-sm" data-tab="content"><i class="fas fa-newspaper w-5 mr-2 text-blue-400"></i>Content Studio</button>
+    <button data-call="switchTab" data-call-arg="growth"     class="tab-btn w-full text-left px-4 py-2.5 rounded-xl text-slate-400 hover:bg-slate-800 transition-all text-sm" data-tab="growth"><i class="fas fa-users w-5 mr-2 text-cyan-400"></i>Growth &amp; Leads</button>
+    <button data-call="switchTab" data-call-arg="service"    class="tab-btn w-full text-left px-4 py-2.5 rounded-xl text-slate-400 hover:bg-slate-800 transition-all text-sm" data-tab="service"><i class="fas fa-headset w-5 mr-2 text-emerald-400"></i>Customer Service</button>
+    <button data-call="switchTab" data-call-arg="finance"    class="tab-btn w-full text-left px-4 py-2.5 rounded-xl text-slate-400 hover:bg-slate-800 transition-all text-sm" data-tab="finance"><i class="fas fa-dollar-sign w-5 mr-2 text-green-400"></i>Finance</button>
+    <button data-call="switchTab" data-call-arg="compliance" class="tab-btn w-full text-left px-4 py-2.5 rounded-xl text-slate-400 hover:bg-slate-800 transition-all text-sm" data-tab="compliance"><i class="fas fa-shield-alt w-5 mr-2 text-indigo-400"></i>Compliance</button>
+    <button data-call="switchTab" data-call-arg="pass"       class="tab-btn w-full text-left px-4 py-2.5 rounded-xl text-slate-400 hover:bg-slate-800 transition-all text-sm" data-tab="pass"><i class="fas fa-passport w-5 mr-2 text-amber-300"></i>The Pass (QC)</button>
+    <button data-call="switchTab" data-call-arg="factory"    class="tab-btn w-full text-left px-4 py-2.5 rounded-xl text-slate-400 hover:bg-slate-800 transition-all text-sm" data-tab="factory"><i class="fas fa-robot w-5 mr-2 text-purple-400"></i>Agent Factory</button>
+    <button data-call="switchTab" data-call-arg="personnel"  class="tab-btn w-full text-left px-4 py-2.5 rounded-xl text-slate-400 hover:bg-slate-800 transition-all text-sm" data-tab="personnel"><i class="fas fa-network-wired w-5 mr-2 text-fuchsia-400"></i>AI Personnel</button>
+    <button data-call="switchTab" data-call-arg="crm" class="tab-btn w-full text-left px-4 py-2.5 rounded-xl text-slate-400 hover:bg-slate-800 transition-all text-sm" data-tab="crm"><i class="fas fa-calendar-check w-5 mr-2 text-cyan-300"></i>Operator CRM &amp; Scheduling</button>
+    <button data-call="switchTab" data-call-arg="audit"      class="tab-btn w-full text-left px-4 py-2.5 rounded-xl text-slate-400 hover:bg-slate-800 transition-all text-sm" data-tab="audit"><i class="fas fa-clipboard-list w-5 mr-2 text-amber-400"></i>Audit Log</button>
     <hr class="border-slate-800 my-2">
     <div class="px-4 py-2 rounded-xl bg-slate-900 text-xs space-y-1">
       <div class="text-slate-400">System Grade</div>
@@ -191,8 +192,8 @@
   <main class="flex-1 p-6 space-y-6">
 
     <div class="flex flex-wrap items-center gap-2">
-      <button onclick="showSection('crm-section')" class="nav-btn bg-blue-600 hover:bg-blue-500 text-white font-bold py-2 px-4 rounded ml-2">Operator CRM</button>
-      <button onclick="showSection('qc-section')" class="nav-btn bg-emerald-600 hover:bg-emerald-500 text-white font-bold py-2 px-4 rounded ml-2">Div 5: Quality Check</button>
+      <button data-call="showSection" data-call-arg="crm-section" class="nav-btn bg-blue-600 hover:bg-blue-500 text-white font-bold py-2 px-4 rounded ml-2">Operator CRM</button>
+      <button data-call="showSection" data-call-arg="qc-section" class="nav-btn bg-emerald-600 hover:bg-emerald-500 text-white font-bold py-2 px-4 rounded ml-2">Div 5: Quality Check</button>
     </div>
 
     <div class="bg-slate-900 border border-slate-800 rounded-xl p-6 shadow-[0_0_30px_rgba(0,0,0,0.5)]">
@@ -205,15 +206,16 @@
       </div>
 
       <div class="flex gap-4 flex-wrap">
-        <button onclick="toggleEngine()" id="engine-toggle-btn" class="flex-1 py-4 rounded-lg font-bold text-lg transition-all border-b-4 active:border-b-0 active:translate-y-1">
+        <button id="engine-toggle-btn" class="flex-1 py-4 rounded-lg font-bold text-lg transition-all border-b-4 active:border-b-0 active:translate-y-1">
           <i class="fas fa-power-off mr-2"></i><span id="btn-text">Turn Engine Key</span>
         </button>
 
-        <button onclick="manualIgnition()" class="flex-1 bg-yellow-600 hover:bg-yellow-500 text-white border-yellow-700 py-4 rounded-lg font-bold text-lg transition-all border-b-4 active:border-b-0 active:translate-y-1">
+        <button data-call="manualIgnition" class="flex-1 bg-yellow-600 hover:bg-yellow-500 text-white border-yellow-700 py-4 rounded-lg font-bold text-lg transition-all border-b-4 active:border-b-0 active:translate-y-1">
           <i class="fas fa-bolt mr-2"></i>Manual Ignition (Force Run)
         </button>
 
-        <button onclick="forceFillReservoir()" class="flex-1 bg-cyan-600 hover:bg-cyan-500 text-white border-cyan-700 py-4 rounded-lg font-bold text-lg transition-all border-b-4 active:border-b-0 active:translate-y-1">
+
+        <button data-call="forceFillReservoir" class="flex-1 bg-cyan-600 hover:bg-cyan-500 text-white border-cyan-700 py-4 rounded-lg font-bold text-lg transition-all border-b-4 active:border-b-0 active:translate-y-1">
           <i class="fas fa-layer-group mr-2"></i>Force Fill Reservoir
         </button>
       </div>
@@ -234,7 +236,7 @@
         <h2 class="text-xl font-bold mb-1"><i class="fas fa-crown text-yellow-400 mr-2"></i>Master COO &mdash; Issue Order</h2>
         <p class="text-slate-400 text-sm mb-4">Type any high-level order. The COO will delegate it and log a verifiable audit entry.</p>
         <textarea id="master-order" rows="3" placeholder="E.g. Launch 50 new leads in Florida today" class="w-full bg-slate-800 border border-slate-700 rounded-xl p-4 text-sm resize-none focus:outline-none focus:border-emerald-500"></textarea>
-        <button onclick="sendMasterOrder()" class="mt-3 bg-emerald-600 hover:bg-emerald-500 text-white px-6 py-3 rounded-xl font-bold text-sm w-full transition-all">
+        <button data-call="sendMasterOrder" class="mt-3 bg-emerald-600 hover:bg-emerald-500 text-white px-6 py-3 rounded-xl font-bold text-sm w-full transition-all">
           <i class="fas fa-paper-plane mr-2"></i>SEND ORDER TO MASTER COO
         </button>
         <div id="coo-response" class="mt-4 bg-black/40 border border-slate-700 rounded-xl p-4 text-emerald-400 font-mono text-sm min-h-20 whitespace-pre-wrap">Awaiting order&hellip;</div>
@@ -263,7 +265,7 @@
             <!-- MAIN BREAKER – now persistent -->
             <div class="bg-black/40 rounded-xl p-4 text-center border border-red-500/30">
               <div class="text-xs text-red-400 mb-2 uppercase">MAIN BREAKER</div>
-              <button id="master-kill-btn" onclick="toggleMasterPower()" 
+              <button id="master-kill-btn" 
                   class="w-full bg-red-600 hover:bg-red-500 text-white font-black py-4 rounded-lg text-lg transition-all">
                 <i class="fas fa-power-off mr-2"></i>EMERGENCY STOP
               </button>
@@ -273,7 +275,7 @@
             <!-- Division buttons stay exactly as you have them -->
             <div class="bg-black/40 rounded-xl p-4 text-center border border-orange-500/30">
               <div class="text-xs text-orange-400 mb-2 uppercase">Division 6: Scouts</div>
-              <button id="d6-switch" onclick="toggleDivision('6')" 
+              <button id="d6-switch" data-call="toggleDivision" data-call-arg="6" 
                   class="w-full bg-emerald-600 hover:bg-orange-600 text-white font-bold py-3 rounded-lg transition-all">
                 <i class="fas fa-search mr-2"></i>ACTIVE
               </button>
@@ -282,7 +284,7 @@
 
             <div class="bg-black/40 rounded-xl p-4 text-center border border-blue-500/30">
               <div class="text-xs text-blue-400 mb-2 uppercase">Division 2: Closers</div>
-              <button id="d2-switch" onclick="toggleDivision('2')" 
+              <button id="d2-switch" data-call="toggleDivision" data-call-arg="2" 
                   class="w-full bg-emerald-600 hover:bg-blue-600 text-white font-bold py-3 rounded-lg transition-all">
                 <i class="fas fa-envelope mr-2"></i>ACTIVE
               </button>
@@ -300,7 +302,7 @@
               </div>
             </div>
             <label class="relative inline-flex items-center cursor-pointer">
-              <input type="checkbox" id="factory-toggle" class="sr-only peer" checked onchange="toggleFactory()">
+              <input type="checkbox" id="factory-toggle" class="sr-only peer" checked>
               <div class="w-14 h-7 bg-gray-700 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-0.5 after:left-[4px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-6 after:w-6 after:transition-all peer-checked:bg-yellow-500"></div>
             </label>
           </div>
@@ -346,7 +348,7 @@
                 <div class="flex gap-2">
                   <input type="number" id="scout-count" value="100" min="10" max="5000" 
                        class="flex-1 bg-gray-800 border border-gray-700 rounded px-3 py-2 text-sm">
-                  <button onclick="deployScouts()" class="bg-orange-600 hover:bg-orange-500 text-white px-4 py-2 rounded font-bold text-sm">
+                  <button data-call="deployScouts" class="bg-orange-600 hover:bg-orange-500 text-white px-4 py-2 rounded font-bold text-sm">
                     Deploy
                   </button>
                 </div>
@@ -365,7 +367,7 @@
                 </div>
                 <input type="number" id="closer-count" value="50" min="1" max="1000" 
                      class="w-full bg-gray-800 border border-gray-700 rounded px-3 py-2 text-sm text-white">
-                <button onclick="deployClosers()" class="w-full bg-blue-600 hover:bg-blue-500 text-white py-2 rounded font-bold text-sm">
+                <button data-call="deployClosers" class="w-full bg-blue-600 hover:bg-blue-500 text-white py-2 rounded font-bold text-sm">
                   Deploy Closer Army
                 </button>
                 <div class="text-[10px] text-gray-500">
@@ -379,7 +381,7 @@
           <div class="bg-black/40 rounded-xl border border-gray-800 overflow-hidden">
             <div class="px-4 py-3 border-b border-gray-800 flex justify-between items-center">
               <h4 class="font-bold text-sm text-gray-300">Active Duty Roster (Clocked In)</h4>
-              <button onclick="refreshRoster()" class="text-xs text-blue-400 hover:text-blue-300">
+              <button data-call="refreshRoster" class="text-xs text-blue-400 hover:text-blue-300">
                 <i class="fas fa-sync-alt"></i> Refresh
               </button>
             </div>
@@ -599,11 +601,11 @@
             <h2 class="text-xl font-bold text-white">Live Agent Radio</h2>
             <span class="text-xs text-gray-500 bg-gray-900 px-2 py-1 rounded">EST Timezone</span>
           </div>
-          <div class="flex gap-2">
-            <button onclick="toggleLiveFeed()" id="feed-toggle" class="text-xs bg-emerald-600 px-3 py-1 rounded text-white">
+            <div class="flex gap-2">
+            <button data-call="toggleLiveFeed" id="feed-toggle" class="text-xs bg-emerald-600 px-3 py-1 rounded text-white">
               <i class="fas fa-broadcast-tower mr-1"></i> LIVE
             </button>
-            <button onclick="refreshFeed()" class="text-xs bg-gray-700 hover:bg-gray-600 px-3 py-1 rounded text-white">
+            <button data-call="refreshFeed" class="text-xs bg-gray-700 hover:bg-gray-600 px-3 py-1 rounded text-white">
               <i class="fas fa-sync-alt"></i>
             </button>
           </div>
@@ -1988,7 +1990,7 @@ async function loadScheduleBoard(){
 
     var timeline = Array.isArray(data.timeline) ? data.timeline : [];
     document.getElementById('schedule-timeline').innerHTML = timeline.map(function(d){
-      return '<button class="text-left bg-slate-800 hover:bg-slate-700 border border-slate-700 rounded p-2" onclick="pickScheduleDate(\''+(d.date||'')+'\')">'
+      return '<button class="text-left bg-slate-800 hover:bg-slate-700 border border-slate-700 rounded p-2" data-call="pickScheduleDate" data-call-arg="'+(d.date||'')+'">'
         +'<div class="text-[11px] text-slate-400">'+(d.date||'')+'</div>'
         +'<div class="text-emerald-300 font-bold">'+Number(d.count||0).toLocaleString()+' sends</div>'
         +'<div class="text-yellow-300 text-xs">$'+Number(d.estimated_revenue||0).toFixed(2)+'</div>'
@@ -1997,9 +1999,9 @@ async function loadScheduleBoard(){
 
     var rows = Array.isArray(data.scheduled) ? data.scheduled : [];
     document.getElementById('schedule-list').innerHTML = rows.length ? rows.map(function(r){
-      return '<tr class="border-b border-slate-800">'
+      return '<tr class="border-b border-slate-800'>
         +'<td class="py-2">'+(r.send_time||'07:30')+'</td>'
-        +'<td class="py-2"><button class="text-cyan-300 hover:underline" onclick="loadCustomerProfile(\''+String(r.email||'').replace(/'/g,"\\'")+'\')">'+(r.email||'')+'</button></td>'
+        +'<td class="py-2"><button class="text-cyan-300 hover:underline" data-call="loadCustomerProfile" data-call-arg="'+String(r.email||'').replace(/'/g,"\\'")+'">'+(r.email||'')+'</button></td>'
         +'<td class="py-2">'+(r.plan||'')+'</td>'
         +'<td class="py-2">$'+Number(r.price||0).toFixed(2)+'</td>'
         +'<td class="py-2">'+(r.topic||'Lifestyle')+'</td>'
@@ -2135,11 +2137,17 @@ function renderAgentFactory(){
   var grid=document.getElementById('agent-factory-grid');
   if(!grid) return;
   grid.innerHTML=AGENT_TYPES.map(function(a){
-    return'<div class="glass rounded-2xl p-4 cursor-pointer hover:border-emerald-500 transition-all select-none" onclick="createAgent(\''+a.id+'\',\''+a.name+'\')"><div class="text-3xl mb-2">'+a.icon+'</div><div class="font-bold text-sm text-white">'+a.name+'</div><div class="text-slate-400 text-xs mt-0.5">'+a.desc+'</div><div id="agent-badge-'+a.id+'" class="mt-2 text-slate-500 text-xs">idle</div></div>';
+    return'<div class="glass rounded-2xl p-4 cursor-pointer hover:border-emerald-500 transition-all select-none" data-call="createAgent" data-call-arg="'+a.id+'"><div class="text-3xl mb-2">'+a.icon+'</div><div class="font-bold text-sm text-white">'+a.name+'</div><div class="text-slate-400 text-xs mt-0.5">'+a.desc+'</div><div id="agent-badge-'+a.id+'" class="mt-2 text-slate-500 text-xs">idle</div></div>';
   }).join('');
 }
 
 async function createAgent(agentId,agentName){
+  if(!agentName){
+    try{
+      var found = (AGENT_TYPES||[]).find(function(x){ return String(x.id) === String(agentId); });
+      agentName = (found && found.name) ? found.name : String(agentId || 'agent');
+    }catch(e){ agentName = String(agentId || 'agent'); }
+  }
   var resultEl=document.getElementById('agent-factory-result');
   resultEl.classList.remove('hidden');
   resultEl.textContent='Deploying '+agentName+'\u2026';
@@ -2201,11 +2209,10 @@ async function generateAllTrackedLinks() {
 window.__selectedAgent = null;
 
 // Show detailed agent info in subwindow panel
-async function showAgentDetail(agentId, agentKey, title){
+async function showAgentDetail(agentId){
   if(!agentId) return alert('Agent id required');
   try{
-    const query = '?agent_key=' + encodeURIComponent(agentKey || agentId) + '&title=' + encodeURIComponent(title || agentId);
-    const detail = await api('/api/agent/detail/' + encodeURIComponent(agentId) + query, {}, true);
+    const detail = await api('/api/agent/detail/' + encodeURIComponent(agentId), {}, true);
     window.__selectedAgent = { id: detail.id || agentId, key: detail.agent_key || agentKey || agentId };
 
     var panel = document.getElementById('agent-detail-panel');
@@ -2286,7 +2293,7 @@ function renderAgentPersonnel(agents){
     var pay=agent.pay||{};
     var revenueShare=typeof pay.revenue_share==='number' ? '$'+pay.revenue_share.toFixed(2) : '--';
     var per1k=typeof pay.per_1k_tokens==='number' ? '$'+pay.per_1k_tokens.toFixed(4) : '--';
-    return '<div class="border border-slate-700 rounded-xl p-4 bg-slate-900/70 cursor-pointer" onclick="showAgentDetail(\''+(agent.id||'')+'\',\''+((agent.agent_key||agent.id||'').replace(/'/g,"\\'"))+'\',\''+((agent.title||agent.agent_key||'Agent').replace(/'/g,"\\'"))+'\')">'
+    return '<div class="border border-slate-700 rounded-xl p-4 bg-slate-900/70 cursor-pointer" data-call="showAgentDetail" data-call-arg="'+(agent.id||'')+'">'
       +'<div class="flex items-start justify-between gap-3 mb-3"><div><h4 class="font-bold text-white">'+(agent.title||agent.agent_key||'Agent')+'</h4><p class="text-xs text-slate-500 mt-1">'+(agent.id||'--')+' · '+(agent.status||'unknown')+'</p></div><span class="text-xs px-2 py-1 rounded-full bg-slate-800 text-fuchsia-300">'+(agent.work_area||'General')+'</span></div>'
       +'<div class="flex flex-wrap gap-2 mb-3">'+tags+'</div>'
       +'<p class="text-sm text-slate-300 mb-2">'+(agent.job||'')+'</p>'
@@ -2334,6 +2341,7 @@ async function loadAgentPersonnel(){
   document.getElementById('btn-db').addEventListener('click',runDbCheck);
   document.getElementById('btn-audit-run').addEventListener('click',runExecutiveAudit);
   document.getElementById('btn-send').addEventListener('click',runSendCheck);
+  var factoryEl = document.getElementById('factory-toggle'); if(factoryEl && !factoryEl._bound){ factoryEl.addEventListener('change', toggleFactory); factoryEl._bound = true; }
 
   renderAgentFactory();
   switchStatsSubtab('economy');
@@ -2410,6 +2418,39 @@ window.runRepairRobot = async function(){
   }
 };
 
+</script>
+<script>
+  (function(){
+    function sanitizeNodes(root){
+      try{
+        var list = (root && root.querySelectorAll) ? Array.from(root.querySelectorAll('[onclick]')) : [];
+        list.forEach(function(el){
+          try{
+            var v = el.getAttribute('onclick') || '';
+            var m = v.trim().match(/^([a-zA-Z0-9_$]+)\s*\(\s*(["']?)([^"')]+)?/);
+            if(m && m[1]){
+              el.dataset.call = m[1];
+              if(m[3]) el.dataset.callArg = m[3];
+            }
+            el.removeAttribute('onclick');
+          }catch(e){}
+        });
+      }catch(e){}
+    }
+    // Run once now for any existing dynamic content
+    try{ sanitizeNodes(document); }catch(e){}
+    // Observe later DOM mutations and sanitize newly added nodes
+    try{
+      var mo = new MutationObserver(function(muts){
+        muts.forEach(function(m){
+          if(m.addedNodes && m.addedNodes.length){
+            m.addedNodes.forEach(function(n){ if(n && n.nodeType===1) sanitizeNodes(n); });
+          }
+        });
+      });
+      mo.observe(document.documentElement || document.body, { childList: true, subtree: true });
+    }catch(e){}
+  })();
 </script>
 </body>
 </html>

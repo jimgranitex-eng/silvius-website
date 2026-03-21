@@ -29,19 +29,19 @@
             <p class="text-sm text-blue-400 font-bold mb-4">Question 1 of 3</p>
             <h2 class="text-xl font-bold mb-6">What's your biggest daily frustration?</h2>
             <div class="space-y-3">
-                <div class="option-card p-4 rounded-lg border border-gray-700" onclick="selectOption(1, 'time', event)">
+                <div class="option-card p-4 rounded-lg border border-gray-700" data-call="selectOption" data-call-arg='[1,"time"]'>
                     <div class="flex items-center gap-3">
                         <i class="fas fa-clock text-blue-400"></i>
                         <span>Too much to read, not enough time</span>
                     </div>
                 </div>
-                <div class="option-card p-4 rounded-lg border border-gray-700" onclick="selectOption(1, 'noise', event)">
+                <div class="option-card p-4 rounded-lg border border-gray-700" data-call="selectOption" data-call-arg='[1,"noise"]'>
                     <div class="flex items-center gap-3">
                         <i class="fas fa-bullhorn text-orange-400"></i>
                         <span>Can't tell hype from real signal</span>
                     </div>
                 </div>
-                <div class="option-card p-4 rounded-lg border border-gray-700" onclick="selectOption(1, 'miss', event)">
+                <div class="option-card p-4 rounded-lg border border-gray-700" data-call="selectOption" data-call-arg='[1,"miss"]'>
                     <div class="flex items-center gap-3">
                         <i class="fas fa-eye-slash text-red-400"></i>
                         <span>Missing opportunities until it's too late</span>
@@ -55,19 +55,19 @@
             <p class="text-sm text-blue-400 font-bold mb-4">Question 2 of 3</p>
             <h2 class="text-xl font-bold mb-6">Pick your primary interest:</h2>
             <div class="grid grid-cols-2 gap-3">
-                <div class="option-card p-4 rounded-lg border border-gray-700 text-center" onclick="selectOption(2, 'tech', event)">
+                <div class="option-card p-4 rounded-lg border border-gray-700 text-center" data-call="selectOption" data-call-arg='[2,"tech"]'>
                     <i class="fas fa-microchip text-2xl mb-2 text-blue-400"></i>
                     <div class="font-semibold">AI & Tech</div>
                 </div>
-                <div class="option-card p-4 rounded-lg border border-gray-700 text-center" onclick="selectOption(2, 'cooking', event)">
+                <div class="option-card p-4 rounded-lg border border-gray-700 text-center" data-call="selectOption" data-call-arg='[2,"cooking"]'>
                     <i class="fas fa-utensils text-2xl mb-2 text-orange-400"></i>
                     <div class="font-semibold">Cooking</div>
                 </div>
-                <div class="option-card p-4 rounded-lg border border-gray-700 text-center" onclick="selectOption(2, 'travel', event)">
+                <div class="option-card p-4 rounded-lg border border-gray-700 text-center" data-call="selectOption" data-call-arg='[2,"travel"]'>
                     <i class="fas fa-plane text-2xl mb-2 text-sky-400"></i>
                     <div class="font-semibold">Travel</div>
                 </div>
-                <div class="option-card p-4 rounded-lg border border-gray-700 text-center" onclick="selectOption(2, 'business', event)">
+                <div class="option-card p-4 rounded-lg border border-gray-700 text-center" data-call="selectOption" data-call-arg='[2,"business"]'>
                     <i class="fas fa-chart-line text-2xl mb-2 text-emerald-400"></i>
                     <div class="font-semibold">Business</div>
                 </div>
@@ -79,13 +79,13 @@
             <p class="text-sm text-blue-400 font-bold mb-4">Question 3 of 3</p>
             <h2 class="text-xl font-bold mb-6">When do you want your briefing?</h2>
             <div class="space-y-3">
-                <div class="option-card p-4 rounded-lg border border-gray-700" onclick="selectOption(3, 'morning', event)">
+                <div class="option-card p-4 rounded-lg border border-gray-700" data-call="selectOption" data-call-arg='[3,"morning"]'>
                     <div class="flex items-center gap-3">
                         <i class="fas fa-sun text-yellow-400"></i>
                         <span>7 AM - Before work</span>
                     </div>
                 </div>
-                <div class="option-card p-4 rounded-lg border border-gray-700" onclick="selectOption(3, 'midday', event)">
+                <div class="option-card p-4 rounded-lg border border-gray-700" data-call="selectOption" data-call-arg='[3,"midday"]'>
                     <div class="flex items-center gap-3">
                         <i class="fas fa-coffee text-orange-400"></i>
                         <span>12 PM - Lunch break</span>

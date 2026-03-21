@@ -38,9 +38,9 @@
 </div>
 
 <!-- Exit Intent Modal -->
-<div id="exitModal" class="exit-modal" onclick="closeExitModal(event)">
-    <div class="modal-content bg-gray-900 border-2 border-yellow-500 rounded-2xl p-8 max-w-md mx-4 relative" onclick="event.stopPropagation()">
-        <button onclick="closeExitModal()" class="absolute top-4 right-4 text-gray-500 hover:text-white">
+<div id="exitModal" class="exit-modal" data-call="closeExitModal">
+    <div class="modal-content bg-gray-900 border-2 border-yellow-500 rounded-2xl p-8 max-w-md mx-4 relative" data-stop-prop="true">
+        <button data-call="closeExitModal" class="absolute top-4 right-4 text-gray-500 hover:text-white">
             <i class="fas fa-times"></i>
         </button>
         
@@ -51,14 +51,14 @@
             <h2 class="text-2xl font-bold mb-2">Wait! Take a Free Sample</h2>
             <p class="text-gray-400 mb-6">No commitment. Just one issue to your inbox.</p>
             
-            <form onsubmit="handleTrialSubmit(event)" class="space-y-3" novalidate>
+            <form data-submit="handleTrialSubmit" class="space-y-3" novalidate>
                 <input name="email" type="email" id="exit-email" placeholder="Email address" required class="w-full bg-gray-950 border border-gray-700 rounded-lg px-4 py-3 focus:border-yellow-500 focus:outline-none">
                 <button type="submit" class="w-full bg-yellow-500 hover:bg-yellow-400 text-black font-bold py-3 rounded-lg transition-all">
                     Send It Now →
                 </button>
             </form>
             
-            <button onclick="closeExitModal()" class="text-gray-500 text-sm mt-4 hover:text-white">
+            <button data-call="closeExitModal" class="text-gray-500 text-sm mt-4 hover:text-white">
                 No thanks, I'll pass
             </button>
         </div>
@@ -94,6 +94,22 @@
         const btn = form.querySelector('[type=submit]'); if(btn)btn.disabled=true;
         try{ const res = await fetch('/start-trial',{ method:'POST', body: fd }); if(!res.ok) throw new Error('Activation failed'); closeExitModal(); alert('Thanks — check your inbox.'); }catch(err){ alert('Activation failed. Please try again.'); if(btn)btn.disabled=false }
     }
+        // Local delegator for data-call, data-submit and stop-propagation flags
+        document.addEventListener('click', function(ev){
+            var el = ev.target && ev.target.closest ? ev.target.closest('[data-call]') : null;
+            if (!el) return;
+            ev.preventDefault();
+            var fn = window[el.dataset.call];
+            if (typeof fn === 'function') try{ fn(ev); } catch(e){ console.error(e); }
+        });
+        document.addEventListener('submit', function(ev){
+            var form = ev.target;
+            if (!form || !form.dataset || !form.dataset.submit) return;
+            ev.preventDefault();
+            var fn = window[form.dataset.submit];
+            if (typeof fn === 'function') try{ fn(ev); } catch(e){ console.error(e); }
+        });
+        document.querySelectorAll && document.querySelectorAll('[data-stop-prop]').forEach(function(el){ el.addEventListener('click', function(e){ e.stopPropagation(); }); });
 </script>
 </body>
 </html>

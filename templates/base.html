@@ -61,7 +61,7 @@
 
       <div class="flex flex-col sm:flex-row gap-3">
         <input id="capture-email" type="email" placeholder="you@company.com" class="flex-1 bg-slate-900 border border-slate-700 rounded-lg px-4 py-3 text-sm">
-        <button onclick="activateTrial()" class="bg-emerald-600 hover:bg-emerald-500 text-white font-bold rounded-lg px-6 py-3">
+        <button data-call="activateTrial" class="bg-emerald-600 hover:bg-emerald-500 text-white font-bold rounded-lg px-6 py-3">
           Start Trial
         </button>
       </div>
@@ -77,7 +77,7 @@
     <div class="max-w-3xl w-full rounded-xl border border-blue-500 bg-slate-900 overflow-hidden">
       <div class="flex items-center justify-between px-5 py-3 border-b border-slate-700">
         <h3 class="font-bold">Choose Your Intel Level</h3>
-        <button onclick="closeUpsellModal()" class="text-slate-400 hover:text-white text-xl">&times;</button>
+        <button data-call="closeUpsellModal" class="text-slate-400 hover:text-white text-xl">&times;</button>
       </div>
       <div class="grid md:grid-cols-3 gap-4 p-5 text-sm">
         <div class="panel rounded-lg p-4">
@@ -164,6 +164,43 @@
       if (ev.target && ev.target.name === 'theme_pref') {
         document.documentElement.setAttribute('data-theme', ev.target.value);
       }
+    });
+    // Small delegator and sanitizer to avoid inline onclick execution in locked-down realms
+    document.addEventListener('DOMContentLoaded', function(){
+      try {
+        document.querySelectorAll('[onclick]').forEach(function(el){
+          var v = el.getAttribute('onclick') || '';
+          var m = v.match(/^\s*([a-zA-Z0-9_$]+)/);
+          if (m) el.dataset.call = m[1];
+          el.removeAttribute('onclick');
+        });
+      } catch (e) { console.warn('sanitizer', e); }
+    });
+
+    document.addEventListener('click', function(ev){
+      var el = ev.target && ev.target.closest ? ev.target.closest('[data-call]') : null;
+      if (!el) return;
+      var fn = el.dataset.call;
+      if (!fn) return;
+      ev.preventDefault();
+      try {
+        var f = window[fn];
+        if (typeof f === 'function') {
+          var raw = el.dataset.callArg;
+          var arg = raw ? (function(){ try { return JSON.parse(raw); } catch(e){ return raw; } })() : undefined;
+          if (Array.isArray(arg)) {
+            try { f.apply(null, arg.concat([ev])); } catch(e) { f.apply(null, arg); }
+          } else if (arg === undefined) {
+            f(el);
+          } else if (typeof arg === 'object') {
+            f(arg, el);
+          } else {
+            f(arg, el);
+          }
+        } else {
+          console.warn('delegator: missing function', fn);
+        }
+      } catch (e) { console.error('delegator error', e); }
     });
   </script>
 </body>

@@ -27,16 +27,16 @@
     </p>
 
     <div class="bg-white/10 backdrop-blur-lg rounded-2xl p-8 border border-white/20 shadow-2xl">
-        <form id="squeeze-form" onsubmit="handleTrialSubmit(event)" class="space-y-4" novalidate>
+        <form id="squeeze-form" data-submit="handleTrialSubmit" class="space-y-4" novalidate>
             <div>
                 <input name="email" type="email" id="squeeze-email" placeholder="your@email.com" required class="w-full bg-black/30 border border-white/30 rounded-xl px-4 py-4 text-lg text-center focus:outline-none focus:border-white/60 placeholder-gray-500">
             </div>
             
             <div class="grid grid-cols-2 gap-3">
-                <button type="button" onclick="selectTopic(this, 'tech')" class="topic-btn bg-black/20 border border-white/20 rounded-lg py-3 text-sm hover:bg-white/10 transition-all">AI & Tech</button>
-                <button type="button" onclick="selectTopic(this, 'biz')" class="topic-btn bg-black/20 border border-white/20 rounded-lg py-3 text-sm hover:bg-white/10 transition-all">Business</button>
-                <button type="button" onclick="selectTopic(this, 'travel')" class="topic-btn bg-black/20 border border-white/20 rounded-lg py-3 text-sm hover:bg-white/10 transition-all">Travel</button>
-                <button type="button" onclick="selectTopic(this, 'cooking')" class="topic-btn bg-black/20 border border-white/20 rounded-lg py-3 text-sm hover:bg-white/10 transition-all">Cooking</button>
+                <button type="button" data-call="selectTopic" data-call-arg='["tech"]' class="topic-btn bg-black/20 border border-white/20 rounded-lg py-3 text-sm hover:bg-white/10 transition-all">AI & Tech</button>
+                <button type="button" data-call="selectTopic" data-call-arg='["biz"]' class="topic-btn bg-black/20 border border-white/20 rounded-lg py-3 text-sm hover:bg-white/10 transition-all">Business</button>
+                <button type="button" data-call="selectTopic" data-call-arg='["travel"]' class="topic-btn bg-black/20 border border-white/20 rounded-lg py-3 text-sm hover:bg-white/10 transition-all">Travel</button>
+                <button type="button" data-call="selectTopic" data-call-arg='["cooking"]' class="topic-btn bg-black/20 border border-white/20 rounded-lg py-3 text-sm hover:bg-white/10 transition-all">Cooking</button>
             </div>
             
             <button type="submit" class="w-full gradient-bg text-white font-bold py-4 rounded-xl text-lg hover:opacity-90 transition-all transform hover:scale-[1.02]">
@@ -72,6 +72,22 @@
         const btn = form.querySelector('[type=submit]'); if (btn) btn.disabled = true;
         try { const res = await fetch('/start-trial',{ method:'POST', body: fd }); if (!res.ok) throw new Error('Activation failed'); form.innerHTML = '<div class="p-6 text-center"><h4 class="font-bold">Thanks — check your inbox</h4><p class="text-sm text-gray-400">We sent a confirmation to ' + email + '.</p></div>'; } catch (err) { alert('Activation failed. Please try again.'); if (btn) btn.disabled = false; }
     }
+</script>
+<script>
+// Light delegator for this page
+document.addEventListener('click', function(ev){
+    var el = ev.target && ev.target.closest ? ev.target.closest('[data-call]') : null;
+    if(!el) return;
+    ev.preventDefault();
+    var fn = window[el.dataset.call];
+    var arg = el.dataset.callArg ? (function(){ try{ return JSON.parse(el.dataset.callArg); }catch(e){ return el.dataset.callArg; } })() : undefined;
+    if (typeof fn === 'function') {
+        if (Array.isArray(arg)) try{ fn.apply(null, arg.concat([ev.currentTarget||ev])); } catch(e){ fn.apply(null, arg); }
+        else if (arg === undefined) fn(el);
+        else fn(arg, el);
+    }
+});
+document.addEventListener('submit', function(ev){ var f=ev.target; if(f && f.dataset && f.dataset.submit){ ev.preventDefault(); var fn=window[f.dataset.submit]; if(typeof fn==='function') fn(ev); }});
 </script>
 </body>
 </html>

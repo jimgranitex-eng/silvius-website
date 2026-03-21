@@ -20,7 +20,7 @@
         <p class="text-gray-400">See exactly what you get every morning at 7 AM.</p>
     </div>
 
-    <div class="video-placeholder aspect-video rounded-2xl flex items-center justify-center mb-8 relative cursor-pointer group border border-gray-800" onclick="alert('Video modal would open here')">
+    <div class="video-placeholder aspect-video rounded-2xl flex items-center justify-center mb-8 relative cursor-pointer group border border-gray-800" data-call="openVideoPlaceholder">
         <div class="play-button w-20 h-20 bg-blue-600 rounded-full flex items-center justify-center text-white text-2xl group-hover:bg-blue-500 transition-all">
             <i class="fas fa-play ml-1"></i>
         </div>
@@ -32,7 +32,7 @@
     <div class="max-w-2xl mx-auto">
         <div class="bg-gray-900 rounded-2xl p-8 border border-gray-800">
             <h3 class="text-2xl font-bold mb-4 text-center">Start Receiving Tomorrow</h3>
-            <form onsubmit="handleTrialSubmit(event)" class="space-y-4" novalidate>
+            <form data-submit="handleTrialSubmit" class="space-y-4" novalidate>
                 <input type="email" name="email" placeholder="Enter your email" required class="w-full bg-gray-950 border border-gray-700 rounded-lg px-4 py-3 focus:border-blue-500 focus:outline-none text-white">
                 <button type="submit" class="w-full bg-blue-600 hover:bg-blue-500 text-white font-bold py-3 rounded-lg transition-all">
                     Get My First Issue →
@@ -42,6 +42,10 @@
         </div>
     </div>
     <script>
+    function openVideoPlaceholder(ev){
+        alert('Video modal would open here');
+    }
+
     async function handleTrialSubmit(e) {
         e.preventDefault();
         const form = e.target;
@@ -53,6 +57,15 @@
         const btn = form.querySelector('[type=submit]'); if (btn) btn.disabled = true;
         try { const res = await fetch('/start-trial', { method: 'POST', body: fd }); if (!res.ok) throw new Error('Activation failed'); form.innerHTML = '<div class="text-center p-6"><h4 class="font-bold text-lg">Thanks — check your inbox</h4><p class="text-sm text-gray-400">We sent a confirmation to ' + email + '.</p></div>'; } catch (err) { alert('Activation failed. Please try again.'); if (btn) btn.disabled = false; }
     }
+        // Light delegator for this page
+        document.addEventListener('click', function(ev){
+            var el = ev.target && ev.target.closest ? ev.target.closest('[data-call]') : null;
+            if (!el) return;
+            ev.preventDefault();
+            var fn = window[el.dataset.call];
+            if (typeof fn === 'function') try{ fn(ev); } catch(e){ console.error(e); }
+        });
+        document.addEventListener('submit', function(ev){ var f=ev.target; if(f && f.dataset && f.dataset.submit){ ev.preventDefault(); var fn=window[f.dataset.submit]; if(typeof fn==='function') try{ fn(ev); } catch(e){ console.error(e); } }});
     </script>
 </div>
 </body>
