@@ -5,6 +5,46 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Newsletter Empire AI Command Center</title>
   <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    // Ensure BACKEND_URL is available early so inline scripts don't error
+    try{
+      if(!window.BACKEND_URL){
+        (function(){
+          var h = window.location.hostname;
+          if(h==='localhost' || h==='127.0.0.1') window.BACKEND_URL = window.location.origin;
+          else window.BACKEND_URL = 'https://silvius.world';
+        })();
+      }
+    }catch(e){ window.BACKEND_URL = 'https://silvius.world'; }
+    // Also create a global identifier so earlier script-level references work
+    try{ if(typeof BACKEND_URL === 'undefined') { var BACKEND_URL = window.BACKEND_URL; } }catch(e){ window.BACKEND_URL = window.BACKEND_URL || 'https://silvius.world'; }
+  </script>
+  <script>
+    // Minimal, SES-friendly admin-key shim: avoids async/await and fetch so
+    // basic admin UI (Set Admin Key, Save, Clear) works even when modern
+    // scripts are blocked by lockdown injectors.
+    (function(){
+      try{
+        function _get(){ try{ return sessionStorage.getItem('silvius_admin_key')||'' }catch(e){ return (document.cookie.match(/(?:^|; )silvius_admin_key=([^;]+)/)||[])[1]||'' }}
+        function _set(v){ try{ sessionStorage.setItem('silvius_admin_key', v); }catch(e){} try{ document.cookie='silvius_admin_key='+encodeURIComponent(v)+'; path=/'; }catch(e){} }
+        function _clear(){ try{ sessionStorage.removeItem('silvius_admin_key'); }catch(e){} try{ document.cookie='silvius_admin_key=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT'; }catch(e){} }
+
+        window.getAdminKey = function(){ return String(_get()||''); };
+        window.saveAdminKeyFromInput = function(){ var inp=document.getElementById('admin-key-input'); if(!inp) return; var v=String(inp.value||'').trim(); if(!v) return alert('Enter an admin key'); _set(v); alert('Admin key saved locally'); };
+        window.clearAdminKeyFromInput = function(){ _clear(); alert('Admin key cleared'); };
+        window.showAdminKeyInput = function(){ var k=document.getElementById('admin-key-inline'); if(!k) return; k.style.display = (k.style.display==='flex'?'none':'flex'); };
+
+        // Defensive binding for inline-disabled environments
+        document.addEventListener('DOMContentLoaded', function(){
+          try{
+            var setBtn = document.getElementById('set-admin-btn'); if(setBtn && !setBtn._shim) { setBtn.addEventListener('click', showAdminKeyInput); setBtn._shim = true; }
+            var saveBtn = document.querySelector('#admin-key-inline button:nth-child(2)'); if(saveBtn && !saveBtn._shim) { saveBtn.addEventListener('click', saveAdminKeyFromInput); saveBtn._shim = true; }
+            var clearBtn = document.querySelector('#admin-key-inline button:nth-child(3)'); if(clearBtn && !clearBtn._shim){ clearBtn.addEventListener('click', clearAdminKeyFromInput); clearBtn._shim = true; }
+          }catch(e){}
+        });
+      }catch(e){/* fail silently */}
+    })();
+  </script>
   <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css" rel="stylesheet">
   <style>
     body { background:#0a0f1e; font-family:'Inter',-apple-system,sans-serif; color:#e2e8f0; }
@@ -961,11 +1001,14 @@
 </div>
 
 <script>
-const BACKEND_URL = (function(){
-  var h = window.location.hostname;
-  if(h==='localhost'||h==='127.0.0.1') return window.location.origin;
-  return 'https://silvius.world';
-})();
+// Ensure we don't redeclare BACKEND_URL if it was set earlier in the head.
+if(typeof BACKEND_URL === 'undefined' || !BACKEND_URL){
+  (function(){
+    var h = window.location.hostname;
+    if(h==='localhost'||h==='127.0.0.1') BACKEND_URL = window.location.origin;
+    else BACKEND_URL = 'https://silvius.world';
+  })();
+}
 
 // Health probe: reveal admin-key input if backend unreachable or admin key missing
 async function checkBackendAndRevealAdmin(){
