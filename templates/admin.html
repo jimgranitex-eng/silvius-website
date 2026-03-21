@@ -978,6 +978,97 @@ function getAdminKey(){
   return (k||'');
 }
 function hasAdminKey(){ return !!getAdminKey(); }
+
+function adminHeaders(){
+  var h = {'Content-Type':'application/json'};
+  var k = getAdminKey();
+  if(k) h['X-Admin-Key'] = k;
+  return h;
+}
+
+function setDiag(msg, level){
+  var text = String(msg || '');
+  var target = document.getElementById('hq-status') || document.getElementById('backend-status-label');
+  if(target) target.textContent = text;
+  if(level === 'bad') console.error(text);
+  else console.log(text);
+}
+
+async function api(path, opts, needsAdmin){
+  var options = Object.assign({method:'GET'}, opts || {});
+  var headers = Object.assign({}, needsAdmin ? adminHeaders() : {'Content-Type':'application/json'}, options.headers || {});
+  options.headers = headers;
+  var url = (BACKEND_URL || '') + path;
+  var res = await fetch(url, options);
+  var data = await res.json().catch(function(){ return {}; });
+  if(!res.ok){
+    throw new Error(data.error || ('HTTP ' + res.status));
+  }
+  return data;
+}
+
+function showAdminKeyInput(){
+  var box = document.getElementById('admin-key-inline');
+  if(!box) return;
+  box.style.display = box.style.display === 'none' ? 'flex' : 'none';
+}
+
+function saveAdminKeyFromInput(){
+  var inp = document.getElementById('admin-key-input');
+  if(!inp) return;
+  var val = String(inp.value || '').trim();
+  if(!val){
+    setDiag('Enter an admin key first.', 'bad');
+    return;
+  }
+  try{ sessionStorage.setItem('silvius_admin_key', val); }catch(e){}
+  try{ document.cookie = 'silvius_admin_key=' + encodeURIComponent(val) + '; path=/'; }catch(e){}
+  setDiag('Admin key saved.', 'ok');
+  refreshProtectedDashboard();
+}
+
+function clearAdminKeyFromInput(){
+  try{ sessionStorage.removeItem('silvius_admin_key'); }catch(e){}
+  try{ document.cookie = 'silvius_admin_key=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT'; }catch(e){}
+  setDiag('Admin key cleared.', 'ok');
+  updateEngineUI('LOCKED');
+}
+
+function switchTab(tab){
+  document.querySelectorAll('.tab-content').forEach(function(el){
+    el.classList.add('hidden');
+  });
+  var panel = document.getElementById('tab-' + tab);
+  if(panel) panel.classList.remove('hidden');
+
+  document.querySelectorAll('.tab-btn').forEach(function(btn){
+    var active = btn.dataset.tab === tab;
+    btn.classList.toggle('tab-active', active);
+  });
+
+  if(!hasAdminKey()){
+    if(tab!=='executive') setDiag('Set Admin Key to unlock protected dashboard actions.','bad');
+    return;
+  }
+  if(tab==='service') loadCustomerService();
+  if(tab==='growth') loadSubscribers();
+  if(tab==='finance') loadFinance();
+  if(tab==='audit') loadAuditLog();
+  if(tab==='factory') refreshAgentStatus();
+  if(tab==='marketing') loadMarketingMetrics();
+  if(tab==='personnel') loadAgentPersonnel();
+  if(tab==='crm'){
+    loadCrmData();
+    loadScheduleBoard();
+  }
+  if(tab==='pass'){
+    loadPassQaFeed();
+    ensurePassPolling(true);
+  } else {
+    ensurePassPolling(false);
+  }
+}
+
 async function setAdminKey(){
   console.log('setAdminKey() invoked');
   var v = prompt('Enter ADMIN_API_KEY for this session:');
@@ -1010,16 +1101,8 @@ async function setAdminKey(){
       return;
     }
     setDiag('Admin key accepted by server. Dashboard unlocked.','ok');
-    var fmt=function(r){
-      var em = String(r.email || '');
-      return '<div data-sub-id="'+Number(r.id||0)+'" data-sub-email="'+(em.replace(/\"/g,'&quot;'))+'" class="p-1.5 rounded bg-slate-800 border border-slate-700 flex justify-between items-center gap-3">'
-        + '<div class="flex-1 truncate"><span class="text-emerald-300">'+em+'</span><div class="text-xs text-slate-400">'+(r.plan||'')+'</div></div>'
-        + '<button onclick="deleteSubscriber('+Number(r.id||0)+',\''+em.replace(/'/g,"\\'")+'\')" class="bg-red-600 hover:bg-red-500 text-white text-xs px-3 py-1 rounded">Remove</button>'
-        + '</div>';
-    };
-    document.getElementById('subscriber-list').innerHTML=all.length?all.map(fmt).join(''):'<div class="text-slate-500">None yet.</div>';
-    document.getElementById('subscriber-today').innerHTML=today.length?today.map(fmt).join(''):'<div class="text-slate-500">None today.</div>';
-  }catch(e){setDiag('Subscriber load failed: '+e.message,'bad');}
+    await refreshProtectedDashboard();
+  }catch(e){setDiag('Admin key verification failed: '+e.message,'bad');}
 }
 
 async function deleteSubscriber(id, email, soft){
@@ -1068,30 +1151,7 @@ async function loadCrmOperators(){
 }
 
 async function loadCrmData(){
-    var active=btn.dataset.tab===tab;
-    btn.classList.toggle('tab-active',active);
-  });
-  if(!hasAdminKey()){
-    if(tab!=='executive') setDiag('Set Admin Key to unlock protected dashboard actions.','bad');
-    return;
-  }
-  if(tab==='service') loadCustomerService();
-  if(tab==='growth')  loadSubscribers();
-  if(tab==='finance') loadFinance();
-  if(tab==='audit')   loadAuditLog();
-  if(tab==='factory') refreshAgentStatus();
-  if(tab==='marketing') loadMarketingMetrics();
-  if(tab==='personnel') loadAgentPersonnel();
-  if(tab==='crm'){
-    loadCrmData();
-    loadScheduleBoard();
-  }
-  if(tab==='pass') {
-    loadPassQaFeed();
-    ensurePassPolling(true);
-  } else {
-    ensurePassPolling(false);
-  }
+  return loadSubscribers();
 }
 
 // Polling control for The Pass (QA feed). Starts/stops when visiting the Pass tab.
@@ -1640,20 +1700,10 @@ async function loadSubscribers(){
     var all=await api('/api/admin/subscribers?limit=100',{},true);
     var today=await api('/api/admin/subscribers/today',{},true);
     var fmt=function(r){
-<<<<<<< HEAD
-      var email = String(r.email || '');
-      var safeEmail = email.replace(/'/g, "\\'");
-      return '<div class="p-1.5 rounded bg-slate-800 border border-slate-700 flex justify-between items-center gap-3">'
-        + '<div class="flex-1 truncate"><span class="text-emerald-300">'+email+'</span><div class="text-xs text-slate-400">'+(r.plan||'')+'</div></div>'
-        + '<div class="flex-shrink-0">'
-        + '<button onclick="deleteSubscriber(\''+safeEmail+'\')" class="ml-2 bg-red-600 hover:bg-red-500 text-white text-xs px-3 py-1 rounded">Remove</button>'
-        + '</div>'
-=======
       var em = String(r.email || '');
       return '<div data-sub-id="'+Number(r.id||0)+'" data-sub-email="'+(em.replace(/\"/g,'&quot;'))+'" class="p-1.5 rounded bg-slate-800 border border-slate-700 flex justify-between items-center gap-3">'
         + '<div class="flex-1 truncate"><span class="text-emerald-300">'+em+'</span><div class="text-xs text-slate-400">'+(r.plan||'')+'</div></div>'
         + '<button onclick="deleteSubscriber('+Number(r.id||0)+',\''+em.replace(/'/g,"\\'")+"')" class="bg-red-600 hover:bg-red-500 text-white text-xs px-3 py-1 rounded">Remove</button>'
->>>>>>> bc1e363 (Fix subscriber delete: add DELETE route + instant UI removal)
         + '</div>';
     };
     document.getElementById('subscriber-list').innerHTML=all.length?all.map(fmt).join(''):'<div class="text-slate-500">None yet.</div>';
@@ -1661,30 +1711,10 @@ async function loadSubscribers(){
   }catch(e){setDiag('Subscriber load failed: '+e.message,'bad');}
 }
 
-<<<<<<< HEAD
-async function deleteSubscriber(email, soft=true){
-  if(!email) return;
-  if(!confirm('Delete subscriber '+email+'? This will soft-delete by default.')) return;
-  try{
-    const res = await fetch(BACKEND_URL + '/api/admin/subscriber/delete', {
-      method: 'POST',
-      headers: {'Content-Type': 'application/json', 'X-Admin-Key': getAdminKey()},
-      body: JSON.stringify({email: email, soft: soft})
-    });
-    const j = await res.json().catch(()=>({}));
-    if(!res.ok){ alert('Error: '+(j && j.error || res.statusText)); return; }
-    alert('Deleted: '+(j.email || email));
-    await loadSubscribers();
-  }catch(e){ alert('Delete failed: '+e.message); }
-}
-
-async function loadCrmOperators(){
-=======
 async function deleteSubscriber(id, email, soft){
   if(!email && !id) return;
   var useSoft = (soft !== false);
   if(!confirm('Remove subscriber '+(email||('#'+id))+' from active dashboard list?')) return;
->>>>>>> bc1e363 (Fix subscriber delete: add DELETE route + instant UI removal)
   try{
     // If we have a numeric id, prefer the new DELETE endpoint for immediacy.
     if(id && Number(id) > 0){
