@@ -129,20 +129,23 @@ except Exception as e:
 _resend_last_sent = 0.0
 _RESEND_MIN_INTERVAL = float(os.environ.get("RESEND_MIN_INTERVAL", "1.0"))
 
-# Initialize Square Client (optional; safe if SDK not installed)
+# === SQUARE CLIENT – FIXED FOR IMPORT-TIME REFERENCE ===
+# Use the official Square Python SDK Client and initialize at module import time
 try:
-    from square.environment import SquareEnvironment
-    square_env = os.environ.get("SQUARE_ENV", "sandbox").lower()
-    square_client = None
-    if Square is not None:
-        square_client = Square(
-            token=os.environ.get('SQUARE_ACCESS_TOKEN'),
-            environment=SquareEnvironment.PRODUCTION if square_env == "production" else SquareEnvironment.SANDBOX
-        )
-    else:
-        square_client = None
-except ImportError:
-    square_client = None
+    from square.client import Client
+except Exception:
+    Client = None
+
+# Initialize a module-level `Square` client variable so import-time references are safe
+Square = None
+SQUARE_ACCESS_TOKEN = os.getenv('SQUARE_ACCESS_TOKEN')
+if Client is not None and SQUARE_ACCESS_TOKEN:
+    Square = Client(
+        access_token=SQUARE_ACCESS_TOKEN,
+        environment=os.getenv('SQUARE_ENVIRONMENT', 'production')  # 'sandbox' or 'production'
+    )
+else:
+    Square = None
 
 # --- THE SILVIUS EXECUTIVE BOARD (C-SUITE) ---
 STAFF_DNA = {
