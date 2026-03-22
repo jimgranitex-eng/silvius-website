@@ -488,28 +488,91 @@ def fetch_prepped_content(niche_topic):
                 text("SELECT id, finished_newsletter FROM content_reservoir WHERE niche_topic = :t AND is_used = 0 LIMIT 1"),
                 {"t": niche_topic}
             ).fetchone()
-            if not row:
-                return None, None
-            content_id, finished = row[0], row[1]
-            conn.execute(text('UPDATE content_reservoir SET is_used = 1 WHERE id = :id'), {"id": content_id})
-            return content_id, finished
-    except Exception:
-        return None, None
+            if not art_html:
+                art_id, art_html = None, '<h2>Your Brief</h2><p>Welcome — full editions arrive soon.</p>'
+        except Exception:
+            art_id, art_html = None, '<h2>Your Brief</h2><p>Welcome — full editions arrive soon.</p>'
 
+            # === FINAL REFINED TEMPLATE – Mobile-First, 65+ Friendly, Real Content ===
+            row = conn.execute('''
+                SELECT id, content, niche_topic 
+                FROM content_reservoir 
+                WHERE topic = ? AND is_used = 0
+                ORDER BY created_at DESC 
+                LIMIT 1
+            ''', (preferred_topic or 'General',)).fetchone()
 
-def fetch_timeless_stockpile_content():
-    """Fetch oldest unused historical fallback content and mark it used."""
-    try:
-        with engine.begin() as conn:
-            row = conn.execute(
-                text('''
-                    SELECT id, historical_content
-                    FROM timeless_stockpile
-                    WHERE COALESCE(is_used, 0) = 0
-                    ORDER BY id ASC
-                    LIMIT 1
-                ''')
-            ).fetchone()
+            if row:
+                article_id, real_content, topic_name = row
+                conn.execute('UPDATE content_reservoir SET is_used = 1 WHERE id = ?', (article_id,))
+                conn.commit()
+            else:
+                real_content = "Daily briefing ready (pre-generated stock)."
+                topic_name = preferred_topic or 'General'
+
+            body = f"""
+    <!DOCTYPE html>
+    <html>
+    <head>
+        <meta charset="UTF-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1.0">
+        <title>Your Empire Briefing</title>
+    </head>
+    <body style="font-family: Arial, Helvetica, sans-serif; background:#f4f4f4; margin:0; padding:30px; line-height:1.85;">
+        <table width="100%" cellpadding="0" cellspacing="0" style="max-width:640px; margin:auto; background:#0f172a; border-radius:16px; overflow:hidden;">
+        
+            <!-- HEADER -->
+            <tr>
+                <td style="background:#1e2937; color:white; padding:40px 30px; text-align:center;">
+                    <h1 style="margin:0; font-size:34px; font-weight:800;">Silvius Empire</h1>
+                    <p style="margin:12px 0 0; font-size:18px; opacity:0.95;">Your Daily Intelligence Briefing • {topic_name}</p>
+                </td>
+            </tr>
+        
+            <!-- BODY -->
+            <tr>
+                <td style="padding:40px 32px; color:#e2e8f0; font-size:21px;">
+                    <p>Hello,</p>
+                    <p>Your 3-day free trial is active. Most newsletters make you wait — we don’t.</p>
+                
+                    <div style="background:#1e2937; padding:35px; border-left:7px solid #3b82f6; margin:35px 0; border-radius:10px;">
+                        <p style="margin:0 0 18px; font-weight:bold; color:#60a5fa; font-size:18px;">— TODAY’S BRIEF —</p>
+                        <div style="font-size:21px; line-height:1.8;">{real_content}</div>
+                    </div>
+                
+                    <p style="font-size:21px;">This is the exact caliber of intelligence our Standard members receive every day.</p>
+                
+                    <p style="font-size:19px; color:#94a3b8; margin-top:28px;">
+                        Tailored for your <strong>{topic_name}</strong> interests.<br>
+                        <a href="https://silvius.world/preferences" style="color:#60a5fa;">Manage my preferences →</a>
+                    </p>
+                </td>
+            </tr>
+        
+            <!-- CTA -->
+            <tr>
+                <td style="padding:35px 30px; background:#111827; text-align:center;">
+                    <a href="https://silvius.world/upgrade" style="background:#10b981; color:white; padding:20px 44px; text-decoration:none; border-radius:14px; font-size:20px; font-weight:700; display:inline-block;">
+                        Upgrade to Standard ($9.99/mo)
+                    </a>
+                    <p style="margin:25px 0 0; font-size:16px; color:#94a3b8;">
+                        No credit card needed • Cancel anytime
+                    </p>
+                </td>
+            </tr>
+        
+            <!-- FOOTER -->
+            <tr>
+                <td style="padding:30px; text-align:center; font-size:16px; color:#64748b;">
+                    From the Founder<br>
+                    © 2026 Silvius Empire OS • 3-day trial active<br>
+                    <a href="https://silvius.world/unsubscribe" style="color:#64748b; text-decoration:underline;">Reply STOP to unsubscribe</a>
+                </td>
+            </tr>
+        </table>
+    </body>
+    </html>
+    """
             if not row:
                 return None, None
             stock_id, historical_html = int(row[0]), row[1]
