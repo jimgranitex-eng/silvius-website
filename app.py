@@ -425,11 +425,38 @@ def execute_with_failover(role_dna, task, agent_id='SYSTEM'):
                 pass
             return text, model_name, "SUCCESS"
         except Exception as e:
+            # If Gemini returns a quota/429 error, immediately attempt OpenAI failover
+            msg = str(e or '')
             log_internal_comms("SYSTEM", f"⚠️ Plan {model_name} Failed: {e}")
             try:
                 MANAGER.record(model_name, 'FAIL', str(e))
             except Exception:
                 pass
+
+            try:
+                if ('429' in msg) or ('RESOURCE_EXHAUSTED' in msg.upper()) or ('quota' in msg.lower()):
+                    log_internal_comms("SYSTEM", f"Quota/error detected from {model_name}; attempting OpenAI failover")
+                    try:
+                        text, _raw = _openai_fallback(role_dna, task)
+                        out = sanitize_ai_output(text)
+                        in_tokens = max(1, len(str(role_dna) + str(task)) // 4)
+                        out_tokens = max(1, len(out) // 4)
+                        log_ai_labor('OPENAI-FAILOVER', in_tokens, out_tokens)
+                        try:
+                            MANAGER.record('openai', 'SUCCESS', f'Failover from {model_name}')
+                        except Exception:
+                            pass
+                        return out, 'openai', 'SUCCESS'
+                    except Exception as oe:
+                        log_internal_comms("SYSTEM", f"OpenAI failover also failed: {oe}")
+                        try:
+                            MANAGER.record('openai', 'FAIL', str(oe))
+                        except Exception:
+                            pass
+            except Exception:
+                pass
+
+            # Otherwise continue trying the next model in MODELS
             continue
 
     log_internal_comms("SYSTEM", "No viable AI provider available; entering STATIC fallback")
@@ -949,7 +976,8 @@ def init_db():
                     sent_at TEXT,
                     status_code INTEGER,
                     provider_response TEXT,
-                    rating INTEGER DEFAULT NULL
+                    rating INTEGER DEFAULT NULL,
+                    issue_number INTEGER DEFAULT NULL
                 )
             '''))
             conn.execute(text('''
@@ -1054,12 +1082,17 @@ def init_db():
                     sent_at TIMESTAMP,
                     status_code INTEGER,
                     provider_response TEXT,
-                    rating INTEGER
+                    rating INTEGER,
+                    issue_number INTEGER
                 )
             '''))
             conn.execute(text("INSERT INTO system_config (key, value) VALUES ('engine_state', 'ONLINE') ON CONFLICT (key) DO NOTHING"))
 
         _bootstrap_growth_schema(conn)
+        try:
+            _ensure_column(conn, 'delivery_log', 'issue_number', 'issue_number INTEGER')
+        except Exception:
+            pass
 
 
 def log_internal_comms(sender, message):
@@ -1193,7 +1226,7 @@ def executive_review(draft_content, agent_role):
     )
 
 
-def delivery_agent_send(target_email, subject, content, sender_name="newsletter"):
+def delivery_agent_send(target_email, subject, content, sender_name="newsletter", issue_number=None):
     """Industrial delivery agent via Resend API."""
     try:
         # Delivery simulation: respect the hardcoded source of truth only.
@@ -1386,14 +1419,15 @@ def delivery_agent_send(target_email, subject, content, sender_name="newsletter"
             try:
                 with engine.begin() as conn:
                     conn.execute(text('''
-                        INSERT INTO delivery_log (email, subject, sent_at, status_code, provider_response)
-                        VALUES (:email, :subject, :sent_at, :status_code, :provider_response)
+                        INSERT INTO delivery_log (email, subject, sent_at, status_code, provider_response, issue_number)
+                        VALUES (:email, :subject, :sent_at, :status_code, :provider_response, :issue_number)
                     '''), {
                         'email': target_email,
                         'subject': subject,
                         'sent_at': datetime.datetime.utcnow().isoformat(),
                         'status_code': int(getattr(resp, 'status_code', 0) or 0),
                         'provider_response': snippet,
+                        'issue_number': int(issue_number) if issue_number is not None else None,
                     })
             except Exception:
                 pass
@@ -1404,14 +1438,15 @@ def delivery_agent_send(target_email, subject, content, sender_name="newsletter"
             try:
                 with engine.begin() as conn:
                     conn.execute(text('''
-                        INSERT INTO delivery_log (email, subject, sent_at, status_code, provider_response)
-                        VALUES (:email, :subject, :sent_at, :status_code, :provider_response)
+                        INSERT INTO delivery_log (email, subject, sent_at, status_code, provider_response, issue_number)
+                        VALUES (:email, :subject, :sent_at, :status_code, :provider_response, :issue_number)
                     '''), {
                         'email': target_email,
                         'subject': subject,
                         'sent_at': datetime.datetime.utcnow().isoformat(),
                         'status_code': 0,
                         'provider_response': 'network error',
+                        'issue_number': int(issue_number) if issue_number is not None else None,
                     })
             except Exception:
                 pass
@@ -1425,14 +1460,15 @@ def delivery_agent_send(target_email, subject, content, sender_name="newsletter"
         try:
             with engine.begin() as conn:
                 conn.execute(text('''
-                    INSERT INTO delivery_log (email, subject, sent_at, status_code, provider_response)
-                    VALUES (:email, :subject, :sent_at, :status_code, :provider_response)
+                    INSERT INTO delivery_log (email, subject, sent_at, status_code, provider_response, issue_number)
+                    VALUES (:email, :subject, :sent_at, :status_code, :provider_response, :issue_number)
                 '''), {
                     'email': target_email,
                     'subject': subject,
                     'sent_at': datetime.datetime.utcnow().isoformat(),
                     'status_code': int(getattr(resp, 'status_code', 0) or 0),
                     'provider_response': body_snip,
+                    'issue_number': int(issue_number) if issue_number is not None else None,
                 })
         except Exception:
             pass
@@ -1442,11 +1478,11 @@ def delivery_agent_send(target_email, subject, content, sender_name="newsletter"
         return False
 
 
-def _async_send_email(target_email, subject, content, sender_name="newsletter"):
+def _async_send_email(target_email, subject, content, sender_name="newsletter", issue_number=None):
     """Dispatch delivery in a background thread and log the outcome."""
     def _worker():
         try:
-            ok = delivery_agent_send(target_email, subject, content, sender_name=sender_name)
+            ok = delivery_agent_send(target_email, subject, content, sender_name=sender_name, issue_number=issue_number)
             try:
                 now = datetime.datetime.now().isoformat()
                 rec = {"event": "queued_send_complete", "to": target_email, "subject": subject, "ok": bool(ok), "timestamp": now}
@@ -1613,11 +1649,19 @@ def start_trial():
     except Exception:
         pass
 
-    # Attempt to fetch a pre-prepared article; fallback to Emergency_Vault or placeholder
+    # Fetch the oldest unused article from the reservoir (never call AI here).
     try:
         art_id, art_html = fetch_prepped_content(preferred_topic)
         if not art_html:
-            _, art_html = fetch_timeless_stockpile_content()
+            # Try Emergency_Vault fallback inside the reservoir
+            with engine.begin() as conn:
+                ev = conn.execute(text("SELECT id, finished_newsletter FROM content_reservoir WHERE niche_topic = 'Emergency_Vault' AND COALESCE(is_used,0) = 0 ORDER BY created_at ASC LIMIT 1")).fetchone()
+                if ev:
+                    art_id = int(ev[0]); art_html = ev[1]
+                    try:
+                        conn.execute(text('UPDATE content_reservoir SET is_used = 1 WHERE id = :id'), {'id': art_id})
+                    except Exception:
+                        pass
         if not art_html:
             art_html = '<h2>Your Brief</h2><p>Welcome — full editions arrive soon.</p>'
     except Exception:
@@ -1626,12 +1670,17 @@ def start_trial():
     frontend_base = os.environ.get('FRONTEND_URL', 'https://silvius.world').rstrip('/')
     print_link = f"{frontend_base}/print-view/{art_id or 'preview'}"
 
+    # Use same themed wrapper as daily briefings, include large green PRINT button and privacy footer.
     body = f"""
-<html><body style="font-family:Arial,Helvetica,sans-serif;">
-  <h2>Welcome to Silvius Empire</h2>
-  <div>{art_html}</div>
-  <p><a href="{print_link}">Print this article</a></p>
-  <p><a href="{frontend_base}/preferences?email={email}">Manage preferences</a> • <a href="{frontend_base}/unsubscribe?email={email}">Unsubscribe</a></p>
+<html><body style="font-family:Arial,Helvetica,sans-serif;background:#f8fafc;color:#0f172a;padding:20px;">
+  <div style="max-width:660px;margin:auto;background:#ffffff;padding:24px;border-radius:10px;border:1px solid #e6edf3;">
+    <h2 style="color:#0f172a;margin-top:0;">Welcome to Silvius Empire</h2>
+    <div style="margin:14px 0 18px 0;">{art_html}</div>
+    <p style="text-align:left;margin:18px 0 8px 0;"><a href="{print_link}" style="display:inline-block;padding:14px 28px;background-color:#10b981;color:#ffffff;text-decoration:none;border-radius:8px;font-weight:700;font-size:18px;">🖨️ PRINT</a></p>
+    <p style="font-size:13px;color:#6b7280;margin-top:18px;">Manage your preferences: <a href="{frontend_base}/preferences?email={html.escape(email)}">Update preferences</a> • <a href="{frontend_base}/unsubscribe?email={html.escape(email)}">Unsubscribe</a></p>
+    <hr style="border:none;border-top:1px solid #eef2f7;margin:18px 0;" />
+    <p style="font-size:12px;color:#9ca3af;margin:0;">© 2026 Silvius Empire OS. 3-day trial active. Reply STOP to unsubscribe. We never sell your data.</p>
+  </div>
 </body></html>
 """
 
@@ -1916,41 +1965,87 @@ def admin_force_trial_dump():
         frontend_base = os.environ.get('FRONTEND_URL', 'https://silvius.world').rstrip('/')
         print_link = f"{frontend_base}/print-view/force-dump"
 
-        # Day 1 (welcome)
-        subj1 = "Welcome — Silvius Empire (Day 1)"
-        body1 = f"""
-<html><body style="font-family:Arial,Helvetica,sans-serif;">
-    <h1>Welcome (Test)</h1>
-    <p>This is a QA test of the Day 1 welcome email.</p>
-    <p><a href="{print_link}" style="display:inline-block;padding:14px 28px;background-color:#2E7D32;color:#ffffff;text-decoration:none;border-radius:6px;font-weight:bold;font-size:18px;margin-top:15px;margin-bottom:15px;">🖨️ PRINT</a></p>
-    <p><a href="{frontend_base}/preferences?email={html.escape(target)}">Manage preferences</a> • <a href="{frontend_base}/unsubscribe?email={html.escape(target)}">Unsubscribe</a></p>
-</body></html>
-"""
-        _async_send_email(target, subj1, body1)
+        # For QA, pull three prepared articles sequentially from the reservoir (never call AI)
+        def _pick_article_for_dump(conn):
+            row = conn.execute(text("SELECT id, finished_newsletter FROM content_reservoir WHERE COALESCE(is_used,0) = 0 ORDER BY created_at ASC LIMIT 1")).fetchone()
+            if row:
+                aid = int(row[0]); html_blob = row[1]
+                try:
+                    conn.execute(text('UPDATE content_reservoir SET is_used = 1 WHERE id = :id'), {'id': aid})
+                except Exception:
+                    pass
+                return aid, html_blob
+            # Emergency_Vault fallback
+            rowv = conn.execute(text("SELECT id, finished_newsletter FROM content_reservoir WHERE niche_topic = 'Emergency_Vault' AND COALESCE(is_used,0) = 0 ORDER BY created_at ASC LIMIT 1")).fetchone()
+            if rowv:
+                aid = int(rowv[0]); html_blob = rowv[1]
+                try:
+                    conn.execute(text('UPDATE content_reservoir SET is_used = 1 WHERE id = :id'), {'id': aid})
+                except Exception:
+                    pass
+                return aid, html_blob
+            return None, None
 
-        # Day 2
-        subj2 = "Day 2 — More from Silvius Empire"
-        body2 = f"""
-<html><body style="font-family:Arial,Helvetica,sans-serif;">
-    <h1>Day 2 (Test)</h1>
-    <p>This is a QA test of the Day 2 email.</p>
-    <p><a href="{print_link}" style="display:inline-block;padding:14px 28px;background-color:#2E7D32;color:#ffffff;text-decoration:none;border-radius:6px;font-weight:bold;font-size:18px;margin-top:15px;margin-bottom:15px;">🖨️ PRINT</a></p>
-    <p><a href="{frontend_base}/preferences?email={html.escape(target)}">Manage preferences</a> • <a href="{frontend_base}/unsubscribe?email={html.escape(target)}">Unsubscribe</a></p>
+        try:
+            with engine.begin() as conn:
+                a1_id, a1_html = _pick_article_for_dump(conn)
+                if not a1_html:
+                    a1_id, a1_html = None, '<h2>Welcome</h2><p>Welcome — full editions arrive soon.</p>'
+                subj1 = "Welcome — Silvius Empire (Day 1)"
+                body1 = f"""
+<html><body style="font-family:Arial,Helvetica,sans-serif;background:#f8fafc;color:#0f172a;padding:20px;">
+  <div style="max-width:660px;margin:auto;background:#ffffff;padding:24px;border-radius:10px;border:1px solid #e6edf3;">
+    <h2 style="color:#0f172a;margin-top:0;">Welcome (Test)</h2>
+    <div style="margin:14px 0 18px 0;">{a1_html}</div>
+    <p style="text-align:left;margin:18px 0 8px 0;"><a href="{print_link}" style="display:inline-block;padding:14px 28px;background-color:#10b981;color:#ffffff;text-decoration:none;border-radius:8px;font-weight:700;font-size:18px;">🖨️ PRINT</a></p>
+    <p style="font-size:13px;color:#6b7280;margin-top:18px;">Manage your preferences: <a href="{frontend_base}/preferences?email={html.escape(target)}">Update preferences</a> • <a href="{frontend_base}/unsubscribe?email={html.escape(target)}">Unsubscribe</a></p>
+    <hr style="border:none;border-top:1px solid #eef2f7;margin:18px 0;" />
+    <p style="font-size:12px;color:#9ca3af;margin:0;">© 2026 Silvius Empire OS. 3-day trial active. Reply STOP to unsubscribe. We never sell your data.</p>
+  </div>
 </body></html>
 """
-        _async_send_email(target, subj2, body2)
+                _async_send_email(target, subj1, body1)
 
-        # Day 3
-        subj3 = "Day 3 — Final trial briefing"
-        body3 = f"""
-<html><body style="font-family:Arial,Helvetica,sans-serif;">
-    <h1>Day 3 (Test)</h1>
-    <p>This is a QA test of the Day 3 email.</p>
-    <p><a href="{print_link}" style="display:inline-block;padding:14px 28px;background-color:#2E7D32;color:#ffffff;text-decoration:none;border-radius:6px;font-weight:bold;font-size:18px;margin-top:15px;margin-bottom:15px;">🖨️ PRINT</a></p>
-    <p><a href="{frontend_base}/preferences?email={html.escape(target)}">Manage preferences</a> • <a href="{frontend_base}/unsubscribe?email={html.escape(target)}">Unsubscribe</a></p>
+                a2_id, a2_html = _pick_article_for_dump(conn)
+                if not a2_html:
+                    a2_id, a2_html = None, '<h2>Day 2</h2><p>More from Silvius Empire.</p>'
+                subj2 = "Day 2 — More from Silvius Empire"
+                body2 = f"""
+<html><body style="font-family:Arial,Helvetica,sans-serif;background:#f8fafc;color:#0f172a;padding:20px;">
+  <div style="max-width:660px;margin:auto;background:#ffffff;padding:24px;border-radius:10px;border:1px solid #e6edf3;">
+    <h2 style="color:#0f172a;margin-top:0;">Day 2 (Test)</h2>
+    <div style="margin:14px 0 18px 0;">{a2_html}</div>
+    <p style="text-align:left;margin:18px 0 8px 0;"><a href="{print_link}" style="display:inline-block;padding:14px 28px;background-color:#10b981;color:#ffffff;text-decoration:none;border-radius:8px;font-weight:700;font-size:18px;">🖨️ PRINT</a></p>
+    <p style="font-size:13px;color:#6b7280;margin-top:18px;">Manage your preferences: <a href="{frontend_base}/preferences?email={html.escape(target)}">Update preferences</a> • <a href="{frontend_base}/unsubscribe?email={html.escape(target)}">Unsubscribe</a></p>
+    <hr style="border:none;border-top:1px solid #eef2f7;margin:18px 0;" />
+    <p style="font-size:12px;color:#9ca3af;margin:0;">© 2026 Silvius Empire OS. 3-day trial active. Reply STOP to unsubscribe. We never sell your data.</p>
+  </div>
 </body></html>
 """
-        _async_send_email(target, subj3, body3)
+                _async_send_email(target, subj2, body2)
+
+                a3_id, a3_html = _pick_article_for_dump(conn)
+                if not a3_html:
+                    a3_id, a3_html = None, '<h2>Day 3</h2><p>Final trial briefing.</p>'
+                subj3 = "Day 3 — Final trial briefing"
+                body3 = f"""
+<html><body style="font-family:Arial,Helvetica,sans-serif;background:#f8fafc;color:#0f172a;padding:20px;">
+  <div style="max-width:660px;margin:auto;background:#ffffff;padding:24px;border-radius:10px;border:1px solid #e6edf3;">
+    <h2 style="color:#0f172a;margin-top:0;">Day 3 (Test)</h2>
+    <div style="margin:14px 0 18px 0;">{a3_html}</div>
+    <p style="text-align:left;margin:18px 0 8px 0;"><a href="{print_link}" style="display:inline-block;padding:14px 28px;background-color:#10b981;color:#ffffff;text-decoration:none;border-radius:8px;font-weight:700;font-size:18px;">🖨️ PRINT</a></p>
+    <p style="font-size:13px;color:#6b7280;margin-top:18px;">Manage your preferences: <a href="{frontend_base}/preferences?email={html.escape(target)}">Update preferences</a> • <a href="{frontend_base}/unsubscribe?email={html.escape(target)}">Unsubscribe</a></p>
+    <hr style="border:none;border-top:1px solid #eef2f7;margin:18px 0;" />
+    <p style="font-size:12px;color:#9ca3af;margin:0;">© 2026 Silvius Empire OS. 3-day trial active. Reply STOP to unsubscribe. We never sell your data.</p>
+  </div>
+</body></html>
+"""
+                _async_send_email(target, subj3, body3)
+        except Exception:
+            # Fallback to simple QA bodies if DB access fails
+            _async_send_email(target, "Welcome — Silvius Empire (Day 1)", f"<html><body><h1>Welcome (Test)</h1><p>QA fallback content.</p><p><a href=\"{print_link}\">🖨️ PRINT</a></p></body></html>")
+            _async_send_email(target, "Day 2 — More from Silvius Empire", f"<html><body><h1>Day 2</h1><p>QA fallback content.</p><p><a href=\"{print_link}\">🖨️ PRINT</a></p></body></html>")
+            _async_send_email(target, "Day 3 — Final trial briefing", f"<html><body><h1>Day 3</h1><p>QA fallback content.</p><p><a href=\"{print_link}\">🖨️ PRINT</a></p></body></html>")
 
         return jsonify({'status': 'queued', 'target': target}), 200
 
@@ -2130,6 +2225,12 @@ def admin_morning_prep():
             where_sql = ('WHERE ' + ' AND '.join(where_parts)) if where_parts else ''
             rows = conn.execute(text(f"SELECT id, email, COALESCE(preferred_topic, 'General'), COALESCE(theme_preference, 'light'), COALESCE(preferred_frequency, 'daily'), COALESCE(preferred_send_day, 1), COALESCE(preferred_send_time, '07:30'), COALESCE(schedule_anchor_date, :today) FROM subscribers {where_sql} ORDER BY id DESC LIMIT :limit"), {"limit": limit, "today": str(today)}).fetchall()
 
+            # Assign a single issue_number for this delivery run so all rows are auditable
+            try:
+                next_issue = conn.execute(text("SELECT COALESCE(MAX(issue_number), 0) + 1 FROM delivery_log")).scalar() or 1
+            except Exception:
+                next_issue = 1
+
             sent = 0
             errors = []
             for s in rows:
@@ -2167,7 +2268,7 @@ def admin_morning_prep():
                         body_html = f"<div style='background:#ffffff;color:#111111;padding:20px;border-radius:8px;'>{art_html}</div>"
 
                     subject = f"Your Daily Briefing • {sub_topic}"
-                    _async_send_email(sub_email, subject, body_html)
+                    _async_send_email(sub_email, subject, body_html, issue_number=next_issue)
                     sent += 1
                 except Exception as e:
                     errors.append({'email': s[1] if len(s) > 1 else None, 'error': str(e)})
@@ -2250,7 +2351,7 @@ def admin_pump_water_tower():
             )
             try:
                 html_out = run_ai_task('CCO', prompt)
-            except Exception as e:
+            except Exception:
                 html_out = None
 
             if not html_out or '<h2' not in str(html_out).lower():
@@ -2272,6 +2373,12 @@ def admin_pump_water_tower():
                 generated.append({'ok': True})
             except Exception as e:
                 generated.append({'ok': False, 'error': str(e)})
+
+            # Respect provider rate limits: small pause between generation requests
+            try:
+                time.sleep(5)
+            except Exception:
+                pass
 
         _last_pump_ts = time.time()
         return jsonify({'status': 'completed', 'generated': generated}), 200
@@ -2645,7 +2752,7 @@ def admin_get_customer(email):
         ).fetchone()
         logs = conn.execute(
             text('''
-                SELECT id, subject, sent_at, rating
+                SELECT id, issue_number, subject, sent_at, rating
                 FROM delivery_log
                 WHERE lower(email) = :e
                 ORDER BY id DESC
@@ -2657,7 +2764,7 @@ def admin_get_customer(email):
     if not sub:
         return jsonify({'error': 'Not found'}), 404
 
-    history = [{'id': r[0], 'subject': r[1], 'date': r[2], 'rating': int(r[3] or 0)} for r in logs]
+    history = [{'id': r[0], 'issue_number': int(r[1]) if r[1] is not None else None, 'subject': r[2], 'date': r[3], 'rating': int(r[4] or 0)} for r in logs]
     rated = [h['rating'] for h in history if int(h.get('rating') or 0) > 0]
     avg_rating = round(sum(rated) / len(rated), 2) if rated else None
 
@@ -2938,6 +3045,47 @@ def admin_ai_diagnostics():
         }), 200
     except Exception as e:
         log_internal_comms('SYSTEM', f'admin_ai_diagnostics error: {e}')
+        return jsonify({'error': str(e)}), 500
+
+
+@app.route('/api/admin/delivery-batches', methods=['GET'])
+@require_admin_key
+def admin_delivery_batches():
+    """Return recent delivery batches grouped by issue_number for admin auditing."""
+    try:
+        limit = min(max(int(request.args.get('limit', 50)), 1), 200)
+        with engine.connect() as conn:
+            rows = conn.execute(text('''
+                SELECT
+                    issue_number,
+                    COUNT(*) AS audience_size,
+                    SUM(CASE WHEN COALESCE(status_code,0) >= 500 THEN 1 ELSE 0 END) AS failures,
+                    MIN(sent_at) AS first_sent,
+                    MAX(sent_at) AS last_sent
+                FROM delivery_log
+                WHERE issue_number IS NOT NULL
+                GROUP BY issue_number
+                ORDER BY issue_number DESC
+                LIMIT :limit
+            '''), {'limit': limit}).fetchall()
+
+        batches = []
+        for r in rows:
+            issue = int(r[0]) if r[0] is not None else None
+            failures = int(r[2] or 0)
+            status = 'failed' if failures > 0 else 'sent'
+            batches.append({
+                'issue_number': issue,
+                'audience_size': int(r[1] or 0),
+                'failures': failures,
+                'first_sent': r[3],
+                'last_sent': r[4],
+                'status': status,
+            })
+
+        return jsonify({'batches': batches}), 200
+    except Exception as e:
+        log_internal_comms('ADMIN', f'delivery-batches error: {e}')
         return jsonify({'error': str(e)}), 500
 
 
@@ -4740,6 +4888,67 @@ def admin_manual_test():
         return jsonify({'error': 'internal error'}), 500
 
 
+def _build_welcome_wrapper(article_html, content_id=None):
+    """Wrap the provided article HTML in the standard Welcome email chrome
+    and include the large green PRINT button matching product spec."""
+    frontend = os.environ.get('FRONTEND_URL', 'https://silvius.world').rstrip('/')
+    print_url = f"{frontend}/print-view/{content_id or ''}"
+    privacy_footer = (
+        '<p style="font-size:12px;color:#6b7280;margin-top:18px;">'
+        'We respect your privacy. We will never share your email. To unsubscribe, '
+        'visit your preferences page.</p>'
+    )
+    print_button = (
+        f'<a href="{print_url}" style="display: inline-block; padding: 14px 28px; '
+        'background-color: #2E7D32; color: #ffffff; text-decoration: none; '
+        'border-radius: 6px; font-weight: bold; font-size: 18px; margin: 15px 0;">'
+        '🖨️ PRINT</a>'
+    )
+    wrapped = (
+        '<div style="font-family: Georgia, serif; color:#0f172a; background:#ffffff; '
+        'padding:24px; border-radius:8px;">'
+        f'{article_html}'
+        f'{print_button}'
+        f'{privacy_footer}'
+        '</div>'
+    )
+    return wrapped
+
+
+@app.route('/api/admin/fix-day1-welcome', methods=['POST'])
+@require_admin_key
+def admin_fix_day1_welcome():
+    """Admin helper: pull oldest unused article from content_reservoir,
+    mark it used, and return the wrapped HTML for Day 1 welcome email.
+
+    This is intentionally read-write and protected by admin key so you can
+    trigger/send a corrected Day 1 welcome without relying on other flows.
+    """
+    try:
+        with engine.begin() as conn:
+            row = conn.execute(text('''
+                SELECT id, finished_newsletter FROM content_reservoir
+                WHERE is_used = 0
+                ORDER BY id ASC LIMIT 1
+            ''')).fetchone()
+            if not row:
+                return jsonify({'error': 'no_unused_content'}), 404
+            content_id = row[0]
+            article_html = row[1] or ''
+            # Mark as used
+            conn.execute(text('UPDATE content_reservoir SET is_used = 1 WHERE id = :id'), {'id': content_id})
+
+        wrapped = _build_welcome_wrapper(article_html, content_id=content_id)
+        # Return HTML so admin can preview before sending
+        return wrapped, 200, {'Content-Type': 'text/html; charset=utf-8'}
+    except Exception as e:
+        try:
+            log_internal_comms('DELIVERY', f'fix-day1-welcome error: {e}')
+        except Exception:
+            pass
+        return jsonify({'error': str(e)}), 500
+
+
 @app.route('/api/marketing/metrics')
 @require_admin_key
 def marketing_metrics():
@@ -6033,7 +6242,7 @@ def agent_roster_page():
 def agent_profile_page():
     aid = (request.args.get('id') or '').strip()
     if not aid:
-        return '<h1>Agent Profile</h1><p>Missing ?id=AGENT_ID</p>', 400
+        return "<h1>Missing agent id</h1>", 400
     try:
         with engine.connect() as conn:
             shifts = conn.execute(text('''
