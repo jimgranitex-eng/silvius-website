@@ -4,7 +4,38 @@ import threading
 import time
 import subprocess
 import sys
- 
+from flask import Flask, request, jsonify, make_response, send_from_directory
+from functools import wraps
+import re
+import html
+import json
+import hmac
+import hashlib
+import base64
+import requests
+try:
+    from bs4 import BeautifulSoup
+except Exception:
+    BeautifulSoup = None
+try:
+    from sqlalchemy import create_engine, text
+except Exception:
+    create_engine = None
+    text = None
+try:
+    import jwt
+except Exception:
+    jwt = None
+try:
+    import redis
+except Exception:
+    redis = None
+
+# Flask app (must exist before route decorators are evaluated)
+app = Flask(__name__)
+
+# alias for datetime used in a few places (_dt)
+_dt = datetime
 
 # Application version for frontend visibility
 VERSION = os.environ.get("APP_VERSION", "1.0.5 - Stabilization Alpha")
@@ -2128,14 +2159,11 @@ def _run_morning_prep_job(niches=None):
                     log_internal_comms('AUDIT', f'Failed to audit morning-prep for {niche}')
                 except Exception:
                     pass
-
             results.append({'niche': niche, 'status': 'ok'})
         except Exception as e:
             log_internal_comms('MORNING_PREP', f'Failed for {niche}: {e}')
             results.append({'niche': niche, 'status': 'error', 'error': str(e)})
     return results
-
-
 @app.route('/api/admin/morning-prep', methods=['GET', 'POST'])
 def admin_morning_prep():
     """Admin endpoint to pre-generate and store briefs for all niches.
