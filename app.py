@@ -94,8 +94,14 @@ else:
                 response.headers.setdefault('Access-Control-Allow-Credentials', 'true')
                 response.headers.setdefault('Access-Control-Allow-Headers', 'Content-Type, X-Admin-Key, Authorization')
                 response.headers.setdefault('Access-Control-Allow-Methods', 'GET, POST, OPTIONS')
-        except Exception:
-            pass
+        except Exception as e:
+            try:
+                log_internal_comms('CORS', f'_ensure_cors_headers error: {e}')
+            except Exception:
+                try:
+                    print(f"_ensure_cors_headers logging failed: {e}")
+                except Exception:
+                    pass
         return response
 
 # Application version for frontend visibility
@@ -151,8 +157,12 @@ class ExecutiveManager:
         self.last_message = str(message) if message is not None else None
         try:
             log_internal_comms('MANAGER', f'Manager recorded: model={model} status={status} msg={self.last_message}')
-        except Exception:
-            pass
+        except Exception as e:
+            try:
+                # Best-effort: record the logging failure to stdout to avoid silent drops
+                print(f"log_internal_comms failed in ExecutiveManager.record: {e}")
+            except Exception:
+                pass
 
     def as_dict(self):
         return {
@@ -1196,7 +1206,15 @@ def requests_post_with_retries(url, max_retries=3, backoff=1, **kwargs):
             resp = requests.post(url, **kwargs)
             return resp
         except Exception as e:
+            try:
+                log_internal_comms('NETWORK', f'requests_post_with_retries attempt {attempt+1} failed: {e}')
+            except Exception:
+                pass
             if attempt + 1 >= max_retries:
+                try:
+                    log_internal_comms('NETWORK', f'requests_post_with_retries giving up after {max_retries} attempts for {url}')
+                except Exception:
+                    pass
                 return None
             time.sleep(backoff * (2 ** attempt))
 
@@ -1649,10 +1667,40 @@ def start_trial():
     except Exception:
         pass
 
+<<<<<<< HEAD
+    # Attempt to fetch a pre-prepared article; fallback to Emergency_Vault or placeholder
+    # Prefer a topic-matching prepped article. If missing, pick the oldest
+    # unused article from the reservoir (regardless of niche) and mark it used.
+    art_id = None
+    art_html = None
+=======
     # Fetch the oldest unused article from the reservoir (never call AI here).
+>>>>>>> 65b9f2b4a1930e1dda4ad5f835f0bcfa43fab3a6
     try:
-        art_id, art_html = fetch_prepped_content(preferred_topic)
+        try:
+            art_id, art_html = fetch_prepped_content(preferred_topic)
+        except Exception:
+            art_id, art_html = None, None
+
+        # If no niche-matched item, try the oldest unused reservoir item
         if not art_html:
+<<<<<<< HEAD
+            try:
+                with engine.begin() as conn:
+                    row = conn.execute(text("SELECT id, finished_newsletter FROM content_reservoir WHERE COALESCE(is_used,0)=0 ORDER BY created_at ASC LIMIT 1")).fetchone()
+                    if row:
+                        art_id = int(row[0])
+                        art_html = row[1]
+                        try:
+                            conn.execute(text('UPDATE content_reservoir SET is_used = 1 WHERE id = :id'), {'id': art_id})
+                        except Exception:
+                            pass
+            except Exception:
+                # silent fallback to next option
+                art_id, art_html = art_id, art_html
+
+        # Fallback to timeless_stockpile if still empty
+=======
             # Try Emergency_Vault fallback inside the reservoir
             with engine.begin() as conn:
                 ev = conn.execute(text("SELECT id, finished_newsletter FROM content_reservoir WHERE niche_topic = 'Emergency_Vault' AND COALESCE(is_used,0) = 0 ORDER BY created_at ASC LIMIT 1")).fetchone()
@@ -1662,14 +1710,42 @@ def start_trial():
                         conn.execute(text('UPDATE content_reservoir SET is_used = 1 WHERE id = :id'), {'id': art_id})
                     except Exception:
                         pass
+>>>>>>> 65b9f2b4a1930e1dda4ad5f835f0bcfa43fab3a6
+        if not art_html:
+            try:
+                _, art_html = fetch_timeless_stockpile_content()
+            except Exception:
+                art_html = None
+
         if not art_html:
             art_html = '<h2>Your Brief</h2><p>Welcome — full editions arrive soon.</p>'
     except Exception:
         art_id, art_html = None, '<h2>Your Brief</h2><p>Welcome — full editions arrive soon.</p>'
 
-    frontend_base = os.environ.get('FRONTEND_URL', 'https://silvius.world').rstrip('/')
-    print_link = f"{frontend_base}/print-view/{art_id or 'preview'}"
+        frontend_base = os.environ.get('FRONTEND_URL', 'https://silvius.world').rstrip('/')
+        print_link = f"{frontend_base}/print-view/{art_id or 'preview'}"
 
+<<<<<<< HEAD
+        # Use the same stylized wrapper as the rest of the daily briefings and
+        # a prominent PRINT button as requested.
+        body = f"""
+<html><body style="font-family:Arial,Helvetica,sans-serif;background:#f4f4f5;padding:24px;">
+    <div style="max-width:680px;margin:0 auto;background:#fff;border-radius:10px;border:1px solid #e6edf3;overflow:hidden;">
+        <div style="background:#0f172a;padding:24px 32px;color:#fff;">
+            <h1 style="margin:0;color:#10b981;font-size:22px;">Silvius Empire</h1>
+            <p style="margin:6px 0 0;color:#94a3b8;font-size:13px;">Your Empire Briefing</p>
+        </div>
+        <div style="padding:28px;color:#111;font-size:15px;line-height:1.7;">
+            <h2 style="margin-top:0;">Welcome to Silvius Empire</h2>
+            <div>{art_html}</div>
+            <div style="margin-top:18px;">
+                <a href="{print_link}" style="display: inline-block; padding: 14px 28px; background-color: #2E7D32; color: #ffffff; text-decoration: none; border-radius: 6px; font-weight: bold; font-size: 18px; margin: 15px 0;">🖨️ PRINT</a>
+            </div>
+            <p style="margin-top:12px;font-size:13px;color:#64748b;"> <a href="{frontend_base}/preferences?email={email}">Manage preferences</a> • <a href="{frontend_base}/unsubscribe?email={email}">Unsubscribe</a></p>
+        </div>
+        <div style="background:#f8fafc;padding:16px 24px;border-top:1px solid #e6edf3;text-align:center;font-size:12px;color:#94a3b8;">&#169; 2026 Silvius Empire OS. 3-day trial active.</div>
+    </div>
+=======
     # Use same themed wrapper as daily briefings, include large green PRINT button and privacy footer.
     body = f"""
 <html><body style="font-family:Arial,Helvetica,sans-serif;background:#f8fafc;color:#0f172a;padding:20px;">
@@ -1681,6 +1757,7 @@ def start_trial():
     <hr style="border:none;border-top:1px solid #eef2f7;margin:18px 0;" />
     <p style="font-size:12px;color:#9ca3af;margin:0;">© 2026 Silvius Empire OS. 3-day trial active. Reply STOP to unsubscribe. We never sell your data.</p>
   </div>
+>>>>>>> 65b9f2b4a1930e1dda4ad5f835f0bcfa43fab3a6
 </body></html>
 """
 

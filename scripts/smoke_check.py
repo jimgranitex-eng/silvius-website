@@ -1,12 +1,16 @@
 import os, json, sys, types
 # Prevent redis client from attempting to connect during local smoke tests
 sys.modules['redis'] = types.SimpleNamespace(from_url=lambda url: None)
-os.environ['ADMIN_API_KEY'] = 'devkey'
 sys.path.insert(0, os.getcwd())
 from app import app, engine, text
 
+# Ensure ADMIN_API_KEY is provided in the environment for smoke tests.
+key = os.environ.get('ADMIN_API_KEY')
+if not key:
+    raise RuntimeError('Set ADMIN_API_KEY in environment before running smoke_check.py')
+
 c = app.test_client()
-headers = {'X-Admin-Key': 'devkey'}
+headers = {'X-Admin-Key': key}
 paths = [
     '/api/admin/stats',
     '/api/pipeline/stats',

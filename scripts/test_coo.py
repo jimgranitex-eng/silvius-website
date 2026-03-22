@@ -7,7 +7,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 if str(REPO_ROOT) not in sys.path:
 	sys.path.insert(0, str(REPO_ROOT))
 
-os.environ['ADMIN_API_KEY'] = os.environ.get('ADMIN_API_KEY', 'testkey')
+# Do not set ADMIN_API_KEY in scripts. Export it in your environment before running tests.
 
 from app import init_db, app
 

@@ -5,14 +5,17 @@ import types
 # Avoid redis import side-effects during tests
 sys.modules['redis'] = types.SimpleNamespace(from_url=lambda url: None)
 
-os.environ['ADMIN_API_KEY'] = 'devkey'
+# Require ADMIN_API_KEY to be set in the environment for tests; do not hardcode.
+key = os.environ.get('ADMIN_API_KEY')
+if not key:
+    raise RuntimeError('Set ADMIN_API_KEY in environment before running this test')
 
 # Ensure the project root is first on sys.path so we import the local `app` module
 sys.path.insert(0, os.getcwd())
 from app import app, engine, text
 
 c = app.test_client()
-headers = {'X-Admin-Key': 'devkey'}
+headers = {'X-Admin-Key': key}
 
 print('Starting delete flow test')
 try:
