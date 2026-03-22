@@ -4,96 +4,89 @@ import threading
 import time
 import subprocess
 import sys
-from functools import wraps
-from flask import Flask, request, jsonify, send_from_directory, make_response
-from flask_cors import CORS
-try:
-    from square import Square
-except ImportError:
-    Square = None
-import requests
-import json
-import base64
-from bs4 import BeautifulSoup
-import html
-import re
-try:
-    import redis
-except ImportError:
-    redis = None
-from sqlalchemy import create_engine, text
-from sqlalchemy.exc import IntegrityError
-import hmac
-import hashlib
-import jwt
-import datetime as _dt
-gemini_client = None  # Initialize gemini_client to None to avoid NameError on import failure
-genai = None
+    try:
+        LeadPipelineManager.mark_trial(email)
+    except Exception:
+        pass
 
-# 1. INITIALIZE ENGINE
-app = Flask(__name__)
-# CORS configuration: prefer `CORS_ORIGINS` env var, but allow a permissive
-# fallback while diagnosing front-end connectivity. REMOVE or restrict the
-# permissive fallback in production by setting `CORS_ORIGINS` in your Render
-# environment to the exact allowed origin(s) (comma-separated).
-cors_env = os.environ.get("CORS_ORIGINS")
-if cors_env:
-    allowed_origins = [o.strip() for o in cors_env.split(",") if o.strip()]
-    # Always include the primary production frontend domains to avoid partial CORS misconfiguration.
-    for origin in ("https://silvius.world", "https://www.silvius.world"):
-        if origin not in allowed_origins:
-            allowed_origins.append(origin)
-    # Allow selected API routes and the public start-trial endpoint
-    CORS(app, resources={
-        r"/api/*": {"origins": allowed_origins},
-        r"/start-trial": {"origins": allowed_origins}
-    }, supports_credentials=True)
-else:
-    # Fallback for local development: restrict to common local origins
-    # In production, set the CORS_ORIGINS env var to a comma-separated list
-    # of allowed origins (e.g. https://silvius.world).
-    fallback_origins = [
-        "http://localhost:10000",
-        "http://127.0.0.1:10000",
-        "https://silvius.world",
-        "https://www.silvius.world",
-    ]
-    CORS(app, resources={
-        r"/api/*": {
-            "origins": fallback_origins,
-            "methods": ["GET", "POST", "OPTIONS"],
-            "allow_headers": ["Content-Type", "X-Admin-Key", "Authorization"]
-        },
-        r"/start-trial": {
-            "origins": fallback_origins,
-            "methods": ["POST", "OPTIONS"],
-            "allow_headers": ["Content-Type"]
-        }
-    }, supports_credentials=True)
-
-    # Safety net: ensure Access-Control headers are present on responses.
-    # This helps diagnose and temporarily mitigate missing CORS headers in
-    # environments where the Flask-CORS extension may not be applied (or a
-    # reverse proxy strips headers). In production, prefer configuring the
-    # allowed origins via the `CORS_ORIGINS` env var and remove permissive
-    # fallbacks.
-    @app.after_request
-    def _ensure_cors_headers(response):
+    # Select a pre-banked article for Day 1: prefer niche-matched, then
+    # oldest unused reservoir item, then Emergency_Vault, then timeless stockpile,
+    # then finally a small placeholder. All selections mark the row as used.
+    art_id = None
+    art_html = None
+    try:
         try:
-            path = (request.path or '')
-            # Only add for API-like routes and the start-trial endpoint
-            if path.startswith('/api') or path.startswith('/start-trial') or path == '/start-trial':
-                origin = request.headers.get('Origin') or ''
-                # If explicit CORS env configured, only echo allowed origins
-                if cors_env:
-                    if origin and origin in allowed_origins:
-                        response.headers['Access-Control-Allow-Origin'] = origin
-                else:
-                    # Permissive diagnostic mode: echo Origin if present, else allow all
-                    response.headers['Access-Control-Allow-Origin'] = origin or '*'
-                response.headers.setdefault('Access-Control-Allow-Credentials', 'true')
-                response.headers.setdefault('Access-Control-Allow-Headers', 'Content-Type, X-Admin-Key, Authorization')
-                response.headers.setdefault('Access-Control-Allow-Methods', 'GET, POST, OPTIONS')
+            art_id, art_html = fetch_prepped_content(preferred_topic)
+        except Exception:
+            art_id, art_html = None, None
+
+        if not art_html:
+            try:
+                with engine.begin() as conn:
+                    row = conn.execute(text("SELECT id, finished_newsletter FROM content_reservoir WHERE COALESCE(is_used,0)=0 ORDER BY created_at ASC LIMIT 1")).fetchone()
+                    if row:
+                        art_id = int(row[0])
+                        art_html = row[1]
+                        try:
+                            conn.execute(text('UPDATE content_reservoir SET is_used = 1 WHERE id = :id'), {'id': art_id})
+                        except Exception:
+                            pass
+            except Exception:
+                pass
+
+        if not art_html:
+            try:
+                with engine.begin() as conn:
+                    ev = conn.execute(text("SELECT id, finished_newsletter FROM content_reservoir WHERE niche_topic = 'Emergency_Vault' AND COALESCE(is_used,0)=0 ORDER BY created_at ASC LIMIT 1")).fetchone()
+                    if ev:
+                        art_id = int(ev[0])
+                        art_html = ev[1]
+                        try:
+                            conn.execute(text('UPDATE content_reservoir SET is_used = 1 WHERE id = :id'), {'id': art_id})
+                        except Exception:
+                            pass
+            except Exception:
+                pass
+
+        if not art_html:
+            try:
+                _, art_html = fetch_timeless_stockpile_content()
+            except Exception:
+                art_html = None
+
+        if not art_html:
+            art_html = '<h2>Your Brief</h2><p>Welcome — full editions arrive soon.</p>'
+    except Exception:
+        art_id, art_html = None, '<h2>Your Brief</h2><p>Welcome — full editions arrive soon.</p>'
+
+    frontend_base = os.environ.get('FRONTEND_URL', 'https://silvius.world').rstrip('/')
+    print_link = f"{frontend_base}/print-view/{art_id or 'preview'}"
+
+    # Use a themed wrapper consistent with the daily briefings and include
+    # a prominent PRINT button and privacy footer.
+    body = f"""
+<html><body style="font-family:Arial,Helvetica,sans-serif;background:#f8fafc;color:#0f172a;padding:20px;">
+  <div style="max-width:660px;margin:auto;background:#ffffff;padding:24px;border-radius:10px;border:1px solid #e6edf3;">
+    <h2 style="color:#0f172a;margin-top:0;">Welcome to Silvius Empire</h2>
+    <div style="margin:14px 0 18px 0;">{art_html}</div>
+    <p style="text-align:left;margin:18px 0 8px 0;"><a href="{print_link}" style="display:inline-block;padding:14px 28px;background-color:#10b981;color:#ffffff;text-decoration:none;border-radius:8px;font-weight:700;font-size:18px;">🖨️ PRINT</a></p>
+    <p style="font-size:13px;color:#6b7280;margin-top:18px;">Manage your preferences: <a href="{frontend_base}/preferences?email={html.escape(email)}">Update preferences</a> • <a href="{frontend_base}/unsubscribe?email={html.escape(email)}">Unsubscribe</a></p>
+    <hr style="border:none;border-top:1px solid #eef2f7;margin:18px 0;" />
+    <p style="font-size:12px;color:#9ca3af;margin:0;">© 2026 Silvius Empire OS. 3-day trial active. Reply STOP to unsubscribe. We never sell your data.</p>
+  </div>
+</body></html>
+"""
+                        row = conn.execute(text("SELECT id, finished_newsletter FROM content_reservoir WHERE COALESCE(is_used,0)=0 ORDER BY created_at ASC LIMIT 1")).fetchone()
+                        if row:
+                            art_id = int(row[0])
+                            art_html = row[1]
+                            try:
+                                conn.execute(text('UPDATE content_reservoir SET is_used = 1 WHERE id = :id'), {'id': art_id})
+                            except Exception:
+                                pass
+                except Exception:
+                    # silent fallback to next option
+                    art_id, art_html = art_id, art_html
         except Exception as e:
             try:
                 log_internal_comms('CORS', f'_ensure_cors_headers error: {e}')
@@ -1699,18 +1692,21 @@ def start_trial():
                 # silent fallback to next option
                 art_id, art_html = art_id, art_html
 
-        # Fallback to timeless_stockpile if still empty
-=======
-            # Try Emergency_Vault fallback inside the reservoir
-            with engine.begin() as conn:
-                ev = conn.execute(text("SELECT id, finished_newsletter FROM content_reservoir WHERE niche_topic = 'Emergency_Vault' AND COALESCE(is_used,0) = 0 ORDER BY created_at ASC LIMIT 1")).fetchone()
-                if ev:
-                    art_id = int(ev[0]); art_html = ev[1]
-                    try:
-                        conn.execute(text('UPDATE content_reservoir SET is_used = 1 WHERE id = :id'), {'id': art_id})
-                    except Exception:
-                        pass
->>>>>>> 65b9f2b4a1930e1dda4ad5f835f0bcfa43fab3a6
+        # Fallback to emergency vault if still empty
+        if not art_html:
+            try:
+                with engine.begin() as conn:
+                    ev = conn.execute(text("SELECT id, finished_newsletter FROM content_reservoir WHERE niche_topic = 'Emergency_Vault' AND COALESCE(is_used,0)=0 ORDER BY created_at ASC LIMIT 1")).fetchone()
+                    if ev:
+                        art_id = int(ev[0])
+                        art_html = ev[1]
+                        try:
+                            conn.execute(text('UPDATE content_reservoir SET is_used = 1 WHERE id = :id'), {'id': art_id})
+                        except Exception:
+                            pass
+            except Exception:
+                pass
+
         if not art_html:
             try:
                 _, art_html = fetch_timeless_stockpile_content()
@@ -1722,45 +1718,23 @@ def start_trial():
     except Exception:
         art_id, art_html = None, '<h2>Your Brief</h2><p>Welcome — full editions arrive soon.</p>'
 
-        frontend_base = os.environ.get('FRONTEND_URL', 'https://silvius.world').rstrip('/')
-        print_link = f"{frontend_base}/print-view/{art_id or 'preview'}"
+                frontend_base = os.environ.get('FRONTEND_URL', 'https://silvius.world').rstrip('/')
+                print_link = f"{frontend_base}/print-view/{art_id or 'preview'}"
 
-<<<<<<< HEAD
-        # Use the same stylized wrapper as the rest of the daily briefings and
-        # a prominent PRINT button as requested.
-        body = f"""
-<html><body style="font-family:Arial,Helvetica,sans-serif;background:#f4f4f5;padding:24px;">
-    <div style="max-width:680px;margin:0 auto;background:#fff;border-radius:10px;border:1px solid #e6edf3;overflow:hidden;">
-        <div style="background:#0f172a;padding:24px 32px;color:#fff;">
-            <h1 style="margin:0;color:#10b981;font-size:22px;">Silvius Empire</h1>
-            <p style="margin:6px 0 0;color:#94a3b8;font-size:13px;">Your Empire Briefing</p>
-        </div>
-        <div style="padding:28px;color:#111;font-size:15px;line-height:1.7;">
-            <h2 style="margin-top:0;">Welcome to Silvius Empire</h2>
-            <div>{art_html}</div>
-            <div style="margin-top:18px;">
-                <a href="{print_link}" style="display: inline-block; padding: 14px 28px; background-color: #2E7D32; color: #ffffff; text-decoration: none; border-radius: 6px; font-weight: bold; font-size: 18px; margin: 15px 0;">🖨️ PRINT</a>
-            </div>
-            <p style="margin-top:12px;font-size:13px;color:#64748b;"> <a href="{frontend_base}/preferences?email={email}">Manage preferences</a> • <a href="{frontend_base}/unsubscribe?email={email}">Unsubscribe</a></p>
-        </div>
-        <div style="background:#f8fafc;padding:16px 24px;border-top:1px solid #e6edf3;text-align:center;font-size:12px;color:#94a3b8;">&#169; 2026 Silvius Empire OS. 3-day trial active.</div>
-    </div>
-=======
-    # Use same themed wrapper as daily briefings, include large green PRINT button and privacy footer.
-    body = f"""
+                # Use a themed wrapper consistent with the daily briefings and include
+                # a prominent PRINT button and privacy footer.
+                body = f"""
 <html><body style="font-family:Arial,Helvetica,sans-serif;background:#f8fafc;color:#0f172a;padding:20px;">
-  <div style="max-width:660px;margin:auto;background:#ffffff;padding:24px;border-radius:10px;border:1px solid #e6edf3;">
-    <h2 style="color:#0f172a;margin-top:0;">Welcome to Silvius Empire</h2>
-    <div style="margin:14px 0 18px 0;">{art_html}</div>
-    <p style="text-align:left;margin:18px 0 8px 0;"><a href="{print_link}" style="display:inline-block;padding:14px 28px;background-color:#10b981;color:#ffffff;text-decoration:none;border-radius:8px;font-weight:700;font-size:18px;">🖨️ PRINT</a></p>
-    <p style="font-size:13px;color:#6b7280;margin-top:18px;">Manage your preferences: <a href="{frontend_base}/preferences?email={html.escape(email)}">Update preferences</a> • <a href="{frontend_base}/unsubscribe?email={html.escape(email)}">Unsubscribe</a></p>
-    <hr style="border:none;border-top:1px solid #eef2f7;margin:18px 0;" />
-    <p style="font-size:12px;color:#9ca3af;margin:0;">© 2026 Silvius Empire OS. 3-day trial active. Reply STOP to unsubscribe. We never sell your data.</p>
-  </div>
->>>>>>> 65b9f2b4a1930e1dda4ad5f835f0bcfa43fab3a6
+    <div style="max-width:660px;margin:auto;background:#ffffff;padding:24px;border-radius:10px;border:1px solid #e6edf3;">
+        <h2 style="color:#0f172a;margin-top:0;">Welcome to Silvius Empire</h2>
+        <div style="margin:14px 0 18px 0;">{art_html}</div>
+        <p style="text-align:left;margin:18px 0 8px 0;"><a href="{print_link}" style="display:inline-block;padding:14px 28px;background-color:#10b981;color:#ffffff;text-decoration:none;border-radius:8px;font-weight:700;font-size:18px;">🖨️ PRINT</a></p>
+        <p style="font-size:13px;color:#6b7280;margin-top:18px;">Manage your preferences: <a href="{frontend_base}/preferences?email={html.escape(email)}">Update preferences</a> • <a href="{frontend_base}/unsubscribe?email={html.escape(email)}">Unsubscribe</a></p>
+        <hr style="border:none;border-top:1px solid #eef2f7;margin:18px 0;" />
+        <p style="font-size:12px;color:#9ca3af;margin:0;">© 2026 Silvius Empire OS. 3-day trial active. Reply STOP to unsubscribe. We never sell your data.</p>
+    </div>
 </body></html>
 """
-
     sent = False
     try:
         sent = bool(_async_send_email(email, "Welcome — Silvius Empire", body))
