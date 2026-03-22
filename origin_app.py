@@ -1708,25 +1708,26 @@ def print_view(article_id):
         html_body = '<h2>Unable to load article for printing</h2><p>Please try again later.</p>'
         topic = 'General'
 
-    page = f"""
+        page = """
 <!doctype html>
 <html>
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>Print - {topic}</title>
-  <style>
-    body{{font-family: Georgia, 'Times New Roman', serif; color:#000; background:#fff; margin:24px;}}
-    .print-btn{{position:fixed; top:12px; right:12px; background:#111; color:#fff; padding:10px 14px; border-radius:8px; text-decoration:none;}}
-    .content{{max-width:800px; margin:60px auto; font-size:20px; line-height:1.7;}}
-  </style>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <title>Print - {TOPIC}</title>
+    <style>
+        body{font-family: Georgia, 'Times New Roman', serif; color:#000; background:#fff; margin:24px;}
+        .print-btn{position:fixed; top:12px; right:12px; background:#111; color:#fff; padding:10px 14px; border-radius:8px; text-decoration:none;}
+        .content{max-width:800px; margin:60px auto; font-size:20px; line-height:1.7;}
+    </style>
 </head>
 <body>
-  <a class="print-btn" href="#" onclick="window.print();return false;">🖨️ PRINT</a>
-  <div class="content">{html_body}</div>
+    <a class="print-btn" href="#" onclick="window.print();return false;">🖨️ PRINT</a>
+    <div class="content">{HTML_BODY}</div>
 </body>
 </html>
 """
+        page = page.replace('{TOPIC}', html.escape(topic)).replace('{HTML_BODY}', html_body)
     resp = make_response(page)
     resp.headers['Content-Type'] = 'text/html; charset=utf-8'
     return resp
