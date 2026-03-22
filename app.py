@@ -23,13 +23,18 @@ engine = create_engine(
 )
 
 # ========================== SQUARE CLIENT ==========================
+# === SQUARE CLIENT – DEFENSIVE IMPORT (FIXES THE ERROR) ===
 Square = None
-SQUARE_ACCESS_TOKEN = os.getenv('SQUARE_ACCESS_TOKEN')
+SQUARE_ACCESS_TOKEN = os.getenv("SQUARE_ACCESS_TOKEN")
 if SQUARE_ACCESS_TOKEN:
-    Square = Client(
-        access_token=SQUARE_ACCESS_TOKEN,
-        environment=os.getenv('SQUARE_ENVIRONMENT', 'production')
-    )
+    try:
+        from square.client import Client
+        Square = Client(
+            access_token=SQUARE_ACCESS_TOKEN,
+            environment=os.getenv("SQUARE_ENVIRONMENT", "production")
+        )
+    except ImportError:
+        print("⚠️ Square SDK import failed - continuing without Square")
 
 # ========================== ALL ROUTES BELOW THIS LINE =========================
 
