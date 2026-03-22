@@ -1569,15 +1569,12 @@ def start_trial():
     except Exception:
         pass
 
-<<<<<<< HEAD
     # Attempt to fetch a pre-prepared article; fallback to Emergency_Vault or placeholder
     # Prefer a topic-matching prepped article. If missing, pick the oldest
     # unused article from the reservoir (regardless of niche) and mark it used.
     art_id = None
     art_html = None
-=======
     # Fetch the oldest unused article from the reservoir (never call AI here).
->>>>>>> 65b9f2b4a1930e1dda4ad5f835f0bcfa43fab3a6
     try:
         try:
             art_id, art_html = fetch_prepped_content(preferred_topic)
@@ -1586,7 +1583,6 @@ def start_trial():
 
         # If no niche-matched item, try the oldest unused reservoir item
         if not art_html:
-<<<<<<< HEAD
             try:
                 with engine.begin() as conn:
                     row = conn.execute(text("SELECT id, finished_newsletter FROM content_reservoir WHERE COALESCE(is_used,0)=0 ORDER BY created_at ASC LIMIT 1")).fetchone()
@@ -1627,8 +1623,8 @@ def start_trial():
     except Exception:
         art_id, art_html = None, '<h2>Your Brief</h2><p>Welcome — full editions arrive soon.</p>'
 
-                frontend_base = os.environ.get('FRONTEND_URL', 'https://silvius.world').rstrip('/')
-                print_link = f"{frontend_base}/print-view/{art_id or 'preview'}"
+        frontend_base = os.environ.get("FRONTEND_URL", "https://silvius.world").rstrip("/")
+        print_link = f"{frontend_base}/print-view/{art_id or "preview"}"
 
                 # Use a themed wrapper consistent with the daily briefings and include
                 # a prominent PRINT button and privacy footer.
