@@ -4,38 +4,7 @@ import threading
 import time
 import subprocess
 import sys
-from flask import Flask, request, jsonify, make_response, send_from_directory
-from functools import wraps
-import re
-import html
-import json
-import hmac
-import hashlib
-import base64
-import requests
-try:
-    from bs4 import BeautifulSoup
-except Exception:
-    BeautifulSoup = None
-try:
-    from sqlalchemy import create_engine, text
-except Exception:
-    create_engine = None
-    text = None
-try:
-    import jwt
-except Exception:
-    jwt = None
-try:
-    import redis
-except Exception:
-    redis = None
-
-# Flask app (must exist before route decorators are evaluated)
-app = Flask(__name__)
-
-# alias for datetime used in a few places (_dt)
-_dt = datetime
+ 
 
 # Application version for frontend visibility
 VERSION = os.environ.get("APP_VERSION", "1.0.5 - Stabilization Alpha")
@@ -488,91 +457,28 @@ def fetch_prepped_content(niche_topic):
                 text("SELECT id, finished_newsletter FROM content_reservoir WHERE niche_topic = :t AND is_used = 0 LIMIT 1"),
                 {"t": niche_topic}
             ).fetchone()
-            if not art_html:
-                art_id, art_html = None, '<h2>Your Brief</h2><p>Welcome — full editions arrive soon.</p>'
-        except Exception:
-            art_id, art_html = None, '<h2>Your Brief</h2><p>Welcome — full editions arrive soon.</p>'
+            if not row:
+                return None, None
+            content_id, finished = row[0], row[1]
+            conn.execute(text('UPDATE content_reservoir SET is_used = 1 WHERE id = :id'), {"id": content_id})
+            return content_id, finished
+    except Exception:
+        return None, None
 
-            # === FINAL REFINED TEMPLATE – Mobile-First, 65+ Friendly, Real Content ===
-            row = conn.execute('''
-                SELECT id, content, niche_topic 
-                FROM content_reservoir 
-                WHERE topic = ? AND is_used = 0
-                ORDER BY created_at DESC 
-                LIMIT 1
-            ''', (preferred_topic or 'General',)).fetchone()
 
-            if row:
-                article_id, real_content, topic_name = row
-                conn.execute('UPDATE content_reservoir SET is_used = 1 WHERE id = ?', (article_id,))
-                conn.commit()
-            else:
-                real_content = "Daily briefing ready (pre-generated stock)."
-                topic_name = preferred_topic or 'General'
-
-            body = f"""
-    <!DOCTYPE html>
-    <html>
-    <head>
-        <meta charset="UTF-8">
-        <meta name="viewport" content="width=device-width, initial-scale=1.0">
-        <title>Your Empire Briefing</title>
-    </head>
-    <body style="font-family: Arial, Helvetica, sans-serif; background:#f4f4f4; margin:0; padding:30px; line-height:1.85;">
-        <table width="100%" cellpadding="0" cellspacing="0" style="max-width:640px; margin:auto; background:#0f172a; border-radius:16px; overflow:hidden;">
-        
-            <!-- HEADER -->
-            <tr>
-                <td style="background:#1e2937; color:white; padding:40px 30px; text-align:center;">
-                    <h1 style="margin:0; font-size:34px; font-weight:800;">Silvius Empire</h1>
-                    <p style="margin:12px 0 0; font-size:18px; opacity:0.95;">Your Daily Intelligence Briefing • {topic_name}</p>
-                </td>
-            </tr>
-        
-            <!-- BODY -->
-            <tr>
-                <td style="padding:40px 32px; color:#e2e8f0; font-size:21px;">
-                    <p>Hello,</p>
-                    <p>Your 3-day free trial is active. Most newsletters make you wait — we don’t.</p>
-                
-                    <div style="background:#1e2937; padding:35px; border-left:7px solid #3b82f6; margin:35px 0; border-radius:10px;">
-                        <p style="margin:0 0 18px; font-weight:bold; color:#60a5fa; font-size:18px;">— TODAY’S BRIEF —</p>
-                        <div style="font-size:21px; line-height:1.8;">{real_content}</div>
-                    </div>
-                
-                    <p style="font-size:21px;">This is the exact caliber of intelligence our Standard members receive every day.</p>
-                
-                    <p style="font-size:19px; color:#94a3b8; margin-top:28px;">
-                        Tailored for your <strong>{topic_name}</strong> interests.<br>
-                        <a href="https://silvius.world/preferences" style="color:#60a5fa;">Manage my preferences →</a>
-                    </p>
-                </td>
-            </tr>
-        
-            <!-- CTA -->
-            <tr>
-                <td style="padding:35px 30px; background:#111827; text-align:center;">
-                    <a href="https://silvius.world/upgrade" style="background:#10b981; color:white; padding:20px 44px; text-decoration:none; border-radius:14px; font-size:20px; font-weight:700; display:inline-block;">
-                        Upgrade to Standard ($9.99/mo)
-                    </a>
-                    <p style="margin:25px 0 0; font-size:16px; color:#94a3b8;">
-                        No credit card needed • Cancel anytime
-                    </p>
-                </td>
-            </tr>
-        
-            <!-- FOOTER -->
-            <tr>
-                <td style="padding:30px; text-align:center; font-size:16px; color:#64748b;">
-                    From the Founder<br>
-                    © 2026 Silvius Empire OS • 3-day trial active<br>
-                    <a href="https://silvius.world/unsubscribe" style="color:#64748b; text-decoration:underline;">Reply STOP to unsubscribe</a>
-                </td>
-            </tr>
-        </table>
-    </body>
-    </html>
-    """
+def fetch_timeless_stockpile_content():
+    """Fetch oldest unused historical fallback content and mark it used."""
+    try:
+        with engine.begin() as conn:
+            row = conn.execute(
+                text('''
+                    SELECT id, historical_content
+                    FROM timeless_stockpile
+                    WHERE COALESCE(is_used, 0) = 0
+                    ORDER BY id ASC
+                    LIMIT 1
+                ''')
+            ).fetchone()
             if not row:
                 return None, None
             stock_id, historical_html = int(row[0]), row[1]
@@ -1717,22 +1623,61 @@ def start_trial():
     except Exception:
         art_id, art_html = None, '<h2>Your Brief</h2><p>Welcome — full editions arrive soon.</p>'
 
-        frontend_base = os.environ.get("FRONTEND_URL", "https://silvius.world").rstrip("/")
-        print_link = f"{frontend_base}/print-view/{art_id or "preview"}"
+    # === FINAL REFINED TEMPLATE - Real Content + Mobile-First + 65+ Friendly ===
+    real_content = art_html or 'Daily briefing ready (pre-generated stock).'
+    topic_name = preferred_topic or 'General'
 
-                # Use a themed wrapper consistent with the daily briefings and include
-                # a prominent PRINT button and privacy footer.
-                body = f"""
-<html><body style="font-family:Arial,Helvetica,sans-serif;background:#f8fafc;color:#0f172a;padding:20px;">
-    <div style="max-width:660px;margin:auto;background:#ffffff;padding:24px;border-radius:10px;border:1px solid #e6edf3;">
-        <h2 style="color:#0f172a;margin-top:0;">Welcome to Silvius Empire</h2>
-        <div style="margin:14px 0 18px 0;">{art_html}</div>
-        <p style="text-align:left;margin:18px 0 8px 0;"><a href="{print_link}" style="display:inline-block;padding:14px 28px;background-color:#10b981;color:#ffffff;text-decoration:none;border-radius:8px;font-weight:700;font-size:18px;">🖨️ PRINT</a></p>
-        <p style="font-size:13px;color:#6b7280;margin-top:18px;">Manage your preferences: <a href="{frontend_base}/preferences?email={html.escape(email)}">Update preferences</a> • <a href="{frontend_base}/unsubscribe?email={html.escape(email)}">Unsubscribe</a></p>
-        <hr style="border:none;border-top:1px solid #eef2f7;margin:18px 0;" />
-        <p style="font-size:12px;color:#9ca3af;margin:0;">© 2026 Silvius Empire OS. 3-day trial active. Reply STOP to unsubscribe. We never sell your data.</p>
-    </div>
-</body></html>
+    body = f"""
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Your Empire Briefing</title>
+</head>
+<body style="font-family: Arial, Helvetica, sans-serif; background:#f4f4f4; margin:0; padding:30px; line-height:1.85;">
+    <table width="100%" cellpadding="0" cellspacing="0" style="max-width:640px; margin:auto; background:#0f172a; border-radius:16px; overflow:hidden;">
+        <tr>
+            <td style="background:#1e2937; color:white; padding:40px 30px; text-align:center;">
+                <h1 style="margin:0; font-size:34px; font-weight:800;">Silvius Empire</h1>
+                <p style="margin:12px 0 0; font-size:18px; opacity:0.95;">Your Daily Intelligence Briefing - {html.escape(topic_name)}</p>
+            </td>
+        </tr>
+        <tr>
+            <td style="padding:40px 32px; color:#e2e8f0; font-size:21px;">
+                <p>Hello,</p>
+                <p>Your 3-day free trial is active. Most newsletters make you wait - we don't.</p>
+                <div style="background:#1e2937; padding:35px; border-left:7px solid #3b82f6; margin:35px 0; border-radius:10px;">
+                    <p style="margin:0 0 18px; font-weight:bold; color:#60a5fa; font-size:18px;">- TODAY'S BRIEF -</p>
+                    <div style="font-size:21px; line-height:1.8;">{real_content}</div>
+                </div>
+                <p style="font-size:21px;">This is the exact caliber of intelligence our Standard members receive every day.</p>
+                <p style="font-size:19px; color:#94a3b8; margin-top:28px;">
+                    Tailored for your <strong>{html.escape(topic_name)}</strong> interests.<br>
+                    <a href="https://silvius.world/preferences" style="color:#60a5fa;">Manage my preferences -&gt;</a>
+                </p>
+            </td>
+        </tr>
+        <tr>
+            <td style="padding:35px 30px; background:#111827; text-align:center;">
+                <a href="https://silvius.world/upgrade" style="background:#10b981; color:white; padding:20px 44px; text-decoration:none; border-radius:14px; font-size:20px; font-weight:700; display:inline-block;">
+                    Upgrade to Standard ($9.99/mo)
+                </a>
+                <p style="margin:25px 0 0; font-size:16px; color:#94a3b8;">
+                    No credit card needed - Cancel anytime
+                </p>
+            </td>
+        </tr>
+        <tr>
+            <td style="padding:30px; text-align:center; font-size:16px; color:#64748b;">
+                From the Founder<br>
+                (c) 2026 Silvius Empire OS - 3-day trial active<br>
+                <a href="https://silvius.world/unsubscribe" style="color:#64748b; text-decoration:underline;">Reply STOP to unsubscribe</a>
+            </td>
+        </tr>
+    </table>
+</body>
+</html>
 """
     sent = False
     try:
@@ -2222,11 +2167,14 @@ def _run_morning_prep_job(niches=None):
                     log_internal_comms('AUDIT', f'Failed to audit morning-prep for {niche}')
                 except Exception:
                     pass
+
             results.append({'niche': niche, 'status': 'ok'})
         except Exception as e:
             log_internal_comms('MORNING_PREP', f'Failed for {niche}: {e}')
             results.append({'niche': niche, 'status': 'error', 'error': str(e)})
     return results
+
+
 @app.route('/api/admin/morning-prep', methods=['GET', 'POST'])
 def admin_morning_prep():
     """Admin endpoint to pre-generate and store briefs for all niches.
