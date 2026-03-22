@@ -4,6 +4,7 @@ import threading
 import time
 import subprocess
 import sys
+from sqlalchemy import create_engine, text
  
 
 # Application version for frontend visibility
