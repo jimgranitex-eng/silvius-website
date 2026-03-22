@@ -6,8 +6,37 @@ import subprocess
 import sys
 from sqlalchemy import create_engine, text
 from sqlalchemy.pool import SingletonThreadPool
-from flask import Flask
-from flask_cors import CORS
+# Flask helpers used across this module (routes and decorators)
+from flask import Flask, request, jsonify, make_response, send_from_directory
+try:
+    from flask_cors import CORS
+except Exception:
+    def CORS(app, **kwargs):
+        return None
+from functools import wraps
+
+# Standard library helpers referenced by request handlers
+import html
+import hmac
+import hashlib
+import base64
+import re
+import json
+
+# Optional third-party libs: guard imports so module import doesn't explode
+try:
+    import jwt
+except Exception:
+    jwt = None
+
+try:
+    import requests
+except Exception:
+    requests = None
+try:
+    import redis
+except Exception:
+    redis = None
  
 
 # Application version for frontend visibility
@@ -1126,6 +1155,12 @@ def requests_post_with_retries(url, max_retries=3, backoff=1, **kwargs):
 
     Returns a `requests.Response` or None on persistent failure.
     """
+    if requests is None:
+        try:
+            log_internal_comms('NETWORK', 'requests library not available')
+        except Exception:
+            pass
+        return None
     for attempt in range(max_retries):
         try:
             resp = requests.post(url, **kwargs)
@@ -5301,14 +5336,27 @@ def serve_static(filename):
     return send_from_directory('.', filename)
 
 
-# Ensure the database tables exist when the module is imported by a WSGI server
-# (waitress/gunicorn import the module instead of running __main__). This is
-# idempotent because `CREATE TABLE IF NOT EXISTS` is used in `init_db()`.
+# Ensure the database tables exist when explicitly requested. Running DB
+# schema creation at import time can cause import-time failures on Render
+# if drivers or network are unavailable. Make this opt-in via `RUN_BOOTSTRAP`.
 try:
-    init_db()
+    if os.environ.get('RUN_BOOTSTRAP', '0') == '1':
+        try:
+            init_db()
+        except Exception:
+            try:
+                log_internal_comms('SYSTEM', 'init_db() bootstrap failed (continuing)')
+            except Exception:
+                pass
+    else:
+        try:
+            log_internal_comms('SYSTEM', 'init_db() skipped on import (RUN_BOOTSTRAP!=1)')
+        except Exception:
+            pass
 except Exception:
+    # Be extra defensive: do not let any bootstrap logic raise during import
     try:
-        log_internal_comms('SYSTEM', 'init_db() on import failed (continuing)')
+        log_internal_comms('SYSTEM', 'init_db() guard failed during import handling')
     except Exception:
         pass
 
