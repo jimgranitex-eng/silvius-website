@@ -5,6 +5,9 @@ import time
 import subprocess
 import sys
 from sqlalchemy import create_engine, text
+from sqlalchemy.pool import SingletonThreadPool
+from flask import Flask
+from flask_cors import CORS
  
 
 # Application version for frontend visibility
@@ -90,7 +93,23 @@ def _normalize_database_url(url):
 DATABASE_URL = _normalize_database_url(
     os.environ.get("DATABASE_URL", "sqlite:///empire_customers.db")
 )
-engine = create_engine(DATABASE_URL, pool_pre_ping=True, future=True)
+DATABASE_URL = _normalize_database_url(os.getenv("DATABASE_URL", "sqlite:///empire_customers.db"))
+# Optimized engine for Render (safer pooling for single-process deployments)
+engine = create_engine(
+    DATABASE_URL,
+    poolclass=SingletonThreadPool,
+    connect_args={"check_same_thread": False},
+    pool_size=3,
+    max_overflow=5,
+    pool_timeout=10,
+    pool_recycle=1800,
+    pool_pre_ping=True,
+    future=True,
+)
+
+# Ensure Flask app exists before any @app.route decorators are evaluated
+app = Flask(__name__)
+CORS(app, origins=["https://silvius.world", "http://localhost:10000"])
 
 # Post-DB initialization: validate OpenAI key and record a masked audit if malformed.
 OPENAI_KEY_VALID = False
