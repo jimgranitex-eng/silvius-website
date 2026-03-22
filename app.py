@@ -1,52 +1,37 @@
+import html
+from flask import Flask
+from flask_cors import CORS
 import os
-import datetime
-import threading
-import time
-import subprocess
-import sys
 from sqlalchemy import create_engine, text
 from sqlalchemy.pool import SingletonThreadPool
-# Flask helpers used across this module (routes and decorators)
-from flask import Flask, request, jsonify, make_response, send_from_directory
-try:
-    from flask_cors import CORS
-except Exception:
-    def CORS(app, **kwargs):
-        return None
-from functools import wraps
+from square.client import Client
 
-# Standard library helpers referenced by request handlers
-import html
-import hmac
-import hashlib
-import base64
-import re
-import json
+# ========================== FLASK APP (MUST BE FIRST) ==========================
+app = Flask(__name__)
+CORS(app, origins=["https://silvius.world", "http://localhost:10000"])
 
-# Optional third-party libs: guard imports so module import doesn't explode
-try:
-    import jwt
-except Exception:
-    jwt = None
+# ========================== OPTIMIZED SQLALCHEMY ENGINE (FIXED) =================
+DATABASE_URL = os.getenv("DATABASE_URL", "sqlite:///empire_customers.db")
 
-try:
-    import requests
-except Exception:
-    requests = None
-try:
-    import redis
-except Exception:
-    redis = None
- 
+engine = create_engine(
+    DATABASE_URL,
+    poolclass=SingletonThreadPool,           # Required for SQLite + Waitress threads
+    connect_args={"check_same_thread": False},
+    pool_pre_ping=True,                      # Prevents stale connections on Render cold starts
+    pool_recycle=1800,                       # 30 min recycle
+    future=True                              # Modern SQLAlchemy 2.0
+)
 
-# Application version for frontend visibility
-VERSION = os.environ.get("APP_VERSION", "1.0.5 - Stabilization Alpha")
-EXECUTION_MODE = os.environ.get('EXECUTION_MODE', 'REAL').strip().upper()
+# ========================== SQUARE CLIENT ==========================
+Square = None
+SQUARE_ACCESS_TOKEN = os.getenv('SQUARE_ACCESS_TOKEN')
+if SQUARE_ACCESS_TOKEN:
+    Square = Client(
+        access_token=SQUARE_ACCESS_TOKEN,
+        environment=os.getenv('SQUARE_ENVIRONMENT', 'production')
+    )
 
-# WARNING: For production safety, this flag is deliberately hardcoded to False here
-# to ensure we do not accidentally simulate deliveries in production. To re-enable
-# simulation for local development, change this constant explicitly in source.
-SIMULATE_DELIVERY = False
+# ========================== ALL ROUTES BELOW THIS LINE =========================
 
 # Global AI safety switch: disabled by default to prevent background model churn.
 USE_GEMINI = os.getenv("USE_GEMINI", "0").lower() in ("1", "true", "yes")
