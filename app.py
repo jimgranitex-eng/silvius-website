@@ -128,10 +128,6 @@ engine = create_engine(
     DATABASE_URL,
     poolclass=SingletonThreadPool,
     connect_args={"check_same_thread": False},
-    pool_size=3,
-    max_overflow=5,
-    pool_timeout=10,
-    pool_recycle=1800,
     pool_pre_ping=True,
     future=True,
 )
@@ -177,23 +173,28 @@ except Exception as e:
 _resend_last_sent = 0.0
 _RESEND_MIN_INTERVAL = float(os.environ.get("RESEND_MIN_INTERVAL", "1.0"))
 
-# === SQUARE CLIENT – FIXED FOR IMPORT-TIME REFERENCE ===
-# Use the official Square Python SDK Client and initialize at module import time
-try:
-    from square.client import Client
-except Exception:
-    Client = None
-
-# Initialize a module-level `Square` client variable so import-time references are safe
+# === SQUARE CLIENT – CRASH-PROOF DEFENSIVE IMPORT ===
 Square = None
-SQUARE_ACCESS_TOKEN = os.getenv('SQUARE_ACCESS_TOKEN')
-if Client is not None and SQUARE_ACCESS_TOKEN:
-    Square = Client(
-        access_token=SQUARE_ACCESS_TOKEN,
-        environment=os.getenv('SQUARE_ENVIRONMENT', 'production')  # 'sandbox' or 'production'
-    )
-else:
-    Square = None
+SQUARE_ACCESS_TOKEN = os.getenv("SQUARE_ACCESS_TOKEN")
+if SQUARE_ACCESS_TOKEN:
+    try:
+        # Modern/official import for squareup >=44
+        from square import Client
+        Square = Client(
+            access_token=SQUARE_ACCESS_TOKEN,
+            environment=os.getenv("SQUARE_ENVIRONMENT", "production")
+        )
+    except ImportError:
+        try:
+            # Fallback for older SDK layout
+            from square.client import Client
+            Square = Client(
+                access_token=SQUARE_ACCESS_TOKEN,
+                environment=os.getenv("SQUARE_ENVIRONMENT", "production")
+            )
+        except ImportError:
+            print("⚠️ Square SDK import failed — continuing without Square (normal if token missing)")
+            Square = None
 
 # --- THE SILVIUS EXECUTIVE BOARD (C-SUITE) ---
 STAFF_DNA = {

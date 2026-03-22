@@ -1618,12 +1618,12 @@ def start_trial():
     except Exception:
         art_id, art_html = None, '<h2>Your Brief</h2><p>Welcome — full editions arrive soon.</p>'
 
-                frontend_base = os.environ.get('FRONTEND_URL', 'https://silvius.world').rstrip('/')
-                print_link = f"{frontend_base}/print-view/{art_id or 'preview'}"
+frontend_base = os.environ.get('FRONTEND_URL', 'https://silvius.world').rstrip('/')
+print_link = f"{frontend_base}/print-view/{art_id or 'preview'}"
 
-                # Use a themed wrapper consistent with the daily briefings and include
-                # a prominent PRINT button and privacy footer.
-                body = f"""
+# Use a themed wrapper consistent with the daily briefings and include
+# a prominent PRINT button and privacy footer.
+body = f"""
 <html><body style="font-family:Arial,Helvetica,sans-serif;background:#f8fafc;color:#0f172a;padding:20px;">
     <div style="max-width:660px;margin:auto;background:#ffffff;padding:24px;border-radius:10px;border:1px solid #e6edf3;">
         <h2 style="color:#0f172a;margin-top:0;">Welcome to Silvius Empire</h2>
@@ -1633,7 +1633,7 @@ def start_trial():
         <hr style="border:none;border-top:1px solid #eef2f7;margin:18px 0;" />
         <p style="font-size:12px;color:#9ca3af;margin:0;">© 2026 Silvius Empire OS. 3-day trial active. Reply STOP to unsubscribe. We never sell your data.</p>
     </div>
-</body></html>
+</body></html>"""
 """
     sent = False
     try:
