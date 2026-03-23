@@ -35,6 +35,58 @@
     // Also create a global identifier so earlier script-level references work
     try{ if(typeof BACKEND_URL === 'undefined') { var BACKEND_URL = window.BACKEND_URL; } }catch(e){ window.BACKEND_URL = window.BACKEND_URL || ''; }
   </script>
+  <!-- Compatibility shims to reduce SES/lockdown removal warnings for newer intrinsics -->
+  <script>
+    try{
+      // Load Temporal polyfill if Temporal is not present (best-effort)
+      if (typeof Temporal === 'undefined') {
+        var s = document.createElement('script');
+        s.src = 'https://cdn.jsdelivr.net/npm/@js-temporal/polyfill/dist/index.umd.min.js';
+        s.async = false;
+        document.head.appendChild(s);
+      }
+
+      // Provide minimal getOrInsert helpers for Map/WeakMap if missing
+      if (!Map.prototype.getOrInsert) {
+        Object.defineProperty(Map.prototype, 'getOrInsert', {
+          configurable: true,
+          writable: true,
+          value: function(key, make) {
+            if (this.has(key)) return this.get(key);
+            var v = (typeof make === 'function') ? make() : make;
+            this.set(key, v);
+            return v;
+          }
+        });
+      }
+      if (!Map.prototype.getOrInsertComputed) {
+        Object.defineProperty(Map.prototype, 'getOrInsertComputed', {
+          configurable: true,
+          writable: true,
+          value: function(key, compute) {
+            if (this.has(key)) return this.get(key);
+            var v = compute(key);
+            this.set(key, v);
+            return v;
+          }
+        });
+      }
+      if (!WeakMap.prototype.getOrInsert) {
+        Object.defineProperty(WeakMap.prototype, 'getOrInsert', {
+          configurable: true,
+          writable: true,
+          value: function(key, make) {
+            try{
+              if (this.has(key)) return this.get(key);
+              var v = (typeof make === 'function') ? make() : make;
+              this.set(key, v);
+              return v;
+            }catch(e){ return undefined; }
+          }
+        });
+      }
+    }catch(e){ /* best-effort only */ }
+  </script>
   <script>
     // Safe accessor for backend base so scripts running in locked-down realms
     // can call without triggering ReferenceError for `BACKEND_URL`.
