@@ -14,6 +14,7 @@ from flask import Flask, request, jsonify, make_response, send_from_directory
 from flask_cors import CORS
 import os
 from sqlalchemy import create_engine, text
+from sqlalchemy.exc import ProgrammingError
 from sqlalchemy.pool import SingletonThreadPool
 
 try:
@@ -5930,25 +5931,58 @@ def pipeline_stats():
     today = datetime.date.today().isoformat()
     month_start = datetime.date.today().replace(day=1).isoformat()
 
-    with engine.connect() as conn:
-        discovered = conn.execute(text('SELECT COUNT(*) FROM lead_pipeline')).scalar() or 0
-        engaged = conn.execute(text('SELECT COUNT(*) FROM lead_pipeline WHERE open_count >= 3')).scalar() or 0
-        trial = conn.execute(text("SELECT COUNT(*) FROM subscribers WHERE plan LIKE 'Free Trial%' OR status = 'trial'")).scalar() or 0
-        converted_today = conn.execute(
+    # Use a safe connect + retry strategy because SQLite connections on Render
+    # may become closed/stale across threads. On ProgrammingError indicating a
+    # closed DB, dispose the engine and retry once.
+    def _collect_stats(conn):
+        d = conn.execute(text('SELECT COUNT(*) FROM lead_pipeline')).scalar() or 0
+        e = conn.execute(text('SELECT COUNT(*) FROM lead_pipeline WHERE open_count >= 3')).scalar() or 0
+        t = conn.execute(text("SELECT COUNT(*) FROM subscribers WHERE plan LIKE 'Free Trial%' OR status = 'trial'")).scalar() or 0
+        c = conn.execute(
             text('SELECT COUNT(*) FROM subscribers WHERE payment_id IS NOT NULL AND join_date = :today'),
             {'today': today}
         ).scalar() or 0
 
         if engine.dialect.name == 'sqlite':
-            revenue_month = conn.execute(
+            r = conn.execute(
                 text('SELECT COALESCE(SUM(amount), 0) FROM revenue_ledger WHERE substr(timestamp, 1, 10) >= :month_start'),
                 {'month_start': month_start}
             ).scalar() or 0
         else:
-            revenue_month = conn.execute(
+            r = conn.execute(
                 text('SELECT COALESCE(SUM(amount), 0) FROM revenue_ledger WHERE CAST(timestamp AS DATE) >= :month_start'),
                 {'month_start': month_start}
             ).scalar() or 0
+        return d, e, t, c, r
+
+    try:
+        with engine.connect() as conn:
+            discovered, engaged, trial, converted_today, revenue_month = _collect_stats(conn)
+    except ProgrammingError as pe:
+        # Attempt to recover by disposing the engine and retrying once.
+        try:
+            log_internal_comms('DB', f'pipeline_stats ProgrammingError, disposing engine and retrying: {pe}')
+        except Exception:
+            pass
+        try:
+            engine.dispose()
+        except Exception:
+            pass
+        try:
+            with engine.connect() as conn:
+                discovered, engaged, trial, converted_today, revenue_month = _collect_stats(conn)
+        except Exception as e:
+            try:
+                log_internal_comms('DB', f'pipeline_stats retry failed: {e}')
+            except Exception:
+                pass
+            return jsonify({'error': 'database error'}), 500
+    except Exception as e:
+        try:
+            log_internal_comms('DB', f'pipeline_stats unexpected error: {e}')
+        except Exception:
+            pass
+        return jsonify({'error': 'database error'}), 500
 
     conversion_rate = round((float(converted_today) / float(discovered)) * 100, 2) if discovered else 0.0
     return jsonify({
