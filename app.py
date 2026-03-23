@@ -2074,37 +2074,65 @@ def privacy_policy():
         return resp
 
 
-@app.route('/api/admin/force-trial-dump', methods=['GET', 'POST', 'OPTIONS'])
+@app.route('/api/admin/force-trial-dump', methods=['POST', 'OPTIONS'])
 @require_admin_key
 def admin_force_trial_dump():
-        """Admin-only: immediately generate and send the 3-day trial sequence to a target email for QA.
+    """Admin-only: generate and send a 3-day trial sequence pulling exactly
+    three distinct articles from `content_reservoir`. If fewer than three
+    unused articles exist, insert emergency placeholders (no live AI calls).
+    Sends Day 1/2/3 to the requested `target_email` and marks each article
+    as used in the database."""
 
-        Accepts GET and POST. Handles JSON POST, form POST, or querystring GET. Falls back to a sane default
-        so cron-job redirects (or accidental GETs) won't fail with 405/400.
-        """
-        # Default fallback target for safety during QA
-        target = "uubjin@gmail.com"
+    # OPTIONS preflight support
+    if request.method == 'OPTIONS':
+        return make_response('', 200)
 
-        # Prefer JSON payload when present
-        try:
-            if request.is_json:
-                data = request.get_json(silent=True) or {}
-                target = (data.get('target_email') or data.get('email') or target).strip().lower()
-            else:
-                # Support form-encoded POSTs and simple GET query params
-                form = request.form.to_dict() or {}
-                qs = (request.args.get('target_email') or request.args.get('email') or '').strip()
-                target = (form.get('target_email') or form.get('email') or qs or target).strip().lower()
-        except Exception:
-            # Keep default target on any parse error
-            target = target
+    target = 'uubjin@gmail.com'
+    try:
+        if request.is_json:
+            data = request.get_json(silent=True) or {}
+            target = (data.get('target_email') or data.get('email') or target).strip().lower()
+        else:
+            form = request.form.to_dict() or {}
+            qs = (request.args.get('target_email') or request.args.get('email') or '').strip()
+            target = (form.get('target_email') or form.get('email') or qs or target).strip().lower()
+    except Exception:
+        target = target
 
-        frontend_base = os.environ.get('FRONTEND_URL', 'https://silvius.world').rstrip('/')
-        print_link = f"{frontend_base}/print-view/force-dump"
+    frontend_base = os.environ.get('FRONTEND_URL', 'https://silvius.world').rstrip('/')
+    print_link = f"{frontend_base}/print-view/force-dump"
 
-        # Reservoir-only trial dump: pull exactly 3 distinct articles, never call live AI.
-        try:
-            with engine.begin() as conn:
+    try:
+        # Fetch exactly 3 unused articles; insert emergency placeholders until we have 3.
+        with engine.begin() as conn:
+            rows = conn.execute(text('''
+                SELECT id, finished_newsletter
+                FROM content_reservoir
+                WHERE COALESCE(is_used, 0) = 0
+                ORDER BY created_at ASC, id ASC
+                LIMIT 3
+            ''')).fetchall()
+
+            # If fewer than 3, insert deterministic emergency placeholders until 3 exist
+            if len(rows) < 3:
+                placeholders = [
+                    ('Emergency_Vault', 'auto-seed-1', '<h2>Emergency Briefing 1</h2><p>Fallback content A.</p>'),
+                    ('Emergency_Vault', 'auto-seed-2', '<h2>Emergency Briefing 2</h2><p>Fallback content B.</p>'),
+                    ('Emergency_Vault', 'auto-seed-3', '<h2>Emergency Briefing 3</h2><p>Fallback content C.</p>'),
+                ]
+                # Insert until we have at least 3 unused rows
+                for topic, raw, html_blob in placeholders:
+                    conn.execute(text('''
+                        INSERT INTO content_reservoir (niche_topic, raw_source_data, finished_newsletter, is_used, created_at)
+                        VALUES (:topic, :raw, :html, 0, :ts)
+                    '''), {
+                        'topic': topic,
+                        'raw': raw,
+                        'html': html_blob,
+                        'ts': datetime.datetime.utcnow().isoformat() + 'Z'
+                    })
+
+                # re-query
                 rows = conn.execute(text('''
                     SELECT id, finished_newsletter
                     FROM content_reservoir
@@ -2113,43 +2141,26 @@ def admin_force_trial_dump():
                     LIMIT 3
                 ''')).fetchall()
 
-                # If reservoir is low, seed deterministic placeholders and re-query.
-                if len(rows) < 3:
-                    seed_reservoir_if_empty()
-                    rows = conn.execute(text('''
-                        SELECT id, finished_newsletter
-                        FROM content_reservoir
-                        WHERE COALESCE(is_used, 0) = 0
-                        ORDER BY created_at ASC, id ASC
-                        LIMIT 3
-                    ''')).fetchall()
+            if len(rows) < 3:
+                return jsonify({'error': 'insufficient reservoir articles (need 3)'}), 409
 
-                if len(rows) < 3:
-                    return jsonify({'error': 'insufficient reservoir articles (need 3)'}), 409
+            picked = [(int(r[0]), str(r[1] or '')) for r in rows]
 
-                picked_ids = [int(r[0]) for r in rows]
-                picked_html = [str(r[1] or '') for r in rows]
+        # Loop through the picked 3 and send Day 1/2/3, marking used after each send
+        subjects = [
+            'Welcome — Silvius Empire (Day 1)',
+            'Day 2 — More from Silvius Empire',
+            'Day 3 — Final trial briefing',
+        ]
 
-                # Mark the selected 3 as used before sending.
-                for cid in picked_ids:
-                    conn.execute(
-                        text('UPDATE content_reservoir SET is_used = 1 WHERE id = :id'),
-                        {'id': cid}
-                    )
-
-            subjects = [
-                'Welcome — Silvius Empire (Day 1)',
-                'Day 2 — More from Silvius Empire',
-                'Day 3 — Final trial briefing',
-            ]
-
-            for i in range(3):
-                day_num = i + 1
-                body = f"""
+        sent_ids = []
+        for i, (cid, html_blob) in enumerate(picked):
+            day_num = i + 1
+            body = f"""
 <html><body style="font-family:Arial,Helvetica,sans-serif;background:#f8fafc;color:#0f172a;padding:20px;">
   <div style="max-width:660px;margin:auto;background:#ffffff;padding:24px;border-radius:10px;border:1px solid #e6edf3;">
     <h2 style="color:#0f172a;margin-top:0;">Day {day_num} (Test)</h2>
-    <div style="margin:14px 0 18px 0;">{picked_html[i]}</div>
+    <div style="margin:14px 0 18px 0;">{html_blob}</div>
     <p style="text-align:left;margin:18px 0 8px 0;"><a href="{print_link}" style="display:inline-block;padding:14px 28px;background-color:#10b981;color:#ffffff;text-decoration:none;border-radius:8px;font-weight:700;font-size:18px;">🖨️ PRINT</a></p>
     <p style="font-size:13px;color:#6b7280;margin-top:18px;">Manage your preferences: <a href="{frontend_base}/preferences?email={html.escape(target)}">Update preferences</a> • <a href="{frontend_base}/unsubscribe?email={html.escape(target)}">Unsubscribe</a></p>
     <hr style="border:none;border-top:1px solid #eef2f7;margin:18px 0;" />
@@ -2157,12 +2168,29 @@ def admin_force_trial_dump():
   </div>
 </body></html>
 """
-                _async_send_email(target, subjects[i], body)
 
-            return jsonify({'status': 'queued', 'target': target, 'article_ids': picked_ids}), 200
-        except Exception as e:
-            log_internal_comms('FORCE_DUMP', f'force trial dump failed: {e}')
-            return jsonify({'error': 'force trial dump failed'}), 500
+            try:
+                _async_send_email(target, subjects[i], body)
+                # Mark this article as used (best-effort)
+                try:
+                    with engine.begin() as conn:
+                        conn.execute(text('UPDATE content_reservoir SET is_used = 1 WHERE id = :id'), {'id': cid})
+                except Exception:
+                    try:
+                        log_internal_comms('FORCE_DUMP', f'failed to mark article {cid} as used')
+                    except Exception:
+                        pass
+                sent_ids.append(cid)
+            except Exception as e:
+                try:
+                    log_internal_comms('FORCE_DUMP', f'failed to send trial email for article {cid}: {e}')
+                except Exception:
+                    pass
+
+        return jsonify({'status': 'queued', 'target': target, 'article_ids': sent_ids}), 200
+    except Exception as e:
+        log_internal_comms('FORCE_DUMP', f'force trial dump failed: {e}')
+        return jsonify({'error': 'force trial dump failed'}), 500
 
 
 @app.route('/api/admin/analytics', methods=['GET'])
