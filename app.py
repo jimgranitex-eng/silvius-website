@@ -1,10 +1,10 @@
 import html
+from functools import wraps
 from flask import Flask
 from flask_cors import CORS
 import os
 from sqlalchemy import create_engine, text
 from sqlalchemy.pool import SingletonThreadPool
-from square.client import Client
 
 # ========================== FLASK APP (MUST BE FIRST) ==========================
 app = Flask(__name__)
