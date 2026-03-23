@@ -1634,7 +1634,6 @@ body = f"""
         <p style="font-size:12px;color:#9ca3af;margin:0;">© 2026 Silvius Empire OS. 3-day trial active. Reply STOP to unsubscribe. We never sell your data.</p>
     </div>
 </body></html>"""
-"""
     sent = False
     try:
         sent = bool(_async_send_email(email, "Welcome — Silvius Empire", body))
