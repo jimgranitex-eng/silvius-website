@@ -2566,6 +2566,60 @@ def admin_force_fill_reservoir():
     except Exception as e:
         log_internal_comms('FORCE_DUMP', f'force trial dump failed: {e}')
         return jsonify({'error': 'force trial dump failed'}), 500
+
+
+# Simple in-memory pump rate-limit
+_last_pump_ts = 0.0
+_PUMP_MIN_INTERVAL = float(os.environ.get('PUMP_MIN_INTERVAL', '30'))
+
+
+@app.route('/api/admin/pump-water-tower', methods=['GET', 'POST', 'OPTIONS'])
+@require_admin_key
+def admin_pump_water_tower():
+    """Generate 3 curator-formatted evergreen articles and insert into content_reservoir.
+
+    Protected by admin key. Rate-limited by `_PUMP_MIN_INTERVAL` seconds.
+    """
+    global _last_pump_ts
+    now = time.time()
+    if now - _last_pump_ts < _PUMP_MIN_INTERVAL:
+        return jsonify({'error': 'rate_limited', 'retry_after': int(_PUMP_MIN_INTERVAL - (now - _last_pump_ts))}), 429
+
+    # Safely parse article count from JSON payload when present; default to 3
+    article_count = 3
+    try:
+        if request.is_json:
+            j = request.get_json(silent=True) or {}
+            article_count = int(j.get('count', 3) or 3)
+    except Exception:
+        article_count = 3
+    count = max(1, min(12, int(article_count)))
+    generated = []
+    try:
+        for i in range(count):
+            prompt = (
+                "You are a human curator compiling a daily digest for seniors. "
+                "Do not write an essay. Provide: 1 fascinating historical fact, 1 short practical tip for daily life, and 1 uplifting quote. "
+                "Format output as valid HTML with one <h2> title and three <p> tags (fact, tip, quote). Zero AI terminology."
+            )
+            try:
+                html_out = run_ai_task('CCO', prompt)
+            except Exception:
+                html_out = None
+
+            if not html_out or '<h2' not in str(html_out).lower():
+                html_out = f"<h2>Curator Brief #{int(time.time()) % 10000}</h2><p>Interesting history snippet.</p><p>Practical tip.</p><p>Uplifting quote.</p>"
+
+            ts = datetime.datetime.utcnow().isoformat() + 'Z'
+            try:
+                with engine.begin() as conn:
+                    conn.execute(text('''
+                        INSERT INTO content_reservoir (niche_topic, raw_source_data, finished_newsletter, is_used, created_at)
+                        VALUES (:niche, :raw, :html, 0, :ts)
+                    '''), {
+                        'niche': 'Curated',
+                        'raw': 'pump_water_tower',
+                        'html': str(html_out),
                         'ts': ts,
                     })
                 generated.append({'ok': True})
