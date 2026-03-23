@@ -1083,6 +1083,28 @@ def init_db():
         except Exception:
             pass
 
+        # Ensure the reservoir has at least 3 fallback articles on initial DB setup.
+        try:
+            cnt = conn.execute(text('SELECT COUNT(*) FROM content_reservoir')).scalar() or 0
+            if int(cnt) < 3:
+                ts = datetime.datetime.utcnow().isoformat() + 'Z'
+                placeholders = [
+                    ('General', 'seeded:init:1', '<h2>Article 1</h2><p>Reliable briefing: start small, measure often, and iterate.</p>'),
+                    ('General', 'seeded:init:2', '<h2>Article 2</h2><p>Conversion focus: spotlight one CTA and remove distractions.</p>'),
+                    ('General', 'seeded:init:3', '<h2>Article 3</h2><p>Retention tip: reward repeat behavior with exclusive insight.</p>'),
+                ]
+                for topic, raw, html_blob in placeholders:
+                    try:
+                        conn.execute(text('''
+                            INSERT INTO content_reservoir (niche_topic, raw_source_data, finished_newsletter, is_used, created_at)
+                            VALUES (:topic, :raw, :html, 0, :ts)
+                        '''), {'topic': topic, 'raw': raw, 'html': html_blob, 'ts': ts})
+                    except Exception:
+                        # best-effort insert; continue on error
+                        pass
+        except Exception:
+            pass
+
 
 def seed_reservoir_if_empty():
     """Insert 3 deterministic fallback articles when the reservoir is empty."""
@@ -2235,6 +2257,23 @@ def admin_analytics():
     }), 200
 
 
+@app.route('/api/admin/tank-status', methods=['GET'])
+@require_admin_key
+def admin_tank_status():
+    """Return content_reservoir totals and supply percentage for admin dashboard UI."""
+    try:
+        with engine.connect() as conn:
+            total = conn.execute(text('SELECT COUNT(*) FROM content_reservoir')).scalar() or 0
+            unused = conn.execute(text('SELECT COUNT(*) FROM content_reservoir WHERE COALESCE(is_used,0) = 0')).scalar() or 0
+        total = int(total or 0)
+        unused = int(unused or 0)
+        supply_pct = round((unused / total) * 100, 1) if total > 0 else 0.0
+        return jsonify({'total': total, 'unused': unused, 'supply_pct': supply_pct}), 200
+    except Exception as e:
+        log_internal_comms('TANK', f'tank-status error: {e}')
+        return jsonify({'error': 'unable to read tank status'}), 500
+
+
 def _run_morning_prep_job(niches=None):
     if not isinstance(niches, list) or not niches:
         niches = [
@@ -2416,92 +2455,117 @@ def admin_morning_prep():
 @app.route('/api/admin/force-fill-reservoir', methods=['POST'])
 @require_admin_key
 def admin_force_fill_reservoir():
-    """Queue a background refill of the content reservoir.
+    """Admin-only: pull exactly 3 reservoir articles and send them as Day 1/2/3 trial emails.
 
-    Returns immediately so the admin UI is never blocked by generation latency.
+    Strict rules:
+    - Do NOT call any AI provider.
+    - Use only `content_reservoir` rows with `is_used = 0`.
+    - Mark each article `is_used = 1` after queuing the send.
     """
-    payload = request.get_json(silent=True) or {}
-    requested_niches = payload.get('niches') if isinstance(payload, dict) else None
-    clean_niches = None
-    if isinstance(requested_niches, list):
-        clean_niches = []
-        for n in requested_niches:
-            s = str(n or '').strip()
-            if s:
-                clean_niches.append(s[:40])
 
-    def _job(niches):
-        try:
-            log_internal_comms('ADMIN', 'force-fill-reservoir background job started')
-            results = _run_morning_prep_job(niches)
-            ok_count = len([r for r in results if r.get('status') == 'ok'])
-            err_count = len([r for r in results if r.get('status') == 'error'])
-            log_internal_comms('ADMIN', f'force-fill-reservoir completed ok={ok_count} error={err_count}')
-        except Exception as e:
-            log_internal_comms('ADMIN', f'force-fill-reservoir job failed: {e}')
-
-    threading.Thread(target=_job, args=(clean_niches,), daemon=True).start()
-    return jsonify({
-        'status': 'accepted',
-        'message': 'Reservoir refill started in background',
-        'niches': clean_niches or 'default'
-    }), 202
-
-
-# Simple in-memory pump rate-limit
-_last_pump_ts = 0.0
-_PUMP_MIN_INTERVAL = float(os.environ.get('PUMP_MIN_INTERVAL', '30'))
-
-
-@app.route('/api/admin/pump-water-tower', methods=['GET', 'POST', 'OPTIONS'])
-@require_admin_key
-def admin_pump_water_tower():
-    """Generate 3 curator-formatted evergreen articles and insert into content_reservoir.
-
-    Protected by admin key. Rate-limited by `_PUMP_MIN_INTERVAL` seconds.
-    """
-    global _last_pump_ts
-    now = time.time()
-    if now - _last_pump_ts < _PUMP_MIN_INTERVAL:
-        return jsonify({'error': 'rate_limited', 'retry_after': int(_PUMP_MIN_INTERVAL - (now - _last_pump_ts))}), 429
-
-    # Safely parse article count from JSON payload when present; default to 3
-    article_count = 3
+    # Default safety target; overridden by POST/GET payload if provided
+    target = 'uubjin@gmail.com'
     try:
         if request.is_json:
-            # request.json may be a dict or None
-            j = request.get_json(silent=True) or {}
-            article_count = int(j.get('count', 3) or 3)
+            data = request.get_json(silent=True) or {}
+            target = (data.get('target_email') or data.get('email') or target).strip().lower()
+        else:
+            form = request.form.to_dict() or {}
+            qs = (request.args.get('target_email') or request.args.get('email') or '').strip()
+            target = (form.get('target_email') or form.get('email') or qs or target).strip().lower()
     except Exception:
-        article_count = 3
-    count = max(1, min(12, int(article_count)))
-    generated = []
+        target = target
+
+    frontend_base = os.environ.get('FRONTEND_URL', 'https://silvius.world').rstrip('/')
+
     try:
-        for i in range(count):
-            prompt = (
-                "You are a human curator compiling a daily digest for seniors. "
-                "Do not write an essay. Provide: 1 fascinating historical fact, 1 short practical tip for daily life, and 1 uplifting quote. "
-                "Format output as valid HTML with one <h2> title and three <p> tags (fact, tip, quote). Zero AI terminology."
-            )
-            try:
-                html_out = run_ai_task('CCO', prompt)
-            except Exception:
-                html_out = None
+        with engine.begin() as conn:
+            rows = conn.execute(text('''
+                SELECT id, finished_newsletter
+                FROM content_reservoir
+                WHERE COALESCE(is_used, 0) = 0
+                ORDER BY created_at ASC, id ASC
+                LIMIT 3
+            ''')).fetchall()
 
-            if not html_out or '<h2' not in str(html_out).lower():
-                # best-effort fallback
-                html_out = f"<h2>Curator Brief #{int(time.time()) % 10000}</h2><p>Interesting history snippet.</p><p>Practical tip.</p><p>Uplifting quote.</p>"
+            # If not enough articles, try to seed (best-effort) and re-query
+            if len(rows) < 3:
+                # best-effort seeding without contacting AI
+                try:
+                    ts = datetime.datetime.utcnow().isoformat() + 'Z'
+                    placeholders = [
+                        ('General', 'seeded:force:1', '<h2>Article 1</h2><p>Reliable briefing: start small, measure often, and iterate.</p>'),
+                        ('General', 'seeded:force:2', '<h2>Article 2</h2><p>Conversion focus: spotlight one CTA and remove distractions.</p>'),
+                        ('General', 'seeded:force:3', '<h2>Article 3</h2><p>Retention tip: reward repeat behavior with exclusive insight.</p>'),
+                    ]
+                    cnt = conn.execute(text('SELECT COUNT(*) FROM content_reservoir')).scalar() or 0
+                    if int(cnt) < 3:
+                        for topic, raw, html_blob in placeholders:
+                            try:
+                                conn.execute(text('''
+                                    INSERT INTO content_reservoir (niche_topic, raw_source_data, finished_newsletter, is_used, created_at)
+                                    VALUES (:topic, :raw, :html, 0, :ts)
+                                '''), {'topic': topic, 'raw': raw, 'html': html_blob, 'ts': ts})
+                            except Exception:
+                                pass
+                except Exception:
+                    pass
 
-            ts = datetime.datetime.utcnow().isoformat() + 'Z'
-            try:
-                with engine.begin() as conn:
-                    conn.execute(text('''
-                        INSERT INTO content_reservoir (niche_topic, raw_source_data, finished_newsletter, is_used, created_at)
-                        VALUES (:niche, :raw, :html, 0, :ts)
-                    '''), {
-                        'niche': 'Curated',
-                        'raw': 'pump_water_tower',
-                        'html': str(html_out),
+                rows = conn.execute(text('''
+                    SELECT id, finished_newsletter
+                    FROM content_reservoir
+                    WHERE COALESCE(is_used, 0) = 0
+                    ORDER BY created_at ASC, id ASC
+                    LIMIT 3
+                ''')).fetchall()
+
+            if len(rows) < 3:
+                return jsonify({'error': 'insufficient reservoir articles (need 3)'}), 409
+
+            # We'll collect ids to return and mark used as we queue sends
+            queued_ids = []
+            subjects = [
+                'Welcome — Silvius Empire (Day 1)',
+                'Day 2 — More from Silvius Empire',
+                'Day 3 — Final trial briefing',
+            ]
+
+            for idx, row in enumerate(rows[:3]):
+                cid = int(row[0])
+                html_piece = str(row[1] or '')
+                # Build email body with injected article and PRINT button linking to print-view/<id>
+                print_link = f"{frontend_base}/print-view/{cid}"
+                body = f"""
+<html><body style="font-family:Arial,Helvetica,sans-serif;background:#f8fafc;color:#0f172a;padding:20px;">
+  <div style="max-width:660px;margin:auto;background:#ffffff;padding:24px;border-radius:10px;border:1px solid #e6edf3;">
+    <h2 style="color:#0f172a;margin-top:0;">Day {idx+1} (Test)</h2>
+    <div style="margin:14px 0 18px 0;">{html_piece}</div>
+    <p style="text-align:left;margin:18px 0 8px 0;"><a href="{print_link}" style="display:inline-block;padding:14px 28px;background-color:#10b981;color:#ffffff;text-decoration:none;border-radius:8px;font-weight:700;font-size:18px;">🖨️ PRINT</a></p>
+    <p style="font-size:13px;color:#6b7280;margin-top:18px;">Manage your preferences: <a href="{frontend_base}/preferences?email={html.escape(target)}">Update preferences</a> • <a href="{frontend_base}/unsubscribe?email={html.escape(target)}">Unsubscribe</a></p>
+    <hr style="border:none;border-top:1px solid #eef2f7;margin:18px 0;" />
+    <p style="font-size:12px;color:#9ca3af;margin:0;">© 2026 Silvius Empire OS. 3-day trial active. Reply STOP to unsubscribe.</p>
+  </div>
+</body></html>
+"""
+
+                # Queue async send
+                try:
+                    _async_send_email(target, subjects[idx] if idx < len(subjects) else f"Day {idx+1}", body)
+                except Exception:
+                    pass
+
+                # Mark article used (best-effort)
+                try:
+                    conn.execute(text('UPDATE content_reservoir SET is_used = 1 WHERE id = :id'), {'id': cid})
+                except Exception:
+                    pass
+
+                queued_ids.append(cid)
+
+        return jsonify({'status': 'queued', 'target': target, 'article_ids': queued_ids}), 200
+    except Exception as e:
+        log_internal_comms('FORCE_DUMP', f'force trial dump failed: {e}')
+        return jsonify({'error': 'force trial dump failed'}), 500
                         'ts': ts,
                     })
                 generated.append({'ok': True})
