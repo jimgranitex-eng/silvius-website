@@ -1092,6 +1092,56 @@ def init_db():
             pass
 
 
+def seed_reservoir_if_empty():
+    """Insert 3 deterministic fallback articles when the reservoir is empty."""
+    placeholders = [
+        (
+            'Historical_Vault',
+            'seeded:auto-bootstrap:1',
+            '<h2>Vault Briefing: Signal Discipline</h2><p>Use one KPI per decision cycle. Ignore vanity spikes. Prioritize repeatable wins.</p>'
+        ),
+        (
+            'Historical_Vault',
+            'seeded:auto-bootstrap:2',
+            '<h2>Vault Briefing: Email Conversion Ladder</h2><p>Lead magnet, proof, offer, urgency, and a single CTA. Keep each section concise.</p>'
+        ),
+        (
+            'Historical_Vault',
+            'seeded:auto-bootstrap:3',
+            '<h2>Vault Briefing: Retention Loop</h2><p>Deliver value in 24 hours, request one small action, then reward consistency with premium insights.</p>'
+        ),
+    ]
+
+    with engine.begin() as conn:
+        cnt = conn.execute(text('SELECT COUNT(*) FROM content_reservoir')).scalar() or 0
+        if int(cnt) > 0:
+            return
+        for topic, raw, html_blob in placeholders:
+            conn.execute(
+                text('''
+                    INSERT INTO content_reservoir (niche_topic, raw_source_data, finished_newsletter, is_used, created_at)
+                    VALUES (:topic, :raw, :html, 0, :ts)
+                '''),
+                {
+                    'topic': topic,
+                    'raw': raw,
+                    'html': html_blob,
+                    'ts': datetime.datetime.utcnow().isoformat() + 'Z',
+                }
+            )
+
+
+# Auto-bootstrap DB tables and seed data on startup (Render-safe for ephemeral SQLite).
+try:
+    init_db()
+    seed_reservoir_if_empty()
+except Exception as e:
+    try:
+        print(f"startup bootstrap failed: {e}")
+    except Exception:
+        pass
+
+
 def log_internal_comms(sender, message):
     try:
         with engine.begin() as conn:
@@ -2051,38 +2101,54 @@ def admin_force_trial_dump():
         frontend_base = os.environ.get('FRONTEND_URL', 'https://silvius.world').rstrip('/')
         print_link = f"{frontend_base}/print-view/force-dump"
 
-        # For QA, pull three prepared articles sequentially from the reservoir (never call AI)
-        def _pick_article_for_dump(conn):
-            row = conn.execute(text("SELECT id, finished_newsletter FROM content_reservoir WHERE COALESCE(is_used,0) = 0 ORDER BY created_at ASC LIMIT 1")).fetchone()
-            if row:
-                aid = int(row[0]); html_blob = row[1]
-                try:
-                    conn.execute(text('UPDATE content_reservoir SET is_used = 1 WHERE id = :id'), {'id': aid})
-                except Exception:
-                    pass
-                return aid, html_blob
-            # Emergency_Vault fallback
-            rowv = conn.execute(text("SELECT id, finished_newsletter FROM content_reservoir WHERE niche_topic = 'Emergency_Vault' AND COALESCE(is_used,0) = 0 ORDER BY created_at ASC LIMIT 1")).fetchone()
-            if rowv:
-                aid = int(rowv[0]); html_blob = rowv[1]
-                try:
-                    conn.execute(text('UPDATE content_reservoir SET is_used = 1 WHERE id = :id'), {'id': aid})
-                except Exception:
-                    pass
-                return aid, html_blob
-            return None, None
-
+        # Reservoir-only trial dump: pull exactly 3 distinct articles, never call live AI.
         try:
             with engine.begin() as conn:
-                a1_id, a1_html = _pick_article_for_dump(conn)
-                if not a1_html:
-                    a1_id, a1_html = None, '<h2>Welcome</h2><p>Welcome — full editions arrive soon.</p>'
-                subj1 = "Welcome — Silvius Empire (Day 1)"
-                body1 = f"""
+                rows = conn.execute(text('''
+                    SELECT id, finished_newsletter
+                    FROM content_reservoir
+                    WHERE COALESCE(is_used, 0) = 0
+                    ORDER BY created_at ASC, id ASC
+                    LIMIT 3
+                ''')).fetchall()
+
+                # If reservoir is low, seed deterministic placeholders and re-query.
+                if len(rows) < 3:
+                    seed_reservoir_if_empty()
+                    rows = conn.execute(text('''
+                        SELECT id, finished_newsletter
+                        FROM content_reservoir
+                        WHERE COALESCE(is_used, 0) = 0
+                        ORDER BY created_at ASC, id ASC
+                        LIMIT 3
+                    ''')).fetchall()
+
+                if len(rows) < 3:
+                    return jsonify({'error': 'insufficient reservoir articles (need 3)'}), 409
+
+                picked_ids = [int(r[0]) for r in rows]
+                picked_html = [str(r[1] or '') for r in rows]
+
+                # Mark the selected 3 as used before sending.
+                for cid in picked_ids:
+                    conn.execute(
+                        text('UPDATE content_reservoir SET is_used = 1 WHERE id = :id'),
+                        {'id': cid}
+                    )
+
+            subjects = [
+                'Welcome — Silvius Empire (Day 1)',
+                'Day 2 — More from Silvius Empire',
+                'Day 3 — Final trial briefing',
+            ]
+
+            for i in range(3):
+                day_num = i + 1
+                body = f"""
 <html><body style="font-family:Arial,Helvetica,sans-serif;background:#f8fafc;color:#0f172a;padding:20px;">
   <div style="max-width:660px;margin:auto;background:#ffffff;padding:24px;border-radius:10px;border:1px solid #e6edf3;">
-    <h2 style="color:#0f172a;margin-top:0;">Welcome (Test)</h2>
-    <div style="margin:14px 0 18px 0;">{a1_html}</div>
+    <h2 style="color:#0f172a;margin-top:0;">Day {day_num} (Test)</h2>
+    <div style="margin:14px 0 18px 0;">{picked_html[i]}</div>
     <p style="text-align:left;margin:18px 0 8px 0;"><a href="{print_link}" style="display:inline-block;padding:14px 28px;background-color:#10b981;color:#ffffff;text-decoration:none;border-radius:8px;font-weight:700;font-size:18px;">🖨️ PRINT</a></p>
     <p style="font-size:13px;color:#6b7280;margin-top:18px;">Manage your preferences: <a href="{frontend_base}/preferences?email={html.escape(target)}">Update preferences</a> • <a href="{frontend_base}/unsubscribe?email={html.escape(target)}">Unsubscribe</a></p>
     <hr style="border:none;border-top:1px solid #eef2f7;margin:18px 0;" />
@@ -2090,50 +2156,12 @@ def admin_force_trial_dump():
   </div>
 </body></html>
 """
-                _async_send_email(target, subj1, body1)
+                _async_send_email(target, subjects[i], body)
 
-                a2_id, a2_html = _pick_article_for_dump(conn)
-                if not a2_html:
-                    a2_id, a2_html = None, '<h2>Day 2</h2><p>More from Silvius Empire.</p>'
-                subj2 = "Day 2 — More from Silvius Empire"
-                body2 = f"""
-<html><body style="font-family:Arial,Helvetica,sans-serif;background:#f8fafc;color:#0f172a;padding:20px;">
-  <div style="max-width:660px;margin:auto;background:#ffffff;padding:24px;border-radius:10px;border:1px solid #e6edf3;">
-    <h2 style="color:#0f172a;margin-top:0;">Day 2 (Test)</h2>
-    <div style="margin:14px 0 18px 0;">{a2_html}</div>
-    <p style="text-align:left;margin:18px 0 8px 0;"><a href="{print_link}" style="display:inline-block;padding:14px 28px;background-color:#10b981;color:#ffffff;text-decoration:none;border-radius:8px;font-weight:700;font-size:18px;">🖨️ PRINT</a></p>
-    <p style="font-size:13px;color:#6b7280;margin-top:18px;">Manage your preferences: <a href="{frontend_base}/preferences?email={html.escape(target)}">Update preferences</a> • <a href="{frontend_base}/unsubscribe?email={html.escape(target)}">Unsubscribe</a></p>
-    <hr style="border:none;border-top:1px solid #eef2f7;margin:18px 0;" />
-    <p style="font-size:12px;color:#9ca3af;margin:0;">© 2026 Silvius Empire OS. 3-day trial active. Reply STOP to unsubscribe. We never sell your data.</p>
-  </div>
-</body></html>
-"""
-                _async_send_email(target, subj2, body2)
-
-                a3_id, a3_html = _pick_article_for_dump(conn)
-                if not a3_html:
-                    a3_id, a3_html = None, '<h2>Day 3</h2><p>Final trial briefing.</p>'
-                subj3 = "Day 3 — Final trial briefing"
-                body3 = f"""
-<html><body style="font-family:Arial,Helvetica,sans-serif;background:#f8fafc;color:#0f172a;padding:20px;">
-  <div style="max-width:660px;margin:auto;background:#ffffff;padding:24px;border-radius:10px;border:1px solid #e6edf3;">
-    <h2 style="color:#0f172a;margin-top:0;">Day 3 (Test)</h2>
-    <div style="margin:14px 0 18px 0;">{a3_html}</div>
-    <p style="text-align:left;margin:18px 0 8px 0;"><a href="{print_link}" style="display:inline-block;padding:14px 28px;background-color:#10b981;color:#ffffff;text-decoration:none;border-radius:8px;font-weight:700;font-size:18px;">🖨️ PRINT</a></p>
-    <p style="font-size:13px;color:#6b7280;margin-top:18px;">Manage your preferences: <a href="{frontend_base}/preferences?email={html.escape(target)}">Update preferences</a> • <a href="{frontend_base}/unsubscribe?email={html.escape(target)}">Unsubscribe</a></p>
-    <hr style="border:none;border-top:1px solid #eef2f7;margin:18px 0;" />
-    <p style="font-size:12px;color:#9ca3af;margin:0;">© 2026 Silvius Empire OS. 3-day trial active. Reply STOP to unsubscribe. We never sell your data.</p>
-  </div>
-</body></html>
-"""
-                _async_send_email(target, subj3, body3)
-        except Exception:
-            # Fallback to simple QA bodies if DB access fails
-            _async_send_email(target, "Welcome — Silvius Empire (Day 1)", f"<html><body><h1>Welcome (Test)</h1><p>QA fallback content.</p><p><a href=\"{print_link}\">🖨️ PRINT</a></p></body></html>")
-            _async_send_email(target, "Day 2 — More from Silvius Empire", f"<html><body><h1>Day 2</h1><p>QA fallback content.</p><p><a href=\"{print_link}\">🖨️ PRINT</a></p></body></html>")
-            _async_send_email(target, "Day 3 — Final trial briefing", f"<html><body><h1>Day 3</h1><p>QA fallback content.</p><p><a href=\"{print_link}\">🖨️ PRINT</a></p></body></html>")
-
-        return jsonify({'status': 'queued', 'target': target}), 200
+            return jsonify({'status': 'queued', 'target': target, 'article_ids': picked_ids}), 200
+        except Exception as e:
+            log_internal_comms('FORCE_DUMP', f'force trial dump failed: {e}')
+            return jsonify({'error': 'force trial dump failed'}), 500
 
 
 @app.route('/api/admin/analytics', methods=['GET'])
