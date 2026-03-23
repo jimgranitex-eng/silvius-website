@@ -1,10 +1,40 @@
 import html
+import datetime
+import threading
+import time
+import subprocess
+import sys
+import json
+import re
+import hmac
+import hashlib
+import base64
 from functools import wraps
-from flask import Flask, request, jsonify, make_response
+from flask import Flask, request, jsonify, make_response, send_from_directory
 from flask_cors import CORS
 import os
 from sqlalchemy import create_engine, text
 from sqlalchemy.pool import SingletonThreadPool
+
+try:
+    import requests
+except Exception:
+    requests = None
+
+try:
+    import jwt
+except Exception:
+    jwt = None
+
+try:
+    import redis
+except Exception:
+    redis = None
+
+# Application/runtime defaults used across routes and health checks.
+VERSION = os.environ.get("APP_VERSION", "1.0.5 - Stabilization Alpha")
+EXECUTION_MODE = os.environ.get("EXECUTION_MODE", "REAL").strip().upper()
+SIMULATE_DELIVERY = False
 
 # ========================== FLASK APP (MUST BE FIRST) ==========================
 app = Flask(__name__)
@@ -66,6 +96,7 @@ try:
     GEMINI_KEY = os.environ.get("GEMINI_API_KEY", "").strip()
     gemini_client = genai.Client(api_key=GEMINI_KEY) if (USE_GEMINI and GEMINI_KEY) else None
 except Exception:
+    genai = None
     gemini_client = None
 
 # Legacy compatibility handle used in a few places.
@@ -193,6 +224,9 @@ if SQUARE_ACCESS_TOKEN:
         except ImportError:
             print("⚠️ Square SDK import failed — continuing without Square (normal if token missing)")
             Square = None
+
+# Legacy name retained for routes that still reference `square_client`.
+square_client = Square
 
 # --- THE SILVIUS EXECUTIVE BOARD (C-SUITE) ---
 STAFF_DNA = {
@@ -4846,7 +4880,7 @@ def health_check():
             db_ok = False
 
         provider = 'resend' if os.environ.get('RESEND_API_KEY') else 'none'
-        genai_ok = genai is not None
+        genai_ok = gemini_client is not None
         overall = True if db_ok else False
         # Pulse semantics for the dashboard: green=ok, purple=busy/warming, red=error
         if overall and genai_ok:
