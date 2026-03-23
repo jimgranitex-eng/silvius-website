@@ -977,16 +977,7 @@ def init_db():
                     issue_number INTEGER DEFAULT NULL
                 )
             '''))
-            conn.execute(text('''
-                CREATE TABLE IF NOT EXISTS content_reservoir (
-                    id SERIAL PRIMARY KEY,
-                    niche_topic TEXT,
-                    raw_source_data TEXT,
-                    finished_newsletter TEXT,
-                    is_used BOOLEAN DEFAULT FALSE,
-                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-                )
-            '''))
+            # Ensure content_reservoir exists for pre-banked newsletters (SQLite-friendly schema)
             conn.execute(text('''
                 CREATE TABLE IF NOT EXISTS content_reservoir (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
