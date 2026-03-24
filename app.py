@@ -16,7 +16,7 @@ from flask_cors import CORS
 import os
 from sqlalchemy import create_engine, text
 from sqlalchemy.exc import ProgrammingError, PendingRollbackError
-from sqlalchemy.pool import SingletonThreadPool
+from sqlalchemy.pool import SingletonThreadPool, NullPool
 
 try:
     import requests
@@ -141,10 +141,13 @@ DATABASE_URL = _normalize_database_url(
 )
 DATABASE_URL = _normalize_database_url(os.getenv("DATABASE_URL", "sqlite:///empire_customers.db"))
 # Optimized engine for Render (safer pooling for single-process deployments)
+# Use NullPool for SQLite in multi-threaded WSGI servers to avoid reusing
+# connections that may have been closed by other threads. Keep
+# `check_same_thread=False` for file-based SQLite usage under threads.
 engine = create_engine(
     DATABASE_URL,
-    poolclass=SingletonThreadPool,
-    connect_args={"check_same_thread": False},
+    poolclass=NullPool if DATABASE_URL.startswith('sqlite:') else SingletonThreadPool,
+    connect_args={"check_same_thread": False} if DATABASE_URL.startswith('sqlite:') else {},
     pool_pre_ping=True,
     future=True,
 )
@@ -1674,13 +1677,24 @@ def _send_trial_sequence_from_tank(target_email, days=3, mark_used=True):
         # 1) Safe DB trip: select N unused rows and mark them used inside one transaction
         articles = []
         with engine.begin() as conn:
+            # Prefer recently-generated, non-seeded content first (avoid sending initial dev placeholders).
             rows = conn.execute(text('''
                 SELECT id, finished_newsletter
                 FROM content_reservoir
-                WHERE COALESCE(is_used, 0) = 0
-                ORDER BY created_at ASC, id ASC
+                WHERE COALESCE(is_used, 0) = 0 AND (raw_source_data IS NULL OR raw_source_data NOT LIKE 'seeded:%')
+                ORDER BY created_at DESC, id DESC
                 LIMIT :n
             '''), {'n': n}).fetchall()
+
+            # If not enough non-seeded rows, fall back to any unused rows (newest first)
+            if len(rows) < n:
+                rows = conn.execute(text('''
+                    SELECT id, finished_newsletter
+                    FROM content_reservoir
+                    WHERE COALESCE(is_used, 0) = 0
+                    ORDER BY created_at DESC, id DESC
+                    LIMIT :n
+                '''), {'n': n}).fetchall()
 
             if len(rows) < n:
                 return {
@@ -1829,12 +1843,42 @@ def start_trial():
 # 5. DASHBOARD STATS
 @app.route('/api/stats', methods=['GET'])
 def get_stats():
-    with engine.connect() as conn:
-        total_subs = conn.execute(text("SELECT COUNT(*) FROM subscribers")).scalar() or 0
-        trial_subs = conn.execute(
-            text("SELECT COUNT(*) FROM subscribers WHERE plan LIKE :p"),
-            {"p": "Free Trial%"},
-        ).scalar() or 0
+    # Defensive DB access: retry once on PendingRollbackError or ProgrammingError
+    try:
+        with engine.connect() as conn:
+            total_subs = conn.execute(text("SELECT COUNT(*) FROM subscribers")).scalar() or 0
+            trial_subs = conn.execute(
+                text("SELECT COUNT(*) FROM subscribers WHERE plan LIKE :p"),
+                {"p": "Free Trial%"},
+            ).scalar() or 0
+    except (PendingRollbackError, ProgrammingError) as e:
+        try:
+            log_internal_comms('DB', f'get_stats DB error: {e}; disposing engine and retrying')
+        except Exception:
+            pass
+        try:
+            engine.dispose()
+        except Exception:
+            pass
+        try:
+            with engine.connect() as conn:
+                total_subs = conn.execute(text("SELECT COUNT(*) FROM subscribers")).scalar() or 0
+                trial_subs = conn.execute(
+                    text("SELECT COUNT(*) FROM subscribers WHERE plan LIKE :p"),
+                    {"p": "Free Trial%"},
+                ).scalar() or 0
+        except Exception as e2:
+            try:
+                log_internal_comms('DB', f'get_stats retry failed: {e2}')
+            except Exception:
+                pass
+            return jsonify({"error": "database error"}), 500
+    except Exception as e:
+        try:
+            log_internal_comms('DB', f'get_stats unexpected db error: {e}')
+        except Exception:
+            pass
+        return jsonify({"error": "database error"}), 500
 
     paid_subs = max(0, total_subs - trial_subs)
     conversion = round((paid_subs / total_subs) * 100, 2) if total_subs else 0.0
