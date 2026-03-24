@@ -6163,7 +6163,7 @@ def agent_roster_page():
         return f"<h1>Agent Roster Error</h1><pre>{html.escape(str(e))}</pre>", 500
 
     page = [
-        '<html><head><title>Agent Roster - Newsletter Empire</title><script src="https://cdn.tailwindcss.com"></script></head>',
+        '<html><head><title>Agent Roster - Newsletter Empire</title><!-- Use local compiled CSS in production --><link rel="stylesheet" href="/assets/css/dashboard.css"><link rel="icon" href="/assets/favicon.svg"></head>',
         '<body class="bg-gray-900 text-white p-8">',
         '<h1 class="text-3xl font-bold mb-6">Agent Roster (Last 1000)</h1>',
         '<table class="w-full text-left border-collapse">',
@@ -6217,7 +6217,7 @@ def agent_profile_page():
         return f"<h1>Agent Profile</h1><p>No records found for {html.escape(aid)}</p>", 404
 
     page = [
-        '<html><head><title>Agent Profile</title><script src="https://cdn.tailwindcss.com"></script></head>',
+        '<html><head><title>Agent Profile</title><!-- Use local compiled CSS in production --><link rel="stylesheet" href="/assets/css/dashboard.css"><link rel="icon" href="/assets/favicon.svg"></head>',
         '<body class="bg-gray-900 text-white p-8">',
         f'<h1 class="text-3xl font-bold mb-2">Agent Profile: {html.escape(aid)}</h1>',
         '<a class="text-blue-300 underline" href="/agent-roster">Back to roster</a>',

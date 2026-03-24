@@ -1793,123 +1793,15 @@ def start_trial():
             'trial_status': 'active'
         }), 200
 
-    # Attempt to fetch a pre-prepared article; fallback to Emergency_Vault or placeholder
-    # Prefer a topic-matching prepped article. If missing, pick the oldest
-    # unused article from the reservoir (regardless of niche) and mark it used.
-    art_id = None
-    art_html = None
-    # Fetch the oldest unused article from the reservoir (never call AI here).
+    # For standard trial activation, dispatch a single atomic trial email from the tank
     try:
-        try:
-            art_id, art_html = fetch_prepped_content(preferred_topic)
-        except Exception:
-            art_id, art_html = None, None
-
-        # If no niche-matched item, try the oldest unused reservoir item
-        if not art_html:
-            try:
-                with engine.begin() as conn:
-                    row = conn.execute(text("SELECT id, finished_newsletter FROM content_reservoir WHERE COALESCE(is_used,0)=0 ORDER BY created_at ASC LIMIT 1")).fetchone()
-                    if row:
-                        art_id = int(row[0])
-                        art_html = row[1]
-                        try:
-                            conn.execute(text('UPDATE content_reservoir SET is_used = 1 WHERE id = :id'), {'id': art_id})
-                        except Exception:
-                            pass
-            except Exception:
-                # silent fallback to next option
-                art_id, art_html = art_id, art_html
-
-        # Fallback to emergency vault if still empty
-        if not art_html:
-            try:
-                with engine.begin() as conn:
-                    ev = conn.execute(text("SELECT id, finished_newsletter FROM content_reservoir WHERE niche_topic = 'Emergency_Vault' AND COALESCE(is_used,0)=0 ORDER BY created_at ASC LIMIT 1")).fetchone()
-                    if ev:
-                        art_id = int(ev[0])
-                        art_html = ev[1]
-                        try:
-                            conn.execute(text('UPDATE content_reservoir SET is_used = 1 WHERE id = :id'), {'id': art_id})
-                        except Exception:
-                            pass
-            except Exception:
-                pass
-
-        if not art_html:
-            try:
-                _, art_html = fetch_timeless_stockpile_content()
-            except Exception:
-                art_html = None
-
-        if not art_html:
-            art_html = '<h2>Your Brief</h2><p>Welcome — full editions arrive soon.</p>'
+        seq = _send_trial_sequence_from_tank(email, days=1, mark_used=True)
+        if not seq.get('ok'):
+            # Fall back to previous behavior if tank is empty; still activate trial without immediate send
+            return jsonify({"status": "Success", "message": "Trial activated. Tank empty; no email sent.", "email_sent": False}), 200
+        return jsonify({"status": "Success", "message": "Trial activated.", "email_sent": True, "article_ids": seq.get('article_ids', [])}), 200
     except Exception:
-        art_id, art_html = None, '<h2>Your Brief</h2><p>Welcome — full editions arrive soon.</p>'
-
-    # === FINAL REFINED TEMPLATE - Real Content + Mobile-First + 65+ Friendly ===
-    real_content = art_html or 'Daily briefing ready (pre-generated stock).'
-    topic_name = preferred_topic or 'General'
-
-    body = f"""
-<!DOCTYPE html>
-<html>
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Your Empire Briefing</title>
-</head>
-<body style="font-family: Arial, Helvetica, sans-serif; background:#f4f4f4; margin:0; padding:30px; line-height:1.85;">
-    <table width="100%" cellpadding="0" cellspacing="0" style="max-width:640px; margin:auto; background:#0f172a; border-radius:16px; overflow:hidden;">
-        <tr>
-            <td style="background:#1e2937; color:white; padding:40px 30px; text-align:center;">
-                <h1 style="margin:0; font-size:34px; font-weight:800;">Silvius Empire</h1>
-                <p style="margin:12px 0 0; font-size:18px; opacity:0.95;">Your Daily Intelligence Briefing - {html.escape(topic_name)}</p>
-            </td>
-        </tr>
-        <tr>
-            <td style="padding:40px 32px; color:#e2e8f0; font-size:21px;">
-                <p>Hello,</p>
-                <p>Your 3-day free trial is active. Most newsletters make you wait - we don't.</p>
-                <div style="background:#1e2937; padding:35px; border-left:7px solid #3b82f6; margin:35px 0; border-radius:10px;">
-                    <p style="margin:0 0 18px; font-weight:bold; color:#60a5fa; font-size:18px;">- TODAY'S BRIEF -</p>
-                    <div style="font-size:21px; line-height:1.8;">{real_content}</div>
-                </div>
-                <p style="font-size:21px;">This is the exact caliber of intelligence our Standard members receive every day.</p>
-                <p style="font-size:19px; color:#94a3b8; margin-top:28px;">
-                    Tailored for your <strong>{html.escape(topic_name)}</strong> interests.<br>
-                    <a href="https://silvius.world/preferences" style="color:#60a5fa;">Manage my preferences -&gt;</a>
-                </p>
-            </td>
-        </tr>
-        <tr>
-            <td style="padding:35px 30px; background:#111827; text-align:center;">
-                <a href="https://silvius.world/upgrade" style="background:#10b981; color:white; padding:20px 44px; text-decoration:none; border-radius:14px; font-size:20px; font-weight:700; display:inline-block;">
-                    Upgrade to Standard ($9.99/mo)
-                </a>
-                <p style="margin:25px 0 0; font-size:16px; color:#94a3b8;">
-                    No credit card needed - Cancel anytime
-                </p>
-            </td>
-        </tr>
-        <tr>
-            <td style="padding:30px; text-align:center; font-size:16px; color:#64748b;">
-                From the Founder<br>
-                (c) 2026 Silvius Empire OS - 3-day trial active<br>
-                <a href="https://silvius.world/unsubscribe" style="color:#64748b; text-decoration:underline;">Reply STOP to unsubscribe</a>
-            </td>
-        </tr>
-    </table>
-</body>
-</html>
-"""
-    sent = False
-    try:
-        sent = bool(_async_send_email(email, "Welcome — Silvius Empire", body))
-    except Exception:
-        sent = False
-
-    return jsonify({"status": "Success", "message": "Trial activated.", "email_sent": bool(sent)}), 200
+        return jsonify({"status": "Success", "message": "Trial activated.", "email_sent": False}), 200
 
 # 5. DASHBOARD STATS
 @app.route('/api/stats', methods=['GET'])
@@ -2340,57 +2232,29 @@ def _run_morning_prep_job(niches=None):
 @app.route('/api/admin/force-trial-dump', methods=['POST', 'OPTIONS'])
 @require_admin_key
 def admin_force_trial_dump():
+    """Admin endpoint: safely dispatch up to N trial articles from the tank.
+    Uses the crash-proof helper `_send_trial_sequence_from_tank` which
+    atomically selects and marks items, then sends from memory.
+    """
     if request.method == 'OPTIONS':
         return jsonify({}), 200
 
-    data = request.get_json() or {}
-    target_email = data.get('target_email')
-    
+    data = request.get_json(silent=True) or {}
+    target_email = (data.get('target_email') or data.get('email') or '').strip()
     if not target_email:
         return jsonify({'error': 'target_email required'}), 400
 
+    days = data.get('days') or data.get('count') or data.get('dump_days') or 3
     try:
-        # 1. Pull exactly 3 unused articles from the tank
-        with engine.begin() as conn:
-            result = conn.execute(text("SELECT id, finished_newsletter FROM content_reservoir WHERE is_used = 0 ORDER BY created_at ASC, id ASC LIMIT 3"))
-            articles = result.fetchall()
-
-        if len(articles) < 3:
-            return jsonify({'error': f'Tank empty! Only found {len(articles)} unused articles. Please run pump first.'}), 400
-
-        # 2. Loop through the 3 articles and send them
-        for index, row in enumerate(articles):
-            article_id = int(row[0])
-            content_html = str(row[1] or '')
-
-            # Add the giant green print button to the bottom of the article
-            print_button = f'<br><br><a href="https://silvius.world/print-view/{article_id}" style="display: inline-block; padding: 14px 28px; background-color: #2E7D32; color: #ffffff; text-decoration: none; border-radius: 6px; font-weight: bold; font-size: 18px; margin: 15px 0;">🖨️ PRINT</a>'
-            final_email_body = content_html + print_button
-
-            subject = f"Silvius Empire - Day {index + 1} Briefing"
-            
-            # Send the email using existing delivery_agent_send signature
-            try:
-                delivery_agent_send(target_email, subject, final_email_body)
-            except Exception:
-                # Best-effort: continue to mark used and proceed
-                pass
-
-            # Mark as used in the database
-            try:
-                with engine.begin() as conn:
-                    conn.execute(text("UPDATE content_reservoir SET is_used = 1 WHERE id = :id"), {"id": article_id})
-            except Exception:
-                pass
-
-            # Add a 2-second speed limit so the database/API doesn't crash
-            try:
-                time.sleep(2)
-            except Exception:
-                pass
-
-        return jsonify({'status': 'success', 'message': '3 trial emails dispatched from tank.'}), 200
-
+        seq = _send_trial_sequence_from_tank(target_email, days=int(days or 3), mark_used=True)
+        if not seq.get('ok'):
+            return jsonify({'error': seq.get('error', 'Failed to dispatch trial dump')}), 400
+        return jsonify({
+            'status': 'success',
+            'message': f"{seq.get('sent_count', 0)} trial emails dispatched from tank.",
+            'sent_count': seq.get('sent_count', 0),
+            'article_ids': seq.get('article_ids', [])
+        }), 200
     except Exception as e:
         return jsonify({'error': str(e)}), 500
 
@@ -6214,7 +6078,7 @@ def agent_roster_page():
         return f"<h1>Agent Roster Error</h1><pre>{html.escape(str(e))}</pre>", 500
 
     page = [
-        '<html><head><title>Agent Roster - Newsletter Empire</title><script src="https://cdn.tailwindcss.com"></script></head>',
+        '<html><head><title>Agent Roster - Newsletter Empire</title><!-- Use local compiled CSS in production --><link rel="stylesheet" href="/assets/css/dashboard.css"><link rel="icon" href="/assets/favicon.svg"></head>',
         '<body class="bg-gray-900 text-white p-8">',
         '<h1 class="text-3xl font-bold mb-6">Agent Roster (Last 1000)</h1>',
         '<table class="w-full text-left border-collapse">',
@@ -6268,7 +6132,7 @@ def agent_profile_page():
         return f"<h1>Agent Profile</h1><p>No records found for {html.escape(aid)}</p>", 404
 
     page = [
-        '<html><head><title>Agent Profile</title><script src="https://cdn.tailwindcss.com"></script></head>',
+        '<html><head><title>Agent Profile</title><!-- Use local compiled CSS in production --><link rel="stylesheet" href="/assets/css/dashboard.css"><link rel="icon" href="/assets/favicon.svg"></head>',
         '<body class="bg-gray-900 text-white p-8">',
         f'<h1 class="text-3xl font-bold mb-2">Agent Profile: {html.escape(aid)}</h1>',
         '<a class="text-blue-300 underline" href="/agent-roster">Back to roster</a>',
