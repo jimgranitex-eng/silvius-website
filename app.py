@@ -1656,6 +1656,68 @@ def square_webhook():
                 log_internal_comms("SYSTEM", "Payment completed but payer email missing in webhook payload")
     return jsonify({"status": "received"}), 200
 
+
+def _send_trial_sequence_from_tank(target_email, days=3, mark_used=True):
+    """Send trial sequence emails from unused reservoir articles in one run."""
+    try:
+        n = max(1, min(30, int(days or 3)))
+    except Exception:
+        n = 3
+
+    try:
+        with engine.begin() as conn:
+            rows = conn.execute(text('''
+                SELECT id, finished_newsletter
+                FROM content_reservoir
+                WHERE COALESCE(is_used, 0) = 0
+                ORDER BY created_at ASC, id ASC
+                LIMIT :n
+            '''), {'n': n}).fetchall()
+
+        if len(rows) < n:
+            return {
+                'ok': False,
+                'error': f'Tank empty! Only found {len(rows)} unused articles. Please run pump first.',
+                'sent_count': 0,
+                'article_ids': []
+            }
+
+        sent_ids = []
+        for index, row in enumerate(rows):
+            article_id = int(row[0])
+            content_html = str(row[1] or '')
+            print_button = (
+                f'<br><br><a href="https://silvius.world/print-view/{article_id}" '
+                'style="display: inline-block; padding: 14px 28px; background-color: #2E7D32; '
+                'color: #ffffff; text-decoration: none; border-radius: 6px; font-weight: bold; '
+                'font-size: 18px; margin: 15px 0;">🖨️ PRINT</a>'
+            )
+            final_email_body = content_html + print_button
+            subject = f"Silvius Empire - Trial Day {index + 1}"
+
+            delivery_agent_send(target_email, subject, final_email_body)
+
+            if mark_used:
+                try:
+                    with engine.begin() as conn:
+                        conn.execute(
+                            text("UPDATE content_reservoir SET is_used = 1 WHERE id = :id"),
+                            {"id": article_id}
+                        )
+                except Exception:
+                    pass
+
+            sent_ids.append(article_id)
+
+            try:
+                time.sleep(2)
+            except Exception:
+                pass
+
+        return {'ok': True, 'sent_count': len(sent_ids), 'article_ids': sent_ids}
+    except Exception as e:
+        return {'ok': False, 'error': str(e), 'sent_count': 0, 'article_ids': []}
+
 # 4. FREE TRIAL HELPER
 @app.route('/start-trial', methods=['POST', 'OPTIONS'])
 def start_trial():
@@ -1710,6 +1772,20 @@ def start_trial():
         LeadPipelineManager.mark_trial(email)
     except Exception:
         pass
+
+    # Dummy mailbox QA path: immediately send full trial sequence from reservoir.
+    dummy_email = os.getenv('DUMMY_TRIAL_EMAIL', 'uubjin@gmail.com').strip().lower()
+    if email.lower() == dummy_email:
+        requested_days = data.get('days') or data.get('dump_days') or request.args.get('days')
+        seq = _send_trial_sequence_from_tank(email, requested_days or 3, mark_used=True)
+        if not seq.get('ok'):
+            return jsonify({'error': seq.get('error', 'Failed to send dummy trial sequence')}), 500
+        return jsonify({
+            'message': 'Dummy trial sequence sent successfully!',
+            'sent_count': seq.get('sent_count', 0),
+            'article_ids': seq.get('article_ids', []),
+            'trial_status': 'active'
+        }), 200
 
     # Attempt to fetch a pre-prepared article; fallback to Emergency_Vault or placeholder
     # Prefer a topic-matching prepped article. If missing, pick the oldest
@@ -2087,36 +2163,16 @@ def admin_force_trial_dump():
         return jsonify({'error': 'target_email required'}), 400
 
     try:
-        # 1. Pull exactly 3 unused articles from the tank
-        with engine.begin() as conn:
-            result = conn.execute(text("SELECT id, finished_newsletter FROM content_reservoir WHERE COALESCE(is_used, 0) = 0 ORDER BY created_at ASC, id ASC LIMIT 3"))
-            articles = result.fetchall()
-
-        if len(articles) < 3:
-            return jsonify({'error': f'Tank empty! Only found {len(articles)} unused articles. Please run pump first.'}), 400
-
-        # 2. Loop through the 3 articles and send them
-        for index, row in enumerate(articles):
-            article_id = int(row[0])
-            content_html = str(row[1] or '')
-
-            # Add the giant green print button to the bottom of the article
-            print_button = f'<br><br><a href="https://silvius.world/print-view/{article_id}" style="display: inline-block; padding: 14px 28px; background-color: #2E7D32; color: #ffffff; text-decoration: none; border-radius: 6px; font-weight: bold; font-size: 18px; margin: 15px 0;">🖨️ PRINT</a>'
-            final_email_body = content_html + print_button
-
-            subject = f"Silvius Empire - Day {index + 1} Briefing"
-
-            # Send the email
-            delivery_agent_send(target_email, subject, final_email_body)
-
-            # Mark as used in the database
-            with engine.begin() as conn:
-                conn.execute(text("UPDATE content_reservoir SET is_used = 1 WHERE id = :id"), {"id": article_id})
-
-            # Add a 2-second speed limit so the database/API doesn't crash
-            time.sleep(2)
-
-        return jsonify({'status': 'success', 'message': '3 trial emails dispatched from tank.'}), 200
+        days = data.get('days') or data.get('count') or data.get('dump_days') or 3
+        seq = _send_trial_sequence_from_tank(target_email, days, mark_used=True)
+        if not seq.get('ok'):
+            return jsonify({'error': seq.get('error', 'Failed to dispatch trial dump')}), 400
+        return jsonify({
+            'status': 'success',
+            'message': f"{seq.get('sent_count', 0)} trial emails dispatched from tank.",
+            'sent_count': seq.get('sent_count', 0),
+            'article_ids': seq.get('article_ids', [])
+        }), 200
     except Exception as e:
         return jsonify({'error': str(e)}), 500
 
