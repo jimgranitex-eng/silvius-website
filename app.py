@@ -962,7 +962,8 @@ def init_db():
                     status_code INTEGER,
                     provider_response TEXT,
                     rating INTEGER DEFAULT NULL,
-                    issue_number INTEGER DEFAULT NULL
+                    issue_number INTEGER DEFAULT NULL,
+                    article_id INTEGER DEFAULT NULL
                 )
             '''))
             # Ensure content_reservoir exists for pre-banked newsletters (SQLite-friendly schema)
@@ -1059,7 +1060,8 @@ def init_db():
                     status_code INTEGER,
                     provider_response TEXT,
                     rating INTEGER,
-                    issue_number INTEGER
+                    issue_number INTEGER,
+                    article_id INTEGER
                 )
             '''))
             conn.execute(text("INSERT INTO system_config (key, value) VALUES ('engine_state', 'ONLINE') ON CONFLICT (key) DO NOTHING"))
@@ -1067,6 +1069,10 @@ def init_db():
         _bootstrap_growth_schema(conn)
         try:
             _ensure_column(conn, 'delivery_log', 'issue_number', 'issue_number INTEGER')
+        except Exception:
+            pass
+        try:
+            _ensure_column(conn, 'delivery_log', 'article_id', 'article_id INTEGER')
         except Exception:
             pass
 
@@ -1706,13 +1712,30 @@ def _send_trial_sequence_from_tank(target_email, days=3, mark_used=True):
             final_email_body = content_html + print_button
             subject = f"Silvius Empire - Trial Day {index + 1}"
 
+            send_ok = False
             try:
                 delivery_agent_send(target_email, subject, final_email_body)
+                send_ok = True
             except Exception:
                 try:
                     log_internal_comms('DELIVERY', f'Failed to send trial article id={article_id} to {target_email}')
                 except Exception:
                     pass
+
+            try:
+                with engine.begin() as log_conn:
+                    log_conn.execute(text(
+                        'INSERT INTO delivery_log (email, subject, sent_at, article_id, status_code) '
+                        'VALUES (:email, :subject, :sent_at, :article_id, :status_code)'
+                    ), {
+                        'email': target_email,
+                        'subject': subject,
+                        'sent_at': datetime.datetime.utcnow().isoformat(),
+                        'article_id': article_id,
+                        'status_code': 200 if send_ok else 500,
+                    })
+            except Exception:
+                pass
 
             sent_ids.append(article_id)
             try:
@@ -2013,8 +2036,9 @@ def unsubscribe():
     except Exception as e:
         log_internal_comms('UNSUBSCRIBE', f'failed for {email}: {e}')
         return jsonify({'error': 'unsubscribe failed'}), 500
-        # Friendly HTML confirmation for end users (avoid sending raw JSON pages)
-        page = f"""
+
+    # Friendly HTML confirmation for end users (avoid sending raw JSON pages)
+    page = f"""
 <!doctype html>
 <html><head><meta charset="utf-8"><title>Unsubscribed</title></head>
 <body style="font-family:Arial,Helvetica,sans-serif;padding:24px;background:#ffffff;color:#111;">
@@ -2025,9 +2049,9 @@ def unsubscribe():
     </div>
 </body></html>
 """
-        resp = make_response(page)
-        resp.headers['Content-Type'] = 'text/html; charset=utf-8'
-        return resp
+    resp = make_response(page)
+    resp.headers['Content-Type'] = 'text/html; charset=utf-8'
+    return resp
 
 
 @app.route('/privacy-policy', methods=['GET'])
