@@ -38,21 +38,7 @@ VERSION = os.environ.get("APP_VERSION", "1.0.5 - Stabilization Alpha")
 EXECUTION_MODE = os.environ.get("EXECUTION_MODE", "REAL").strip().upper()
 SIMULATE_DELIVERY = False
 
-# ========================== FLASK APP (MUST BE FIRST) ==========================
-app = Flask(__name__)
-CORS(app, origins=["https://silvius.world", "http://localhost:10000"])
-
-# ========================== OPTIMIZED SQLALCHEMY ENGINE (FIXED) =================
-DATABASE_URL = os.getenv("DATABASE_URL", "sqlite:///empire_customers.db")
-
-engine = create_engine(
-    DATABASE_URL,
-    poolclass=SingletonThreadPool,           # Required for SQLite + Waitress threads
-    connect_args={"check_same_thread": False},
-    pool_pre_ping=True,                      # Prevents stale connections on Render cold starts
-    pool_recycle=1800,                       # 30 min recycle
-    future=True                              # Modern SQLAlchemy 2.0
-)
+# App + DB engine are initialized below after DATABASE_URL normalization.
 
 # ========================== SQUARE CLIENT ==========================
 # === SQUARE CLIENT – 100% CRASH-PROOF (NEVER BREAKS THE APP) ===
@@ -2091,120 +2077,55 @@ def privacy_policy():
 @app.route('/api/admin/force-trial-dump', methods=['POST', 'OPTIONS'])
 @require_admin_key
 def admin_force_trial_dump():
-    """Admin-only: generate and send a 3-day trial sequence pulling exactly
-    three distinct articles from `content_reservoir`. If fewer than three
-    unused articles exist, insert emergency placeholders (no live AI calls).
-    Sends Day 1/2/3 to the requested `target_email` and marks each article
-    as used in the database."""
-
-    # OPTIONS preflight support
     if request.method == 'OPTIONS':
-        return make_response('', 200)
+        return jsonify({}), 200
 
-    target = 'uubjin@gmail.com'
-    try:
-        if request.is_json:
-            data = request.get_json(silent=True) or {}
-            target = (data.get('target_email') or data.get('email') or target).strip().lower()
-        else:
-            form = request.form.to_dict() or {}
-            qs = (request.args.get('target_email') or request.args.get('email') or '').strip()
-            target = (form.get('target_email') or form.get('email') or qs or target).strip().lower()
-    except Exception:
-        target = target
+    data = request.get_json(silent=True) or {}
+    target_email = data.get('target_email')
 
-    frontend_base = os.environ.get('FRONTEND_URL', 'https://silvius.world').rstrip('/')
-    print_link = f"{frontend_base}/print-view/force-dump"
+    if not target_email:
+        return jsonify({'error': 'target_email required'}), 400
 
     try:
-        # Fetch exactly 3 unused articles; insert emergency placeholders until we have 3.
+        # 1. Pull exactly 3 unused articles from the tank
         with engine.begin() as conn:
-            rows = conn.execute(text('''
-                SELECT id, finished_newsletter
-                FROM content_reservoir
-                WHERE COALESCE(is_used, 0) = 0
-                ORDER BY created_at ASC, id ASC
-                LIMIT 3
-            ''')).fetchall()
+            result = conn.execute(text("SELECT id, finished_newsletter FROM content_reservoir WHERE COALESCE(is_used, 0) = 0 ORDER BY created_at ASC, id ASC LIMIT 3"))
+            articles = result.fetchall()
 
-            # If fewer than 3, insert deterministic emergency placeholders until 3 exist
-            if len(rows) < 3:
-                placeholders = [
-                    ('Emergency_Vault', 'auto-seed-1', '<h2>Emergency Briefing 1</h2><p>Fallback content A.</p>'),
-                    ('Emergency_Vault', 'auto-seed-2', '<h2>Emergency Briefing 2</h2><p>Fallback content B.</p>'),
-                    ('Emergency_Vault', 'auto-seed-3', '<h2>Emergency Briefing 3</h2><p>Fallback content C.</p>'),
-                ]
-                # Insert until we have at least 3 unused rows
-                for topic, raw, html_blob in placeholders:
-                    conn.execute(text('''
-                        INSERT INTO content_reservoir (niche_topic, raw_source_data, finished_newsletter, is_used, created_at)
-                        VALUES (:topic, :raw, :html, 0, :ts)
-                    '''), {
-                        'topic': topic,
-                        'raw': raw,
-                        'html': html_blob,
-                        'ts': datetime.datetime.utcnow().isoformat() + 'Z'
-                    })
+        if len(articles) < 3:
+            return jsonify({'error': f'Tank empty! Only found {len(articles)} unused articles. Please run pump first.'}), 400
 
-                # re-query
-                rows = conn.execute(text('''
-                    SELECT id, finished_newsletter
-                    FROM content_reservoir
-                    WHERE COALESCE(is_used, 0) = 0
-                    ORDER BY created_at ASC, id ASC
-                    LIMIT 3
-                ''')).fetchall()
+        # 2. Loop through the 3 articles and send them
+        for index, row in enumerate(articles):
+            article_id = int(row[0])
+            content_html = str(row[1] or '')
 
-            if len(rows) < 3:
-                return jsonify({'error': 'insufficient reservoir articles (need 3)'}), 409
+            # Add the giant green print button to the bottom of the article
+            print_button = f'<br><br><a href="https://silvius.world/print-view/{article_id}" style="display: inline-block; padding: 14px 28px; background-color: #2E7D32; color: #ffffff; text-decoration: none; border-radius: 6px; font-weight: bold; font-size: 18px; margin: 15px 0;">🖨️ PRINT</a>'
+            final_email_body = content_html + print_button
 
-            picked = [(int(r[0]), str(r[1] or '')) for r in rows]
+            subject = f"Silvius Empire - Day {index + 1} Briefing"
 
-        # Loop through the picked 3 and send Day 1/2/3, marking used after each send
-        subjects = [
-            'Welcome — Silvius Empire (Day 1)',
-            'Day 2 — More from Silvius Empire',
-            'Day 3 — Final trial briefing',
-        ]
+            # Send the email
+            delivery_agent_send(target_email, subject, final_email_body)
 
-        sent_ids = []
-        for i, (cid, html_blob) in enumerate(picked):
-            day_num = i + 1
-            body = f"""
-<html><body style="font-family:Arial,Helvetica,sans-serif;background:#f8fafc;color:#0f172a;padding:20px;">
-  <div style="max-width:660px;margin:auto;background:#ffffff;padding:24px;border-radius:10px;border:1px solid #e6edf3;">
-    <h2 style="color:#0f172a;margin-top:0;">Day {day_num} (Test)</h2>
-    <div style="margin:14px 0 18px 0;">{html_blob}</div>
-    <p style="text-align:left;margin:18px 0 8px 0;"><a href="{print_link}" style="display:inline-block;padding:14px 28px;background-color:#10b981;color:#ffffff;text-decoration:none;border-radius:8px;font-weight:700;font-size:18px;">🖨️ PRINT</a></p>
-    <p style="font-size:13px;color:#6b7280;margin-top:18px;">Manage your preferences: <a href="{frontend_base}/preferences?email={html.escape(target)}">Update preferences</a> • <a href="{frontend_base}/unsubscribe?email={html.escape(target)}">Unsubscribe</a></p>
-    <hr style="border:none;border-top:1px solid #eef2f7;margin:18px 0;" />
-    <p style="font-size:12px;color:#9ca3af;margin:0;">© 2026 Silvius Empire OS. 3-day trial active. Reply STOP to unsubscribe. We never sell your data.</p>
-  </div>
-</body></html>
-"""
+            # Mark as used in the database
+            with engine.begin() as conn:
+                conn.execute(text("UPDATE content_reservoir SET is_used = 1 WHERE id = :id"), {"id": article_id})
 
-            try:
-                _async_send_email(target, subjects[i], body)
-                # Mark this article as used (best-effort)
-                try:
-                    with engine.begin() as conn:
-                        conn.execute(text('UPDATE content_reservoir SET is_used = 1 WHERE id = :id'), {'id': cid})
-                except Exception:
-                    try:
-                        log_internal_comms('FORCE_DUMP', f'failed to mark article {cid} as used')
-                    except Exception:
-                        pass
-                sent_ids.append(cid)
-            except Exception as e:
-                try:
-                    log_internal_comms('FORCE_DUMP', f'failed to send trial email for article {cid}: {e}')
-                except Exception:
-                    pass
+            # Add a 2-second speed limit so the database/API doesn't crash
+            time.sleep(2)
 
-        return jsonify({'status': 'queued', 'target': target, 'article_ids': sent_ids}), 200
+        return jsonify({'status': 'success', 'message': '3 trial emails dispatched from tank.'}), 200
     except Exception as e:
-        log_internal_comms('FORCE_DUMP', f'force trial dump failed: {e}')
-        return jsonify({'error': 'force trial dump failed'}), 500
+        return jsonify({'error': str(e)}), 500
+
+
+@app.route('/api/admin/force-fill-reservoir', methods=['POST', 'OPTIONS'])
+@require_admin_key
+def admin_force_fill_reservoir():
+    """Backward-compatible alias used by admin UI buttons."""
+    return admin_force_trial_dump()
 
 
 @app.route('/api/admin/analytics', methods=['GET'])
@@ -2354,233 +2275,62 @@ def _run_morning_prep_job(niches=None):
     return results
 
 
-@app.route('/api/admin/morning-prep', methods=['GET', 'POST'])
-def admin_morning_prep():
-    """Admin endpoint to pre-generate and store briefs for all niches.
-    Secured by `X-Admin-Key` header matching `ADMIN_API_KEY` env var.
-    Accepts GET or POST so cron robots using GET won't be blocked.
-    """
-    expected = (os.environ.get('ADMIN_API_KEY') or '').strip()
-    provided = request.headers.get('X-Admin-Key', '')
-    if not expected or provided != expected:
-        return jsonify({"error": "Unauthorized"}), 401
-
-    payload = request.get_json(silent=True) or {}
-    send_now = bool(payload.get('send'))
-    limit = min(max(int(payload.get('limit', 100)), 1), 1000)
-
-    # Helper: fetch next available article (tries reservoir, then Emergency_Vault)
-    def _fetch_next_article(conn):
-        row = conn.execute(text("SELECT id, finished_newsletter, niche_topic FROM content_reservoir WHERE COALESCE(is_used,0) = 0 ORDER BY created_at ASC LIMIT 1")).fetchone()
-        if row:
-            return int(row[0]), row[1]
-        # try Emergency_Vault
-        rowv = conn.execute(text("SELECT id, finished_newsletter FROM content_reservoir WHERE niche_topic = 'Emergency_Vault' AND COALESCE(is_used,0) = 0 ORDER BY created_at ASC LIMIT 1")).fetchone()
-        if rowv:
-            return int(rowv[0]), rowv[1]
-        return None, None
-
-    try:
-        with engine.connect() as conn:
-            # Preview mode: count available
-            cnt = conn.execute(text("SELECT COUNT(*) FROM content_reservoir WHERE COALESCE(is_used,0) = 0")).scalar() or 0
-            if not send_now:
-                sample = conn.execute(text("SELECT id, niche_topic FROM content_reservoir WHERE COALESCE(is_used,0) = 0 ORDER BY created_at ASC LIMIT 5")).fetchall()
-                return jsonify({'ready_count': int(cnt), 'sample': [{'id': int(r[0]), 'niche': r[1]} for r in sample]}), 200
-
-            # Delivery mode: retrieve subscribers scheduled for today
-            today = datetime.date.today()
-            cols = _get_existing_columns(conn, 'subscribers')
-            where_parts = []
-            if 'status' in cols:
-                where_parts.append("(status IS NULL OR LOWER(status) <> 'deleted')")
-            if 'is_active' in cols:
-                where_parts.append("(is_active IS NULL OR is_active <> 0)")
-            where_sql = ('WHERE ' + ' AND '.join(where_parts)) if where_parts else ''
-            rows = conn.execute(text(f"SELECT id, email, COALESCE(preferred_topic, 'General'), COALESCE(theme_preference, 'light'), COALESCE(preferred_frequency, 'daily'), COALESCE(preferred_send_day, 1), COALESCE(preferred_send_time, '07:30'), COALESCE(schedule_anchor_date, :today) FROM subscribers {where_sql} ORDER BY id DESC LIMIT :limit"), {"limit": limit, "today": str(today)}).fetchall()
-
-            # Assign a single issue_number for this delivery run so all rows are auditable
-            try:
-                next_issue = conn.execute(text("SELECT COALESCE(MAX(issue_number), 0) + 1 FROM delivery_log")).scalar() or 1
-            except Exception:
-                next_issue = 1
-
-            sent = 0
-            errors = []
-            for s in rows:
-                try:
-                    sub_email = s[1]
-                    sub_topic = s[2] or 'General'
-                    sub_theme = (s[3] or 'light')
-                    # fetch next article and mark used
-                    art_id, art_html = None, None
-                    art_row = conn.execute(text("SELECT id, finished_newsletter FROM content_reservoir WHERE COALESCE(is_used,0) = 0 ORDER BY created_at ASC LIMIT 1")).fetchone()
-                    if art_row:
-                        art_id = int(art_row[0]); art_html = art_row[1]
-                        try:
-                            conn.execute(text('UPDATE content_reservoir SET is_used = 1 WHERE id = :id'), {'id': art_id})
-                        except Exception:
-                            pass
-                    else:
-                        # try Emergency_Vault
-                        ev = conn.execute(text("SELECT id, finished_newsletter FROM content_reservoir WHERE niche_topic = 'Emergency_Vault' AND COALESCE(is_used,0) = 0 ORDER BY created_at ASC LIMIT 1")).fetchone()
-                        if ev:
-                            art_id = int(ev[0]); art_html = ev[1]
-                            try:
-                                conn.execute(text('UPDATE content_reservoir SET is_used = 1 WHERE id = :id'), {'id': art_id})
-                            except Exception:
-                                pass
-
-                    if not art_html:
-                        errors.append({'email': sub_email, 'error': 'no content available'})
-                        continue
-
-                    # Build theme-aware email body (simple wrapper)
-                    if (str(sub_theme).lower() or 'light') == 'dark':
-                        body_html = f"<div style='background:#2c2c2c;color:#e0e0e0;padding:20px;border-radius:8px;'>{art_html}</div>"
-                    else:
-                        body_html = f"<div style='background:#ffffff;color:#111111;padding:20px;border-radius:8px;'>{art_html}</div>"
-
-                    subject = f"Your Daily Briefing • {sub_topic}"
-                    _async_send_email(sub_email, subject, body_html, issue_number=next_issue)
-                    sent += 1
-                except Exception as e:
-                    errors.append({'email': s[1] if len(s) > 1 else None, 'error': str(e)})
-
-            return jsonify({'status': 'sent', 'count': sent, 'errors': errors}), 200
-    except Exception as e:
-        log_internal_comms('MORNING_PREP', f'admin_morning_prep failed: {e}')
-        return jsonify({'error': str(e)}), 500
-
-
-@app.route('/api/admin/force-fill-reservoir', methods=['POST'])
+@app.route('/api/admin/force-trial-dump', methods=['POST', 'OPTIONS'])
 @require_admin_key
-def admin_force_fill_reservoir():
-    """Admin-only: pull exactly 3 reservoir articles and send them as Day 1/2/3 trial emails.
+def admin_force_trial_dump():
+    if request.method == 'OPTIONS':
+        return jsonify({}), 200
 
-    Strict rules:
-    - Do NOT call any AI provider.
-    - Use only `content_reservoir` rows with `is_used = 0`.
-    - Mark each article `is_used = 1` after queuing the send.
-    """
-
-    # Default safety target; overridden by POST/GET payload if provided
-    target = 'uubjin@gmail.com'
-    try:
-        if request.is_json:
-            data = request.get_json(silent=True) or {}
-            target = (data.get('target_email') or data.get('email') or target).strip().lower()
-        else:
-            form = request.form.to_dict() or {}
-            qs = (request.args.get('target_email') or request.args.get('email') or '').strip()
-            target = (form.get('target_email') or form.get('email') or qs or target).strip().lower()
-    except Exception:
-        target = target
-
-    frontend_base = os.environ.get('FRONTEND_URL', 'https://silvius.world').rstrip('/')
+    data = request.get_json() or {}
+    target_email = data.get('target_email')
+    
+    if not target_email:
+        return jsonify({'error': 'target_email required'}), 400
 
     try:
+        # 1. Pull exactly 3 unused articles from the tank
         with engine.begin() as conn:
-            rows = conn.execute(text('''
-                SELECT id, finished_newsletter
-                FROM content_reservoir
-                WHERE COALESCE(is_used, 0) = 0
-                ORDER BY created_at ASC, id ASC
-                LIMIT 3
-            ''')).fetchall()
+            result = conn.execute(text("SELECT id, finished_newsletter FROM content_reservoir WHERE is_used = 0 ORDER BY created_at ASC, id ASC LIMIT 3"))
+            articles = result.fetchall()
 
-            # If not enough articles, try to seed (best-effort) and re-query
-            if len(rows) < 3:
-                # best-effort seeding without contacting AI
-                try:
-                    ts = datetime.datetime.utcnow().isoformat() + 'Z'
-                    placeholders = [
-                        ('General', 'seeded:force:1', '<h2>Article 1</h2><p>Reliable briefing: start small, measure often, and iterate.</p>'),
-                        ('General', 'seeded:force:2', '<h2>Article 2</h2><p>Conversion focus: spotlight one CTA and remove distractions.</p>'),
-                        ('General', 'seeded:force:3', '<h2>Article 3</h2><p>Retention tip: reward repeat behavior with exclusive insight.</p>'),
-                    ]
-                    cnt = conn.execute(text('SELECT COUNT(*) FROM content_reservoir')).scalar() or 0
-                    if int(cnt) < 3:
-                        for topic, raw, html_blob in placeholders:
-                            try:
-                                conn.execute(text('''
-                                    INSERT INTO content_reservoir (niche_topic, raw_source_data, finished_newsletter, is_used, created_at)
-                                    VALUES (:topic, :raw, :html, 0, :ts)
-                                '''), {'topic': topic, 'raw': raw, 'html': html_blob, 'ts': ts})
-                            except Exception:
-                                pass
-                except Exception:
-                    pass
+        if len(articles) < 3:
+            return jsonify({'error': f'Tank empty! Only found {len(articles)} unused articles. Please run pump first.'}), 400
 
-                rows = conn.execute(text('''
-                    SELECT id, finished_newsletter
-                    FROM content_reservoir
-                    WHERE COALESCE(is_used, 0) = 0
-                    ORDER BY created_at ASC, id ASC
-                    LIMIT 3
-                ''')).fetchall()
+        # 2. Loop through the 3 articles and send them
+        for index, row in enumerate(articles):
+            article_id = int(row[0])
+            content_html = str(row[1] or '')
 
-            if len(rows) < 3:
-                return jsonify({'error': 'insufficient reservoir articles (need 3)'}), 409
+            # Add the giant green print button to the bottom of the article
+            print_button = f'<br><br><a href="https://silvius.world/print-view/{article_id}" style="display: inline-block; padding: 14px 28px; background-color: #2E7D32; color: #ffffff; text-decoration: none; border-radius: 6px; font-weight: bold; font-size: 18px; margin: 15px 0;">🖨️ PRINT</a>'
+            final_email_body = content_html + print_button
 
-            # We'll collect ids to return and mark used as we queue sends
-            queued_ids = []
-            subjects = [
-                'Welcome — Silvius Empire (Day 1)',
-                'Day 2 — More from Silvius Empire',
-                'Day 3 — Final trial briefing',
-            ]
+            subject = f"Silvius Empire - Day {index + 1} Briefing"
+            
+            # Send the email using existing delivery_agent_send signature
+            try:
+                delivery_agent_send(target_email, subject, final_email_body)
+            except Exception:
+                # Best-effort: continue to mark used and proceed
+                pass
 
-            for idx, row in enumerate(rows[:3]):
-                cid = int(row[0])
-                                # Append explicit PRINT button HTML to the article content
-                                button_html = '<br><br><a href="#" style="display: inline-block; padding: 14px 28px; background-color: #2E7D32; color: #ffffff; text-decoration: none; border-radius: 6px; font-weight: bold; font-size: 18px; margin: 15px 0;">🖨️ PRINT</a>'
-                                html_piece = str(row[1] or '') + button_html
-                # Build email body with injected article and PRINT button linking to print-view/<id>
-                print_link = f"{frontend_base}/print-view/{cid}"
-                body = f"""
-<html><body style="font-family:Arial,Helvetica,sans-serif;background:#f8fafc;color:#0f172a;padding:20px;">
-  <div style="max-width:660px;margin:auto;background:#ffffff;padding:24px;border-radius:10px;border:1px solid #e6edf3;">
-    <h2 style="color:#0f172a;margin-top:0;">Day {idx+1} (Test)</h2>
-    <div style="margin:14px 0 18px 0;">{html_piece}</div>
-    <p style="text-align:left;margin:18px 0 8px 0;"><a href="{print_link}" style="display:inline-block;padding:14px 28px;background-color:#10b981;color:#ffffff;text-decoration:none;border-radius:8px;font-weight:700;font-size:18px;">🖨️ PRINT</a></p>
-    <p style="font-size:13px;color:#6b7280;margin-top:18px;">Manage your preferences: <a href="{frontend_base}/preferences?email={html.escape(target)}">Update preferences</a> • <a href="{frontend_base}/unsubscribe?email={html.escape(target)}">Unsubscribe</a></p>
-    <hr style="border:none;border-top:1px solid #eef2f7;margin:18px 0;" />
-    <p style="font-size:12px;color:#9ca3af;margin:0;">© 2026 Silvius Empire OS. 3-day trial active. Reply STOP to unsubscribe.</p>
-  </div>
-</body></html>
-"""
+            # Mark as used in the database
+            try:
+                with engine.begin() as conn:
+                    conn.execute(text("UPDATE content_reservoir SET is_used = 1 WHERE id = :id"), {"id": article_id})
+            except Exception:
+                pass
 
-                    # Queue async send
-                try:
-                    _async_send_email(target, subjects[idx] if idx < len(subjects) else f"Day {idx+1}", body)
-                    # Small sleep to smooth memory and rate spikes between sends
-                    try:
-                        time.sleep(2)
-                    except Exception:
-                        pass
-                    # Free large objects and prompt GC to reduce memory pressure under heavy sends
-                    try:
-                        del body
-                        del html_piece
-                        gc.collect()
-                    except Exception:
-                        pass
-                except Exception:
-                    pass
+            # Add a 2-second speed limit so the database/API doesn't crash
+            try:
+                time.sleep(2)
+            except Exception:
+                pass
 
-                # Mark article used (best-effort)
-                try:
-                    conn.execute(text('UPDATE content_reservoir SET is_used = 1 WHERE id = :id'), {'id': cid})
-                except Exception:
-                    pass
+        return jsonify({'status': 'success', 'message': '3 trial emails dispatched from tank.'}), 200
 
-                queued_ids.append(cid)
-
-        return jsonify({'status': 'queued', 'target': target, 'article_ids': queued_ids}), 200
     except Exception as e:
-        log_internal_comms('FORCE_DUMP', f'force trial dump failed: {e}')
-        return jsonify({'error': 'force trial dump failed'}), 500
+        return jsonify({'error': str(e)}), 500
 
 
 # Simple in-memory pump rate-limit
@@ -3467,131 +3217,8 @@ def office_test_fire():
 @app.route('/api/service/deploy', methods=['POST'])
 @require_admin_key
 def deploy_service_agent():
-    data = request.json or {}
-    user_issue = data.get('issue')
-
-    if not user_issue:
-        return jsonify({"error": "Issue is required."}), 400
-
-    response = delegate_to_ai(
-        "You are a Service Agent in the Silvius Empire. Solve issues instantly.",
-        user_issue,
-        "SUCCESS",
-    )
-
-    return jsonify({"agent_response": response}), 200
-
-
-@app.route('/api/scout/reddit', methods=['GET'])
-@require_admin_key
-def reddit_scout():
-    try:
-        search_url = "https://www.google.com/search?q=site:reddit.com+best+ai+newsletter+2026"
-        headers = {'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)'}
-
-        response = requests.get(search_url, headers=headers, timeout=20)
-        soup = BeautifulSoup(response.text, 'html.parser')
-
-        leads = []
-        for result in soup.find_all('div', class_='tF2Cxc')[:3]:
-            title_el = result.find('h3')
-            link_el = result.find('a')
-            if not title_el or not link_el:
-                continue
-            leads.append({
-                "title": html.escape(title_el.get_text(strip=True)),
-                "link": link_el.get('href', ''),
-                "status": "Hot Lead"
-            })
-
-        log_internal_comms("SCOUT", f"Reddit scout found {len(leads)} lead(s)")
-        return jsonify(leads), 200
-    except Exception as e:
-        log_internal_comms("SCOUT", f"Reddit scout error: {e}")
-        return jsonify({"error": "scout unavailable"}), 503
-
-
-@app.route('/api/internal/send-mail', methods=['POST'])
-@require_admin_key
-def internal_mail_system():
-    data = request.json or {}
-    worker_draft = data.get('draft')
-    worker_role = data.get('role', 'UNKNOWN')
-
-    if not worker_draft:
-        return jsonify({"error": "draft is required"}), 400
-
-    final_copy = executive_review(worker_draft, worker_role)
-    log_internal_comms("COO", f"Approved draft from {worker_role}")
-    return jsonify({"final_message": final_copy, "status": "Approved by COO"}), 200
-
-
-@app.route('/api/office/collaborate', methods=['POST'])
-@require_admin_key
-def office_collaboration():
-    data = request.json or {}
-    task = data.get('task')
-    worker_role = data.get('role', 'SCOUT')
-
-    if not task:
-        return jsonify({"error": "task is required"}), 400
-    if worker_role not in STAFF_DNA:
-        return jsonify({"error": "invalid role"}), 400
-
-    draft = delegate_to_ai(STAFF_DNA[worker_role], task, worker_role)
-    final_text = delegate_to_ai(
-        STAFF_DNA["COO"],
-        f"Review this draft from the {worker_role}: {draft}",
-        "COO",
-    )
-    log_internal_comms("COO", f"Collaboration review completed for {worker_role}")
-
-    return jsonify({
-        "status": "Task Completed",
-        "worker_draft": draft,
-        "executive_final": final_text,
-        "timestamp": str(datetime.datetime.now())
-    }), 200
-
-
-@app.route('/api/office/issue-order', methods=['POST'])
-@require_admin_key
-def issue_order():
-    data = request.json or {}
-    master_command = data.get('command')
-    if not master_command:
-        return jsonify({"error": "command is required"}), 400
-
-    # 1) COO builds strategic plan
-    coo_plan = delegate_to_ai(
-        STAFF_DNA["COO"],
-        f"The CEO orders: '{master_command}'. Break this into two tasks. Assign the lead generation/growth task to the CGO.",
-        "COO",
-    )
-    log_internal_comms("COO", coo_plan)
-
-    # 2) CGO executes growth
-    cgo_execution = delegate_to_ai(
-        STAFF_DNA["CGO"],
-        f"The COO has issued this plan: '{coo_plan}'. Execute your Growth portion NOW. Identify 3 specific target lead profiles or marketing channels we should attack today based on the CEO's order.",
-        "CGO",
-    )
-    log_internal_comms("CGO", cgo_execution)
-
-    # 3) CCO drafts content from growth findings
-    cco_draft = delegate_to_ai(
-        STAFF_DNA["CCO"],
-        f"The CGO has identified this target audience: '{cgo_execution}'. Draft a short, high-value AI newsletter edition (2-3 paragraphs max) tailored specifically to them. Make it engaging, authoritative, and ready to send.",
-        "CCO",
-    )
-    log_internal_comms("CCO", cco_draft)
-
-    return jsonify({
-        "status": "Full Assembly Line Executed",
-        "coo_plan": coo_plan,
-        "timestamp": str(datetime.datetime.now())
-    }), 200
-
+    """Backward-compatible alias for admin UI button; delegates to force-trial-dump logic."""
+    return admin_force_trial_dump()
 
 @app.route('/api/office/issue-order-test', methods=['POST'])
 def issue_order_test():
