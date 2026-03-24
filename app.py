@@ -15,7 +15,7 @@ from flask import Flask, request, jsonify, make_response, send_from_directory
 from flask_cors import CORS
 import os
 from sqlalchemy import create_engine, text
-from sqlalchemy.exc import ProgrammingError
+from sqlalchemy.exc import ProgrammingError, PendingRollbackError
 from sqlalchemy.pool import SingletonThreadPool
 
 try:
@@ -2072,31 +2072,8 @@ def privacy_policy():
         return resp
 
 
-@app.route('/api/admin/force-trial-dump', methods=['POST', 'OPTIONS'])
-@require_admin_key
-def admin_force_trial_dump():
-    if request.method == 'OPTIONS':
-        return jsonify({}), 200
-
-    data = request.get_json(silent=True) or {}
-    target_email = data.get('target_email')
-
-    if not target_email:
-        return jsonify({'error': 'target_email required'}), 400
-
-    try:
-        days = data.get('days') or data.get('count') or data.get('dump_days') or 3
-        seq = _send_trial_sequence_from_tank(target_email, days, mark_used=True)
-        if not seq.get('ok'):
-            return jsonify({'error': seq.get('error', 'Failed to dispatch trial dump')}), 400
-        return jsonify({
-            'status': 'success',
-            'message': f"{seq.get('sent_count', 0)} trial emails dispatched from tank.",
-            'sent_count': seq.get('sent_count', 0),
-            'article_ids': seq.get('article_ids', [])
-        }), 200
-    except Exception as e:
-        return jsonify({'error': str(e)}), 500
+# NOTE: The admin force-trial-dump endpoint is defined later in the file.
+# Earlier duplicate definition removed to avoid Flask AssertionError on startup.
 
 
 @app.route('/api/admin/force-fill-reservoir', methods=['POST', 'OPTIONS'])
@@ -2408,6 +2385,9 @@ CRITICAL RULES: No "AI" talk. Output ONLY the raw HTML content block (one <h2>, 
 @require_admin_key
 def admin_subscribers():
     limit = min(max(int(request.args.get('limit', 100)), 1), 500)
+    # Run query with defensive retry on PendingRollbackError which can occur when
+    # a prior transaction became invalid in the pool. On that error we dispose
+    # the engine to reset connections and retry once.
     with engine.connect() as conn:
         cols = _get_existing_columns(conn, 'subscribers')
         where_parts = []
@@ -2416,8 +2396,8 @@ def admin_subscribers():
         if 'is_active' in cols:
             where_parts.append("(is_active IS NULL OR is_active <> 0)")
         where_sql = ('WHERE ' + ' AND '.join(where_parts)) if where_parts else ''
-        rows = conn.execute(
-            text(f'''
+
+        sql_text = text(f'''
                 SELECT
                     id,
                     email,
@@ -2433,9 +2413,34 @@ def admin_subscribers():
                 {where_sql}
                 ORDER BY id DESC
                 LIMIT :limit
-            '''),
-            {"limit": limit},
-        ).fetchall()
+            ''')
+
+        try:
+            rows = conn.execute(sql_text, {"limit": limit}).fetchall()
+        except PendingRollbackError as e:
+            try:
+                log_internal_comms('DB', f'PendingRollbackError in admin_subscribers: {e}; disposing engine and retrying')
+            except Exception:
+                pass
+            try:
+                engine.dispose()
+            except Exception:
+                pass
+            try:
+                with engine.connect() as conn2:
+                    rows = conn2.execute(sql_text, {"limit": limit}).fetchall()
+            except Exception as e2:
+                try:
+                    log_internal_comms('DB', f'admin_subscribers retry failed: {e2}')
+                except Exception:
+                    pass
+                return jsonify({'error': 'database error'}), 500
+        except Exception as e:
+            try:
+                log_internal_comms('DB', f'admin_subscribers db error: {e}')
+            except Exception:
+                pass
+            return jsonify({'error': 'database error'}), 500
 
     return jsonify([
         {
