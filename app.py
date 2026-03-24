@@ -1658,13 +1658,15 @@ def square_webhook():
 
 
 def _send_trial_sequence_from_tank(target_email, days=3, mark_used=True):
-    """Send trial sequence emails from unused reservoir articles in one run."""
+    """Crash-proof: read N rows and mark them used in one DB trip, then send from memory."""
     try:
         n = max(1, min(30, int(days or 3)))
     except Exception:
         n = 3
 
     try:
+        # 1) Safe DB trip: select N unused rows and mark them used inside one transaction
+        articles = []
         with engine.begin() as conn:
             rows = conn.execute(text('''
                 SELECT id, finished_newsletter
@@ -1674,18 +1676,27 @@ def _send_trial_sequence_from_tank(target_email, days=3, mark_used=True):
                 LIMIT :n
             '''), {'n': n}).fetchall()
 
-        if len(rows) < n:
-            return {
-                'ok': False,
-                'error': f'Tank empty! Only found {len(rows)} unused articles. Please run pump first.',
-                'sent_count': 0,
-                'article_ids': []
-            }
+            if len(rows) < n:
+                return {
+                    'ok': False,
+                    'error': f'Tank low! Only found {len(rows)} unused articles. Please run pump first.',
+                    'sent_count': 0,
+                    'article_ids': []
+                }
 
+            ids = [int(r[0]) for r in rows]
+            for r in rows:
+                articles.append({'id': int(r[0]), 'content': str(r[1] or '')})
+
+            # Mark all selected rows as used in the same transaction to avoid races
+            id_list_sql = ','.join(str(i) for i in ids) if ids else 'NULL'
+            conn.execute(text(f"UPDATE content_reservoir SET is_used = 1 WHERE id IN ({id_list_sql})"))
+
+        # 2) Send from memory (DB is closed) — append print button and pace the sends
         sent_ids = []
-        for index, row in enumerate(rows):
-            article_id = int(row[0])
-            content_html = str(row[1] or '')
+        for index, art in enumerate(articles):
+            article_id = int(art['id'])
+            content_html = art.get('content', '')
             print_button = (
                 f'<br><br><a href="https://silvius.world/print-view/{article_id}" '
                 'style="display: inline-block; padding: 14px 28px; background-color: #2E7D32; '
@@ -1695,20 +1706,15 @@ def _send_trial_sequence_from_tank(target_email, days=3, mark_used=True):
             final_email_body = content_html + print_button
             subject = f"Silvius Empire - Trial Day {index + 1}"
 
-            delivery_agent_send(target_email, subject, final_email_body)
-
-            if mark_used:
+            try:
+                delivery_agent_send(target_email, subject, final_email_body)
+            except Exception:
                 try:
-                    with engine.begin() as conn:
-                        conn.execute(
-                            text("UPDATE content_reservoir SET is_used = 1 WHERE id = :id"),
-                            {"id": article_id}
-                        )
+                    log_internal_comms('DELIVERY', f'Failed to send trial article id={article_id} to {target_email}')
                 except Exception:
                     pass
 
             sent_ids.append(article_id)
-
             try:
                 time.sleep(2)
             except Exception:
