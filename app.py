@@ -9,6 +9,7 @@ import re
 import hmac
 import hashlib
 import base64
+import gc
 from functools import wraps
 from flask import Flask, request, jsonify, make_response, send_from_directory
 from flask_cors import CORS
@@ -2532,7 +2533,9 @@ def admin_force_fill_reservoir():
 
             for idx, row in enumerate(rows[:3]):
                 cid = int(row[0])
-                html_piece = str(row[1] or '')
+                                # Append explicit PRINT button HTML to the article content
+                                button_html = '<br><br><a href="#" style="display: inline-block; padding: 14px 28px; background-color: #2E7D32; color: #ffffff; text-decoration: none; border-radius: 6px; font-weight: bold; font-size: 18px; margin: 15px 0;">🖨️ PRINT</a>'
+                                html_piece = str(row[1] or '') + button_html
                 # Build email body with injected article and PRINT button linking to print-view/<id>
                 print_link = f"{frontend_base}/print-view/{cid}"
                 body = f"""
@@ -2548,9 +2551,21 @@ def admin_force_fill_reservoir():
 </body></html>
 """
 
-                # Queue async send
+                    # Queue async send
                 try:
                     _async_send_email(target, subjects[idx] if idx < len(subjects) else f"Day {idx+1}", body)
+                    # Small sleep to smooth memory and rate spikes between sends
+                    try:
+                        time.sleep(2)
+                    except Exception:
+                        pass
+                    # Free large objects and prompt GC to reduce memory pressure under heavy sends
+                    try:
+                        del body
+                        del html_piece
+                        gc.collect()
+                    except Exception:
+                        pass
                 except Exception:
                     pass
 
