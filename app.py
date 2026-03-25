@@ -82,6 +82,12 @@ GROK_KEY = os.environ.get("GROK_API_KEY")
 try:
     from google import genai
     GEMINI_KEY = os.environ.get("GEMINI_API_KEY", "").strip()
+    # Ensure the SDK is explicitly configured with the runtime key before use
+    try:
+        genai.configure(api_key=os.environ.get('GEMINI_API_KEY'))
+    except Exception:
+        # best-effort: continue to allow None client to be detected downstream
+        pass
     gemini_client = genai.Client(api_key=GEMINI_KEY) if (USE_GEMINI and GEMINI_KEY) else None
 except Exception:
     genai = None
@@ -92,7 +98,7 @@ gemini_model = None
 
 # --- FAILOVER MATRIX ---
 # Models to try in order (Plan A, Plan B)
-MODELS = ["gemini-2.5-flash", "gemini-2.5-pro"]
+MODELS = ["gemini-1.5-flash", "gemini-1.5-pro"]
 
 
 # --- Executive Manager (runtime overseer) ---
@@ -447,8 +453,8 @@ def execute_with_failover(role_dna, task, agent_id='SYSTEM'):
             # Otherwise continue trying the next model in MODELS
             continue
 
-    log_internal_comms("SYSTEM", "No viable AI provider available; entering STATIC fallback")
-    return "Emergency: System maintenance. Please try again later.", "STATIC", "FAILOVER"
+    log_internal_comms("SYSTEM", "No viable AI provider available; aborting instead of STATIC fallback")
+    raise Exception('All AI providers failed')
 
 
 def run_ai_task(role, task, agent_id=None):
@@ -3604,7 +3610,7 @@ def run_empire_content_pipeline():
     try:
         if not USE_GEMINI:
             raise RuntimeError('AI disabled by USE_GEMINI switch')
-        model = gemini_model if gemini_model is not None else genai.GenerativeModel('gemini-2.5-flash')
+            model = gemini_model if gemini_model is not None else genai.GenerativeModel('gemini-1.5-flash')
         writer_response = model.generate_content(writer_prompt)
         draft_html = (getattr(writer_response, 'text', None) or '').strip()
         if not draft_html:
