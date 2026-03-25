@@ -464,8 +464,8 @@ def run_ai_task(role, task, agent_id=None):
     (or a short failure string) so callers can continue operating in
     static/fallback mode.
     """
+    # Diagnostic: surface prompt, role, and key availability for debugging
     try:
-        # Diagnostic: surface prompt, role, and key availability for debugging
         try:
             print("PROMPT SENT TO AI:", task)
             print("ROLE:", role)
@@ -480,11 +480,12 @@ def run_ai_task(role, task, agent_id=None):
             return result[0]
         return str(result)
     except Exception as e:
+        # Log and propagate: callers should handle failures and must NOT insert static placeholders.
         try:
             log_internal_comms('AI', f'run_ai_task error for role={role}: {e}')
         except Exception:
             pass
-        return f'CRITICAL FAILURE: {e}'
+        raise
 
 def _ai_provider_available():
     if USE_GEMINI and ('gemini_client' in globals()) and gemini_client is not None:
@@ -3013,19 +3014,12 @@ Make the reader feel like they just turned the page of a beloved Sunday magazine
                     h2_count = len(_re.findall(r"<h2[^>]*>.*?<\\/h2>", str(finished_brief), flags=_re.I | _re.S))
                     p_count = len(_re.findall(r"<p[^>]*>.*?<\\/p>", str(finished_brief), flags=_re.I | _re.S))
                     if not (h2_count == 1 and p_count == 3):
-                        # Fallback: extract plain text and wrap into one h2 + three paragraphs
-                        txt = _re.sub(r'<[^>]+>', '', str(finished_brief) or '').strip()
-                        parts = [line.strip() for line in txt.split('\n') if line.strip()]
-                        title = parts[0] if parts else f"{topic}"
-                        body_parts = parts[1:4] if len(parts) > 1 else [txt[:300]]
-                        # Ensure three paragraphs
-                        while len(body_parts) < 3:
-                            body_parts.append('')
-                        finished_brief = '<h2>' + _re.escape(title) + '</h2>' + ''.join(f'<p>{_re.escape(p)}</p>' for p in body_parts[:3])
-                except Exception:
-                    # If validation fails, fall back to a safe local template
-                    safe_title = html.escape(str(topic))
-                    finished_brief = f"<h2>{safe_title}</h2>" + ''.join(f"<p>{html.escape('Daily briefing placeholder.')}</p>" for _ in range(3))
+                        # Output does not meet format requirements. Do NOT insert static fallback; skip this topic.
+                        log_internal_comms('AI', f'Morning prep: AI output malformed for topic {topic}. h2={h2_count} p={p_count} output_preview={str(finished_brief)[:200]}')
+                        raise Exception('AI output malformed')
+                except Exception as e:
+                    log_internal_comms('AI', f'Morning prep validation failed for {topic}: {e}')
+                    raise
 
                 if finished_brief and str(finished_brief).strip():
                     with engine.begin() as conn:
@@ -3711,16 +3705,11 @@ def autonomous_assembly_line():
                                 )
                                 _async_send_email(email, f"Your Daily Digest: {topic}", historical_piece)
                             else:
-                                emergency_copy = (
-                                    "<p>Emergency System Maintenance in progress. "
-                                    "Your next full briefing will resume shortly.</p>"
-                                )
+                                # No content available from primary or backup; do NOT send static fallback.
                                 log_internal_comms(
                                     "WARNING",
-                                    f"Both primary and backup tanks empty for topic: {topic}. Sending emergency static fallback."
+                                    f"Both primary and backup tanks empty for topic: {topic}. No content available; skipping send."
                                 )
-                                _async_send_email(email, f"Daily Dispatch: {topic}", emergency_copy)
-                            sent += 1
                 except Exception as e:
                     log_internal_comms('DELIVERY', f'Failed to send to {email}: {e}')
 
