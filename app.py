@@ -2435,6 +2435,31 @@ CRITICAL RULES: No "AI" talk. Output ONLY the raw HTML content block (one <h2>, 
         return ("<h1>System Crash</h1><p>An error occurred while checking or refilling the tank.</p>"), 500
 
 
+@app.route('/api/admin/flush-tank', methods=['POST', 'OPTIONS'])
+@require_admin_key
+def admin_flush_tank():
+    """Admin route: mark all content_reservoir rows as used so old
+    placeholder articles cannot be delivered.
+    """
+    if request.method == 'OPTIONS':
+        return jsonify({}), 200
+
+    try:
+        with engine.begin() as conn:
+            conn.execute(text('UPDATE content_reservoir SET is_used = 1'))
+        try:
+            log_internal_comms('ADMIN', 'flush-tank: marked all content_reservoir rows as used')
+        except Exception:
+            pass
+        return jsonify({'status': 'success', 'message': 'Tank flushed. All old articles marked as used.'}), 200
+    except Exception as e:
+        try:
+            log_internal_comms('ADMIN', f'flush-tank failed: {e}')
+        except Exception:
+            pass
+        return jsonify({'error': 'flush_failed', 'message': str(e)}), 500
+
+
 @app.route('/api/admin/subscribers', methods=['GET'])
 @require_admin_key
 def admin_subscribers():
