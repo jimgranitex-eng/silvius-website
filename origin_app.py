@@ -2300,14 +2300,27 @@ def admin_pump_water_tower():
                 "Do not write an essay. Provide: 1 fascinating historical fact, 1 short practical tip for daily life, and 1 uplifting quote. "
                 "Format output as valid HTML with one <h2> title and three <p> tags (fact, tip, quote). Zero AI terminology."
             )
-            try:
-                html_out = run_ai_task('CCO', prompt)
-            except Exception:
-                html_out = None
+            html_out = None
+            last_exc = None
+            for attempt in range(2):
+                try:
+                    candidate = run_ai_task('CCO', prompt)
+                    if candidate and '<h2' in str(candidate).lower():
+                        html_out = candidate
+                        break
+                    else:
+                        last_exc = Exception('AI returned unusable output')
+                except Exception as ex:
+                    last_exc = ex
+                try:
+                    time.sleep(1)
+                except Exception:
+                    pass
 
-            if not html_out or '<h2' not in str(html_out).lower():
-                # best-effort fallback
-                html_out = f"<h2>Curator Brief #{int(time.time()) % 10000}</h2><p>Interesting history snippet.</p><p>Practical tip.</p><p>Uplifting quote.</p>"
+            if not html_out:
+                app.logger.error('Pump: AI failed to produce usable output after retries: %s', last_exc)
+                generated.append({'ok': False, 'error': 'AI_failed'})
+                continue
 
             ts = datetime.datetime.utcnow().isoformat() + 'Z'
             try:
