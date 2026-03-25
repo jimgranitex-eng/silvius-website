@@ -1,6 +1,7 @@
 flask
 flask-cors
-google-genai
+google-generativeai
+openai
 requests
 squareup>=44.0.0
 SQLAlchemy
