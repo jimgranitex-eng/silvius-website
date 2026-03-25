@@ -1618,22 +1618,22 @@ def start_trial():
     except Exception:
         art_id, art_html = None, '<h2>Your Brief</h2><p>Welcome — full editions arrive soon.</p>'
 
-frontend_base = os.environ.get('FRONTEND_URL', 'https://silvius.world').rstrip('/')
-print_link = f"{frontend_base}/print-view/{art_id or 'preview'}"
+    frontend_base = os.environ.get('FRONTEND_URL', 'https://silvius.world').rstrip('/')
+    print_link = f"{frontend_base}/print-view/{art_id or 'preview'}"
 
-# Use a themed wrapper consistent with the daily briefings and include
-# a prominent PRINT button and privacy footer.
-body = f"""
-<html><body style="font-family:Arial,Helvetica,sans-serif;background:#f8fafc;color:#0f172a;padding:20px;">
-    <div style="max-width:660px;margin:auto;background:#ffffff;padding:24px;border-radius:10px;border:1px solid #e6edf3;">
-        <h2 style="color:#0f172a;margin-top:0;">Welcome to Silvius Empire</h2>
-        <div style="margin:14px 0 18px 0;">{art_html}</div>
-        <p style="text-align:left;margin:18px 0 8px 0;"><a href="{print_link}" style="display:inline-block;padding:14px 28px;background-color:#10b981;color:#ffffff;text-decoration:none;border-radius:8px;font-weight:700;font-size:18px;">🖨️ PRINT</a></p>
-        <p style="font-size:13px;color:#6b7280;margin-top:18px;">Manage your preferences: <a href="{frontend_base}/preferences?email={html.escape(email)}">Update preferences</a> • <a href="{frontend_base}/unsubscribe?email={html.escape(email)}">Unsubscribe</a></p>
-        <hr style="border:none;border-top:1px solid #eef2f7;margin:18px 0;" />
-        <p style="font-size:12px;color:#9ca3af;margin:0;">© 2026 Silvius Empire OS. 3-day trial active. Reply STOP to unsubscribe. We never sell your data.</p>
-    </div>
-</body></html>"""
+    # Use a themed wrapper consistent with the daily briefings and include
+    # a prominent PRINT button and privacy footer.
+    body = f"""
+    <html><body style="font-family:Arial,Helvetica,sans-serif;background:#f8fafc;color:#0f172a;padding:20px;">
+        <div style="max-width:660px;margin:auto;background:#ffffff;padding:24px;border-radius:10px;border:1px solid #e6edf3;">
+            <h2 style="color:#0f172a;margin-top:0;">Welcome to Silvius Empire</h2>
+            <div style="margin:14px 0 18px 0;">{art_html}</div>
+            <p style="text-align:left;margin:18px 0 8px 0;"><a href="{print_link}" style="display:inline-block;padding:14px 28px;background-color:#10b981;color:#ffffff;text-decoration:none;border-radius:8px;font-weight:700;font-size:18px;">🖨️ PRINT</a></p>
+            <p style="font-size:13px;color:#6b7280;margin-top:18px;">Manage your preferences: <a href="{frontend_base}/preferences?email={html.escape(email)}">Update preferences</a> • <a href="{frontend_base}/unsubscribe?email={html.escape(email)}">Unsubscribe</a></p>
+            <hr style="border:none;border-top:1px solid #eef2f7;margin:18px 0;" />
+            <p style="font-size:12px;color:#9ca3af;margin:0;">© 2026 Silvius Empire OS. 3-day trial active. Reply STOP to unsubscribe. We never sell your data.</p>
+        </div>
+    </body></html>"""
     sent = False
     try:
         sent = bool(_async_send_email(email, "Welcome — Silvius Empire", body))
