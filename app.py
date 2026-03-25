@@ -2340,11 +2340,21 @@ def admin_pump_water_tower():
             )
             try:
                 html_out = run_ai_task('CCO', prompt)
-            except Exception:
-                html_out = None
+            except Exception as e:
+                # Strict error handling: log and abort the pump when AI provider fails
+                try:
+                    log_internal_comms('PUMP', f'AI provider error during pump: {e}')
+                except Exception:
+                    pass
+                return jsonify({'error': 'ai_provider_error', 'message': str(e)}), 500
 
+            # If output is missing or clearly unusable, abort rather than inserting stubbed text.
             if not html_out or '<h2' not in str(html_out).lower():
-                html_out = f"<h2>Curator Brief #{int(time.time()) % 10000}</h2><p>Interesting history snippet.</p><p>Practical tip.</p><p>Uplifting quote.</p>"
+                try:
+                    log_internal_comms('PUMP', f'AI returned unusable output during pump: {html_out}')
+                except Exception:
+                    pass
+                return jsonify({'error': 'ai_output_unusable', 'message': 'AI output did not meet format requirements'}), 500
 
             ts = datetime.datetime.utcnow().isoformat() + 'Z'
             try:
