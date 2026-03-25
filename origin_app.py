@@ -2292,6 +2292,10 @@ def admin_pump_water_tower():
     except Exception:
         article_count = 3
     count = max(1, min(12, int(article_count)))
+    # Quick sanity: ensure at least one AI provider key is configured on the host
+    if not (os.environ.get('GEMINI_API_KEY') or os.environ.get('OPENAI_API_KEY')):
+        app.logger.error('Pump: missing AI credentials (GEMINI_API_KEY or OPENAI_API_KEY not set)')
+        return jsonify({'error': 'ai_credentials_missing', 'message': 'GEMINI_API_KEY or OPENAI_API_KEY must be set in environment'}), 500
     generated = []
     try:
         for i in range(count):
