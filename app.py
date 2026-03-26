@@ -2190,18 +2190,9 @@ def admin_analytics():
 @app.route('/api/admin/tank-status', methods=['GET'])
 @require_admin_key
 def admin_tank_status():
-    """Return content_reservoir totals and supply percentage for admin dashboard UI."""
-    try:
-        with engine.connect() as conn:
-            total = conn.execute(text('SELECT COUNT(*) FROM content_reservoir')).scalar() or 0
-            unused = conn.execute(text('SELECT COUNT(*) FROM content_reservoir WHERE COALESCE(is_used,0) = 0')).scalar() or 0
-        total = int(total or 0)
-        unused = int(unused or 0)
-        supply_pct = round((unused / total) * 100, 1) if total > 0 else 0.0
-        return jsonify({'total': total, 'unused': unused, 'supply_pct': supply_pct}), 200
-    except Exception as e:
-        log_internal_comms('TANK', f'tank-status error: {e}')
-        return jsonify({'error': 'unable to read tank status'}), 500
+    # NOTE: Simplified/duplicate tank-status removed. Detailed implementation
+    # appears later in the file and will serve all tank-status requests.
+    return jsonify({'error': 'deprecated endpoint; use /api/admin/tank-status (detailed)'}), 410
 
 
 def _run_morning_prep_job(niches=None):
