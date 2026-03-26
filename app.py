@@ -17,6 +17,8 @@ import os
 from sqlalchemy import create_engine, text
 from sqlalchemy.exc import ProgrammingError, PendingRollbackError
 from sqlalchemy.pool import SingletonThreadPool, NullPool
+import urllib.request
+import xml.etree.ElementTree as ET
 
 try:
     import requests
@@ -2465,6 +2467,133 @@ def admin_flush_tank():
         except Exception:
             pass
         return jsonify({'error': 'flush_failed', 'message': str(e)}), 500
+
+
+@app.route('/api/admin/tank-status', methods=['GET'])
+@require_admin_key
+def admin_tank_status():
+    """Return tank metrics and recent internal_comms events relevant to tank/pump activity."""
+    try:
+        with engine.connect() as conn:
+            total = conn.execute(text("SELECT COUNT(*) FROM content_reservoir")).scalar() or 0
+            unused = conn.execute(text("SELECT COUNT(*) FROM content_reservoir WHERE COALESCE(is_used,0)=0")).scalar() or 0
+            oldest = conn.execute(text("SELECT created_at FROM content_reservoir WHERE COALESCE(is_used,0)=0 ORDER BY created_at ASC LIMIT 1")).fetchone()
+            newest = conn.execute(text("SELECT created_at FROM content_reservoir WHERE COALESCE(is_used,0)=0 ORDER BY created_at DESC LIMIT 1")).fetchone()
+
+            # Recent pump/flush/internal events mentioning tank/pump/flush
+            events = []
+            rows = conn.execute(text("SELECT id, timestamp, sender, message FROM internal_comms WHERE LOWER(message) LIKE :m OR LOWER(sender) LIKE :s ORDER BY id DESC LIMIT 10"), {
+                'm': '%pump%','s': '%pump%'
+            }).fetchall()
+            for r in rows:
+                events.append({'id': int(r[0]), 'timestamp': str(r[1]), 'sender': r[2], 'message': r[3]})
+
+            flush_rows = conn.execute(text("SELECT id, timestamp, sender, message FROM internal_comms WHERE LOWER(message) LIKE :m ORDER BY id DESC LIMIT 5"), {
+                'm': '%flush%'
+            }).fetchall()
+            flush_events = [{'id': int(r[0]), 'timestamp': str(r[1]), 'sender': r[2], 'message': r[3]} for r in flush_rows]
+
+        return jsonify({
+            'ok': True,
+            'total_items': int(total),
+            'unused_items': int(unused),
+            'oldest_unused': (str(oldest[0]) if oldest and oldest[0] else None),
+            'newest_unused': (str(newest[0]) if newest and newest[0] else None),
+            'recent_pump_events': events,
+            'recent_flush_events': flush_events,
+        }), 200
+    except Exception as e:
+        try:
+            log_internal_comms('ADMIN', f'tank-status failed: {e}')
+        except Exception:
+            pass
+        return jsonify({'ok': False, 'error': str(e)}), 500
+
+
+@app.route('/api/admin/tank-telemetry', methods=['GET'])
+@require_admin_key
+def admin_tank_telemetry():
+    """Return compact telemetry for the gas tank: unused count, dynamic ceiling, percentage, burn rate, days remaining."""
+    try:
+        with engine.connect() as conn:
+            unused_count = int(conn.execute(text("SELECT COUNT(*) FROM content_reservoir WHERE COALESCE(is_used,0)=0")).scalar() or 0)
+            # Active subscribers: prefer status/is_active heuristics
+            active_subs = int(conn.execute(text("SELECT COUNT(*) FROM subscribers WHERE (status IS NULL OR LOWER(status) <> 'deleted') AND (is_active IS NULL OR is_active <> 0) ")).scalar() or 0)
+            if active_subs <= 0:
+                active_subs = 1
+
+        # dynamic scale selection
+        if unused_count < 100:
+            dynamic_scale = 100
+        elif unused_count < 10_000:
+            dynamic_scale = 10_000
+        elif unused_count < 1_000_000:
+            dynamic_scale = 1_000_000
+        else:
+            dynamic_scale = 10_000_000
+
+        tank_percentage = (unused_count / dynamic_scale) * 100.0 if dynamic_scale else 0.0
+        days_until_empty = float(unused_count) / float(active_subs) if active_subs else float('inf')
+
+        return jsonify({
+            'unused_inventory': unused_count,
+            'dynamic_ceiling': dynamic_scale,
+            'tank_percentage': round(tank_percentage, 2),
+            'daily_burn_rate': active_subs,
+            'days_remaining': round(days_until_empty, 1)
+        }), 200
+    except Exception as e:
+        try:
+            log_internal_comms('ADMIN', f'tank-telemetry failed: {e}')
+        except Exception:
+            pass
+        return jsonify({'ok': False, 'error': str(e)}), 500
+
+
+@app.route('/api/admin/run-cloud-scout', methods=['POST', 'OPTIONS'])
+@require_admin_key
+def admin_run_cloud_scout():
+    """Fetch a public RSS feed, convert top items into HTML briefs and insert into content_reservoir."""
+    if request.method == 'OPTIONS':
+        return jsonify({}), 200
+    FEED_URL = os.environ.get('CLOUD_SCOUT_FEED', 'https://news.ycombinator.com/rss')
+    try:
+        # Fetch feed
+        with urllib.request.urlopen(FEED_URL, timeout=15) as resp:
+            data = resp.read()
+        # Parse RSS
+        root = ET.fromstring(data)
+        # RSS structure: rss/channel/item
+        items = root.findall('.//item')
+        inserted = 0
+        ts = datetime.datetime.utcnow().isoformat() + 'Z'
+        with engine.begin() as conn:
+            for it in items[:2]:
+                title = (it.find('title').text or '').strip() if it.find('title') is not None else ''
+                link = (it.find('link').text or '').strip() if it.find('link') is not None else ''
+                desc = (it.find('description').text or '').strip() if it.find('description') is not None else ''
+                safe_title = html.escape(title)
+                safe_desc = html.escape(desc)
+                safe_link = html.escape(link)
+                html_out = f"<h2>{safe_title}</h2><p>{safe_desc}</p><p><a href=\"{safe_link}\">Read source</a></p>"
+                conn.execute(text('''
+                    INSERT INTO content_reservoir (niche_topic, raw_source_data, finished_newsletter, is_used, created_at)
+                    VALUES (:niche, :raw, :html, 0, :ts)
+                '''), {
+                    'niche': 'CloudScout',
+                    'raw': 'cloud_scout',
+                    'html': html_out,
+                    'ts': ts,
+                })
+                inserted += 1
+
+        return jsonify({'status': 'success', 'message': f'Cloud Scout successfully scraped and secured {inserted} new inventory.'}), 200
+    except Exception as e:
+        try:
+            log_internal_comms('CLOUD_SCOUT', f'cloud scout failed: {e}')
+        except Exception:
+            pass
+        return jsonify({'status': 'error', 'message': str(e)}), 500
 
 
 @app.route('/api/admin/subscribers', methods=['GET'])
