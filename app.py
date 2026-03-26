@@ -2187,12 +2187,7 @@ def admin_analytics():
     }), 200
 
 
-@app.route('/api/admin/tank-status', methods=['GET'])
-@require_admin_key
-def admin_tank_status():
-    # NOTE: Simplified/duplicate tank-status removed. Detailed implementation
-    # appears later in the file and will serve all tank-status requests.
-    return jsonify({'error': 'deprecated endpoint; use /api/admin/tank-status (detailed)'}), 410
+
 
 
 def _run_morning_prep_job(niches=None):
@@ -2460,51 +2455,17 @@ def admin_flush_tank():
         return jsonify({'error': 'flush_failed', 'message': str(e)}), 500
 
 
-@app.route('/api/admin/tank-status', methods=['GET'])
-@require_admin_key
-def admin_tank_status():
-    """Return tank metrics and recent internal_comms events relevant to tank/pump activity."""
-    try:
-        with engine.connect() as conn:
-            total = conn.execute(text("SELECT COUNT(*) FROM content_reservoir")).scalar() or 0
-            unused = conn.execute(text("SELECT COUNT(*) FROM content_reservoir WHERE COALESCE(is_used,0)=0")).scalar() or 0
-            oldest = conn.execute(text("SELECT created_at FROM content_reservoir WHERE COALESCE(is_used,0)=0 ORDER BY created_at ASC LIMIT 1")).fetchone()
-            newest = conn.execute(text("SELECT created_at FROM content_reservoir WHERE COALESCE(is_used,0)=0 ORDER BY created_at DESC LIMIT 1")).fetchone()
 
-            # Recent pump/flush/internal events mentioning tank/pump/flush
-            events = []
-            rows = conn.execute(text("SELECT id, timestamp, sender, message FROM internal_comms WHERE LOWER(message) LIKE :m OR LOWER(sender) LIKE :s ORDER BY id DESC LIMIT 10"), {
-                'm': '%pump%','s': '%pump%'
-            }).fetchall()
-            for r in rows:
-                events.append({'id': int(r[0]), 'timestamp': str(r[1]), 'sender': r[2], 'message': r[3]})
-
-            flush_rows = conn.execute(text("SELECT id, timestamp, sender, message FROM internal_comms WHERE LOWER(message) LIKE :m ORDER BY id DESC LIMIT 5"), {
-                'm': '%flush%'
-            }).fetchall()
-            flush_events = [{'id': int(r[0]), 'timestamp': str(r[1]), 'sender': r[2], 'message': r[3]} for r in flush_rows]
-
-        return jsonify({
-            'ok': True,
-            'total_items': int(total),
-            'unused_items': int(unused),
-            'oldest_unused': (str(oldest[0]) if oldest and oldest[0] else None),
-            'newest_unused': (str(newest[0]) if newest and newest[0] else None),
-            'recent_pump_events': events,
-            'recent_flush_events': flush_events,
-        }), 200
-    except Exception as e:
-        try:
-            log_internal_comms('ADMIN', f'tank-status failed: {e}')
-        except Exception:
-            pass
-        return jsonify({'ok': False, 'error': str(e)}), 500
 
 
 @app.route('/api/admin/tank-telemetry', methods=['GET'])
 @require_admin_key
-def admin_tank_telemetry():
-    """Return compact telemetry for the gas tank: unused count, dynamic ceiling, percentage, burn rate, days remaining."""
+def unique_admin_tank_telemetry_route():
+    """Unique telemetry endpoint for cloud Gas Tank metrics.
+
+    Returns JSON with keys: unused_inventory, dynamic_ceiling,
+    tank_percentage, daily_burn_rate, days_remaining.
+    """
     try:
         with engine.connect() as conn:
             unused_count = int(conn.execute(text("SELECT COUNT(*) FROM content_reservoir WHERE COALESCE(is_used,0)=0")).scalar() or 0)
