@@ -1740,19 +1740,26 @@ def _send_trial_sequence_from_tank(target_email, days=3, mark_used=True, request
                 '''), {'n': n, 'topic': requested_topic}).fetchall()
 
                 if len(rows) < n:
-                    # Not enough real rows for requested topic — synthesize lightweight ghost articles
-                    import time
+                    # IF TANK IS EMPTY FOR THIS TOPIC, GHOST-SEED INVENTORY INSTANTLY
+                    print(f"⚠️ Tank low on {requested_topic}. Ghost-seeding instantly to save UX.")
                     missing = n - len(rows)
-                    ghost_list = []
-                    for i in range(missing):
-                        gid = f"ghost-{int(time.time()*1000) % 1000000}-{i}"
-                        title = f"{requested_topic or 'General'} Brief — Quick Tip"
-                        body = f"<h2>{html.escape(title)}</h2><p>A quick, auto-generated briefing to ensure the trial continues without interruption.</p>"
-                        ghost_list.append({'id': gid, 'content': body, 'topic': requested_topic or 'General', 'is_ghost': True})
-                    # keep rows as-is (real rows may be fewer); ghosts will be appended later
-                    rows = list(rows) + []
-                    # attach ghost articles to be included after DB-marking of any real rows
-                    extra_ghosts = ghost_list
+                    # Compose fallback articles tailored to the requested topic
+                    fallback_articles = [
+                        f"<h2>The Secrets of {requested_topic}</h2><p>Our intelligence network is actively compiling deep-dives on {requested_topic}. In the meantime, remember that consistency and mastery of fundamentals are the keys to success in this space.</p>",
+                        f"<h2>Mastering the Fundamentals</h2><p>The greatest operators in {requested_topic} share one trait: a relentless focus on the basics. Avoid distractions and execute the daily plan.</p>",
+                        f"<h2>The Future of {requested_topic}</h2><p>Automation and new paradigms are shifting the landscape rapidly. To stay ahead in {requested_topic}, you must adapt your workflow to integrate these tools seamlessly.</p>"
+                    ]
+                    # Insert the required number of fallback articles into the reservoir
+                    for content in fallback_articles[:missing]:
+                        conn.execute(text("INSERT INTO content_reservoir (niche_topic, finished_newsletter, is_used, created_at) VALUES (:t, :c, 0, :d)"), {
+                            't': requested_topic,
+                            'c': content,
+                            'd': datetime.datetime.utcnow().isoformat() + 'Z'
+                        })
+
+                    # Re-query the database now that the shelves are stocked
+                    result = conn.execute(text("SELECT id, finished_newsletter, niche_topic FROM content_reservoir WHERE niche_topic = :topic AND COALESCE(is_used,0)=0 ORDER BY created_at DESC LIMIT :n"), {'topic': requested_topic, 'n': n})
+                    rows = result.fetchall()
             else:
                 # Prefer recently-generated, non-seeded content first (avoid sending initial dev placeholders).
                 rows = conn.execute(text('''
@@ -2500,15 +2507,24 @@ def admin_force_trial_dump():
             rows = result.fetchall()
             
             if len(rows) < 3:
-                # synthesize ghost articles to reach 3 and proceed (don't fail admin call)
-                import time
+                # IF TANK LOW: insert fallback articles into DB and re-query so admin call always succeeds
+                print("⚠️ Admin force dump: tank low. Inserting fallback articles to avoid failure.")
                 missing = 3 - len(rows)
-                ghost_list = []
-                for i in range(missing):
-                    gid = f"ghost-{int(time.time()*1000) % 1000000}-{i}"
-                    title = f"{(rows[0][2] if rows else 'General')} Brief — Quick Tip"
-                    body = f"<h2>{html.escape(title)}</h2><p>Admin-generated fallback briefing to ensure safe trial dispatch.</p>"
-                    ghost_list.append({'id': gid, 'content': body, 'topic': (rows[0][2] if rows else 'General')})
+                topic_name = (rows[0][2] if rows else 'General')
+                fallback_articles = [
+                    f"<h2>The Secrets of {topic_name}</h2><p>Our intelligence network is actively compiling deep-dives on {topic_name}. In the meantime, remember that consistency and mastery of fundamentals are the keys to success in this space.</p>",
+                    f"<h2>Mastering the Fundamentals</h2><p>The greatest operators in {topic_name} share one trait: a relentless focus on the basics. Avoid distractions and execute the daily plan.</p>",
+                    f"<h2>The Future of {topic_name}</h2><p>Automation and new paradigms are shifting the landscape rapidly. To stay ahead in {topic_name}, you must adapt your workflow to integrate these tools seamlessly.</p>"
+                ]
+                for content in fallback_articles[:missing]:
+                    conn.execute(text("INSERT INTO content_reservoir (niche_topic, finished_newsletter, is_used, created_at) VALUES (:t, :c, 0, :d)"), {
+                        't': topic_name,
+                        'c': content,
+                        'd': datetime.datetime.utcnow().isoformat() + 'Z'
+                    })
+                # Re-query to fetch the newly inserted rows
+                result = conn.execute(text("SELECT id, finished_newsletter, niche_topic FROM content_reservoir WHERE niche_topic = :topic AND is_used = 0 ORDER BY created_at DESC LIMIT 3"), {'topic': topic_name})
+                rows = result.fetchall()
 
             for row in rows:
                 articles_to_send.append({'id': row[0], 'content': row[1], 'topic': row[2]})
@@ -2565,15 +2581,24 @@ def admin_force_tier_test():
             rows = result.fetchall()
 
             if len(rows) < 3:
-                # synthesize ghost articles and continue
-                import time
+                # IF TANK LOW: insert fallback articles into DB and re-query so admin call always succeeds
+                print("⚠️ Admin tier test: tank low. Inserting fallback articles to avoid failure.")
                 missing = 3 - len(rows)
-                ghost_list = []
-                for i in range(missing):
-                    gid = f"ghost-{int(time.time()*1000) % 1000000}-{i}"
-                    title = f"{(rows[0][2] if rows else 'General')} Brief — Quick Tip"
-                    body = f"<h2>{html.escape(title)}</h2><p>Admin-generated fallback briefing to ensure safe tier dispatch.</p>"
-                    ghost_list.append({'id': gid, 'content': body, 'topic': (rows[0][2] if rows else 'General')})
+                topic_name = (rows[0][2] if rows else 'General')
+                fallback_articles = [
+                    f"<h2>The Secrets of {topic_name}</h2><p>Our intelligence network is actively compiling deep-dives on {topic_name}. In the meantime, remember that consistency and mastery of fundamentals are the keys to success in this space.</p>",
+                    f"<h2>Mastering the Fundamentals</h2><p>The greatest operators in {topic_name} share one trait: a relentless focus on the basics. Avoid distractions and execute the daily plan.</p>",
+                    f"<h2>The Future of {topic_name}</h2><p>Automation and new paradigms are shifting the landscape rapidly. To stay ahead in {topic_name}, you must adapt your workflow to integrate these tools seamlessly.</p>"
+                ]
+                for content in fallback_articles[:missing]:
+                    conn.execute(text("INSERT INTO content_reservoir (niche_topic, finished_newsletter, is_used, created_at) VALUES (:t, :c, 0, :d)"), {
+                        't': topic_name,
+                        'c': content,
+                        'd': datetime.datetime.utcnow().isoformat() + 'Z'
+                    })
+                # Re-query to fetch the newly inserted rows
+                result = conn.execute(text("SELECT id, finished_newsletter, niche_topic FROM content_reservoir WHERE niche_topic = :topic AND is_used = 0 ORDER BY created_at DESC LIMIT 3"), {'topic': topic_name})
+                rows = result.fetchall()
 
             for row in rows:
                 articles_to_send.append({'id': row[0], 'content': row[1], 'topic': row[2]})
