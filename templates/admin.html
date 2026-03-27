@@ -2134,11 +2134,23 @@ async function hireAgents(type, btn){
 }
 
 function showAgentRoster(){
-  window.open((typeof getBackendBase === 'function' ? getBackendBase() : (typeof BACKEND_URL !== 'undefined' && BACKEND_URL ? BACKEND_URL : '')) + '/agent-roster', '_blank', 'width=1200,height=800');
+  var base = (typeof getBackendBase === 'function' ? getBackendBase() : (typeof BACKEND_URL !== 'undefined' && BACKEND_URL ? BACKEND_URL : ''));
+  var url = base + '/agent-roster';
+  try{
+    var k = (document.getElementById('admin-key-input') && document.getElementById('admin-key-input').value) || '';
+    if(k && k.trim()) url += '?key=' + encodeURIComponent(k.trim());
+  }catch(e){}
+  window.open(url, '_blank', 'width=1200,height=800');
 }
 
 function viewAgentProfile(agentId){
-  window.open((typeof getBackendBase === 'function' ? getBackendBase() : (typeof BACKEND_URL !== 'undefined' && BACKEND_URL ? BACKEND_URL : '')) + '/agent-profile?id=' + encodeURIComponent(agentId || ''), '_blank');
+  var base = (typeof getBackendBase === 'function' ? getBackendBase() : (typeof BACKEND_URL !== 'undefined' && BACKEND_URL ? BACKEND_URL : ''));
+  var url = base + '/agent-profile?id=' + encodeURIComponent(agentId || '');
+  try{
+    var k = (document.getElementById('admin-key-input') && document.getElementById('admin-key-input').value) || '';
+    if(k && k.trim()) url += '&key=' + encodeURIComponent(k.trim());
+  }catch(e){}
+  window.open(url, '_blank');
 }
 
 async function sendMasterOrder(){
