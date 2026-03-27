@@ -11,7 +11,7 @@ import hashlib
 import base64
 import gc
 from functools import wraps
-from flask import Flask, request, jsonify, make_response, send_from_directory
+from flask import Flask, request, jsonify, make_response, send_from_directory, render_template
 from flask_cors import CORS
 import os
 from sqlalchemy import create_engine, text
@@ -5096,17 +5096,85 @@ def serve_index():
 @app.route('/admin.html')
 @app.route('/admin')
 def serve_admin():
-    # Prefer rich dashboard template; fall back to legacy root files.
+    # Public path disabled. Use the gated /command-center route instead.
+    return jsonify({'error': 'forbidden', 'message': 'Use /command-center?key=...'}), 403
+
+
+@app.route('/command-center')
+def serve_command_center():
+    expected_key = (os.environ.get('ADMIN_KEY') or 'empire_master_key_2026').strip()
+    provided_key = (request.args.get('key') or '').strip()
+
+    if not expected_key or provided_key != expected_key:
+        return jsonify({'error': 'forbidden'}), 403
+
     template_admin = os.path.join('templates', 'admin.html')
-    admin_path = 'admin.html'
-    alt = 'Admin007X$.html'
     if os.path.exists(template_admin):
-        return send_from_directory('templates', 'admin.html')
-    if os.path.exists(admin_path):
-        return send_from_directory('.', admin_path)
-    if os.path.exists(alt):
-        return send_from_directory('.', alt)
+        return render_template('admin.html')
     return jsonify({'error': 'admin dashboard not found'}), 404
+
+
+@app.route('/api/admin/simulate-signup', methods=['POST', 'OPTIONS'])
+@require_admin_key
+def admin_simulate_signup():
+    if request.method == 'OPTIONS':
+        return jsonify({}), 200
+
+    data = request.get_json(silent=True) or {}
+    email = str(data.get('email') or '').strip().lower()
+    tier_raw = str(data.get('tier') or '').strip().lower()
+    theme_raw = str(data.get('theme') or '').strip().lower()
+
+    if not email or '@' not in email:
+        return jsonify({'status': 'error', 'message': 'Valid email is required.'}), 400
+
+    tier_map = {
+        'trial': 'Trial',
+        'standard': 'Standard',
+        'premium': 'Premium',
+    }
+    if tier_raw.startswith('trial'):
+        tier = 'Trial'
+    elif tier_raw.startswith('standard'):
+        tier = 'Standard'
+    elif tier_raw.startswith('premium'):
+        tier = 'Premium'
+    else:
+        tier = tier_map.get(tier_raw, 'Trial')
+
+    theme_map = {
+        'classic paper': 'Classic Paper',
+        'evening coffee': 'Evening Coffee',
+    }
+    theme = theme_map.get(theme_raw, 'Classic Paper')
+
+    try:
+        with engine.begin() as conn:
+            conn.execute(text('''
+                INSERT INTO subscribers (email, plan, join_date)
+                VALUES (:email, :plan, :join_date)
+                ON CONFLICT(email) DO UPDATE SET
+                    plan = excluded.plan
+            '''), {
+                'email': email,
+                'plan': tier,
+                'join_date': str(datetime.date.today()),
+            })
+
+            _ensure_column(conn, 'subscribers', 'theme_preference', "theme_preference TEXT DEFAULT 'light'")
+            conn.execute(text('''
+                UPDATE subscribers
+                SET theme_preference = :theme
+                WHERE LOWER(email) = :email
+            '''), {'email': email, 'theme': theme})
+
+        return jsonify({'status': 'success', 'message': 'Crash test dummy injected successfully.'}), 200
+    except Exception as e:
+        try:
+            log_internal_comms('ADMIN', f'simulate-signup failed: {e}')
+        except Exception:
+            pass
+        return jsonify({'status': 'error', 'message': str(e)}), 500
 
 
 @app.route('/preferences', methods=['GET', 'POST'])
