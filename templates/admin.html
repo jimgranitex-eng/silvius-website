@@ -240,7 +240,8 @@
     <button data-call="switchTab" data-call-arg="growth"     class="tab-btn w-full text-left px-4 py-2.5 rounded-xl text-slate-400 hover:bg-slate-800 transition-all text-sm" data-tab="growth"><i class="fas fa-users w-5 mr-2 text-cyan-400"></i>Growth &amp; Leads</button>
     <button data-call="switchTab" data-call-arg="service"    class="tab-btn w-full text-left px-4 py-2.5 rounded-xl text-slate-400 hover:bg-slate-800 transition-all text-sm" data-tab="service"><i class="fas fa-headset w-5 mr-2 text-emerald-400"></i>Customer Service</button>
     <button data-call="switchTab" data-call-arg="finance"    class="tab-btn w-full text-left px-4 py-2.5 rounded-xl text-slate-400 hover:bg-slate-800 transition-all text-sm" data-tab="finance"><i class="fas fa-dollar-sign w-5 mr-2 text-green-400"></i>Finance</button>
-    <button data-call="switchTab" data-call-arg="supplychain" class="tab-btn w-full text-left px-4 py-2.5 rounded-xl text-slate-400 hover:bg-slate-800 transition-all text-sm" data-tab="supplychain"><i class="fas fa-truck-moving w-5 mr-2 text-emerald-300"></i>Supply Chain Metrics</button>
+  <button data-call="switchTab" data-call-arg="supplychain" class="tab-btn w-full text-left px-4 py-2.5 rounded-xl text-slate-400 hover:bg-slate-800 transition-all text-sm" data-tab="supplychain"><i class="fas fa-truck-moving w-5 mr-2 text-emerald-300"></i>Supply Chain Metrics</button>
+  <button data-call="switchTab" data-call-arg="flowtest"   class="tab-btn w-full text-left px-4 py-2.5 rounded-xl text-slate-400 hover:bg-slate-800 transition-all text-sm" data-tab="flowtest"><i class="fas fa-vial w-5 mr-2 text-rose-300"></i>Factory Flow Test</button>
     <button data-call="switchTab" data-call-arg="compliance" class="tab-btn w-full text-left px-4 py-2.5 rounded-xl text-slate-400 hover:bg-slate-800 transition-all text-sm" data-tab="compliance"><i class="fas fa-shield-alt w-5 mr-2 text-indigo-400"></i>Compliance</button>
     <button data-call="switchTab" data-call-arg="pass"       class="tab-btn w-full text-left px-4 py-2.5 rounded-xl text-slate-400 hover:bg-slate-800 transition-all text-sm" data-tab="pass"><i class="fas fa-passport w-5 mr-2 text-amber-300"></i>The Pass (QC)</button>
     <button data-call="switchTab" data-call-arg="factory"    class="tab-btn w-full text-left px-4 py-2.5 rounded-xl text-slate-400 hover:bg-slate-800 transition-all text-sm" data-tab="factory"><i class="fas fa-robot w-5 mr-2 text-purple-400"></i>Agent Factory</button>
@@ -830,6 +831,44 @@
       </div>
     </div>
 
+    <!-- FACTORY FLOW TEST TAB -->
+    <div id="tab-flowtest" class="tab-content hidden space-y-6">
+      <div class="glass rounded-2xl p-6 border border-rose-500/30">
+        <h2 class="text-xl font-bold mb-2"><i class="fas fa-vial text-rose-300 mr-2"></i>Factory Flow Test</h2>
+        <p class="text-slate-400 text-sm mb-5">Inject a controlled test subscriber profile directly into the system without public signup.</p>
+
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-4 mb-4">
+          <div>
+            <label for="flowtest-email" class="block text-xs text-slate-400 mb-2">Target Email</label>
+            <input id="flowtest-email" type="email" value="uubjin@gmail.com" class="w-full bg-slate-800 border border-slate-700 rounded-xl p-3 text-sm focus:outline-none focus:border-rose-400" />
+          </div>
+
+          <div>
+            <label for="flowtest-tier" class="block text-xs text-slate-400 mb-2">Subscription Tier</label>
+            <select id="flowtest-tier" class="w-full bg-slate-800 border border-slate-700 rounded-xl p-3 text-sm focus:outline-none focus:border-rose-400">
+              <option value="Trial">Trial (Public Board)</option>
+              <option value="Standard">Standard ($4.99 Walled Garden)</option>
+              <option value="Premium">Premium ($19.99 AI Butler)</option>
+            </select>
+          </div>
+
+          <div>
+            <label for="flowtest-theme" class="block text-xs text-slate-400 mb-2">Theme</label>
+            <select id="flowtest-theme" class="w-full bg-slate-800 border border-slate-700 rounded-xl p-3 text-sm focus:outline-none focus:border-rose-400">
+              <option value="Classic Paper">Classic Paper</option>
+              <option value="Evening Coffee">Evening Coffee</option>
+            </select>
+          </div>
+        </div>
+
+        <button id="run-flowtest-btn" data-call="runCrashTestInjection" class="w-full py-4 rounded-xl font-black text-lg bg-rose-600 hover:bg-rose-500 text-white border-b-4 border-rose-800 active:border-b-0 active:translate-y-1 transition-all">
+          <i class="fas fa-flask mr-2"></i>Run Crash Test Injection
+        </button>
+
+        <div id="flowtest-result" class="mt-4 p-3 rounded-lg bg-slate-900/80 text-sm text-slate-300 min-h-8">Ready for simulation.</div>
+      </div>
+    </div>
+
     <!-- MARKETING TAB -->
     <div id="tab-marketing" class="tab-content hidden space-y-6">
       <div class="glass rounded-2xl p-6">
@@ -1221,6 +1260,60 @@
       }catch(e){ console.warn('supplychain update failed', e); }
     }catch(e){ console.warn('refreshTankStatus failed', e); }
   }
+
+  async function runCrashTestInjection(){
+    var resultEl = document.getElementById('flowtest-result');
+    try{
+      var email = (document.getElementById('flowtest-email') || {}).value || '';
+      var tier = (document.getElementById('flowtest-tier') || {}).value || 'Trial';
+      var theme = (document.getElementById('flowtest-theme') || {}).value || 'Classic Paper';
+      var key = getAdminKey();
+
+      if(!key){
+        if(resultEl) resultEl.textContent = 'Admin key required. Click "Set Admin Key" first.';
+        alert('Admin key required. Click "Set Admin Key" first.');
+        return;
+      }
+
+      if(resultEl) resultEl.textContent = 'Injecting crash test dummy...';
+      const res = await fetch(getBackendBase() + '/api/admin/simulate-signup', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Admin-Key': key
+        },
+        credentials: 'same-origin',
+        body: JSON.stringify({ email: email, tier: tier, theme: theme })
+      });
+
+      const j = await res.json().catch(function(){ return null; });
+      if(!res.ok || !j){
+        var errMsg = (j && j.message) ? j.message : 'Injection failed.';
+        if(resultEl) resultEl.textContent = errMsg;
+        alert(errMsg);
+        return;
+      }
+
+      if(resultEl) resultEl.textContent = j.message || 'Crash test dummy injected successfully.';
+      alert(j.message || 'Crash test dummy injected successfully.');
+    }catch(e){
+      var msg = 'Injection failed: ' + (e && e.message ? e.message : 'unknown error');
+      if(resultEl) resultEl.textContent = msg;
+      alert(msg);
+    }
+  }
+
+  document.addEventListener('DOMContentLoaded', function(){
+    var btn = document.getElementById('run-flowtest-btn');
+    if(btn && !btn.dataset.boundFlowtest){
+      btn.addEventListener('click', function(ev){
+        ev.preventDefault();
+        runCrashTestInjection();
+      });
+      btn.dataset.boundFlowtest = '1';
+    }
+  });
+
   document.addEventListener('DOMContentLoaded', function(){ refreshTankStatus(); setInterval(refreshTankStatus, 60000); });
 </script>
 
