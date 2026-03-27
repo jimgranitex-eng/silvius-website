@@ -240,6 +240,7 @@
     <button data-call="switchTab" data-call-arg="growth"     class="tab-btn w-full text-left px-4 py-2.5 rounded-xl text-slate-400 hover:bg-slate-800 transition-all text-sm" data-tab="growth"><i class="fas fa-users w-5 mr-2 text-cyan-400"></i>Growth &amp; Leads</button>
     <button data-call="switchTab" data-call-arg="service"    class="tab-btn w-full text-left px-4 py-2.5 rounded-xl text-slate-400 hover:bg-slate-800 transition-all text-sm" data-tab="service"><i class="fas fa-headset w-5 mr-2 text-emerald-400"></i>Customer Service</button>
     <button data-call="switchTab" data-call-arg="finance"    class="tab-btn w-full text-left px-4 py-2.5 rounded-xl text-slate-400 hover:bg-slate-800 transition-all text-sm" data-tab="finance"><i class="fas fa-dollar-sign w-5 mr-2 text-green-400"></i>Finance</button>
+    <button data-call="switchTab" data-call-arg="supplychain" class="tab-btn w-full text-left px-4 py-2.5 rounded-xl text-slate-400 hover:bg-slate-800 transition-all text-sm" data-tab="supplychain"><i class="fas fa-truck-moving w-5 mr-2 text-emerald-300"></i>Supply Chain Metrics</button>
     <button data-call="switchTab" data-call-arg="compliance" class="tab-btn w-full text-left px-4 py-2.5 rounded-xl text-slate-400 hover:bg-slate-800 transition-all text-sm" data-tab="compliance"><i class="fas fa-shield-alt w-5 mr-2 text-indigo-400"></i>Compliance</button>
     <button data-call="switchTab" data-call-arg="pass"       class="tab-btn w-full text-left px-4 py-2.5 rounded-xl text-slate-400 hover:bg-slate-800 transition-all text-sm" data-tab="pass"><i class="fas fa-passport w-5 mr-2 text-amber-300"></i>The Pass (QC)</button>
     <button data-call="switchTab" data-call-arg="factory"    class="tab-btn w-full text-left px-4 py-2.5 rounded-xl text-slate-400 hover:bg-slate-800 transition-all text-sm" data-tab="factory"><i class="fas fa-robot w-5 mr-2 text-purple-400"></i>Agent Factory</button>
@@ -793,6 +794,42 @@
       </div>
     </div>
 
+    <!-- SUPPLY CHAIN METRICS TAB -->
+    <div id="tab-supplychain" class="tab-content hidden space-y-6">
+      <div class="glass rounded-2xl p-6">
+        <h2 class="text-xl font-bold mb-2"><i class="fas fa-truck-moving text-emerald-300 mr-2"></i>Logistics &amp; Supply Chain</h2>
+        <p class="text-slate-400 text-sm mb-4">Live telemetry for the Gas Tank: inventory, burn rate, and historical output.</p>
+
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-4 mb-4">
+          <div class="bg-slate-800 rounded-xl p-4 text-center">
+            <p class="text-xs text-slate-400 mb-2">Live Gas Tank</p>
+            <div class="text-3xl font-bold text-emerald-400" id="scm-live-count">--</div>
+            <div class="mt-3 text-xs text-slate-400">Ceiling: <span id="scm-dynamic-ceiling">--</span></div>
+            <div class="mt-3 bg-gray-700 h-3 rounded overflow-hidden">
+              <div id="scm-progress" class="h-3 bg-emerald-400" style="width:0%"></div>
+            </div>
+            <div class="mt-2 text-xs text-slate-400" id="scm-percentage">--%</div>
+          </div>
+
+          <div class="bg-slate-800 rounded-xl p-4 text-center">
+            <p class="text-xs text-slate-400 mb-2">Burn Rate &amp; ETA</p>
+            <div class="text-2xl font-bold text-amber-300" id="scm-burn">--</div>
+            <div class="mt-2 text-xs text-slate-400" id="scm-days">ETA: -- days</div>
+          </div>
+
+          <div class="bg-slate-800 rounded-xl p-4 text-center">
+            <p class="text-xs text-slate-400 mb-2">Historical Output</p>
+            <div class="text-3xl font-bold text-purple-400" id="scm-used">--</div>
+            <div class="mt-2 text-xs text-slate-400">Total Delivered</div>
+          </div>
+        </div>
+
+        <div class="bg-slate-900/60 rounded-xl p-4 text-sm text-slate-300">
+          <p class="mb-2">This board refreshes every 60 seconds. Use the admin key to fetch live telemetry.</p>
+        </div>
+      </div>
+    </div>
+
     <!-- MARKETING TAB -->
     <div id="tab-marketing" class="tab-content hidden space-y-6">
       <div class="glass rounded-2xl p-6">
@@ -1151,21 +1188,37 @@
 </div>
 
 <script>
-  // Fetch admin tank status and update header
-  function refreshTankStatus(){
+  // Fetch admin telemetry and update header + supply chain UI
+  async function refreshTankStatus(){
     try{
       var key = getAdminKey();
       var headers = {};
       if(key) headers['X-Admin-Key'] = key;
-      fetch(getBackendBase() + '/api/admin/tank-status', { method: 'GET', headers: headers, credentials: 'same-origin' })
-        .then(function(r){ return r.json(); })
-        .then(function(j){
-          if(!j || !j.ok){ document.getElementById('tank-count').textContent = 'error'; return; }
-          document.getElementById('tank-count').textContent = j.unused_items + '/' + j.total_items;
-          var ts = j.newest_unused || j.oldest_unused || (j.recent_pump_events && j.recent_pump_events[0] && j.recent_pump_events[0].timestamp) || null;
-          document.getElementById('tank-updated').textContent = ts ? '(updated: ' + ts + ')' : '(updated: —)';
-        })
-        .catch(function(e){ console.warn('tank-status error', e); document.getElementById('tank-count').textContent = 'err'; });
+      const res = await fetch(getBackendBase() + '/api/admin/tank-telemetry', { method: 'GET', headers: headers, credentials: 'same-origin' });
+      const j = await res.json().catch(()=>null);
+      if(!j || !res.ok){ document.getElementById('tank-count').textContent = 'error'; return; }
+      // Header: show unused inventory vs dynamic ceiling for quick glance
+      document.getElementById('tank-count').textContent = (j.unused_inventory||0) + '/' + (j.dynamic_ceiling||0);
+      document.getElementById('tank-updated').textContent = '(updated: ' + new Date().toISOString().split('T')[0] + ')';
+
+      // Supply Chain tiles (if present)
+      try{
+        var unused = Number(j.unused_inventory||0);
+        var used = Number(j.used_inventory||0);
+        var total = Number(j.total_inventory|| (unused + used));
+        var ceiling = Number(j.dynamic_ceiling||0);
+        var pct = Number(j.tank_percentage||0);
+        var burn = Number(j.daily_burn_rate||0);
+        var days = Number(j.days_remaining||0);
+
+        var elCount = document.getElementById('scm-live-count'); if(elCount) elCount.textContent = unused + ' / ' + ceiling;
+        var elCeil = document.getElementById('scm-dynamic-ceiling'); if(elCeil) elCeil.textContent = ceiling;
+        var elProgress = document.getElementById('scm-progress'); if(elProgress) elProgress.style.width = Math.max(0, Math.min(100, pct)) + '%';
+        var elPct = document.getElementById('scm-percentage'); if(elPct) elPct.textContent = (Math.round((pct+Number.EPSILON)*100)/100) + '%';
+        var elBurn = document.getElementById('scm-burn'); if(elBurn) elBurn.textContent = (burn||0) + ' article/day';
+        var elDays = document.getElementById('scm-days'); if(elDays) elDays.textContent = 'ETA: ' + (isFinite(days) ? days.toFixed(1) + ' days' : '∞');
+        var elUsed = document.getElementById('scm-used'); if(elUsed) elUsed.textContent = used;
+      }catch(e){ console.warn('supplychain update failed', e); }
     }catch(e){ console.warn('refreshTankStatus failed', e); }
   }
   document.addEventListener('DOMContentLoaded', function(){ refreshTankStatus(); setInterval(refreshTankStatus, 60000); });

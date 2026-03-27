@@ -2463,12 +2463,14 @@ def admin_flush_tank():
 def unique_admin_tank_telemetry_route():
     """Unique telemetry endpoint for cloud Gas Tank metrics.
 
-    Returns JSON with keys: unused_inventory, dynamic_ceiling,
-    tank_percentage, daily_burn_rate, days_remaining.
+    Returns JSON with keys: unused_inventory, used_inventory, total_inventory,
+    dynamic_ceiling, tank_percentage, daily_burn_rate, days_remaining.
     """
     try:
         with engine.connect() as conn:
             unused_count = int(conn.execute(text("SELECT COUNT(*) FROM content_reservoir WHERE COALESCE(is_used,0)=0")).scalar() or 0)
+            used_count = int(conn.execute(text("SELECT COUNT(*) FROM content_reservoir WHERE COALESCE(is_used,0)=1")).scalar() or 0)
+            total_count = unused_count + used_count
             # Active subscribers: prefer status/is_active heuristics
             active_subs = int(conn.execute(text("SELECT COUNT(*) FROM subscribers WHERE (status IS NULL OR LOWER(status) <> 'deleted') AND (is_active IS NULL OR is_active <> 0) ")).scalar() or 0)
             if active_subs <= 0:
@@ -2489,6 +2491,8 @@ def unique_admin_tank_telemetry_route():
 
         return jsonify({
             'unused_inventory': unused_count,
+            'used_inventory': used_count,
+            'total_inventory': total_count,
             'dynamic_ceiling': dynamic_scale,
             'tank_percentage': round(tank_percentage, 2),
             'daily_burn_rate': active_subs,
