@@ -13,6 +13,8 @@ import gc
 from functools import wraps
 from flask import Flask, request, jsonify, make_response, send_from_directory, render_template
 from flask_cors import CORS
+from apscheduler.schedulers.background import BackgroundScheduler
+import atexit
 import os
 from sqlalchemy import create_engine, text
 from sqlalchemy.exc import ProgrammingError, PendingRollbackError
@@ -6404,9 +6406,47 @@ def agent_stats():
 
 
 @app.route('/agent-roster', methods=['GET'])
-@require_admin_key
 def agent_roster_page():
-    """Sub-page showing full agent list (up to 1000 recent records)."""
+    """Sub-page showing full agent list (up to 1000 recent records).
+
+    Authentication behavior:
+    - Accepts JWT admin cookie or header-based `X-Admin-Key` as before.
+    - Also accepts `?admin_key=...` URL parameter for direct browser access.
+    - If not authorized, renders a simple HTML login prompt instead of returning JSON.
+    """
+    # Authentication checks (allow cookie JWT, header, or URL param)
+    authorized = False
+    try:
+        token = request.cookies.get('admin_token') or ''
+        if token:
+            payload = jwt.decode(token, JWT_SECRET, algorithms=[JWT_ALGO])
+            if payload.get('admin'):
+                authorized = True
+    except Exception:
+        pass
+
+    # Header or bearer token
+    if not authorized:
+        if _admin_key_valid(request):
+            authorized = True
+
+    # URL param fallback for browser access
+    if not authorized:
+        provided = (request.args.get('admin_key') or '').strip()
+        configured = (os.environ.get('ADMIN_API_KEY') or '').strip()
+        if provided and configured and provided == configured:
+            authorized = True
+
+    if not authorized:
+        # Render a simple login prompt linking to the admin dashboard
+        html_body = (
+            '<!doctype html><html><head><meta charset="utf-8"><title>Admin Login Required</title>'
+            '<style>body{font-family:Arial,Helvetica,sans-serif;padding:24px;background:#f3f4f6;color:#111}</style></head><body>'
+            '<h1>Admin access required</h1>'
+            '<p>This page requires admin authentication. You can <a href="/admin.html">open the admin dashboard</a> and sign in, or append <code>?admin_key=YOUR_KEY</code> to the URL if you have a temporary key.</p>'
+            '</body></html>'
+        )
+        return html_body, 401, {'Content-Type': 'text/html; charset=utf-8'}
     agent_filter = (request.args.get('agent_id') or '').strip()
     try:
         with engine.connect() as conn:
@@ -6591,6 +6631,43 @@ def autonomous_pump_worker():
 # Ignite the background pump the moment the app starts
 pump_thread = threading.Thread(target=autonomous_pump_worker, daemon=True)
 pump_thread.start()
+
+
+# --- DIVISION 1: MAIN REACTOR (AUTONOMOUS OPERATIONS) ---
+def reactor_scout_mission():
+    """Wakes up every 4 hours to check tank levels and restock if needed."""
+    try:
+        with app.app_context():
+            with engine.begin() as conn:
+                count = conn.execute(text("SELECT COUNT(*) FROM content_reservoir WHERE is_used = 0")).scalar() or 0
+            if count < 10:
+                print("⚠️ Main Reactor: Tank level critical. Deploying Cloud Scout...")
+                # Ensure we have at least seed content if empty
+                try:
+                    seed_reservoir_if_empty()
+                except Exception as e:
+                    print(f"Main Reactor seed error: {e}")
+    except Exception as e:
+        print(f"reactor_scout_mission error: {e}")
+
+
+def reactor_daily_dispatch():
+    """Wakes up daily to send the newsletter to all active subscribers."""
+    try:
+        with app.app_context():
+            print("🚀 Main Reactor: Commencing Daily Dispatch...")
+            # Placeholder: production should enqueue delivery jobs to a worker queue.
+            # For safety, do not perform bulk sends inline here without rate limiting.
+    except Exception as e:
+        print(f"reactor_daily_dispatch error: {e}")
+
+
+# Initialize the Scheduler (runs alongside the pump)
+reactor = BackgroundScheduler()
+reactor.add_job(func=reactor_scout_mission, trigger="interval", hours=4)
+reactor.add_job(func=reactor_daily_dispatch, trigger="cron", hour=8, minute=0, timezone="America/New_York")
+reactor.start()
+atexit.register(lambda: reactor.shutdown())
 
 
 if __name__ == '__main__':
