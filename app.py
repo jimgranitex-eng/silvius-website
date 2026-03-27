@@ -2272,29 +2272,51 @@ def _run_morning_prep_job(niches=None):
 @app.route('/api/admin/force-trial-dump', methods=['POST', 'OPTIONS'])
 @require_admin_key
 def admin_force_trial_dump():
-    """Admin endpoint: safely dispatch up to N trial articles from the tank.
-    Uses the crash-proof helper `_send_trial_sequence_from_tank` which
-    atomically selects and marks items, then sends from memory.
-    """
     if request.method == 'OPTIONS':
         return jsonify({}), 200
 
-    data = request.get_json(silent=True) or {}
-    target_email = (data.get('target_email') or data.get('email') or '').strip()
+    data = request.get_json() or {}
+    target_email = data.get('target_email')
+    
     if not target_email:
         return jsonify({'error': 'target_email required'}), 400
 
-    days = data.get('days') or data.get('count') or data.get('dump_days') or 3
     try:
-        seq = _send_trial_sequence_from_tank(target_email, days=int(days or 3), mark_used=True)
-        if not seq.get('ok'):
-            return jsonify({'error': seq.get('error', 'Failed to dispatch trial dump')}), 400
-        return jsonify({
-            'status': 'success',
-            'message': f"{seq.get('sent_count', 0)} trial emails dispatched from tank.",
-            'sent_count': seq.get('sent_count', 0),
-            'article_ids': seq.get('article_ids', [])
-        }), 200
+        articles_to_send = []
+        
+        # 1. Grab 3 articles and mark them used IMMEDIATELY while the DB is open.
+        with engine.begin() as conn:
+            result = conn.execute(text("SELECT id, finished_newsletter FROM content_reservoir WHERE is_used = 0 LIMIT 3"))
+            rows = result.fetchall()
+            
+            if len(rows) < 3:
+                return jsonify({'error': f'Tank low! Only found {len(rows)} unused articles. Please run pump first.'}), 400
+                
+            for row in rows:
+                articles_to_send.append({'id': row[0], 'content': row[1]})
+                # Mark as used in the exact same secure transaction
+                conn.execute(text("UPDATE content_reservoir SET is_used = 1 WHERE id = :id"), {"id": row[0]})
+
+        # 2. The Safe Send Loop: The DB is closed now. We send from memory.
+        import time
+        for index, article in enumerate(articles_to_send):
+            article_id = article['id']
+            content_html = article['content']
+
+            # Inject the giant green print button
+            print_button = f'<br><br><a href="https://silvius.world/print-view/{article_id}" style="display: inline-block; padding: 14px 28px; background-color: #2E7D32; color: #ffffff; text-decoration: none; border-radius: 6px; font-weight: bold; font-size: 18px; margin: 15px 0;">🖨️ PRINT</a>'
+            final_email_body = content_html + print_button
+
+            subject = f"Silvius Empire - Day {index + 1} Briefing"
+            
+            # Send the email using existing delivery helper
+            delivery_agent_send(target_email, subject, final_email_body)
+
+            # 2-second speed limit (safe because DB is already closed)
+            time.sleep(2)
+
+        return jsonify({'status': 'success', 'message': '3 trial emails dispatched safely from tank.'}), 200
+
     except Exception as e:
         return jsonify({'error': str(e)}), 500
 
