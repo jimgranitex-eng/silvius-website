@@ -889,6 +889,45 @@ def require_admin_key(func):
 
     return wrapper
 
+
+@app.route('/api/admin/login', methods=['POST', 'OPTIONS'])
+def admin_login():
+    if request.method == 'OPTIONS':
+        return make_response('', 200)
+
+    if not os.environ.get('ADMIN_API_KEY'):
+        return jsonify({'error': 'admin key not configured on server'}), 500
+
+    data = request.get_json(silent=True) or {}
+    provided = (data.get('key') or '').strip()
+    if not provided:
+        return jsonify({'error': 'key required'}), 400
+
+    configured = (os.environ.get('ADMIN_API_KEY') or '').strip()
+    if provided != configured:
+        return jsonify({'error': 'unauthorized'}), 401
+
+    if not jwt:
+        return jsonify({'error': 'jwt library not available on server'}), 500
+
+    now = int(time.time())
+    payload = {'admin': True, 'iat': now, 'exp': now + JWT_EXP_SECONDS}
+    token = jwt.encode(payload, JWT_SECRET, algorithm=JWT_ALGO)
+
+    resp = make_response(jsonify({'status': 'ok'}), 200)
+    secure_flag = True if JWT_COOKIE_SECURE else False
+    resp.set_cookie('admin_token', token, httponly=True, secure=secure_flag, samesite='Strict', max_age=JWT_EXP_SECONDS, path='/')
+    return resp
+
+
+@app.route('/api/admin/logout', methods=['POST', 'OPTIONS'])
+def admin_logout():
+    if request.method == 'OPTIONS':
+        return make_response('', 200)
+    resp = make_response(jsonify({'status': 'ok'}), 200)
+    resp.set_cookie('admin_token', '', expires=0, path='/')
+    return resp
+
 # 2. DATABASE SETUP
 def init_db():
     with engine.begin() as conn:
