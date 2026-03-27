@@ -4890,38 +4890,7 @@ def health_check():
         return jsonify({'ok': False, 'error': 'health check failed'}), 500
 
 
-# --- ADMIN LOGIN / LOGOUT (session cookie using JWT) ---
-@app.route('/api/admin/login', methods=['POST'])
-def admin_login():
-    data = request.get_json() or {}
-    key = (data.get('key') or '').strip()
-    configured = os.environ.get('ADMIN_API_KEY', '')
-    if not configured:
-        log_internal_comms('SYSTEM', 'Admin login attempted but ADMIN_API_KEY not set in environment')
-        return jsonify({'error': 'admin not configured. Set ADMIN_API_KEY in environment.'}), 500
-    if key != configured:
-        return jsonify({'error': 'invalid key'}), 401
-
-    now = _dt.datetime.utcnow()
-    payload = {
-        'admin': True,
-        'iat': int(now.timestamp()),
-        'exp': int((now + _dt.timedelta(seconds=JWT_EXP_SECONDS)).timestamp())
-    }
-    token = jwt.encode(payload, JWT_SECRET, algorithm=JWT_ALGO)
-    resp = make_response(jsonify({'ok': True}))
-    # Set secure cookie (in Render/dev, secure may be required; adjust as needed)
-    resp.set_cookie('admin_token', token, httponly=True, secure=JWT_COOKIE_SECURE, samesite='Lax', max_age=JWT_EXP_SECONDS)
-    log_internal_comms('SYSTEM', 'Admin login issued JWT')
-    return resp
-
-
-@app.route('/api/admin/logout', methods=['POST'])
-def admin_logout():
-    resp = make_response(jsonify({'ok': True}))
-    resp.set_cookie('admin_token', '', expires=0)
-    log_internal_comms('SYSTEM', 'Admin logout')
-    return resp
+# admin login/logout handlers are defined earlier in the file; duplicates removed
 
 
 @app.route('/api/admin/manual-test', methods=['POST'])
