@@ -261,14 +261,14 @@
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({
-                        email: email,
-                        preferred_topic: topic,
-                        preferred_send_time: preferredTime,
-                        preferred_frequency: preferredFrequency,
-                        preferred_send_day: preferredSendDay,
-                        theme_preference: theme,
-                        schedule_anchor_date: preferredDate || undefined,
-                    })
+                            email: email,
+                            topic: topic,
+                            preferred_send_time: preferredTime,
+                            preferred_frequency: preferredFrequency,
+                            preferred_send_day: preferredSendDay,
+                            theme: theme,
+                            schedule_anchor_date: preferredDate || undefined,
+                        })
                 });
 
                 const payload = await resp.json().catch(() => ({}));

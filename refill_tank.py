@@ -17,20 +17,12 @@ DB_PATH = os.path.join(os.path.dirname(__file__), "empire_customers.db")
 ARTICLES_PER_NICHE = 3
 
 NICHES = [
-    "Everyday AI & Simple Tech",
-    "Home Gardening & Botany",
-    "Culinary Arts & Easy Recipes",
-    "World Travel & Hidden Gems",
-    "Fascinating History & Antiquities",
-    "Classic Sports & Golf",
-    "Pets & Wildlife Wonders",
-    "Smart Retirement & Savings",
+    "Culinary Arts & Recipes",
+    "Vintage Cars & Motoring",
     "DIY Hobbies & Woodworking",
     "Classic Cinema & Television",
-    "Family Heritage & Genealogy",
-    "Home Improvement & Organization",
-    "Boating, Fishing & The Outdoors",
-    "Vintage Cars & Motoring",
+    "Space & Astronomy",
+    "Local History",
 ]
 
 

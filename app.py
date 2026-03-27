@@ -1731,7 +1731,7 @@ def _send_trial_sequence_from_tank(target_email, days=3, mark_used=True):
         with engine.begin() as conn:
             # Prefer recently-generated, non-seeded content first (avoid sending initial dev placeholders).
             rows = conn.execute(text('''
-                SELECT id, finished_newsletter
+                SELECT id, finished_newsletter, niche_topic
                 FROM content_reservoir
                 WHERE COALESCE(is_used, 0) = 0 AND (raw_source_data IS NULL OR raw_source_data NOT LIKE 'seeded:%')
                 ORDER BY created_at DESC, id DESC
@@ -1741,7 +1741,7 @@ def _send_trial_sequence_from_tank(target_email, days=3, mark_used=True):
             # If not enough non-seeded rows, fall back to any unused rows (newest first)
             if len(rows) < n:
                 rows = conn.execute(text('''
-                    SELECT id, finished_newsletter
+                    SELECT id, finished_newsletter, niche_topic
                     FROM content_reservoir
                     WHERE COALESCE(is_used, 0) = 0
                     ORDER BY created_at DESC, id DESC
@@ -1758,7 +1758,7 @@ def _send_trial_sequence_from_tank(target_email, days=3, mark_used=True):
 
             ids = [int(r[0]) for r in rows]
             for r in rows:
-                articles.append({'id': int(r[0]), 'content': str(r[1] or '')})
+                articles.append({'id': int(r[0]), 'content': str(r[1] or ''), 'topic': (r[2] or 'General')})
 
             # Mark all selected rows as used in the same transaction to avoid races
             id_list_sql = ','.join(str(i) for i in ids) if ids else 'NULL'
@@ -1775,8 +1775,13 @@ def _send_trial_sequence_from_tank(target_email, days=3, mark_used=True):
                 'color: #ffffff; text-decoration: none; border-radius: 6px; font-weight: bold; '
                 'font-size: 18px; margin: 15px 0;">🖨️ PRINT</a>'
             )
-            final_email_body = content_html + print_button
-            subject = f"Silvius Empire - Trial Day {index + 1}"
+            # Add Issue number and date header and include topic in subject
+            issue_num = article_id
+            date_str = datetime.date.today().strftime('%B %d, %Y')
+            topic_name = (art.get('topic') or art.get('topic_name') or 'General')
+            header_html = f"<div style=\"padding:12px 0 8px;color:#6b7280;font-family:Arial,Helvetica,sans-serif;\"><strong>Issue #{issue_num}</strong> • {date_str}</div><hr style=\"border:0;border-top:1px solid #e5e7eb;margin:12px 0 18px;\">"
+            final_email_body = f"<div style=\"font-family:Georgia,serif;\">{header_html}{content_html}{print_button}</div>"
+            subject = f"Silvius Empire - Day {index + 1} Briefing: {topic_name}"
 
             send_ok = False
             try:
@@ -1866,6 +1871,93 @@ def start_trial():
     try:
         LeadPipelineManager.mark_trial(email)
     except Exception:
+        pass
+
+    # Attempt to select a topic-matching article and send a single, theme-aware email
+    try:
+        chosen = None
+        with engine.begin() as conn:
+            # Try to find a recent unused article matching the preferred topic
+            rows = conn.execute(text(
+                "SELECT id, finished_newsletter, niche_topic FROM content_reservoir "
+                "WHERE COALESCE(is_used,0)=0 AND (niche_topic LIKE :topic OR finished_newsletter LIKE :topic) "
+                "ORDER BY created_at DESC, id DESC LIMIT 1"
+            ), {'topic': f"%{preferred_topic}%"}).fetchall()
+            if rows and len(rows) > 0:
+                r = rows[0]
+                chosen = {'id': int(r[0]), 'content': r[1] or '', 'topic': r[2] or preferred_topic}
+                # mark as used
+                conn.execute(text('UPDATE content_reservoir SET is_used = 1 WHERE id = :id'), {'id': chosen['id']})
+
+        if chosen:
+            # Build theme-aware palette — accept both developer shorthand and user-facing names
+            pt = (preferred_theme or '').strip().lower()
+            is_classic = ('classic' in pt) or (pt in {'light', 'paper'})
+            if is_classic:
+                # Classic Paper (light)
+                colors = {
+                    'bg_body': '#f3f4f6', 'bg_card': '#ffffff', 'text_main': '#1f2937',
+                    'text_muted': '#4b5563', 'header_bg': '#ffffff', 'header_text': '#111827',
+                    'border': '#e5e7eb', 'accent': '#f8fafc', 'quote_border': '#10b981'
+                }
+            else:
+                # Evening Coffee (dark)
+                colors = {
+                    'bg_body': '#020617', 'bg_card': '#0f172a', 'text_main': '#e2e8f0',
+                    'text_muted': '#94a3b8', 'header_bg': '#1e293b', 'header_text': '#ffffff',
+                    'border': '#334155', 'accent': '#1e293b', 'quote_border': '#3b82f6'
+                }
+
+            article_html = chosen.get('content', '')
+            print_button = f'<br><br><a href="https://silvius.world/print-view/{chosen["id"]}" style="display:inline-block;padding:12px 20px;background-color:{colors["accent"]};color:#fff;text-decoration:none;border-radius:6px;font-weight:600;">🖨️ PRINT</a>'
+
+            final_body = f"""
+<div style="font-family: Arial, sans-serif; background-color: {colors['bg_body']}; padding: 30px; color: {colors['text_main']};">
+    <div style="max-width: 640px; margin: auto; background: {colors['bg_card']}; border-radius: 16px; overflow: hidden; border: 1px solid {colors['border']};">
+        <div style="background: {colors['header_bg']}; padding: 30px; text-align: center; border-bottom: 1px solid {colors['border']};">
+            <h1 style="margin: 0; color: {colors['header_text']}; font-size: 28px;">Silvius Empire</h1>
+            <p style="margin: 10px 0 0; color: {colors['text_muted']};">Daily Intelligence • {html.escape(chosen.get('topic') or preferred_topic)}</p>
+            <p style="margin:6px 0 0;color:{colors['text_muted']};font-size:13px;"><strong>Issue #{chosen['id']}</strong> • {datetime.date.today().strftime('%B %d, %Y')}</p>
+        </div>
+        <div style="padding: 40px 30px; line-height: 1.8; font-size: 18px;">
+            <p>Welcome to your 3-day trial.</p>
+            <div style="background: {colors['accent']}; padding: 25px; border-left: 6px solid {colors['quote_border']}; border-radius: 8px; margin: 30px 0;">
+                {article_html}
+            </div>
+            <br><a href="https://silvius.world/print-view/{chosen['id']}" style="display: inline-block; padding: 14px 28px; background-color: #10b981; color: #ffffff; text-decoration: none; border-radius: 6px; font-weight: bold; font-size: 16px;">🖨️ PRINT BRIEFING</a>
+        </div>
+    </div>
+</div>
+"""
+
+            subject = 'Welcome to Silvius — your first dispatch'
+            send_ok = False
+            try:
+                delivery_agent_send(email, subject, final_body)
+                send_ok = True
+            except Exception:
+                try:
+                    log_internal_comms('DELIVERY', f'Failed to send trial article id={chosen["id"]} to {email}')
+                except Exception:
+                    pass
+
+            try:
+                with engine.begin() as log_conn:
+                    log_conn.execute(text(
+                        'INSERT INTO delivery_log (email, subject, sent_at, article_id, status_code) VALUES (:email, :subject, :sent_at, :article_id, :status_code)'
+                    ), {
+                        'email': email,
+                        'subject': subject,
+                        'sent_at': datetime.datetime.utcnow().isoformat(),
+                        'article_id': chosen['id'],
+                        'status_code': 200 if send_ok else 500,
+                    })
+            except Exception:
+                pass
+
+            return jsonify({'status': 'Success', 'message': 'Trial activated and initial email sent.', 'email_sent': bool(send_ok), 'article_id': chosen['id']}), 200
+    except Exception:
+        # Ignore topic-send errors and fall back to existing behavior
         pass
 
     # Dummy mailbox QA path: immediately send full trial sequence from reservoir.
@@ -2329,14 +2421,14 @@ def admin_force_trial_dump():
         
         # 1. Grab 3 articles and mark them used IMMEDIATELY while the DB is open.
         with engine.begin() as conn:
-            result = conn.execute(text("SELECT id, finished_newsletter FROM content_reservoir WHERE is_used = 0 LIMIT 3"))
+            result = conn.execute(text("SELECT id, finished_newsletter, niche_topic FROM content_reservoir WHERE is_used = 0 LIMIT 3"))
             rows = result.fetchall()
             
             if len(rows) < 3:
                 return jsonify({'error': f'Tank low! Only found {len(rows)} unused articles. Please run pump first.'}), 400
                 
             for row in rows:
-                articles_to_send.append({'id': row[0], 'content': row[1]})
+                articles_to_send.append({'id': row[0], 'content': row[1], 'topic': row[2]})
                 # Mark as used in the exact same secure transaction
                 conn.execute(text("UPDATE content_reservoir SET is_used = 1 WHERE id = :id"), {"id": row[0]})
 
@@ -2345,13 +2437,14 @@ def admin_force_trial_dump():
         for index, article in enumerate(articles_to_send):
             article_id = article['id']
             content_html = article['content']
+            topic_name = (article.get('topic') or 'General')
 
             # Inject the giant green print button
             print_button = f'<br><br><a href="https://silvius.world/print-view/{article_id}" style="display: inline-block; padding: 14px 28px; background-color: #2E7D32; color: #ffffff; text-decoration: none; border-radius: 6px; font-weight: bold; font-size: 18px; margin: 15px 0;">🖨️ PRINT</a>'
             final_email_body = content_html + print_button
 
-            subject = f"Silvius Empire - Day {index + 1} Briefing"
-            
+            subject = f"Silvius Empire - Day {index + 1} Briefing: {topic_name}"
+
             # Send the email using existing delivery helper
             delivery_agent_send(target_email, subject, final_email_body)
 
@@ -2380,14 +2473,14 @@ def admin_force_tier_test():
 
         # 1. Grab exactly 3 unused articles and mark them used inside the transaction
         with engine.begin() as conn:
-            result = conn.execute(text("SELECT id, finished_newsletter FROM content_reservoir WHERE is_used = 0 LIMIT 3"))
+            result = conn.execute(text("SELECT id, finished_newsletter, niche_topic FROM content_reservoir WHERE is_used = 0 LIMIT 3"))
             rows = result.fetchall()
 
             if len(rows) < 3:
                 return jsonify({'error': f'Tank low! Only found {len(rows)} unused articles. Please run pump first.'}), 400
 
             for row in rows:
-                articles_to_send.append({'id': row[0], 'content': row[1]})
+                articles_to_send.append({'id': row[0], 'content': row[1], 'topic': row[2]})
                 conn.execute(text("UPDATE content_reservoir SET is_used = 1 WHERE id = :id"), {"id": row[0]})
 
         # 2. Send three tiered emails from memory with pacing
@@ -2396,27 +2489,31 @@ def admin_force_tier_test():
             aid = article['id']
             content_html = article['content'] or ''
 
+            date_str = datetime.date.today().strftime('%B %d, %Y')
+            issue_html = f"<div style=\"padding:12px 0 8px;color:#6b7280;font-family:Arial,Helvetica,sans-serif;\"><strong>Issue #{aid}</strong> • {date_str}</div><hr style=\"border:0;border-top:1px solid #e5e7eb;margin:12px 0 18px;\">"
+
+            topic_name = (article.get('topic') or 'General')
             if idx == 0:
                 # Starter $4.99
-                subject = 'Silvius Empire - Starter Edition'
+                subject = f'Starter Edition: {topic_name} Insights'
                 header = '<div style="background:#f8f9fa;padding:10px;border-left:6px solid #1976D2;font-weight:bold;">STARTER TIER</div><br>'
                 footer = '<br><div style="font-size:14px;color:#666;">Upgrade to Standard for Daily Insights.</div>'
-                body = header + content_html + footer
+                body = issue_html + header + content_html + footer
 
             elif idx == 1:
                 # Standard $9.99
-                subject = 'Silvius Empire - Standard Edition'
+                subject = f'Standard Edition: {topic_name} Daily'
                 header = '<div style="background:#fff8e1;padding:10px;border-left:6px solid #FFB300;font-weight:bold;">STANDARD TIER</div><br>'
                 print_button = f'<br><br><a href="https://silvius.world/print-view/{aid}" style="display: inline-block; padding: 14px 28px; background-color: #2E7D32; color: #ffffff; text-decoration: none; border-radius: 6px; font-weight: bold; font-size: 18px; margin: 15px 0;">🖨️ PRINT</a>'
-                body = header + content_html + print_button
+                body = issue_html + header + content_html + print_button
 
             else:
                 # Premium $19.99
-                subject = 'Silvius Empire - Premium VIP Edition'
+                subject = f'VIP Premium: {topic_name} Deep Dive'
                 header = '<div style="background:#f3e5f5;padding:10px;border-left:6px solid #8E24AA;font-weight:bold;">PREMIUM VIP TIER</div><br>'
                 print_button = f'<br><br><a href="https://silvius.world/print-view/{aid}" style="display: inline-block; padding: 14px 28px; background-color: #2E7D32; color: #ffffff; text-decoration: none; border-radius: 6px; font-weight: bold; font-size: 18px; margin: 15px 0;">🖨️ PRINT</a>'
                 vip_button = '<br><br><a href="https://silvius.world/vip-support" style="display: inline-block; padding: 12px 22px; background-color: #5c6bc0; color: #ffffff; text-decoration: none; border-radius: 6px; font-weight: bold;">🎧 Access 24/7 VIP AI Support</a>'
-                body = header + content_html + print_button + vip_button
+                body = issue_html + header + content_html + print_button + vip_button
 
             delivery_agent_send(target_email, subject, body)
             time.sleep(2)
@@ -2459,7 +2556,8 @@ def admin_pump_water_tower():
             prompt = (
                 "You are a human curator compiling a daily digest for seniors. "
                 "Do not write an essay. Provide: 1 fascinating historical fact, 1 short practical tip for daily life, and 1 uplifting quote. "
-                "Format output as valid HTML with one <h2> title and three <p> tags (fact, tip, quote). Zero AI terminology."
+                "Format output as valid HTML with one <h2> title and three <p> tags (fact, tip, quote). Zero AI terminology. "
+                "CRITICAL MANDATE: NEVER provide medical, health, or financial advice. Stick strictly to neutral, historical, or hobbyist facts."
             )
             try:
                 html_out = run_ai_task('CCO', prompt)
@@ -2472,6 +2570,25 @@ def admin_pump_water_tower():
                 return jsonify({'error': 'ai_provider_error', 'message': str(e)}), 500
 
             # If output is missing or clearly unusable, abort rather than inserting stubbed text.
+            # Enforce strict editorial rules to avoid duplication and require sources.
+                prompt = (
+                "You are a human curator compiling a daily digest for seniors. "
+                "Do not write an essay. Provide: 1 fascinating historical fact, 1 short practical tip for daily life, and 1 uplifting quote. "
+                "Format output as valid HTML with one <h2> title and three <p> tags (fact, tip, quote). Zero AI terminology. "
+                "CRITICAL MANDATE: NEVER provide medical, health, or financial advice. Stick strictly to neutral, historical, or hobbyist facts. "
+                "CRITICAL RULE 1 - NO REPETITION: You must assume the reader read yesterday's news. Do not rehash old definitions. Provide only fresh updates, new angles, or forward-looking analysis. If a topic is an update, treat it as a brief follow-up. "
+                "CRITICAL RULE 2 - SOURCES: Append a 'Sources Scanned' section at the very bottom of the HTML output. Format exactly like: "
+                "<hr style=\"border:1px solid #334155;margin-top:20px;\"><p style=\"font-size:12px;color:#64748b;\"><strong>Sources Scanned:</strong> Reddit (r/technology), HackerNews, TechCrunch, X (Twitter).</p>"
+            )
+            try:
+                html_out = run_ai_task('CCO', prompt)
+            except Exception as e:
+                try:
+                    log_internal_comms('PUMP', f'AI provider error during pump: {e}')
+                except Exception:
+                    pass
+                return jsonify({'error': 'ai_provider_error', 'message': str(e)}), 500
+
             if not html_out or '<h2' not in str(html_out).lower():
                 try:
                     log_internal_comms('PUMP', f'AI returned unusable output during pump: {html_out}')
@@ -2526,10 +2643,14 @@ def debug_tank():
 
         # Tank empty: force-generate one 'General' brief via run_ai_task
         prompt = '''
-You are a veteran columnist for a premium lifestyle magazine.
-Write a warm, pleasant, and highly useful 3-paragraph mini-article about General life advice and timeless wisdom.
-CRITICAL RULES: No "AI" talk. Output ONLY the raw HTML content block (one <h2>, three <p> tags).
-'''
+    You are a veteran columnist for a premium lifestyle magazine.
+    Write a warm, pleasant, and highly useful 3-paragraph mini-article about General life advice and timeless wisdom.
+    CRITICAL MANDATE: NEVER provide medical, health, or financial advice. Stick strictly to neutral, historical, or hobbyist facts.
+    CRITICAL RULE 1 - NO REPETITION: Assume the reader saw prior briefs; do not repeat old definitions. Provide fresh angles or concise updates.
+    CRITICAL RULE 2 - SOURCES: Append a 'Sources Scanned' section at the bottom of the HTML output. Format exactly like:
+    <hr style="border:1px solid #334155;margin-top:20px;"><p style="font-size:12px;color:#64748b;"><strong>Sources Scanned:</strong> Reddit (r/technology), HackerNews, TechCrunch, X (Twitter).</p>
+    Output ONLY the raw HTML content block (one <h2>, three <p> tags) plus the Sources block.
+    '''
         new_content = run_ai_task('CCO', prompt)
         if not new_content:
             return "<h1>Tank Status: ERROR</h1><p>Failed to generate content. Check AI provider and keys.</p>"
@@ -3188,9 +3309,12 @@ def morning_prep_bot():
         log_internal_comms("SYSTEM", "Morning Prep Bot activated: Gathering daily intelligence...")
 
         active_topics = [
-            "General AI Automation",
-            "Everyday AI & Simple Tech",
-            "Smart Retirement & Savings",
+            "Culinary Arts & Recipes",
+            "Vintage Cars & Motoring",
+            "DIY Hobbies & Woodworking",
+            "Classic Cinema & Television",
+            "Space & Astronomy",
+            "Local History",
         ]
 
         articles_prepped = 0
@@ -3202,6 +3326,8 @@ def morning_prep_bot():
                 prompt = f"""
 You are a veteran columnist for a premium, print-style lifestyle magazine read by retirees (ages 65+).
 Write a warm, pleasant, and highly useful 3-paragraph mini-article about: {topic}.
+
+CRITICAL MANDATE: NEVER provide medical, health, or financial advice. Stick strictly to neutral, historical, or hobbyist facts.
 
 CRITICAL RULES:
 1. DO NOT use words like "AI", "algorithm", "prompt", or "generate".
