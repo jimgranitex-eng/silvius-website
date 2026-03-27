@@ -6540,6 +6540,59 @@ def delete_subscriber(sub_id):
         return jsonify({'success': False, 'error': str(e)}), 500
 
 
+# ==============================================================================
+# 🔄 DIVISION 1: THE AUTONOMOUS BACKGROUND PUMP (SELF-REFILLING TANK)
+# ==============================================================================
+import threading
+import time
+
+def autonomous_pump_worker():
+    """Runs continuously in the background to ensure the tank NEVER goes empty."""
+    # Give the server 30 seconds to fully boot up before starting the pump
+    time.sleep(30)
+
+    while True:
+        try:
+            # 1. Check the tank gauge
+            with engine.begin() as conn:
+                result = conn.execute(text("SELECT COUNT(*) FROM content_reservoir WHERE is_used = 0"))
+                unused_count = result.scalar()
+
+            # 2. If tank is low, turn on the AI Pump!
+            if unused_count < 5:
+                print(f"⚠️ Tank level low ({unused_count} remaining). Autonomous Pump engaging...")
+
+                # Ask the CCO (Grok/OpenAI) to write a real, high-quality article
+                system_prompt = "You are the Chief Content Officer for a premium newsletter."
+                user_prompt = "Write a compelling, engaging 3-paragraph newsletter article about a recent structural shift in Technology, Business, or Lifestyle. Include an <h2> headline."
+
+                # Generate the content
+                real_content = delegate_to_ai(system_prompt, user_prompt, "CCO")
+
+                # Bank it securely in the database
+                if real_content and not real_content.startswith("CRITICAL FAILURE"):
+                    with engine.begin() as conn:
+                        conn.execute(text("""
+                            INSERT INTO content_reservoir (niche_topic, finished_newsletter, is_used, created_at)
+                            VALUES (:topic, :content, 0, :date)
+                        """), {
+                            "topic": "Premium Insights",
+                            "content": real_content,
+                            "date": str(datetime.datetime.now())
+                        })
+                    print("✅ Autonomous Pump successfully banked 1 new real article.")
+
+        except Exception as e:
+            print(f"🛑 Pump Worker Error: {str(e)}")
+
+        # 3. Go to sleep for 5 minutes, then check the tank again
+        time.sleep(300)
+
+# Ignite the background pump the moment the app starts
+pump_thread = threading.Thread(target=autonomous_pump_worker, daemon=True)
+pump_thread.start()
+
+
 if __name__ == '__main__':
     # Initialize DB and start heartbeat only when running as a server process.
     bootstrap_runtime()
