@@ -5177,6 +5177,75 @@ def admin_simulate_signup():
         return jsonify({'status': 'error', 'message': str(e)}), 500
 
 
+@app.route('/api/admin/live-stats', methods=['GET'])
+@require_admin_key
+def admin_live_stats():
+    """Return live subscriber and revenue telemetry for dashboard metric cards."""
+    try:
+        with engine.connect() as conn:
+            row = conn.execute(text('''
+                SELECT
+                    SUM(
+                        CASE
+                            WHEN (status IS NULL OR LOWER(status) NOT IN ('deleted','unsubscribed'))
+                                 AND (is_active IS NULL OR is_active <> 0)
+                            THEN 1 ELSE 0
+                        END
+                    ) AS total_active,
+                    SUM(
+                        CASE
+                            WHEN (status IS NULL OR LOWER(status) NOT IN ('deleted','unsubscribed'))
+                                 AND (is_active IS NULL OR is_active <> 0)
+                                 AND LOWER(COALESCE(plan, '')) LIKE '%trial%'
+                            THEN 1 ELSE 0
+                        END
+                    ) AS trial_subs,
+                    SUM(
+                        CASE
+                            WHEN (status IS NULL OR LOWER(status) NOT IN ('deleted','unsubscribed'))
+                                 AND (is_active IS NULL OR is_active <> 0)
+                                 AND (
+                                    LOWER(COALESCE(plan, '')) LIKE '%standard%'
+                                    OR LOWER(COALESCE(plan, '')) LIKE '%4.99%'
+                                 )
+                            THEN 1 ELSE 0
+                        END
+                    ) AS standard_subs,
+                    SUM(
+                        CASE
+                            WHEN (status IS NULL OR LOWER(status) NOT IN ('deleted','unsubscribed'))
+                                 AND (is_active IS NULL OR is_active <> 0)
+                                 AND (
+                                    LOWER(COALESCE(plan, '')) LIKE '%premium%'
+                                    OR LOWER(COALESCE(plan, '')) LIKE '%19.99%'
+                                 )
+                            THEN 1 ELSE 0
+                        END
+                    ) AS premium_subs
+                FROM subscribers
+            ''')).fetchone()
+
+        active = int((row[0] or 0) if row else 0)
+        trial = int((row[1] or 0) if row else 0)
+        standard = int((row[2] or 0) if row else 0)
+        premium = int((row[3] or 0) if row else 0)
+
+        revenue = (standard * 4.99) + (premium * 19.99)
+
+        return jsonify({
+            'active': active,
+            'trial': trial,
+            'paid': standard + premium,
+            'revenue': round(revenue, 2)
+        }), 200
+    except Exception as e:
+        try:
+            log_internal_comms('ADMIN', f'live-stats failed: {e}')
+        except Exception:
+            pass
+        return jsonify({'error': 'live_stats_failed', 'message': str(e)}), 500
+
+
 @app.route('/preferences', methods=['GET', 'POST'])
 def preferences_page():
     """Simple subscriber preferences page for welcome-email links."""

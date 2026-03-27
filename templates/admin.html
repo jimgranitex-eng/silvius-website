@@ -289,12 +289,12 @@
     </div>
 
     <div class="grid grid-cols-2 md:grid-cols-4 xl:grid-cols-6 gap-4">
-      <div class="glass rounded-2xl p-5 metric-card text-center"><p class="text-xs text-slate-400 mb-1">Active Subs</p><p id="metric-subs" class="text-3xl font-bold text-emerald-400">--</p></div>
-      <div class="glass rounded-2xl p-5 metric-card text-center"><p class="text-xs text-slate-400 mb-1">Trial Subs</p><p id="metric-trial" class="text-3xl font-bold text-blue-400">--</p></div>
-      <div class="glass rounded-2xl p-5 metric-card text-center"><p class="text-xs text-slate-400 mb-1">Paid Subs</p><p id="metric-paid" class="text-3xl font-bold text-purple-400">--</p></div>
+      <div class="glass rounded-2xl p-5 metric-card text-center"><p class="text-xs text-slate-400 mb-1">Active Subs</p><p id="stat-active" class="text-3xl font-bold text-emerald-400">--</p></div>
+      <div class="glass rounded-2xl p-5 metric-card text-center"><p class="text-xs text-slate-400 mb-1">Trial Subs</p><p id="stat-trial" class="text-3xl font-bold text-blue-400">--</p></div>
+      <div class="glass rounded-2xl p-5 metric-card text-center"><p class="text-xs text-slate-400 mb-1">Paid Subs</p><p id="stat-paid" class="text-3xl font-bold text-purple-400">--</p></div>
       <div class="glass rounded-2xl p-5 metric-card text-center"><p class="text-xs text-slate-400 mb-1">Today</p><p id="metric-today" class="text-3xl font-bold text-amber-400">--</p></div>
       <div class="glass rounded-2xl p-5 metric-card text-center"><p class="text-xs text-slate-400 mb-1">Conversion</p><p id="metric-conversion" class="text-lg font-bold text-slate-200">--</p></div>
-      <div class="glass rounded-2xl p-5 metric-card text-center"><p class="text-xs text-slate-400 mb-1">Revenue</p><p id="metric-revenue" class="text-lg font-bold text-slate-200">--</p></div>
+      <div class="glass rounded-2xl p-5 metric-card text-center"><p class="text-xs text-slate-400 mb-1">Revenue</p><p id="stat-revenue" class="text-lg font-bold text-slate-200">--</p></div>
     </div>
 
     <!-- EXECUTIVE TAB -->
@@ -1303,6 +1303,32 @@
     }
   }
 
+  async function refreshLiveStats(){
+    try{
+      var key = getAdminKey();
+      if(!key){ return; }
+      const res = await fetch(getBackendBase() + '/api/admin/live-stats', {
+        method: 'GET',
+        headers: { 'X-Admin-Key': key },
+        credentials: 'same-origin'
+      });
+      const j = await res.json().catch(function(){ return null; });
+      if(!res.ok || !j){ return; }
+
+      var elActive = document.getElementById('stat-active');
+      var elTrial = document.getElementById('stat-trial');
+      var elPaid = document.getElementById('stat-paid');
+      var elRevenue = document.getElementById('stat-revenue');
+
+      if(elActive) elActive.textContent = String(j.active || 0);
+      if(elTrial) elTrial.textContent = String(j.trial || 0);
+      if(elPaid) elPaid.textContent = String(j.paid || 0);
+      if(elRevenue) elRevenue.textContent = '$' + Number(j.revenue || 0).toFixed(2);
+    }catch(e){
+      console.warn('refreshLiveStats failed', e);
+    }
+  }
+
   document.addEventListener('DOMContentLoaded', function(){
     var btn = document.getElementById('run-flowtest-btn');
     if(btn && !btn.dataset.boundFlowtest){
@@ -1314,7 +1340,12 @@
     }
   });
 
-  document.addEventListener('DOMContentLoaded', function(){ refreshTankStatus(); setInterval(refreshTankStatus, 60000); });
+  document.addEventListener('DOMContentLoaded', function(){
+    refreshTankStatus();
+    refreshLiveStats();
+    setInterval(refreshTankStatus, 60000);
+    setInterval(refreshLiveStats, 60000);
+  });
 </script>
 
 <script>
