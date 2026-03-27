@@ -1718,7 +1718,7 @@ def square_webhook():
     return jsonify({"status": "received"}), 200
 
 
-def _send_trial_sequence_from_tank(target_email, days=3, mark_used=True):
+def _send_trial_sequence_from_tank(target_email, days=3, mark_used=True, requested_topic=None, requested_theme=None):
     """Crash-proof: read N rows and mark them used in one DB trip, then send from memory."""
     try:
         n = max(1, min(30, int(days or 3)))
@@ -1729,32 +1729,50 @@ def _send_trial_sequence_from_tank(target_email, days=3, mark_used=True):
         # 1) Safe DB trip: select N unused rows and mark them used inside one transaction
         articles = []
         with engine.begin() as conn:
-            # Prefer recently-generated, non-seeded content first (avoid sending initial dev placeholders).
-            rows = conn.execute(text('''
-                SELECT id, finished_newsletter, niche_topic
-                FROM content_reservoir
-                WHERE COALESCE(is_used, 0) = 0 AND (raw_source_data IS NULL OR raw_source_data NOT LIKE 'seeded:%')
-                ORDER BY created_at DESC, id DESC
-                LIMIT :n
-            '''), {'n': n}).fetchall()
-
-            # If not enough non-seeded rows, fall back to any unused rows (newest first)
-            if len(rows) < n:
+            # If a requested_topic is provided, enforce strict equality filter and require full N rows
+            if requested_topic:
                 rows = conn.execute(text('''
                     SELECT id, finished_newsletter, niche_topic
                     FROM content_reservoir
-                    WHERE COALESCE(is_used, 0) = 0
+                    WHERE COALESCE(is_used, 0) = 0 AND niche_topic = :topic
+                    ORDER BY created_at DESC, id DESC
+                    LIMIT :n
+                '''), {'n': n, 'topic': requested_topic}).fetchall()
+
+                if len(rows) < n:
+                    return {
+                        'ok': False,
+                        'error': f'Tank empty for {requested_topic}! Please run the pump for this topic.',
+                        'sent_count': 0,
+                        'article_ids': []
+                    }
+            else:
+                # Prefer recently-generated, non-seeded content first (avoid sending initial dev placeholders).
+                rows = conn.execute(text('''
+                    SELECT id, finished_newsletter, niche_topic
+                    FROM content_reservoir
+                    WHERE COALESCE(is_used, 0) = 0 AND (raw_source_data IS NULL OR raw_source_data NOT LIKE 'seeded:%')
                     ORDER BY created_at DESC, id DESC
                     LIMIT :n
                 '''), {'n': n}).fetchall()
 
-            if len(rows) < n:
-                return {
-                    'ok': False,
-                    'error': f'Tank low! Only found {len(rows)} unused articles. Please run pump first.',
-                    'sent_count': 0,
-                    'article_ids': []
-                }
+                # If not enough non-seeded rows, fall back to any unused rows (newest first)
+                if len(rows) < n:
+                    rows = conn.execute(text('''
+                        SELECT id, finished_newsletter, niche_topic
+                        FROM content_reservoir
+                        WHERE COALESCE(is_used, 0) = 0
+                        ORDER BY created_at DESC, id DESC
+                        LIMIT :n
+                    '''), {'n': n}).fetchall()
+
+                if len(rows) < n:
+                    return {
+                        'ok': False,
+                        'error': f'Tank low! Only found {len(rows)} unused articles. Please run pump first.',
+                        'sent_count': 0,
+                        'article_ids': []
+                    }
 
             ids = [int(r[0]) for r in rows]
             for r in rows:
@@ -1766,21 +1784,54 @@ def _send_trial_sequence_from_tank(target_email, days=3, mark_used=True):
 
         # 2) Send from memory (DB is closed) — append print button and pace the sends
         sent_ids = []
-        for index, art in enumerate(articles):
-            article_id = int(art['id'])
-            content_html = art.get('content', '')
-            print_button = (
-                f'<br><br><a href="https://silvius.world/print-view/{article_id}" '
-                'style="display: inline-block; padding: 14px 28px; background-color: #2E7D32; '
-                'color: #ffffff; text-decoration: none; border-radius: 6px; font-weight: bold; '
-                'font-size: 18px; margin: 15px 0;">🖨️ PRINT</a>'
-            )
+            for index, art in enumerate(articles):
+                article_id = int(art['id'])
+                content_html = art.get('content', '')
+                # Determine theme colors (accept user-facing names like 'Evening Coffee' or shorthand 'dark')
+                theme = (requested_theme or '').strip().lower()
+                is_classic = ('classic' in theme) or (theme in {'light', 'paper', 'classic', 'light-mode', 'paper-mode'})
+                if is_classic:
+                    colors = {
+                        'bg_body': '#f3f4f6', 'bg_card': '#ffffff', 'text_main': '#1f2937',
+                        'text_muted': '#4b5563', 'header_bg': '#ffffff', 'header_text': '#111827',
+                        'border': '#e5e7eb', 'accent': '#10b981', 'quote_border': '#10b981'
+                    }
+                else:
+                    colors = {
+                        'bg_body': '#020617', 'bg_card': '#0f172a', 'text_main': '#e2e8f0',
+                        'text_muted': '#94a3b8', 'header_bg': '#1e293b', 'header_text': '#ffffff',
+                        'border': '#334155', 'accent': '#3b82f6', 'quote_border': '#3b82f6'
+                    }
+
+                print_button = (
+                    f'<br><br><a href="https://silvius.world/print-view/{article_id}" '
+                    f'style="display: inline-block; padding: 14px 28px; background-color: {colors['accent']}; '
+                    'color: #ffffff; text-decoration: none; border-radius: 6px; font-weight: bold; font-size: 18px; margin: 15px 0;">🖨️ PRINT</a>'
+                )
             # Add Issue number and date header and include topic in subject
             issue_num = article_id
             date_str = datetime.date.today().strftime('%B %d, %Y')
             topic_name = (art.get('topic') or art.get('topic_name') or 'General')
-            header_html = f"<div style=\"padding:12px 0 8px;color:#6b7280;font-family:Arial,Helvetica,sans-serif;\"><strong>Issue #{issue_num}</strong> • {date_str}</div><hr style=\"border:0;border-top:1px solid #e5e7eb;margin:12px 0 18px;\">"
-            final_email_body = f"<div style=\"font-family:Georgia,serif;\">{header_html}{content_html}{print_button}</div>"
+                header_html = f"<div style=\"padding:12px 0 8px;color:{colors['text_muted']};font-family:Arial,Helvetica,sans-serif;\"><strong>Issue #{issue_num}</strong> • {date_str}</div><hr style=\"border:0;border-top:1px solid {colors['border']};margin:12px 0 18px;\">"
+
+                final_email_body = f"""
+<div style="font-family: Arial, sans-serif; background-color: {colors['bg_body']}; padding: 30px; color: {colors['text_main']};">
+    <div style="max-width: 640px; margin: auto; background: {colors['bg_card']}; border-radius: 16px; overflow: hidden; border: 1px solid {colors['border']};">
+        <div style="background: {colors['header_bg']}; padding: 30px; text-align: center; border-bottom: 1px solid {colors['border']};">
+            <h1 style="margin: 0; color: {colors['header_text']}; font-size: 28px;">Silvius Empire</h1>
+            <p style="margin: 10px 0 0; color: {colors['text_muted']};">Daily Intelligence • {html.escape(art.get('topic') or 'General')}</p>
+            <p style="margin:6px 0 0;color:{colors['text_muted']};font-size:13px;"><strong>Issue #{issue_num}</strong> • {date_str}</p>
+        </div>
+        <div style="padding: 40px 30px; line-height: 1.8; font-size: 18px;">
+            <p>Welcome to your trial briefing.</p>
+            <div style="background: {colors['accent']}; padding: 25px; border-left: 6px solid {colors['quote_border']}; border-radius: 8px; margin: 30px 0; color: {colors['text_main']};">
+                {content_html}
+            </div>
+            {print_button}
+        </div>
+    </div>
+</div>
+"""
             subject = f"Silvius Empire - Day {index + 1} Briefing: {topic_name}"
 
             send_ok = False
@@ -1964,7 +2015,7 @@ def start_trial():
     dummy_email = os.getenv('DUMMY_TRIAL_EMAIL', 'uubjin@gmail.com').strip().lower()
     if email.lower() == dummy_email:
         requested_days = data.get('days') or data.get('dump_days') or request.args.get('days')
-        seq = _send_trial_sequence_from_tank(email, requested_days or 3, mark_used=True)
+        seq = _send_trial_sequence_from_tank(email, requested_days or 3, mark_used=True, requested_topic=preferred_topic, requested_theme=preferred_theme)
         if not seq.get('ok'):
             return jsonify({'error': seq.get('error', 'Failed to send dummy trial sequence')}), 500
         return jsonify({
@@ -1976,7 +2027,7 @@ def start_trial():
 
     # For standard trial activation, dispatch a single atomic trial email from the tank
     try:
-        seq = _send_trial_sequence_from_tank(email, days=1, mark_used=True)
+        seq = _send_trial_sequence_from_tank(email, days=1, mark_used=True, requested_topic=preferred_topic, requested_theme=preferred_theme)
         if not seq.get('ok'):
             # Fall back to previous behavior if tank is empty; still activate trial without immediate send
             return jsonify({"status": "Success", "message": "Trial activated. Tank empty; no email sent.", "email_sent": False}), 200
@@ -2750,6 +2801,25 @@ def unique_admin_tank_telemetry_route():
     except Exception as e:
         try:
             log_internal_comms('ADMIN', f'tank-telemetry failed: {e}')
+        except Exception:
+            pass
+        return jsonify({'ok': False, 'error': str(e)}), 500
+
+
+@app.route('/api/admin/last-update', methods=['GET'])
+@require_admin_key
+def admin_last_update():
+    """Return the most recent internal_comms entry for dashboard last-update display."""
+    try:
+        with engine.connect() as conn:
+            row = conn.execute(text("SELECT timestamp, sender, message FROM internal_comms ORDER BY id DESC LIMIT 1")).fetchone()
+            if not row:
+                return jsonify({'ok': True, 'timestamp': None, 'sender': None, 'message': None}), 200
+            ts, sender, msg = row[0], row[1], row[2]
+            return jsonify({'ok': True, 'timestamp': ts, 'sender': sender, 'message': msg}), 200
+    except Exception as e:
+        try:
+            log_internal_comms('ADMIN', f'last-update failed: {e}')
         except Exception:
             pass
         return jsonify({'ok': False, 'error': str(e)}), 500

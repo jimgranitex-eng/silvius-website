@@ -1311,7 +1311,20 @@
       if(!j || !res.ok){ document.getElementById('tank-count').textContent = 'error'; return; }
       // Header: show unused inventory vs dynamic ceiling for quick glance
       document.getElementById('tank-count').textContent = (j.unused_inventory||0) + '/' + (j.dynamic_ceiling||0);
-      document.getElementById('tank-updated').textContent = '(updated: ' + new Date().toISOString().split('T')[0] + ')';
+      // Fetch last admin/system comms to provide a real timestamp and short description
+      try{
+        const last = await fetch((typeof getBackendBase === 'function' ? getBackendBase() : '') + '/api/admin/last-update', { headers: headers, credentials: 'same-origin' });
+        const lj = await last.json().catch(()=>null);
+        if(lj && lj.ok && lj.timestamp){
+          const d = new Date(lj.timestamp);
+          const shortMsg = (lj.sender ? lj.sender + ': ' : '') + (lj.message ? String(lj.message).slice(0,60) : '');
+          document.getElementById('tank-updated').textContent = '(updated: ' + d.toLocaleString() + ' — ' + shortMsg + ')';
+        } else {
+          document.getElementById('tank-updated').textContent = '(updated: ' + new Date().toLocaleString() + ')';
+        }
+      }catch(e){
+        document.getElementById('tank-updated').textContent = '(updated: ' + new Date().toLocaleString() + ')';
+      }
 
       // Supply Chain tiles (if present)
       try{
@@ -1909,12 +1922,12 @@ async function runExecutiveAudit(){
     document.getElementById('executive-grade').textContent=grade;
     document.getElementById('hq-status').textContent=j.executive_summary||'';
     // Prefer ledger-backed revenue for the live header when available
-    document.getElementById('live-revenue').textContent='$'+((score/10)*9.99).toFixed(2);
+    setStableLiveRevenue(((score/10)*9.99));
     try{
       var s = await api('/api/admin/stats',{},true);
       var ledgerRev = Number(s.revenue || s.lifetime_revenue || 0);
       if(ledgerRev && ledgerRev > 0){
-        document.getElementById('live-revenue').textContent='$'+ledgerRev.toFixed(2);
+        setStableLiveRevenue(Number(ledgerRev));
       }
     }catch(e){}
     var net=(j.components&&j.components.network)||{};
@@ -1949,7 +1962,7 @@ async function updateMetrics(){
     var revenue = Number(j.revenue || (j.totals && j.totals.revenue_total) || 0);
     if(!revenue){ revenue = Number((paid * 9.99) || 0); }
     document.getElementById('metric-revenue').textContent='Rev: $'+revenue.toFixed(0);
-    document.getElementById('live-revenue').textContent='$'+revenue.toFixed(2);
+    setStableLiveRevenue(Number(revenue));
   }catch(e){}
 }
 
@@ -2425,13 +2438,26 @@ async function updateLiveRevenue() {
   try {
     const resp = await fetch('/api/marketing/metrics');
     const data = await resp.json().catch(() => ({}));
-    const real = Number(data.total_revenue || 0).toFixed(2);
-    const el = document.getElementById('live-revenue');
-    if (el) el.textContent = '$' + real;
+    const real = Number(data.total_revenue || 0);
+    setStableLiveRevenue(real);
   } catch (e) { /* silent */ }
 }
 setInterval(updateLiveRevenue, 8000);
 updateLiveRevenue();
+
+  // Guarded setter to avoid transient/zero/random flashes of the live revenue header.
+  function setStableLiveRevenue(val) {
+    try {
+      if (typeof val !== 'number' || !isFinite(val)) return;
+      const el = document.getElementById('live-revenue'); if(!el) return;
+      const cur = parseFloat(String(el.textContent || '').replace(/[^0-9\.-]+/g, '')) || 0;
+      // Ignore spurious zero updates if we already have a positive value.
+      if (val === 0 && cur > 0) return;
+      // Ignore tiny jitter (less than $0.01)
+      if (Math.abs(val - cur) < 0.01) return;
+      el.textContent = '$' + Number(val).toFixed(2);
+    }catch(e){/* best-effort */}
+  }
 
 loadCrmData();
 setInterval(function(){ if(hasAdminKey()) loadCrmData(); }, 15000);
