@@ -2362,6 +2362,69 @@ def admin_force_trial_dump():
         return jsonify({'error': str(e)}), 500
 
 
+@app.route('/api/admin/force-tier-test', methods=['POST', 'OPTIONS'])
+@require_admin_key
+def admin_force_tier_test():
+    if request.method == 'OPTIONS':
+        return jsonify({}), 200
+
+    data = request.get_json() or {}
+    target_email = data.get('target_email')
+    if not target_email:
+        return jsonify({'error': 'target_email required'}), 400
+
+    try:
+        articles_to_send = []
+
+        # 1. Grab exactly 3 unused articles and mark them used inside the transaction
+        with engine.begin() as conn:
+            result = conn.execute(text("SELECT id, finished_newsletter FROM content_reservoir WHERE is_used = 0 LIMIT 3"))
+            rows = result.fetchall()
+
+            if len(rows) < 3:
+                return jsonify({'error': f'Tank low! Only found {len(rows)} unused articles. Please run pump first.'}), 400
+
+            for row in rows:
+                articles_to_send.append({'id': row[0], 'content': row[1]})
+                conn.execute(text("UPDATE content_reservoir SET is_used = 1 WHERE id = :id"), {"id": row[0]})
+
+        # 2. Send three tiered emails from memory with pacing
+        import time
+        for idx, article in enumerate(articles_to_send):
+            aid = article['id']
+            content_html = article['content'] or ''
+
+            if idx == 0:
+                # Starter $4.99
+                subject = 'Silvius Empire - Starter Edition'
+                header = '<div style="background:#f8f9fa;padding:10px;border-left:6px solid #1976D2;font-weight:bold;">STARTER TIER</div><br>'
+                footer = '<br><div style="font-size:14px;color:#666;">Upgrade to Standard for Daily Insights.</div>'
+                body = header + content_html + footer
+
+            elif idx == 1:
+                # Standard $9.99
+                subject = 'Silvius Empire - Standard Edition'
+                header = '<div style="background:#fff8e1;padding:10px;border-left:6px solid #FFB300;font-weight:bold;">STANDARD TIER</div><br>'
+                print_button = f'<br><br><a href="https://silvius.world/print-view/{aid}" style="display: inline-block; padding: 14px 28px; background-color: #2E7D32; color: #ffffff; text-decoration: none; border-radius: 6px; font-weight: bold; font-size: 18px; margin: 15px 0;">🖨️ PRINT</a>'
+                body = header + content_html + print_button
+
+            else:
+                # Premium $19.99
+                subject = 'Silvius Empire - Premium VIP Edition'
+                header = '<div style="background:#f3e5f5;padding:10px;border-left:6px solid #8E24AA;font-weight:bold;">PREMIUM VIP TIER</div><br>'
+                print_button = f'<br><br><a href="https://silvius.world/print-view/{aid}" style="display: inline-block; padding: 14px 28px; background-color: #2E7D32; color: #ffffff; text-decoration: none; border-radius: 6px; font-weight: bold; font-size: 18px; margin: 15px 0;">🖨️ PRINT</a>'
+                vip_button = '<br><br><a href="https://silvius.world/vip-support" style="display: inline-block; padding: 12px 22px; background-color: #5c6bc0; color: #ffffff; text-decoration: none; border-radius: 6px; font-weight: bold;">🎧 Access 24/7 VIP AI Support</a>'
+                body = header + content_html + print_button + vip_button
+
+            delivery_agent_send(target_email, subject, body)
+            time.sleep(2)
+
+        return jsonify({'status': 'success', 'message': '3 tier test emails dispatched safely from tank.'}), 200
+
+    except Exception as e:
+        return jsonify({'error': str(e)}), 500
+
+
 # Simple in-memory pump rate-limit
 _last_pump_ts = 0.0
 _PUMP_MIN_INTERVAL = float(os.environ.get('PUMP_MIN_INTERVAL', '30'))
