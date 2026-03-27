@@ -2471,8 +2471,8 @@ def unique_admin_tank_telemetry_route():
             unused_count = int(conn.execute(text("SELECT COUNT(*) FROM content_reservoir WHERE COALESCE(is_used,0)=0")).scalar() or 0)
             used_count = int(conn.execute(text("SELECT COUNT(*) FROM content_reservoir WHERE COALESCE(is_used,0)=1")).scalar() or 0)
             total_count = unused_count + used_count
-            # Active subscribers: prefer status/is_active heuristics
-            active_subs = int(conn.execute(text("SELECT COUNT(*) FROM subscribers WHERE (status IS NULL OR LOWER(status) <> 'deleted') AND (is_active IS NULL OR is_active <> 0) ")).scalar() or 0)
+            # Active subscribers: use status-based heuristics (no is_active column assumed)
+            active_subs = int(conn.execute(text("SELECT COUNT(*) FROM subscribers WHERE LOWER(COALESCE(status,'active')) NOT IN ('deleted','unsubscribed')")).scalar() or 0)
             if active_subs <= 0:
                 active_subs = 1
 
@@ -5187,23 +5187,20 @@ def admin_live_stats():
                 SELECT
                     SUM(
                         CASE
-                            WHEN (status IS NULL OR LOWER(status) NOT IN ('deleted','unsubscribed'))
-                                 AND (is_active IS NULL OR is_active <> 0)
+                            WHEN LOWER(COALESCE(status, 'active')) NOT IN ('deleted','unsubscribed')
                             THEN 1 ELSE 0
                         END
                     ) AS total_active,
                     SUM(
                         CASE
-                            WHEN (status IS NULL OR LOWER(status) NOT IN ('deleted','unsubscribed'))
-                                 AND (is_active IS NULL OR is_active <> 0)
+                            WHEN LOWER(COALESCE(status, 'active')) NOT IN ('deleted','unsubscribed')
                                  AND LOWER(COALESCE(plan, '')) LIKE '%trial%'
                             THEN 1 ELSE 0
                         END
                     ) AS trial_subs,
                     SUM(
                         CASE
-                            WHEN (status IS NULL OR LOWER(status) NOT IN ('deleted','unsubscribed'))
-                                 AND (is_active IS NULL OR is_active <> 0)
+                            WHEN LOWER(COALESCE(status, 'active')) NOT IN ('deleted','unsubscribed')
                                  AND (
                                     LOWER(COALESCE(plan, '')) LIKE '%standard%'
                                     OR LOWER(COALESCE(plan, '')) LIKE '%4.99%'
@@ -5213,8 +5210,7 @@ def admin_live_stats():
                     ) AS standard_subs,
                     SUM(
                         CASE
-                            WHEN (status IS NULL OR LOWER(status) NOT IN ('deleted','unsubscribed'))
-                                 AND (is_active IS NULL OR is_active <> 0)
+                            WHEN LOWER(COALESCE(status, 'active')) NOT IN ('deleted','unsubscribed')
                                  AND (
                                     LOWER(COALESCE(plan, '')) LIKE '%premium%'
                                     OR LOWER(COALESCE(plan, '')) LIKE '%19.99%'

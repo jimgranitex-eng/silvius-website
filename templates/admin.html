@@ -1398,6 +1398,13 @@ function getAdminKey(){
     var m = document.cookie.match(/(?:^|; )silvius_admin_key=([^;]+)/);
     if(m) k = decodeURIComponent(m[1] || '');
   }
+  // Fallback to URL query key if not in storage/cookie.
+  if(!k){
+    try{
+      var urlKey = new URLSearchParams(window.location.search).get('key');
+      if(urlKey) k = urlKey.trim();
+    }catch(e){ }
+  }
   return (k||'');
 }
 function hasAdminKey(){ return !!getAdminKey(); }
