@@ -322,6 +322,45 @@
       </div>
     </div>
 
+    <script>
+      // Button handlers wired to backend admin endpoints. Use inline admin input value for header.
+      function getInlineAdminKey() {
+        try { var el = document.getElementById('admin-key-input'); return (el && el.value) ? el.value.trim() : null; } catch(e){ return null; }
+      }
+
+      async function forceFillReservoir() {
+        var key = getInlineAdminKey();
+        if(!key) return alert('Enter admin key via Set Admin Key first');
+        try{
+          var res = await fetch((window.getBackendBase?window.getBackendBase():'') + '/api/admin/pump-water-tower', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'X-Admin-Key': key },
+            body: JSON.stringify({ count: 3 })
+          });
+          if(res.ok) { alert('Scout deployed. Tank is filling!'); } else { var j=await res.json().catch(()=>null); alert('Failed: '+(j&&j.error?j.error:res.statusText)); }
+        }catch(e){ alert('Error: '+e); }
+      }
+
+      async function manualIgnition() {
+        var key = getInlineAdminKey();
+        if(!key) return alert('Enter admin key via Set Admin Key first');
+        var target = prompt('Target email for tier-test','uubjin@gmail.com');
+        if(!target) return alert('Cancelled');
+        try{
+          var res = await fetch((window.getBackendBase?window.getBackendBase():'') + '/api/admin/force-tier-test', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'X-Admin-Key': key },
+            body: JSON.stringify({ target_email: target })
+          });
+          if(res.ok) { alert('Manual Ignition fired! Check your inbox.'); } else { var j=await res.json().catch(()=>null); alert('Failed: '+(j&&j.error?j.error:res.statusText)); }
+        }catch(e){ alert('Error: '+e); }
+      }
+
+      // Expose for dataset-based mapping
+      window.forceFillReservoir = forceFillReservoir;
+      window.manualIgnition = manualIgnition;
+    </script>
+
     <div class="grid grid-cols-2 md:grid-cols-4 xl:grid-cols-6 gap-4">
       <div class="glass rounded-2xl p-5 metric-card text-center"><p class="text-xs text-slate-400 mb-1">Active Subs</p><p id="stat-active" class="text-3xl font-bold text-emerald-400">--</p></div>
       <div class="glass rounded-2xl p-5 metric-card text-center"><p class="text-xs text-slate-400 mb-1">Trial Subs</p><p id="stat-trial" class="text-3xl font-bold text-blue-400">--</p></div>
