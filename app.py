@@ -168,7 +168,7 @@ CORS(app, origins=["https://silvius.world", "http://localhost:10000"])
 
 
 @app.route('/health')
-def health_check():
+def health_check_simple():
     return jsonify({'status': 'ok', 'message': 'Engine is breathing', 'version': VERSION}), 200
 
 # Post-DB initialization: validate OpenAI key and record a masked audit if malformed.
