@@ -1784,37 +1784,42 @@ def _send_trial_sequence_from_tank(target_email, days=3, mark_used=True, request
 
         # 2) Send from memory (DB is closed) — append print button and pace the sends
         sent_ids = []
-            for index, art in enumerate(articles):
-                article_id = int(art['id'])
-                content_html = art.get('content', '')
-                # Determine theme colors (accept user-facing names like 'Evening Coffee' or shorthand 'dark')
-                theme = (requested_theme or '').strip().lower()
-                is_classic = ('classic' in theme) or (theme in {'light', 'paper', 'classic', 'light-mode', 'paper-mode'})
-                if is_classic:
-                    colors = {
-                        'bg_body': '#f3f4f6', 'bg_card': '#ffffff', 'text_main': '#1f2937',
-                        'text_muted': '#4b5563', 'header_bg': '#ffffff', 'header_text': '#111827',
-                        'border': '#e5e7eb', 'accent': '#10b981', 'quote_border': '#10b981'
-                    }
-                else:
-                    colors = {
-                        'bg_body': '#020617', 'bg_card': '#0f172a', 'text_main': '#e2e8f0',
-                        'text_muted': '#94a3b8', 'header_bg': '#1e293b', 'header_text': '#ffffff',
-                        'border': '#334155', 'accent': '#3b82f6', 'quote_border': '#3b82f6'
-                    }
+        for index, art in enumerate(articles):
+            article_id = int(art['id'])
+            content_html = art.get('content', '')
 
-                print_button = (
-                    f'<br><br><a href="https://silvius.world/print-view/{article_id}" '
-                    f'style="display: inline-block; padding: 14px 28px; background-color: {colors['accent']}; '
-                    'color: #ffffff; text-decoration: none; border-radius: 6px; font-weight: bold; font-size: 18px; margin: 15px 0;">🖨️ PRINT</a>'
-                )
+            # Determine theme colors (accept user-facing names like 'Evening Coffee' or shorthand 'dark')
+            theme = (requested_theme or '').strip().lower()
+            is_classic = ('classic' in theme) or (theme in {'light', 'paper', 'classic', 'light-mode', 'paper-mode'})
+            if is_classic:
+                colors = {
+                    'bg_body': '#f3f4f6', 'bg_card': '#ffffff', 'text_main': '#1f2937',
+                    'text_muted': '#4b5563', 'header_bg': '#ffffff', 'header_text': '#111827',
+                    'border': '#e5e7eb', 'accent': '#10b981', 'quote_border': '#10b981'
+                }
+            else:
+                colors = {
+                    'bg_body': '#020617', 'bg_card': '#0f172a', 'text_main': '#e2e8f0',
+                    'text_muted': '#94a3b8', 'header_bg': '#1e293b', 'header_text': '#ffffff',
+                    'border': '#334155', 'accent': '#3b82f6', 'quote_border': '#3b82f6'
+                }
+
+            print_button = (
+                f'<br><br><a href="https://silvius.world/print-view/{article_id}" '
+                f'style="display: inline-block; padding: 14px 28px; background-color: {colors["accent"]}; '
+                'color: #ffffff; text-decoration: none; border-radius: 6px; font-weight: bold; font-size: 18px; margin: 15px 0;">🖨️ PRINT</a>'
+            )
+
             # Add Issue number and date header and include topic in subject
             issue_num = article_id
             date_str = datetime.date.today().strftime('%B %d, %Y')
             topic_name = (art.get('topic') or art.get('topic_name') or 'General')
-                header_html = f"<div style=\"padding:12px 0 8px;color:{colors['text_muted']};font-family:Arial,Helvetica,sans-serif;\"><strong>Issue #{issue_num}</strong> • {date_str}</div><hr style=\"border:0;border-top:1px solid {colors['border']};margin:12px 0 18px;\">"
 
-                final_email_body = f"""
+            header_html = f"<div style=\"padding:12px 0 8px;color:{colors['text_muted']};font-family:Arial,Helvetica,sans-serif;\">" \
+                          f"<strong>Issue #{issue_num}</strong> • {date_str}</div>" \
+                          f"<hr style=\"border:0;border-top:1px solid {colors['border']};margin:12px 0 18px;\">"
+
+            final_email_body = f"""
 <div style="font-family: Arial, sans-serif; background-color: {colors['bg_body']}; padding: 30px; color: {colors['text_main']};">
     <div style="max-width: 640px; margin: auto; background: {colors['bg_card']}; border-radius: 16px; overflow: hidden; border: 1px solid {colors['border']};">
         <div style="background: {colors['header_bg']}; padding: 30px; text-align: center; border-bottom: 1px solid {colors['border']};">
@@ -1832,6 +1837,7 @@ def _send_trial_sequence_from_tank(target_email, days=3, mark_used=True, request
     </div>
 </div>
 """
+
             subject = f"Silvius Empire - Day {index + 1} Briefing: {topic_name}"
 
             send_ok = False
@@ -1846,16 +1852,19 @@ def _send_trial_sequence_from_tank(target_email, days=3, mark_used=True, request
 
             try:
                 with engine.begin() as log_conn:
-                    log_conn.execute(text(
-                        'INSERT INTO delivery_log (email, subject, sent_at, article_id, status_code) '
-                        'VALUES (:email, :subject, :sent_at, :article_id, :status_code)'
-                    ), {
-                        'email': target_email,
-                        'subject': subject,
-                        'sent_at': datetime.datetime.utcnow().isoformat(),
-                        'article_id': article_id,
-                        'status_code': 200 if send_ok else 500,
-                    })
+                    log_conn.execute(
+                        text(
+                            'INSERT INTO delivery_log (email, subject, sent_at, article_id, status_code) '
+                            'VALUES (:email, :subject, :sent_at, :article_id, :status_code)'
+                        ),
+                        {
+                            'email': target_email,
+                            'subject': subject,
+                            'sent_at': datetime.datetime.utcnow().isoformat(),
+                            'article_id': article_id,
+                            'status_code': 200 if send_ok else 500,
+                        }
+                    )
             except Exception:
                 pass
 
