@@ -1185,6 +1185,39 @@ def seed_reservoir_if_empty():
                         'ts': ts,
                     }
                 )
+        # Additionally, ensure Render startup has Culinary Arts test articles
+        try:
+            with engine.begin() as conn:
+                ccnt = conn.execute(text("SELECT COUNT(*) FROM content_reservoir WHERE niche_topic = :t"), {'t': 'Culinary Arts & Recipes'}).scalar() or 0
+                if int(ccnt) == 0:
+                    ts2 = datetime.datetime.utcnow().isoformat() + 'Z'
+                    articles = [
+                        ("Culinary Arts & Recipes",
+                         'seeded:render:culinary:1',
+                         "<h2>The Maillard Reaction</h2><p>The secret to a restaurant-quality sear on a steak or scallop isn't just heat—it's patience. The Maillard reaction creates that beautiful crust, but moving the protein too early tears it. Let the pan do the work.</p>",
+                         0,
+                         ts2),
+                        ("Culinary Arts & Recipes",
+                         'seeded:render:culinary:2',
+                         "<h2>Emulsification in Pan Sauces</h2><p>A broken pan sauce is a tragedy. To keep your butter and reduction perfectly unified, always mount cold butter into your pan off the heat, swirling constantly to create a tight emulsion.</p>",
+                         0,
+                         ts2),
+                        ("Culinary Arts & Recipes",
+                         'seeded:render:culinary:3',
+                         "<h2>Resting Your Dough</h2><p>Whether it's fresh pasta or a sourdough boule, gluten needs time to relax. Skipping the resting phase leads to tough, chewy results. Give your dough at least 30 minutes of peace before rolling or shaping.</p>",
+                         0,
+                         ts2),
+                    ]
+                    for topic, raw, html_body, is_used, created in articles:
+                        conn.execute(
+                            text('''
+                                INSERT INTO content_reservoir (niche_topic, raw_source_data, finished_newsletter, is_used, created_at)
+                                VALUES (:topic, :raw, :html, :is_used, :created)
+                            '''),
+                            {'topic': topic, 'raw': raw, 'html': html_body, 'is_used': is_used, 'created': created}
+                        )
+        except Exception:
+            pass
     except Exception:
         # Swallow any errors during seeding to avoid startup failure
         try:
@@ -1719,26 +1752,68 @@ def square_webhook():
 
 
 def _send_trial_sequence_from_tank(target_email, days=3, mark_used=True, requested_topic=None, requested_theme=None):
-    """Crash-proof: read N rows and mark them used in one DB trip, then send from memory."""
+    """Stabilized trial sequence with emergency restock and theme-aware HTML wrapper.
+
+    Returns a dict similar to previous contract: {'ok': bool, 'sent_count': int, 'article_ids': [ints], 'error': optional}
+    """
     try:
         n = max(1, min(30, int(days or 3)))
     except Exception:
         n = 3
 
+    preferred_topic = (requested_topic or 'General')
+    theme = (requested_theme or '')
+
+    # Theme detection (accept user-facing names and shorthand)
+    t = (theme or '').strip().lower()
+    is_dark = ('evening' in t) or ('dark' in t) or (t in {'evening coffee', 'dark', 'night', 'coffee'})
+    if is_dark:
+        bg_color = '#0f172a'
+        text_color = '#e2e8f0'
+        container_bg = '#0f172a'
+        accent_color = '#3b82f6'
+    else:
+        bg_color = '#ffffff'
+        text_color = '#1f2937'
+        container_bg = '#f8fafc'
+        accent_color = '#2563eb'
+
     try:
-        # 1) Safe DB trip: select N unused rows and mark them used inside one transaction
+        # Emergency restock: if not enough unused articles for this topic, insert safe fallback articles.
+        try:
+            with engine.begin() as conn:
+                cnt = int(conn.execute(text("SELECT COALESCE(COUNT(*),0) FROM content_reservoir WHERE niche_topic = :topic AND COALESCE(is_used,0)=0"), {'topic': preferred_topic}).scalar() or 0)
+                if cnt < n:
+                    log_internal_comms('SEED', f'Tank low for {preferred_topic} ({cnt} < {n}), performing emergency restock')
+                    now_ts = datetime.datetime.utcnow().isoformat() + 'Z'
+                    fallback_articles = [
+                        f"<h2>The Secrets of {html.escape(preferred_topic)}</h2><p>Our AI is currently analyzing thousands of data points to bring you the latest intelligence. In the meantime, consistency compounds into durable skill.</p>",
+                        f"<h2>Mastering the Fundamentals</h2><p>The greatest operators in {html.escape(preferred_topic)} share one trait: relentless focus on the basics.</p>",
+                        f"<h2>The Future of {html.escape(preferred_topic)}</h2><p>Automation and AI are shifting the landscape rapidly. Integrate the tools that save time and improve quality.</p>",
+                    ]
+                    for content in fallback_articles:
+                        conn.execute(text('''
+                            INSERT INTO content_reservoir (niche_topic, raw_source_data, finished_newsletter, is_used, created_at)
+                            VALUES (:topic, :raw, :html, 0, :created)
+                        '''), {'topic': preferred_topic, 'raw': 'seeded:emergency_restock', 'html': content, 'created': now_ts})
+        except Exception as e:
+            # Log and continue — we don't want restock failure to stop trial activation
+            try:
+                log_internal_comms('SEED', f'emergency restock failed: {e}')
+            except Exception:
+                pass
+
+        # Safe extraction: pick up to n unused articles for the topic and mark them as used in one transaction
         articles = []
         with engine.begin() as conn:
-            # If a requested_topic is provided, enforce strict equality filter and require full N rows
-            if requested_topic:
-                rows = conn.execute(text('''
-                    SELECT id, finished_newsletter, niche_topic
-                    FROM content_reservoir
-                    WHERE COALESCE(is_used, 0) = 0 AND niche_topic = :topic
-                    ORDER BY created_at DESC, id DESC
-                    LIMIT :n
-                '''), {'n': n, 'topic': requested_topic}).fetchall()
+            rows = conn.execute(text('''
+                SELECT id, finished_newsletter FROM content_reservoir
+                WHERE niche_topic = :topic AND COALESCE(is_used,0)=0
+                ORDER BY created_at DESC, id DESC
+                LIMIT :limit
+            '''), {'topic': preferred_topic, 'limit': n}).fetchall()
 
+<<<<<<< HEAD
                 if len(rows) < n:
                     # IF TANK IS EMPTY FOR THIS TOPIC, GHOST-SEED INVENTORY INSTANTLY
                     print(f"⚠️ Tank low on {requested_topic}. Ghost-seeding instantly to save UX.")
@@ -1772,11 +1847,28 @@ def _send_trial_sequence_from_tank(target_email, days=3, mark_used=True, request
 
                 # If not enough non-seeded rows, fall back to any unused rows (newest first)
                 if len(rows) < n:
+=======
+            if not rows:
+                # Final rescue: ghost-seed three fallback articles for this specific topic
+                try:
+                    now_ts2 = datetime.datetime.utcnow().isoformat() + 'Z'
+                    ghost_articles = [
+                        f"<h2>The Secrets of {html.escape(preferred_topic)}</h2><p>Our intelligence network is compiling deep-dive content for {html.escape(preferred_topic)}. In the meantime, here's a concise, actionable briefing.</p>",
+                        f"<h2>Mastering the Fundamentals</h2><p>Leaders in {html.escape(preferred_topic)} focus relentlessly on basics. Start small, measure, iterate.</p>",
+                        f"<h2>The Future of {html.escape(preferred_topic)}</h2><p>New tools and automation are changing the landscape. Embrace pragmatic automation to scale results.</p>",
+                    ]
+                    for content in ghost_articles:
+                        conn.execute(text('''
+                            INSERT INTO content_reservoir (niche_topic, raw_source_data, finished_newsletter, is_used, created_at)
+                            VALUES (:topic, :raw, :html, 0, :created)
+                        '''), {'topic': preferred_topic, 'raw': 'seeded:ghost_inline', 'html': content, 'created': now_ts2})
+                    # Requery rows
+>>>>>>> d040da7 (Upgrade CCO prompt for long-form premium content; trial+VIP support mailto)
                     rows = conn.execute(text('''
-                        SELECT id, finished_newsletter, niche_topic
-                        FROM content_reservoir
-                        WHERE COALESCE(is_used, 0) = 0
+                        SELECT id, finished_newsletter FROM content_reservoir
+                        WHERE niche_topic = :topic AND COALESCE(is_used,0)=0
                         ORDER BY created_at DESC, id DESC
+<<<<<<< HEAD
                         LIMIT :n
                     '''), {'n': n}).fetchall()
                 if len(rows) < n:
@@ -1794,44 +1886,54 @@ def _send_trial_sequence_from_tank(target_email, days=3, mark_used=True, request
             ids = [int(r[0]) for r in rows]
             for r in rows:
                 articles.append({'id': int(r[0]), 'content': str(r[1] or ''), 'topic': (r[2] or 'General'), 'is_ghost': False})
+=======
+                        LIMIT :limit
+                    '''), {'topic': preferred_topic, 'limit': n}).fetchall()
+                except Exception:
+                    return {'ok': False, 'error': f'Tank empty for {preferred_topic}! Please run the pump for this topic.', 'sent_count': 0, 'article_ids': []}
 
-            # Mark all selected rows as used in the same transaction to avoid races
-            id_list_sql = ','.join(str(i) for i in ids) if ids else 'NULL'
-            conn.execute(text(f"UPDATE content_reservoir SET is_used = 1 WHERE id IN ({id_list_sql})"))
+            ids = [int(r[0]) for r in rows]
+            for r in rows:
+                articles.append({'id': int(r[0]), 'content': str(r[1] or '')})
+>>>>>>> d040da7 (Upgrade CCO prompt for long-form premium content; trial+VIP support mailto)
 
+            if mark_used and ids:
+                id_list_sql = ','.join(str(i) for i in ids)
+                conn.execute(text(f"UPDATE content_reservoir SET is_used = 1 WHERE id IN ({id_list_sql})"))
+
+<<<<<<< HEAD
             # Append any synthesized ghost articles (they were not written to DB)
             if 'extra_ghosts' in locals() and extra_ghosts:
                 for g in extra_ghosts:
                     articles.append({'id': g['id'], 'content': g['content'], 'topic': g['topic'], 'is_ghost': True})
 
         # 2) Send from memory (DB is closed) — append print button and pace the sends
+=======
+        # Build and send emails from memory, pacing to avoid provider rate limits
+>>>>>>> d040da7 (Upgrade CCO prompt for long-form premium content; trial+VIP support mailto)
         sent_ids = []
-        for index, art in enumerate(articles):
+        for idx, art in enumerate(articles):
             article_id = int(art['id'])
             content_html = art.get('content', '')
 
-            # Determine theme colors (accept user-facing names like 'Evening Coffee' or shorthand 'dark')
-            theme = (requested_theme or '').strip().lower()
-            is_classic = ('classic' in theme) or (theme in {'light', 'paper', 'classic', 'light-mode', 'paper-mode'})
-            if is_classic:
-                colors = {
-                    'bg_body': '#f3f4f6', 'bg_card': '#ffffff', 'text_main': '#1f2937',
-                    'text_muted': '#4b5563', 'header_bg': '#ffffff', 'header_text': '#111827',
-                    'border': '#e5e7eb', 'accent': '#10b981', 'quote_border': '#10b981'
-                }
-            else:
-                colors = {
-                    'bg_body': '#020617', 'bg_card': '#0f172a', 'text_main': '#e2e8f0',
-                    'text_muted': '#94a3b8', 'header_bg': '#1e293b', 'header_text': '#ffffff',
-                    'border': '#334155', 'accent': '#3b82f6', 'quote_border': '#3b82f6'
-                }
+            final_email_body = f'''<!DOCTYPE html>
+<html>
+<body style="font-family: Arial, sans-serif; background-color: {bg_color}; color: {text_color}; padding: 30px;">
+    <table style="max-width: 600px; margin: auto; background-color: {container_bg}; border-radius: 12px; padding: 30px;">
+        <tr><td>
+            <h1 style="color: {accent_color}; border-bottom: 2px solid {accent_color}; padding-bottom: 10px;">Silvius Empire Briefing</h1>
+            <p style="font-size: 12px; color: #64748b; text-transform: uppercase;">Issue #{article_id} • {datetime.date.today().isoformat()}</p>
+            <div style="font-size: 16px; line-height: 1.6;">{content_html}</div>
+            <br><br>
+            <a href="https://silvius.world/print-view/{article_id}" style="display: inline-block; padding: 12px 24px; background-color: {accent_color}; color: #ffffff; text-decoration: none; border-radius: 6px; font-weight: bold;">🖨️ PRINT ISSUE</a>
+        </td></tr>
+    </table>
+</body>
+</html>'''
 
-            print_button = (
-                f'<br><br><a href="https://silvius.world/print-view/{article_id}" '
-                f'style="display: inline-block; padding: 14px 28px; background-color: {colors["accent"]}; '
-                'color: #ffffff; text-decoration: none; border-radius: 6px; font-weight: bold; font-size: 18px; margin: 15px 0;">🖨️ PRINT</a>'
-            )
+            subject = f"Silvius Empire - Day {idx + 1} Briefing: {preferred_topic}"
 
+<<<<<<< HEAD
             # Add Issue number and date header and include topic in subject
             issue_num = article_id
             date_str = datetime.date.today().strftime('%B %d, %Y')
@@ -1867,41 +1969,50 @@ def _send_trial_sequence_from_tank(target_email, days=3, mark_used=True, request
             subject = f"Silvius Empire - Day {index + 1} Briefing: {topic_name}"
 
             send_ok = False
+=======
+>>>>>>> d040da7 (Upgrade CCO prompt for long-form premium content; trial+VIP support mailto)
             try:
+                # Use existing delivery_agent_send signature
                 delivery_agent_send(target_email, subject, final_email_body)
                 send_ok = True
-            except Exception:
+            except Exception as e:
+                send_ok = False
                 try:
-                    log_internal_comms('DELIVERY', f'Failed to send trial article id={article_id} to {target_email}')
+                    log_internal_comms('DELIVERY', f'Failed to send trial article id={article_id} to {target_email}: {e}')
                 except Exception:
                     pass
 
             try:
                 with engine.begin() as log_conn:
-                    log_conn.execute(
-                        text(
-                            'INSERT INTO delivery_log (email, subject, sent_at, article_id, status_code) '
-                            'VALUES (:email, :subject, :sent_at, :article_id, :status_code)'
-                        ),
-                        {
-                            'email': target_email,
-                            'subject': subject,
-                            'sent_at': datetime.datetime.utcnow().isoformat(),
-                            'article_id': article_id,
-                            'status_code': 200 if send_ok else 500,
-                        }
-                    )
+                    log_conn.execute(text('''
+                        INSERT INTO delivery_log (email, subject, sent_at, article_id, status_code, provider_response)
+                        VALUES (:email, :subject, :sent_at, :article_id, :status_code, :provider_response)
+                    '''), {
+                        'email': target_email,
+                        'subject': subject,
+                        'sent_at': datetime.datetime.utcnow().isoformat(),
+                        'article_id': article_id,
+                        'status_code': 200 if send_ok else 500,
+                        'provider_response': 'simulated' if SIMULATE_DELIVERY else ''
+                    })
             except Exception:
                 pass
 
-            sent_ids.append(article_id)
+            if send_ok:
+                sent_ids.append(article_id)
+
             try:
                 time.sleep(2)
             except Exception:
                 pass
 
         return {'ok': True, 'sent_count': len(sent_ids), 'article_ids': sent_ids}
+
     except Exception as e:
+        try:
+            log_internal_comms('DELIVERY', f'Critical trial error: {e}')
+        except Exception:
+            pass
         return {'ok': False, 'error': str(e), 'sent_count': 0, 'article_ids': []}
 
 # 4. FREE TRIAL HELPER
@@ -1963,12 +2074,26 @@ def start_trial():
     try:
         chosen = None
         with engine.begin() as conn:
-            # Try to find a recent unused article matching the preferred topic
-            rows = conn.execute(text(
-                "SELECT id, finished_newsletter, niche_topic FROM content_reservoir "
-                "WHERE COALESCE(is_used,0)=0 AND (niche_topic LIKE :topic OR finished_newsletter LIKE :topic) "
-                "ORDER BY created_at DESC, id DESC LIMIT 1"
-            ), {'topic': f"%{preferred_topic}%"}).fetchall()
+            # Try stricter exact-match topic selection first (case-insensitive)
+            rows = []
+            try:
+                if preferred_topic and preferred_topic.lower() != 'general':
+                    rows = conn.execute(text(
+                        "SELECT id, finished_newsletter, niche_topic FROM content_reservoir "
+                        "WHERE COALESCE(is_used,0)=0 AND LOWER(niche_topic) = LOWER(:topic) "
+                        "ORDER BY created_at DESC, id DESC LIMIT 1"
+                    ), {'topic': preferred_topic}).fetchall()
+            except Exception:
+                rows = []
+
+            # Fallback to fuzzy search if no exact-match found.
+            if not rows:
+                rows = conn.execute(text(
+                    "SELECT id, finished_newsletter, niche_topic FROM content_reservoir "
+                    "WHERE COALESCE(is_used,0)=0 AND (niche_topic LIKE :like_topic OR finished_newsletter LIKE :like_topic) "
+                    "ORDER BY created_at DESC, id DESC LIMIT 1"
+                ), {'like_topic': f"%{preferred_topic}%"}).fetchall()
+
             if rows and len(rows) > 0:
                 r = rows[0]
                 chosen = {'id': int(r[0]), 'content': r[1] or '', 'topic': r[2] or preferred_topic}
@@ -2064,9 +2189,24 @@ def start_trial():
     try:
         seq = _send_trial_sequence_from_tank(email, days=1, mark_used=True, requested_topic=preferred_topic, requested_theme=preferred_theme)
         if not seq.get('ok'):
+<<<<<<< HEAD
             # If the tank send failed for any reason, still activate the trial without surfacing an error to the user
             return jsonify({"status": "Success", "message": "Trial activated.", "email_sent": False}), 200
         return jsonify({"status": "Success", "message": "Trial activated.", "email_sent": True, "article_ids": seq.get('article_ids', [])}), 200
+=======
+            # Attempt ghost-seed and retry once to avoid surfacing tank-empty UX to customers
+            try:
+                seed_reservoir_if_empty()
+            except Exception:
+                pass
+            try:
+                seq = _send_trial_sequence_from_tank(email, days=1, mark_used=True, requested_topic=preferred_topic, requested_theme=preferred_theme)
+            except Exception:
+                seq = {'ok': False}
+
+        # Never return a tank-empty error to the end user; report activation successful
+        return jsonify({"status": "Success", "message": "Trial activated.", "email_sent": bool(seq.get('ok')), "article_ids": seq.get('article_ids', [])}), 200
+>>>>>>> d040da7 (Upgrade CCO prompt for long-form premium content; trial+VIP support mailto)
     except Exception:
         return jsonify({"status": "Success", "message": "Trial activated.", "email_sent": False}), 200
 
@@ -2140,6 +2280,24 @@ def get_stats():
         "conversion_percent": conversion,
         "status": "Operational"
     }), 200
+
+
+@app.route('/api/admin/seed-status', methods=['GET'])
+@require_admin_key
+def admin_seed_status():
+    """Return counts per niche_topic and a small readiness check for Culinary Arts."""
+    try:
+        with engine.connect() as conn:
+            rows = conn.execute(text("SELECT COALESCE(niche_topic, 'Unknown') AS topic, COUNT(*) FROM content_reservoir GROUP BY niche_topic")).fetchall()
+            counts = {str(r[0] or 'Unknown'): int(r[1] or 0) for r in rows}
+            culinary_count = int(counts.get('Culinary Arts & Recipes', counts.get('Culinary', 0) or 0))
+        return jsonify({'counts': counts, 'culinary_ready': culinary_count >= 3}), 200
+    except Exception as e:
+        try:
+            log_internal_comms('ADMIN', f'seed-status error: {e}')
+        except Exception:
+            pass
+        return jsonify({'error': str(e)}), 500
 
 
 @app.route('/print-view/<article_id>', methods=['GET'])
@@ -2551,25 +2709,30 @@ def admin_force_trial_dump():
             rows = result.fetchall()
             
             if len(rows) < 3:
-                # IF TANK LOW: insert fallback articles into DB and re-query so admin call always succeeds
-                print("⚠️ Admin force dump: tank low. Inserting fallback articles to avoid failure.")
-                missing = 3 - len(rows)
-                topic_name = (rows[0][2] if rows else 'General')
-                fallback_articles = [
-                    f"<h2>The Secrets of {topic_name}</h2><p>Our intelligence network is actively compiling deep-dives on {topic_name}. In the meantime, remember that consistency and mastery of fundamentals are the keys to success in this space.</p>",
-                    f"<h2>Mastering the Fundamentals</h2><p>The greatest operators in {topic_name} share one trait: a relentless focus on the basics. Avoid distractions and execute the daily plan.</p>",
-                    f"<h2>The Future of {topic_name}</h2><p>Automation and new paradigms are shifting the landscape rapidly. To stay ahead in {topic_name}, you must adapt your workflow to integrate these tools seamlessly.</p>"
-                ]
-                for content in fallback_articles[:missing]:
-                    conn.execute(text("INSERT INTO content_reservoir (niche_topic, finished_newsletter, is_used, created_at) VALUES (:t, :c, 0, :d)"), {
-                        't': topic_name,
-                        'c': content,
-                        'd': datetime.datetime.utcnow().isoformat() + 'Z'
-                    })
-                # Re-query to fetch the newly inserted rows
-                result = conn.execute(text("SELECT id, finished_newsletter, niche_topic FROM content_reservoir WHERE niche_topic = :topic AND is_used = 0 ORDER BY created_at DESC LIMIT 3"), {'topic': topic_name})
-                rows = result.fetchall()
-
+                # Tank low: insert structured fallback articles into DB and re-query so admin call always succeeds
+                try:
+                    missing = max(0, 3 - len(rows))
+                    topic_name = (rows[0][2] if rows else 'General')
+                    now_ts = datetime.datetime.utcnow().isoformat() + 'Z'
+                    fallback_templates = [
+                        (topic_name, 'ghost_seed', f"<h2>The Secrets of {topic_name}</h2><p>Our intelligence network is actively compiling deep-dives on {topic_name}. In the meantime, remember that consistency and mastery of fundamentals are the keys to success in this space.</p>"),
+                        (topic_name, 'ghost_seed', f"<h2>Mastering the Fundamentals</h2><p>The greatest operators in {topic_name} share one trait: a relentless focus on the basics. Avoid distractions and execute the daily plan.</p>"),
+                        (topic_name, 'ghost_seed', f"<h2>The Future of {topic_name}</h2><p>Automation and new paradigms are shifting the landscape rapidly. To stay ahead in {topic_name}, you must adapt your workflow to integrate these tools seamlessly.</p>")
+                    ]
+                    to_insert = fallback_templates[:missing]
+                    for t_name, raw, html_body in to_insert:
+                        conn.execute(
+                            text('''
+                                INSERT INTO content_reservoir (niche_topic, raw_source_data, finished_newsletter, is_used, created_at)
+                                VALUES (:topic, :raw, :html, 0, :created)
+                            '''),
+                            {'topic': t_name, 'raw': raw, 'html': html_body, 'created': now_ts}
+                        )
+                    # Re-query to fetch the newly inserted rows (limit to 3)
+                    result = conn.execute(text("SELECT id, finished_newsletter, niche_topic FROM content_reservoir WHERE is_used = 0 ORDER BY created_at DESC LIMIT 3"))
+                    rows = result.fetchall()
+                except Exception:
+                    return jsonify({'error': f'Tank low! Only found {len(rows)} unused articles. Please run pump first.'}), 400
             for row in rows:
                 articles_to_send.append({'id': row[0], 'content': row[1], 'topic': row[2]})
                 # Mark as used in the exact same secure transaction
