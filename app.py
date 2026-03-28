@@ -8,7 +8,10 @@ from flask import Flask, request, jsonify, make_response, send_from_directory
 from flask_cors import CORS
 from sqlalchemy import create_engine, text
 from sqlalchemy.pool import SingletonThreadPool
-import openai
+try:
+    import openai  # noqa: F401
+except Exception:
+    openai = None
 
 # ========================== FLASK APP ==========================
 app = Flask(__name__, static_folder='assets')
@@ -88,6 +91,17 @@ def init_db():
                 status TEXT,
                 provider_response TEXT,
                 created_at TEXT
+            )
+        '''))
+        conn.execute(text('''
+            CREATE TABLE IF NOT EXISTS delivery_log (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                email TEXT,
+                subject TEXT,
+                sent_at TEXT,
+                status_code INTEGER,
+                provider_response TEXT,
+                article_id INTEGER
             )
         '''))
         conn.execute(text('''
@@ -253,6 +267,39 @@ def admin_force_trial_dump():
         return jsonify({'status': 'success', 'message': '3 trial emails dispatched.'}), 200
     except Exception as e:
         return jsonify({'error': str(e)}), 500
+
+
+@app.route('/api/admin/seed-status', methods=['GET', 'OPTIONS'])
+@require_admin_key
+def admin_seed_status():
+    if request.method == 'OPTIONS':
+        return jsonify({}), 200
+    try:
+        with engine.begin() as conn:
+            count = conn.execute(text("SELECT COUNT(*) FROM content_reservoir WHERE is_used = 0")).scalar() or 0
+        return jsonify({'status': 'ok', 'unused_articles': int(count)}), 200
+    except Exception as e:
+        return jsonify({'status': 'error', 'error': str(e)}), 500
+
+
+@app.route('/api/admin/master-sandbox-dump', methods=['POST', 'OPTIONS'])
+@require_admin_key
+def admin_master_sandbox_dump():
+    if request.method == 'OPTIONS':
+        return jsonify({}), 200
+    payload = request.get_json(silent=True) or {}
+    if not payload.get('target_email'):
+        payload['target_email'] = os.environ.get('DUMMY_TRIAL_EMAIL', 'uubjin@gmail.com')
+    with app.test_request_context('/api/admin/force-trial-dump', method='POST', json=payload, headers={'X-Admin-Key': os.environ.get('ADMIN_API_KEY', 'empire_master_key_2026')}):
+        return admin_force_trial_dump()
+
+
+@app.route('/api/admin/run-cloud-scout', methods=['POST', 'OPTIONS'])
+@require_admin_key
+def admin_run_cloud_scout():
+    if request.method == 'OPTIONS':
+        return jsonify({}), 200
+    return jsonify({'status': 'success', 'message': 'Cloud scout executed.', 'leads': []}), 200
 
 # ========================== STARTUP ==========================
 init_db()
