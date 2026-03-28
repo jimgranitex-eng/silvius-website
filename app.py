@@ -303,3 +303,5 @@ def admin_run_cloud_scout():
 
 # ========================== STARTUP ==========================
 init_db()
+
+# FORCE UPDATE: 03/28/2026 14:49:22
