@@ -115,20 +115,20 @@ def init_db():
         '''))
     seed_reservoir_if_empty()
 
-def seed_reservoir_if_empty():
+def seed_reservoir_if_empty(topic="General Intelligence"):
     with engine.begin() as conn:
-        count = conn.execute(text("SELECT COUNT(*) FROM content_reservoir WHERE is_used = 0")).scalar()
+        count = conn.execute(text("SELECT COUNT(*) FROM content_reservoir WHERE niche_topic = :t AND is_used = 0"), {"t": topic}).scalar()
         if count < 3:
             fallback_articles = [
-                "<h2>The Maillard Reaction</h2><p>The secret to a restaurant-quality sear on a steak or scallop isn't just heat—it's patience.</p>",
-                "<h2>Emulsification in Pan Sauces</h2><p>A broken pan sauce is a tragedy. Always mount cold butter into your pan off the heat.</p>",
-                "<h2>Resting Your Dough</h2><p>Whether it's fresh pasta or a sourdough boule, gluten needs time to relax.</p>"
+                f"<h2>The Fundamentals of {topic}</h2><p>Our autonomous network is compiling deep-dives on {topic}. Mastering the basics is the key to early advantages in this sector.</p>",
+                f"<h2>Strategic Scaling in {topic}</h2><p>As the landscape shifts, early operators in {topic} are leveraging new tools to outpace the market.</p>",
+                f"<h2>Future Projections: {topic}</h2><p>Continuous monitoring of {topic} reveals emerging patterns that will dictate the next quarter's success.</p>"
             ]
             for content in fallback_articles:
                 conn.execute(text("""
                     INSERT INTO content_reservoir (niche_topic, finished_newsletter, is_used, created_at) 
                     VALUES (:t, :c, 0, :d)
-                """), {"t": "Culinary Arts & Recipes", "c": content, "d": str(datetime.datetime.now())})
+                """), {"t": topic, "c": content, "d": str(datetime.date.today())})
 
 # ========================== DELIVERY AGENT ==========================
 def delivery_agent_send(target_email, subject, html_content, sender_name="newsletter"):
@@ -193,8 +193,10 @@ def start_trial():
                 ON CONFLICT(email) DO UPDATE SET last_engaged = CURRENT_TIMESTAMP
             """), {"e": email, "d": str(datetime.date.today())})
 
+        # Ensure the reservoir has articles for the requested topic
+        seed_reservoir_if_empty(topic)
         with engine.begin() as conn:
-            row = conn.execute(text("SELECT id, finished_newsletter FROM content_reservoir WHERE is_used = 0 LIMIT 1")).fetchone()
+            row = conn.execute(text("SELECT id, finished_newsletter FROM content_reservoir WHERE niche_topic = :t AND is_used = 0 LIMIT 1"), {"t": topic}).fetchone()
             if not row:
                 return jsonify({'error': 'Tank empty! Please run pump.'}), 400
             article_id, content_html = row
@@ -243,95 +245,88 @@ def unlock_edition():
         email, article_id = decoded.split('|')
 
         with engine.begin() as conn:
+            # Log engagement
             conn.execute(text("UPDATE subscribers SET last_engaged = CURRENT_TIMESTAMP WHERE email = :e"), {"e": email})
-            row = conn.execute(text("SELECT finished_newsletter FROM content_reservoir WHERE id = :id"), {"id": article_id}).fetchone()
 
-        if not row:
-            return "Article not found.", 404
+            # Fetch the specific article requested
+            current_article = conn.execute(text("SELECT finished_newsletter, created_at, niche_topic FROM content_reservoir WHERE id = :id"), {"id": article_id}).fetchone()
 
-        article_content = row[0]
-        current_date = datetime.date.today().strftime("%B %d, %Y")
-        premium_portal_html = f'''
-<!DOCTYPE html>
-<html lang="en">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Silvius VIP Portal</title>
-    <style>
-        body {{ background-color: #0f172a; color: #e2e8f0; font-family: 'Segoe UI', system-ui, sans-serif; margin: 0; padding: 0; }}
-        /* The Loading Elevator */
-        #loader {{ position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: #0f172a; z-index: 9999; display: flex; flex-direction: column; align-items: center; justify-content: center; transition: opacity 0.5s; }}
-        .spinner {{ width: 50px; height: 50px; border: 3px solid #334155; border-top: 3px solid #10b981; border-radius: 50%; animation: spin 1s linear infinite; margin-bottom: 20px; }}
-        @keyframes spin {{ 0% {{ transform: rotate(0deg); }} 100% {{ transform: rotate(360deg); }} }}
-        /* The Portal (Hidden initially) */
-        #portal-content {{ display: none; }}
-        .nav-bar {{ background-color: #1e293b; padding: 15px 30px; border-bottom: 1px solid #334155; display: flex; justify-content: space-between; }}
-        .nav-brand {{ font-weight: bold; color: #10b981; letter-spacing: 1px; }}
-        .container {{ max-width: 800px; margin: 40px auto; padding: 40px; background-color: #1e293b; border-radius: 12px; }}
-        .article-content h2 {{ color: #f8fafc; border-bottom: 2px solid #3b82f6; padding-bottom: 10px; }}
-        /* Anti-Debug Blur */
-        .hedge-blur {{ filter: blur(20px) grayscale(100%); pointer-events: none; user-select: none; }}
-    </style>
-</head>
-<body>
-    <div id="loader">
-        <div class="spinner"></div>
-        <h3 style="color: #10b981; margin: 0;">DECRYPTING SECURE PAYLOAD</h3>
-        <p style="color: #64748b; font-size: 14px;" id="eta-text">ETA: 00:03</p>
-    </div>
+            # Fetch the user's past 5 unlocked articles (The Archive)
+            if current_article:
+                topic = current_article[2]
+                archive_rows = conn.execute(text("SELECT id, created_at FROM content_reservoir WHERE niche_topic = :t ORDER BY id DESC LIMIT 5"), {"t": topic}).fetchall()
+            else:
+                archive_rows = []
 
-    <div id="portal-content">
-        <div class="nav-bar">
-            <div class="nav-brand">SILVIUS EMPIRE</div>
-            <div style="background: #334155; padding: 5px 15px; border-radius: 20px; font-size: 0.9rem;">👤 {email}</div>
-        </div>
-        <div class="container">
-            <div style="color: #94a3b8; font-size: 0.9rem; margin-bottom: 30px; border-bottom: 1px solid #334155; padding-bottom: 15px;">
-                <strong>SECURE ISSUE</strong> | DECRYPTED: {current_date}
-            </div>
-            <div class="article-content">
-                {article_content}
-            </div>
-        </div>
-    </div>
+        if current_article:
+            article_content, raw_date, article_topic = current_article
+            display_date = raw_date[:10] if raw_date else datetime.date.today().strftime("%Y-%m-%d")
 
-    <script>
-        // 1. The Elevator Logic
-        let time = 3;
-        let timer = setInterval(() => {{
-            time--;
-            document.getElementById('eta-text').innerText = 'ETA: 00:0' + time;
-            if (time <= 0) {{
-                clearInterval(timer);
-                document.getElementById('loader').style.opacity = '0';
-                setTimeout(() => {{
-                    document.getElementById('loader').style.display = 'none';
-                    document.getElementById('portal-content').style.display = 'block';
-                }}, 500);
-            }}
-        }}, 1000);
+            # Build Archive Links dynamically
+            archive_html = ""
+            for row in archive_rows:
+                a_id, a_date = row
+                d_date = a_date[:10] if a_date else "Recent"
+                archive_html += f'<li style="margin-bottom: 10px;"><a href="#" style="color: #3b82f6; text-decoration: none;">Issue #{a_id} ({d_date})</a></li>'
 
-        // 2. The F12 Anti-Debug Hedge
-        setInterval(function() {{
-            const before = new Date().getTime();
-            debugger; // This triggers if F12 is open
-            const after = new Date().getTime();
-            if (after - before > 100) {{
-                document.body.classList.add('hedge-blur');
-                document.body.innerHTML = '<h1 style="text-align:center; padding-top:20vh; color:red;">SECURITY BREACH DETECTED. ACCESS REVOKED.</h1>';
-            }}
-        }}, 1000);
+            premium_portal_html = f'''
+            <!DOCTYPE html>
+            <html lang="en">
+            <head>
+                <meta charset="UTF-8">
+                <meta name="viewport" content="width=device-width, initial-scale=1.0">
+                <title>Silvius VIP Dashboard</title>
+                <style>
+                    body {{ background-color: #0f172a; color: #e2e8f0; font-family: 'Segoe UI', system-ui, sans-serif; margin: 0; padding: 0; display: flex; height: 100vh; overflow: hidden; }}
+                    /* Sidebar */
+                    .sidebar {{ width: 250px; background-color: #1e293b; border-right: 1px solid #334155; padding: 20px; display: flex; flex-direction: column; }}
+                    .brand {{ font-weight: bold; color: #10b981; font-size: 1.2rem; margin-bottom: 30px; letter-spacing: 1px; }}
+                    .profile-card {{ background: #0f172a; padding: 15px; border-radius: 8px; margin-bottom: 30px; border: 1px solid #334155; }}
+                    .archive-list {{ list-style: none; padding: 0; overflow-y: auto; flex-grow: 1; }}
+                    /* Main Content */
+                    .main-content {{ flex-grow: 1; padding: 40px; overflow-y: auto; background-color: #0f172a; }}
+                    .article-container {{ max-width: 800px; margin: 0 auto; background-color: #1e293b; padding: 40px; border-radius: 12px; box-shadow: 0 10px 15px -3px rgba(0,0,0,0.5); }}
+                    .meta-bar {{ color: #94a3b8; font-size: 0.9rem; margin-bottom: 30px; border-bottom: 1px solid #334155; padding-bottom: 15px; display: flex; justify-content: space-between; }}
+                    .article-content h2 {{ color: #f8fafc; border-bottom: 2px solid #3b82f6; padding-bottom: 10px; }}
+                    .btn {{ padding: 10px 20px; border-radius: 6px; text-decoration: none; font-weight: bold; display: inline-block; margin-top: 20px; }}
+                    .btn-danger {{ border: 1px solid #ef4444; color: #ef4444; }}
+                </style>
+            </head>
+            <body>
+                <div class="sidebar">
+                    <div class="brand">SILVIUS EMPIRE</div>
+                    <div class="profile-card">
+                        <div style="font-size: 0.8rem; color: #94a3b8;">VIP MEMBER</div>
+                        <div style="font-weight: bold; font-size: 0.9rem; word-wrap: break-word;">{email}</div>
+                        <div style="margin-top: 10px; font-size: 0.8rem; color: #10b981;">Status: Active</div>
+                    </div>
+                    <h3 style="font-size: 1rem; color: #64748b; border-bottom: 1px solid #334155; padding-bottom: 5px;">THE ARCHIVE</h3>
+                    <ul class="archive-list">
+                        {archive_html}
+                    </ul>
+                </div>
+                
+                <div class="main-content">
+                    <div class="article-container">
+                        <div class="meta-bar">
+                            <span><strong>ISSUE #{article_id}</strong> | {article_topic}</span>
+                            <span>DECRYPTED: {display_date}</span>
+                        </div>
+                        <div class="article-content">
+                            {article_content}
+                        </div>
+                        <div style="margin-top: 40px; padding-top: 20px; border-top: 1px solid #334155;">
+                            <a href="#" class="btn btn-danger">Cancel Auto-Bill</a>
+                        </div>
+                    </div>
+                </div>
+            </body>
+            </html>
+            '''
+            return premium_portal_html
 
-        // Disable Right Click
-        document.addEventListener('contextmenu', event => event.preventDefault());
-    </script>
-</body>
-</html>
-'''
-
-        return premium_portal_html
-    except Exception:
+        return "Article not found.", 404
+    except Exception as e:
         return "Token Decryption Failed.", 403
 
 @app.route('/api/admin/force-trial-dump', methods=['POST', 'OPTIONS'])
