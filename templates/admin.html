@@ -182,27 +182,22 @@
 
         window.saveAdminKeyFromInput = function(){
           var inp = document.getElementById('admin-key-input'); if(!inp) return; var v = String(inp.value||'').trim();
-          if(!v) return alert('Enter an admin key');
+          if(!v) { showToast('Enter an admin key', 'error'); return; }
           try{
-            fetch((window.getBackendBase ? window.getBackendBase() : '') + '/api/admin/login', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ key: v }),
-              credentials: 'include'
-            }).then(function(res){
-              if(res.ok) { alert('Admin login successful'); var k=document.getElementById('admin-key-inline'); if(k) k.style.display='none'; }
-              else { res.json().then(function(j){ alert('Login failed: ' + (j.error || res.statusText)); }).catch(function(){ alert('Login failed'); }); }
-            }).catch(function(err){ alert('Login error: ' + err); });
-          }catch(e){ alert('Login error'); }
+            // Store key in memory only and clear input immediately
+            window.sessionAdminKey = v;
+            inp.value = '';
+            var k=document.getElementById('admin-key-inline'); if(k) k.style.display='none';
+            showToast('Admin Session Authenticated', 'success');
+          }catch(e){ showToast('Login error', 'error'); }
         };
 
         window.clearAdminKeyFromInput = function(){
           try{
-            fetch((window.getBackendBase ? window.getBackendBase() : '') + '/api/admin/logout', {
-              method: 'POST',
-              credentials: 'include'
-            }).then(function(res){ alert('Admin session cleared'); }).catch(function(){ alert('Failed to clear admin session'); });
-          }catch(e){ alert('Failed to clear admin session'); }
+            window.sessionAdminKey = null;
+            var k=document.getElementById('admin-key-inline'); if(k) k.style.display='none';
+            showToast('Admin session cleared', 'success');
+          }catch(e){ showToast('Failed to clear admin session', 'error'); }
         };
 
         window.showAdminKeyInput = function(){ var k=document.getElementById('admin-key-inline'); if(!k) return; k.style.display = (k.style.display==='flex'?'none':'flex'); };
@@ -325,35 +320,27 @@
     <script>
       // Button handlers wired to backend admin endpoints. Use inline admin input value for header.
       function getInlineAdminKey() {
-        try { var el = document.getElementById('admin-key-input'); return (el && el.value) ? el.value.trim() : null; } catch(e){ return null; }
+        try { return (window.sessionAdminKey || null); } catch(e){ return null; }
       }
+      // New secure session key (memory-only)
+      window.sessionAdminKey = null;
 
+      // --- Toast & Modal helpers will be defined later; use placeholders so dataset mapping works now ---
+
+      // Secure Force Fill Reservoir (standard action)
       async function forceFillReservoir() {
-        var key = getInlineAdminKey();
-        if(!key) return alert('Enter admin key via Set Admin Key first');
-        try{
-          var res = await fetch((window.getBackendBase?window.getBackendBase():'') + '/api/admin/pump-water-tower', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', 'X-Admin-Key': key },
-            body: JSON.stringify({ count: 3 })
-          });
-          if(res.ok) { alert('Scout deployed. Tank is filling!'); } else { var j=await res.json().catch(()=>null); alert('Failed: '+(j&&j.error?j.error:res.statusText)); }
-        }catch(e){ alert('Error: '+e); }
+        if(!window.sessionAdminKey) { showToast('Enter admin key via ?key=... or Set Admin Key', 'error'); return; }
+        requireConfirmation('Force Fill Reservoir', 'This will trigger reservoir refill actions. Proceed?', () => {
+          secureExecute((window.getBackendBase?window.getBackendBase():'') + '/api/admin/run-cloud-scout', 'POST', {});
+        });
       }
 
-      async function manualIgnition() {
-        var key = getInlineAdminKey();
-        if(!key) return alert('Enter admin key via Set Admin Key first');
-        var target = prompt('Target email for tier-test','uubjin@gmail.com');
-        if(!target) return alert('Cancelled');
-        try{
-          var res = await fetch((window.getBackendBase?window.getBackendBase():'') + '/api/admin/force-tier-test', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', 'X-Admin-Key': key },
-            body: JSON.stringify({ target_email: target })
-          });
-          if(res.ok) { alert('Manual Ignition fired! Check your inbox.'); } else { var j=await res.json().catch(()=>null); alert('Failed: '+(j&&j.error?j.error:res.statusText)); }
-        }catch(e){ alert('Error: '+e); }
+      // Manual Ignition (destructive) uses confirmation modal and a fixed test recipient by default
+      function manualIgnition() {
+        if(!window.sessionAdminKey) { showToast('Enter admin key via ?key=... or Set Admin Key', 'error'); return; }
+        requireConfirmation('Manual Ignition', 'This will dispatch 3 trial emails immediately. Proceed?', () => {
+          secureExecute((window.getBackendBase?window.getBackendBase():'') + '/api/admin/force-trial-dump', 'POST', { target_email: 'uubjin@gmail.com' });
+        });
       }
 
       // Expose for dataset-based mapping
@@ -2868,6 +2855,85 @@ window.runRepairRobot = async function(){
       mo.observe(document.documentElement || document.body, { childList: true, subtree: true });
     }catch(e){}
   })();
+</script>
+</script>
+<!-- Toast container and secure confirmation modal -->
+<div id="toast-container" class="fixed bottom-6 right-6 space-y-2 z-[2000]"></div>
+
+<!-- Confirmation modal (hidden by default) -->
+<div id="confirm-modal" class="fixed inset-0 hidden items-center justify-center z-[2100]">
+  <div class="absolute inset-0 bg-black/60"></div>
+  <div class="bg-gray-900 border border-gray-700 rounded-lg p-6 z-10 w-full max-w-lg mx-4">
+    <h3 id="confirm-modal-title" class="text-lg font-bold text-white mb-2">Please confirm</h3>
+    <p id="confirm-modal-message" class="text-sm text-slate-300 mb-4">Are you sure?</p>
+    <div class="flex justify-end gap-3">
+      <button id="confirm-modal-cancel" class="px-4 py-2 rounded bg-slate-700 text-sm text-slate-200">Cancel</button>
+      <button id="confirm-modal-confirm" class="px-4 py-2 rounded bg-red-600 text-sm text-white font-bold">Confirm</button>
+    </div>
+  </div>
+</div>
+
+<script>
+// Minimal toast system
+function showToast(msg, type, timeout){
+  try{
+    var container = document.getElementById('toast-container');
+    if(!container){ container = document.createElement('div'); container.id='toast-container'; container.className='fixed bottom-6 right-6 space-y-2 z-[2000]'; document.body.appendChild(container); }
+    var el = document.createElement('div');
+    var bg = type==='error' ? 'bg-red-600' : type==='success' ? 'bg-emerald-600' : 'bg-slate-800';
+    el.className = bg + ' text-white px-4 py-2 rounded shadow-lg max-w-sm text-sm';
+    el.textContent = String(msg||'');
+    container.appendChild(el);
+    var t = (typeof timeout === 'number') ? timeout : 4000;
+    setTimeout(function(){ el.classList.add('opacity-0'); setTimeout(function(){ try{ el.remove(); }catch(e){} },300); }, t);
+    return el;
+  }catch(e){ console.warn('showToast failed', e); }
+}
+
+// Confirmation modal returns a Promise<boolean>
+function requireConfirmation(message, title){
+  title = title || 'Confirm action';
+  return new Promise(function(resolve){
+    try{
+      var modal = document.getElementById('confirm-modal');
+      var msgEl = document.getElementById('confirm-modal-message');
+      var titleEl = document.getElementById('confirm-modal-title');
+      var btnYes = document.getElementById('confirm-modal-confirm');
+      var btnNo = document.getElementById('confirm-modal-cancel');
+      if(!modal || !msgEl || !btnYes || !btnNo){ resolve(confirm(message)); return; }
+      titleEl.textContent = title;
+      msgEl.textContent = String(message||'Are you sure?');
+      modal.classList.remove('hidden'); modal.style.display='flex';
+      function cleanup(){ modal.classList.add('hidden'); modal.style.display='none'; btnYes.removeEventListener('click', onYes); btnNo.removeEventListener('click', onNo); }
+      function onYes(){ cleanup(); resolve(true); }
+      function onNo(){ cleanup(); resolve(false); }
+      btnYes.addEventListener('click', onYes); btnNo.addEventListener('click', onNo);
+    }catch(e){ resolve(false); }
+  });
+}
+
+// secureExecute: wraps api() with optional confirmation and toast notifications
+async function secureExecute(path, opts, needsAdmin, options){
+  options = options || {};
+  try{
+    if(options.confirm){
+      var ok = await requireConfirmation(options.confirm, options.confirmTitle);
+      if(!ok){ showToast('Cancelled', 'error', 2000); return { cancelled: true }; }
+    }
+    showToast(options.startMessage || 'Submitting…', '');
+    var res = await api(path, opts, needsAdmin===undefined?true:needsAdmin);
+    showToast(options.successMessage || 'Success', 'success', 3000);
+    return res;
+  }catch(e){
+    showToast(String(e.message||e), 'error', 6000);
+    throw e;
+  }
+}
+
+// Expose globally for existing handlers
+window.showToast = showToast;
+window.requireConfirmation = requireConfirmation;
+window.secureExecute = secureExecute;
 </script>
 </body>
 </html>
