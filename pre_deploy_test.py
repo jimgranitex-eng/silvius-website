@@ -23,5 +23,46 @@ except Exception as e:
     print("❌ Import failed (this would crash Render):")
     print(traceback.format_exc())
     sys.exit(1)
+print('\n--- Now running admin smoke tests via Flask test client ---')
+try:
+    import importlib
+    mod = importlib.import_module('app')
+    flask_app = getattr(mod, 'app', None)
+    engine = getattr(mod, 'engine', None)
+    if flask_app is None:
+        print('ERROR: Flask app object not found as `app` in module')
+        sys.exit(1)
 
-print("✅ ALL TESTS PASSED — Safe to git push + deploy!")
+    os.environ.setdefault('ADMIN_API_KEY', 'empire_master_key_2026')
+    client = flask_app.test_client()
+    headers = {'X-Admin-Key': os.environ['ADMIN_API_KEY']}
+
+    print('Calling /api/admin/seed-status (GET)')
+    r = client.get('/api/admin/seed-status', headers=headers)
+    print(' ->', r.status_code, getattr(r, 'json', r.data.decode('utf-8')[:400]))
+
+    print('Calling /api/admin/master-sandbox-dump (POST)')
+    r = client.post('/api/admin/master-sandbox-dump', headers=headers, json={})
+    print(' ->', r.status_code, getattr(r, 'json', r.data.decode('utf-8')[:400]))
+
+    print('Calling /api/admin/run-cloud-scout (POST)')
+    r = client.post('/api/admin/run-cloud-scout', headers=headers, json={})
+    print(' ->', r.status_code, getattr(r, 'json', r.data.decode('utf-8')[:400]))
+
+    if engine is not None:
+        try:
+            with engine.begin() as conn:
+                cr = conn.execute(text('SELECT COUNT(*) FROM content_reservoir')).scalar() or 0
+                dl = conn.execute(text('SELECT COUNT(*) FROM delivery_log')).scalar() or 0
+            print('DB content_reservoir count =', cr)
+            print('DB delivery_log count =', dl)
+        except Exception as e:
+            print('DB checks failed:', e)
+    else:
+        print('No engine object found; skipping DB checks')
+
+    print('\n✅ Admin smoke tests completed (inspect outputs above for failures)')
+except Exception:
+    print('Admin smoke tests failed:')
+    print(traceback.format_exc())
+    sys.exit(1)

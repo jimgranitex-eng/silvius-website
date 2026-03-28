@@ -1,9 +1,14 @@
 from pathlib import Path
+from shutil import copyfile
+
+# Conservative resolver: keeps the content between '=======' and '>>>>>>>' (the incoming/keep side)
 p = Path(r'c:\Users\ssjin\silvius-website\app.py')
+bak = p.with_suffix('.py.bak')
+copyfile(p, bak)
 text = p.read_text()
 lines = text.splitlines()
 out = []
-state = 'normal'
+state = 'normal'  # normal | skip | keep
 for line in lines:
     s = line.strip()
     if s.startswith('<<<<<<<'):
@@ -17,6 +22,7 @@ for line in lines:
         continue
     if state == 'normal' or state == 'keep':
         out.append(line)
-# Ensure trailing newline
+
+# Write resolved file
 p.write_text('\n'.join(out) + '\n')
-print('merged blocks resolved')
+print('merged blocks resolved; backup written to', bak)

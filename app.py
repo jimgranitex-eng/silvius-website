@@ -1,79 +1,52 @@
-import html
-import datetime
-import threading
-import time
-import subprocess
-import sys
-import json
-import re
-import hmac
-import hashlib
-import base64
-import gc
-from functools import wraps
-from flask import Flask, request, jsonify, make_response, send_from_directory, render_template
-from flask_cors import CORS
-from apscheduler.schedulers.background import BackgroundScheduler
-import atexit
-import os
-from sqlalchemy import create_engine, text
-from sqlalchemy.exc import ProgrammingError, PendingRollbackError
-from sqlalchemy.pool import SingletonThreadPool, NullPool
-import urllib.request
-import xml.etree.ElementTree as ET
-
-try:
-    import requests
-except Exception:
-    requests = None
-
-try:
-    import jwt
-except Exception:
-    jwt = None
-
-try:
-    import redis
-except Exception:
-    redis = None
-
-# Application/runtime defaults used across routes and health checks.
-VERSION = os.environ.get("APP_VERSION", "1.0.5 - Stabilization Alpha")
-EXECUTION_MODE = os.environ.get("EXECUTION_MODE", "REAL").strip().upper()
-SIMULATE_DELIVERY = False
-
-# App + DB engine are initialized below after DATABASE_URL normalization.
-
-# ========================== SQUARE CLIENT ==========================
-# === SQUARE CLIENT – 100% CRASH-PROOF (NEVER BREAKS THE APP) ===
-Square = None
-SQUARE_ACCESS_TOKEN = os.getenv("SQUARE_ACCESS_TOKEN")
-if SQUARE_ACCESS_TOKEN:
-    try:
-        from square import Client                  # Modern import for your installed package
-        Square = Client(
-            access_token=SQUARE_ACCESS_TOKEN,
-            environment=os.getenv("SQUARE_ENVIRONMENT", "production")
-        )
-    except ImportError:
+# 4. FREE TRIAL HELPER
+# The previous inline `start_trial` and an earlier duplicate admin endpoint were removed
+# to eliminate duplicate routes and merge-conflict artifacts. Trial start is handled via
+# `deliver_trial_sequence` elsewhere; keep the lightweight public API minimal and safe.
+@app.route('/start-trial', methods=['POST', 'OPTIONS'])
         try:
-            from square.client import Client       # Fallback for older layout
-            Square = Client(
-                access_token=SQUARE_ACCESS_TOKEN,
-                environment=os.getenv("SQUARE_ENVIRONMENT", "production")
-            )
-        except ImportError:
-            print("⚠️ Square SDK import failed — continuing without Square (normal if no token)")
-            Square = None
+            # Select up to n unused articles for the preferred topic (prefer non-seeded content)
+            rows = conn.execute(text('''
+                SELECT id, finished_newsletter, raw_source_data
+                FROM content_reservoir
+                WHERE niche_topic = :topic AND COALESCE(is_used,0)=0
+                ORDER BY created_at DESC, id DESC
+                LIMIT :limit
+            '''), {'topic': preferred_topic, 'limit': n}).fetchall()
 
-# ========================== ALL ROUTES BELOW THIS LINE =========================
+            # If there are not enough articles, perform a conservative ghost-seed (best-effort)
+            if not rows or len(rows) < n:
+                try:
+                    now_ts = datetime.datetime.utcnow().isoformat() + 'Z'
+                    ghost_articles = [
+                        f"<h2>The Secrets of {html.escape(preferred_topic)}</h2><p>Our intelligence network is compiling deep-dive content for {html.escape(preferred_topic)}. In the meantime, here's a concise, actionable briefing.</p>",
+                        f"<h2>Mastering the Fundamentals</h2><p>Leaders in {html.escape(preferred_topic)} focus relentlessly on basics. Start small, measure, iterate.</p>",
+                        f"<h2>The Future of {html.escape(preferred_topic)}</h2><p>New tools and automation are changing the landscape. Embrace pragmatic automation to scale results.</p>",
+                    ]
+                    # Insert as many ghost articles as needed (up to n)
+                    missing = max(0, n - (len(rows) if rows else 0))
+                    for content in ghost_articles[:missing]:
+                        conn.execute(text('''
+                            INSERT INTO content_reservoir (niche_topic, raw_source_data, finished_newsletter, is_used, created_at)
+                            VALUES (:topic, :raw, :html, 0, :created)
+                        '''), {'topic': preferred_topic, 'raw': 'seeded:ghost_inline', 'html': content, 'created': now_ts})
 
-# Global AI safety switch: disabled by default to prevent background model churn.
-USE_GEMINI = os.getenv("USE_GEMINI", "0").lower() in ("1", "true", "yes")
-if not USE_GEMINI:
-    print("[AI] Gemini disabled by admin (static mode only)")
+                    # Re-query the reservoir after ghost-seed
+                    rows = conn.execute(text('''
+                        SELECT id, finished_newsletter FROM content_reservoir
+                        WHERE niche_topic = :topic AND COALESCE(is_used,0)=0
+                        ORDER BY created_at DESC, id DESC
+                        LIMIT :limit
+                    '''), {'topic': preferred_topic, 'limit': n}).fetchall()
+                except Exception:
+                    return {'ok': False, 'error': f'Tank empty for {preferred_topic}! Please run the pump for this topic.', 'sent_count': 0, 'article_ids': []}
 
-# JWT config for admin session tokens
+            ids = [int(r[0]) for r in rows]
+            for r in rows:
+                articles.append({'id': int(r[0]), 'content': str(r[1] or ''), 'is_ghost': False})
+
+            if mark_used and ids:
+                id_list_sql = ','.join(str(i) for i in ids)
+                conn.execute(text(f"UPDATE content_reservoir SET is_used = 1 WHERE id IN ({id_list_sql})"))
 JWT_SECRET = os.environ.get('JWT_SECRET', os.environ.get('APP_SECRET', 'dev-secret-change-me'))
 JWT_ALGO = 'HS256'
 JWT_EXP_SECONDS = int(os.environ.get('JWT_EXP_SECONDS', 3600))
@@ -851,12 +824,7 @@ def admin_force_trial_dump():
 
     except Exception as e:
         return jsonify({'error': str(e)}), 500
-                    provider_response TEXT,
-                    rating INTEGER DEFAULT NULL,
-                    issue_number INTEGER DEFAULT NULL,
-                    article_id INTEGER DEFAULT NULL
-                )
-            '''))
+
             # Ensure content_reservoir exists for pre-banked newsletters (SQLite-friendly schema)
             conn.execute(text('''
                 CREATE TABLE IF NOT EXISTS content_reservoir (
@@ -973,92 +941,75 @@ def admin_force_trial_dump():
         # hardcoded placeholder 'Article 1' content that caused poor UX.
 
 
+# ========================== DATABASE INITIALIZATION ==========================
+def init_db():
+    with engine.begin() as conn:
+        # 1. Subscribers Table
+        conn.execute(text('''
+            CREATE TABLE IF NOT EXISTS subscribers (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                email TEXT UNIQUE NOT NULL,
+                plan TEXT,
+                payment_id TEXT,
+                join_date TEXT,
+                last_engaged TEXT DEFAULT CURRENT_TIMESTAMP,
+                status TEXT DEFAULT 'active'
+            )
+        '''))
+        
+        # 2. Content Reservoir Table
+        conn.execute(text('''
+            CREATE TABLE IF NOT EXISTS content_reservoir (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                niche_topic TEXT,
+                finished_newsletter TEXT,
+                is_used INTEGER DEFAULT 0,
+                created_at TEXT
+            )
+        '''))
+        
+        # 3. Delivery Logs Table (This fixes Line 854!)
+        conn.execute(text('''
+            CREATE TABLE IF NOT EXISTS delivery_logs (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                target_email TEXT,
+                subject TEXT,
+                status TEXT,
+                provider_response TEXT,
+                created_at TEXT
+            )
+        '''))
+
+        # 4. Internal Comms Table
+        conn.execute(text('''
+            CREATE TABLE IF NOT EXISTS internal_comms (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                timestamp TEXT,
+                sender TEXT,
+                message TEXT
+            )
+        '''))
+        
+    # Seed the tank safely after tables are confirmed
+    seed_reservoir_if_empty()
+
 def seed_reservoir_if_empty():
-    """Insert 3 deterministic fallback articles when the reservoir is empty."""
-    # Attempt to populate the reservoir using the offline-friendly
-    # `refill_tank.py` script which generates multiple niche articles.
-    try:
-        with engine.begin() as conn:
-            cnt = conn.execute(text('SELECT COUNT(*) FROM content_reservoir')).scalar() or 0
-            if int(cnt) > 0:
-                return
-        # Prefer importing the refill script and calling its main() so that
-        # content lands in the same SQLite DB file used by the app.
-        try:
-            import refill_tank
-            try:
-                # The refill_tank script prints progress; call its main function.
-                refill_tank.main()
-                return
-            except Exception:
-                # Fall back to subprocess invocation if direct call fails
-                pass
-        except Exception:
-            pass
-
-        # As a final fallback, generate simple three-paragraph articles
-        # programmatically (safer than hardcoded 'Article 1' placeholders).
-        def local_gen(niche):
-            return (f"<h2>{niche} Briefing</h2>"
-                    f"<p>Start small: pick one testable change and run it for seven days.</p>"
-                    f"<p>Measure what matters and iterate quickly.</p>"
-                    f"<p>Share the result and repeat for compounding gains.</p>")
-
-        niches = ["Everyday AI", "Home Gardening", "Culinary", "Smart Retirement", "DIY Hobbies"]
-        with engine.begin() as conn:
-            ts = datetime.datetime.utcnow().isoformat() + 'Z'
-            for niche in niches[:3]:
-                conn.execute(
-                    text('''
-                        INSERT INTO content_reservoir (niche_topic, raw_source_data, finished_newsletter, is_used, created_at)
-                        VALUES (:topic, :raw, :html, 0, :ts)
-                    '''),
-                    {
-                        'topic': niche,
-                        'raw': f'seeded:fallback:{niche}',
-                        'html': local_gen(niche),
-                        'ts': ts,
-                    }
-                )
-        # Additionally, ensure Render startup has Culinary Arts test articles
-        try:
-            with engine.begin() as conn:
-                ccnt = conn.execute(text("SELECT COUNT(*) FROM content_reservoir WHERE niche_topic = :t"), {'t': 'Culinary Arts & Recipes'}).scalar() or 0
-                if int(ccnt) == 0:
-                    ts2 = datetime.datetime.utcnow().isoformat() + 'Z'
-                    articles = [
-                        ("Culinary Arts & Recipes",
-                         'seeded:render:culinary:1',
-                         "<h2>The Maillard Reaction</h2><p>The secret to a restaurant-quality sear on a steak or scallop isn't just heat—it's patience. The Maillard reaction creates that beautiful crust, but moving the protein too early tears it. Let the pan do the work.</p>",
-                         0,
-                         ts2),
-                        ("Culinary Arts & Recipes",
-                         'seeded:render:culinary:2',
-                         "<h2>Emulsification in Pan Sauces</h2><p>A broken pan sauce is a tragedy. To keep your butter and reduction perfectly unified, always mount cold butter into your pan off the heat, swirling constantly to create a tight emulsion.</p>",
-                         0,
-                         ts2),
-                        ("Culinary Arts & Recipes",
-                         'seeded:render:culinary:3',
-                         "<h2>Resting Your Dough</h2><p>Whether it's fresh pasta or a sourdough boule, gluten needs time to relax. Skipping the resting phase leads to tough, chewy results. Give your dough at least 30 minutes of peace before rolling or shaping.</p>",
-                         0,
-                         ts2),
-                    ]
-                    for topic, raw, html_body, is_used, created in articles:
-                        conn.execute(
-                            text('''
-                                INSERT INTO content_reservoir (niche_topic, raw_source_data, finished_newsletter, is_used, created_at)
-                                VALUES (:topic, :raw, :html, :is_used, :created)
-                            '''),
-                            {'topic': topic, 'raw': raw, 'html': html_body, 'is_used': is_used, 'created': created}
-                        )
-        except Exception:
-            pass
-    except Exception:
-        # Swallow any errors during seeding to avoid startup failure
-        try:
-            print('seed_reservoir_if_empty encountered an error')
-        except Exception:
-            pass
+    import datetime
+    with engine.begin() as conn:
+        count = conn.execute(text("SELECT COUNT(*) FROM content_reservoir WHERE is_used = 0")).scalar()
+        if count < 3:
+            print("⚠️ Tank low on startup. Ghost-seeding emergency articles...")
+            fallback_articles = [
+                "<h2>The Maillard Reaction</h2><p>The secret to a restaurant-quality sear on a steak or scallop isn't just heat—it's patience.</p>",
+                "<h2>Emulsification in Pan Sauces</h2><p>A broken pan sauce is a tragedy. Always mount cold butter into your pan off the heat.</p>",
+                "<h2>Resting Your Dough</h2><p>Whether it's fresh pasta or a sourdough boule, gluten needs time to relax.</p>"
+            ]
+            for content in fallback_articles:
+                conn.execute(text("""
+                    INSERT INTO content_reservoir (niche_topic, finished_newsletter, is_used, created_at) 
+                    VALUES (:t, :c, 0, :d)
+                """), {"t": "Culinary Arts & Recipes", "c": content, "d": str(datetime.datetime.now())})
+# ============================================================================
 
 
 # Auto-bootstrap DB tables and seed data on startup (Render-safe for ephemeral SQLite).
@@ -2009,11 +1960,6 @@ def start_trial():
     try:
         seq = _send_trial_sequence_from_tank(email, days=1, mark_used=True, requested_topic=preferred_topic, requested_theme=preferred_theme)
         if not seq.get('ok'):
-<<<<<<< HEAD
-            # If the tank send failed for any reason, still activate the trial without surfacing an error to the user
-            return jsonify({"status": "Success", "message": "Trial activated.", "email_sent": False}), 200
-        return jsonify({"status": "Success", "message": "Trial activated.", "email_sent": True, "article_ids": seq.get('article_ids', [])}), 200
-=======
             # Attempt ghost-seed and retry once to avoid surfacing tank-empty UX to customers
             try:
                 seed_reservoir_if_empty()
@@ -2026,7 +1972,6 @@ def start_trial():
 
         # Never return a tank-empty error to the end user; report activation successful
         return jsonify({"status": "Success", "message": "Trial activated.", "email_sent": bool(seq.get('ok')), "article_ids": seq.get('article_ids', [])}), 200
->>>>>>> d040da7 (Upgrade CCO prompt for long-form premium content; trial+VIP support mailto)
     except Exception:
         return jsonify({"status": "Success", "message": "Trial activated.", "email_sent": False}), 200
 
@@ -7350,7 +7295,6 @@ def autonomous_pump_worker():
 
 # Ignite the background pump the moment the app starts
 pump_thread = threading.Thread(target=autonomous_pump_worker, daemon=True)
-pump_thread.start()
 
 
 # --- DIVISION 1: MAIN REACTOR (AUTONOMOUS OPERATIONS) ---
@@ -7386,12 +7330,22 @@ def reactor_daily_dispatch():
 reactor = BackgroundScheduler()
 reactor.add_job(func=reactor_scout_mission, trigger="interval", hours=4)
 reactor.add_job(func=reactor_daily_dispatch, trigger="cron", hour=8, minute=0, timezone="America/New_York")
-reactor.start()
-atexit.register(lambda: reactor.shutdown())
 
 
 if __name__ == '__main__':
     # Initialize DB and start heartbeat only when running as a server process.
     bootstrap_runtime()
     port = int(os.environ.get("PORT", 10000))
+    # Start background services only when running the server process (not on import)
+    try:
+        pump_thread.start()
+    except Exception:
+        pass
+
+    try:
+        reactor.start()
+        atexit.register(lambda: reactor.shutdown())
+    except Exception:
+        pass
+
     app.run(host='0.0.0.0', port=port)
