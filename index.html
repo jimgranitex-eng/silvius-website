@@ -6,6 +6,8 @@
     <title>Subscribe - Newsletter Empire</title>
     <script src="https://cdn.tailwindcss.com"></script>
     <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.6.0/dist/confetti.browser.min.js"></script>
+    <script src="/assets/js/dialog-overrides.js"></script>
+    <script src="/assets/js/toast.js"></script>
     <!-- Use local compiled CSS in production. Install Tailwind via PostCSS or the CLI for a proper build. -->
     <link rel="stylesheet" href="/assets/css/dashboard.css">
     <link rel="icon" href="/assets/favicon.svg">
@@ -236,11 +238,11 @@
             const theme = document.getElementById('trial-theme')?.value || 'light';
             const emailOk = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email || '');
             if (!email) {
-                alert('Please enter a valid email.');
+                if (typeof showToast === 'function') showToast('Please enter a valid email.', 'error'); else console.warn('Please enter a valid email.');
                 return;
             }
             if (!emailOk) {
-                alert('Please enter a valid email format.');
+                if (typeof showToast === 'function') showToast('Please enter a valid email format.', 'error'); else console.warn('Please enter a valid email format.');
                 return;
             }
 
@@ -301,7 +303,7 @@
                     msg.className = 'text-xs mt-3 text-red-400';
                     msg.innerText = 'System busy: ' + errorMessage;
                 }
-                alert('System busy: ' + errorMessage);
+                if (typeof showToast === 'function') showToast('System busy: ' + errorMessage, 'error'); else console.error('System busy: ' + errorMessage);
             }
         }
 

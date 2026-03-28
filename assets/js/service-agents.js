@@ -224,7 +224,9 @@ const ServiceDepartment = {
 
 function escalateToHuman(user) {
     AICore.logToConsole(`[SERVICE] Escalating ${user} to human agent (Tier 3)`, 'service');
-    alert(`Ticket escalated to human support team.\n\nCustomer: ${user}\nPriority: High\nAssigned to: Senior Support Specialist\nETA Response: 15 minutes`);
+    const msg = `Ticket escalated to human support team.\n\nCustomer: ${user}\nPriority: High\nAssigned to: Senior Support Specialist\nETA Response: 15 minutes`;
+    if (typeof showToast === 'function') showToast(msg, 'info', 6000);
+    else console.log('[SERVICE] ' + msg);
 }
 
 function markResolved(user) {
@@ -233,13 +235,16 @@ function markResolved(user) {
 
 function trainServiceAI() {
     AICore.logToConsole('[SERVICE] Initiating AI training sequence on recent tickets...', 'service');
-    alert('AI Training Initiated\n\nAnalyzing last 100 support tickets...\nIdentifying resolution patterns...\nUpdating knowledge base...\n\nTraining complete. Resolution accuracy improved by 3.2%');
+    const trainMsg = 'AI Training Initiated\n\nAnalyzing last 100 support tickets...\nIdentifying resolution patterns...\nUpdating knowledge base...\n\nTraining complete. Resolution accuracy improved by 3.2%';
+    if (typeof showToast === 'function') showToast(trainMsg, 'success', 6000);
+    else console.log('[SERVICE] ' + trainMsg);
 }
 
 function escalateAll() {
-    if (confirm('Escalate all open tickets to human agents?')) {
+    requireConfirmation('Escalate all tickets', 'Escalate all open tickets to human agents?', () => {
         AICore.logToConsole('[SERVICE] EMERGENCY: All tickets escalated to human team', 'service');
-    }
+        if (typeof showToast === 'function') showToast('All tickets escalated to human team', 'warning', 4000);
+    });
 }
 
 function updateServiceMetrics() {
@@ -265,9 +270,13 @@ function updateServiceMetrics() {
 
 function acceptRecommendation(type) {
     if (type === 'german') {
-        alert('Deploying German Market AI Agent...\n\nBudget increased by 20% for DE region.\nNew agent: "Deutschland Scout" now active.\nTargeting: Financial forums in Germany.');
+        const m = 'Deploying German Market AI Agent...\n\nBudget increased by 20% for DE region.\nNew agent: "Deutschland Scout" now active.\nTargeting: Financial forums in Germany.';
+        if (typeof showToast === 'function') showToast(m, 'info', 5000);
+        else console.log('[SERVICE] ' + m);
     } else if (type === 'faq') {
-        alert('Generating FAQ Content...\n\nAI analyzing 50 common questions...\nCreating multilingual FAQ page...\nDeploying to all 30 languages.');
+        const m2 = 'Generating FAQ Content...\n\nAI analyzing 50 common questions...\nCreating multilingual FAQ page...\nDeploying to all 30 languages.';
+        if (typeof showToast === 'function') showToast(m2, 'info', 5000);
+        else console.log('[SERVICE] ' + m2);
     }
 }
 

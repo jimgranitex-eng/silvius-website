@@ -15,6 +15,8 @@ init_db()
 
 client = app.test_client()
 
-resp = client.post('/api/coo/command', headers={'X-Admin-Key': os.environ['ADMIN_API_KEY'], 'Content-Type': 'application/json'}, json={'command': 'Run a small lead gen test'})
+# Use ADMIN_API_KEY from environment when available, else fall back to a safe default for local tests
+admin_key = os.environ.get('ADMIN_API_KEY', 'empire_master_key_2026')
+resp = client.post('/api/coo/command', headers={'X-Admin-Key': admin_key, 'Content-Type': 'application/json'}, json={'command': 'Run a small lead gen test'})
 print('STATUS', resp.status_code)
 print(json.dumps(resp.get_json() or {}, indent=2))

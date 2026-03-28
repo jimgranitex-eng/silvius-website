@@ -41,6 +41,6 @@ Browser diagnostic (paste into DevTools Console on admin page):
     out.health = { status: r.status, ok: r.ok, body: await r.json().catch(()=>null) };
   } catch (e) { out.healthError = String(e); }
   console.log('Empire connectivity diagnostic:', out);
-  alert('Diagnostic complete — see Console for details.');
+  try{ if (typeof showToast === 'function') showToast('Diagnostic complete — see Console for details.', 'info'); else console.log('Diagnostic complete — see Console for details.'); }catch(e){}
 })();
 ```

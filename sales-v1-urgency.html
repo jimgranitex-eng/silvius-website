@@ -8,6 +8,8 @@
     <link rel="stylesheet" href="/assets/css/dashboard.css">
     <link rel="icon" href="/assets/favicon.svg">
     <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" rel="stylesheet">
+    <script src="/assets/js/dialog-overrides.js"></script>
+    <script src="/assets/js/toast.js"></script>
     <style>
         .urgency-bar { background: linear-gradient(90deg, #dc2626 0%, #991b1b 100%); }
         .pulse-red { animation: pulse-red 2s infinite; }
@@ -97,7 +99,7 @@
         const form = e.target;
         const email = (form.querySelector('[type=email]') || {}).value || '';
         if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-            alert('Please enter a valid email.');
+            if (typeof showToast === 'function') showToast('Please enter a valid email.', 'error'); else console.warn('Please enter a valid email.');
             return;
         }
 
@@ -114,7 +116,7 @@
             if (!res.ok) throw new Error('Activation failed');
             form.innerHTML = '<div class="text-center p-6">\n                <h4 class="font-bold text-lg">Thanks — check your inbox</h4>\n                <p class="text-sm text-gray-400">We sent a confirmation to ' + email + '.</p>\n            </div>';
         } catch (err) {
-            alert('Activation failed. Please try again.');
+            if (typeof showToast === 'function') showToast('Activation failed. Please try again.', 'error'); else console.error('Activation failed.', err);
             if (submitBtn) {
                 submitBtn.disabled = false;
                 submitBtn.innerHTML = original;

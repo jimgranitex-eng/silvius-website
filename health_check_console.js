@@ -1,9 +1,10 @@
 // Paste this entire function into the browser console on admin page (F12 -> Console)
 (async function masterHealthCheck() {
-  const BACKEND = window.BACKEND_URL || (prompt('Backend URL', '') || '').trim();
-  // For security do not persist admin key in localStorage. If provided, we will
-  // call the login endpoint to receive an HttpOnly cookie for protected checks.
-  const adminKey = (prompt('Admin API key (optional - leave blank to skip protected checks)', '') || '').trim();
+  // Resolve backend URL from known globals, URL param `backend`, or leave empty.
+  const params = new URLSearchParams(window.location.search || '');
+  const BACKEND = window.BACKEND_URL || params.get('backend') || '';
+  // For security do not persist admin key in localStorage. Prefer an env or URL param for one-off checks.
+  const adminKey = params.get('adminkey') || '';
   const out = { backend: BACKEND, timestamp: new Date().toISOString() };
 
   async function tryFetch(url, opts = {}) {
@@ -59,5 +60,5 @@
 
   console.log('=== Master Health Check ===');
   console.log(out);
-  alert('Master Health Check complete — see Console for details.');
+  try{ if(typeof showToast === 'function') showToast('Master Health Check complete — see Console', 'success', 4000); }catch(e){}
 })();

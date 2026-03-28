@@ -173,6 +173,17 @@ def get_stats():
     except Exception:
         return jsonify({"subscribers": 0, "revenue": 0.00, "status": "Offline"}), 200
 
+
+@app.route('/api/system-status', methods=['GET'])
+def system_status():
+    # Backwards-compatible endpoint used by legacy tests/scripts
+    try:
+        with engine.begin() as conn:
+            total_subs = conn.execute(text("SELECT COUNT(*) FROM subscribers")).scalar()
+        return jsonify({"ok": True, "subscribers": int(total_subs or 0), "revenue": float((total_subs or 0) * 9.99)}), 200
+    except Exception:
+        return jsonify({"ok": False, "subscribers": 0, "revenue": 0.0}), 200
+
 @app.route('/start-trial', methods=['POST', 'OPTIONS'])
 def start_trial():
     if request.method == 'OPTIONS':

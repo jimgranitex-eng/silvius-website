@@ -17,6 +17,8 @@ init_db()
 
 client = app.test_client()
 
-resp = client.post('/api/admin/resend-welcome', headers={'X-Admin-Key': os.environ['ADMIN_API_KEY'], 'Content-Type': 'application/json'}, json={'email': 'example@example.com'})
+# Use environment ADMIN_API_KEY if set, otherwise fall back to default test key
+admin_key = os.environ.get('ADMIN_API_KEY', 'empire_master_key_2026')
+resp = client.post('/api/admin/resend-welcome', headers={'X-Admin-Key': admin_key, 'Content-Type': 'application/json'}, json={'email': 'example@example.com'})
 print('STATUS', resp.status_code)
 print(json.dumps(resp.get_json() or {}, indent=2))

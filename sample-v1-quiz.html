@@ -5,6 +5,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Which Empire Briefing Fits You?</title>
     <script src="https://cdn.tailwindcss.com"></script>
+    <script src="/assets/js/dialog-overrides.js"></script>
+    <script src="/assets/js/toast.js"></script>
     <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" rel="stylesheet">
     <style>
         .quiz-step { display: none; }
@@ -148,10 +150,10 @@
         e.preventDefault();
         const form = e.target;
         const email = (form.querySelector('[type=email]')||{}).value||'';
-        if(!email||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)){ alert('Please enter a valid email.'); return; }
+        if(!email||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)){ if (typeof showToast === 'function') showToast('Please enter a valid email.', 'error'); else console.warn('Please enter a valid email.'); return; }
         const fd = new FormData(); fd.append('email', email);
         const btn = form.querySelector('[type=submit]'); if(btn)btn.disabled=true;
-        try{ const res = await fetch('/start-trial',{ method:'POST', body: fd }); if(!res.ok) throw new Error('Activation failed'); form.innerHTML = '<div class="p-6 text-center"><h4 class="font-bold">Thanks — check your inbox</h4><p class="text-sm text-gray-400">We sent a confirmation to '+email+'.</p></div>'; }catch(err){ alert('Activation failed. Please try again.'); if(btn)btn.disabled=false; }
+        try{ const res = await fetch('/start-trial',{ method:'POST', body: fd }); if(!res.ok) throw new Error('Activation failed'); form.innerHTML = '<div class="p-6 text-center"><h4 class="font-bold">Thanks — check your inbox</h4><p class="text-sm text-gray-400">We sent a confirmation to '+email+'.</p></div>'; }catch(err){ if (typeof showToast === 'function') showToast('Activation failed. Please try again.', 'error'); else console.error('Activation failed.', err); if(btn)btn.disabled=false; }
     }
 </script>
 </body>
