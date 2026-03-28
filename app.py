@@ -136,11 +136,22 @@ def delivery_agent_send(target_email, subject, html_content, sender_name="newsle
         print(f"⚠️ SIMULATED SEND to {target_email}: {subject}")
         return True
     try:
-        from_address = f"Silvius Empire <{sender_name}@silvius.world>"
+        # Hardcode the sender to ensure SPF/DKIM alignment during warm-up
+        from_address = "Silvius Intelligence <briefings@silvius.world>"
+        
         response = requests.post(
             "https://api.resend.com/emails",
-            headers={"Authorization": f"Bearer {RESEND_API_KEY}", "Content-Type": "application/json"},
-            json={"from": from_address, "to": [target_email], "subject": subject, "html": html_content}
+            headers={
+                "Authorization": f"Bearer {RESEND_API_KEY}", 
+                "Content-Type": "application/json"
+            },
+            json={
+                "from": from_address, 
+                "to": [target_email], 
+                "subject": subject, 
+                "html": html_content,
+                "reply_to": "support@silvius.world"
+            }
         )
         if response.status_code == 200:
             return True
