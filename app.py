@@ -110,6 +110,22 @@ def admin_run_cloud_scout():
     }), 200
 
 
+@app.route("/command-center", methods=["GET", "OPTIONS"])
+@app.route("/command-center/", methods=["GET", "OPTIONS"])
+@require_admin_key
+def command_center():
+    """Serve the admin command-center UI.
+
+    The screenshot showed `/command-center` returning JSON 404 from the catch-all.
+    This route provides a first-class endpoint and keeps admin-key protection.
+    """
+    for candidate in ("admin.html", "Admin007X$.html", "index.html"):
+        p = os.path.join(BASE_DIR, candidate)
+        if os.path.exists(p):
+            return send_from_directory(BASE_DIR, candidate)
+    return jsonify({"error": "command-center ui missing"}), 404
+
+
 @app.route("/<path:path>", methods=["GET"])
 def static_passthrough(path):
     full = os.path.join(BASE_DIR, path)
