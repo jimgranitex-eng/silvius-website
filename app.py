@@ -1855,6 +1855,10 @@ def _send_trial_sequence_from_tank(target_email, days=3, mark_used=True, request
                 {content_html}
             </div>
             {print_button}
+            <div style="margin-top:18px;font-size:13px;color:{colors['text_muted']};">
+                <a href="mailto:ceo@silvius.world?subject=VIP%20Support%20Request:%20Issue%20%23{article_id}" style="color:{colors['accent']};text-decoration:none;margin-right:12px;">🎧 Access 24/7 VIP AI Support</a>
+                <a href="https://silvius.world/unsubscribe?email={html.escape(target_email)}" style="color:{colors['text_muted']};text-decoration:underline;">Unsubscribe</a>
+            </div>
         </div>
     </div>
 </div>
@@ -2277,20 +2281,60 @@ def preferences():
 def unsubscribe():
     # Support direct GET links with ?email= and POST form submissions.
     if request.method == 'GET':
-        email = (request.args.get('email') or '').strip()
-        page = f"""
+                # If an email query param is present, perform the unsubscribe immediately and show confirmation.
+                email = (request.args.get('email') or '').strip()
+                if email:
+                        try:
+                                with engine.begin() as conn:
+                                        cols = _get_existing_columns(conn, 'subscribers')
+                                        if 'status' in cols:
+                                                conn.execute(text("UPDATE subscribers SET status = 'inactive' WHERE LOWER(email) = :email"), {'email': email.lower()})
+                                        else:
+                                                conn.execute(text('DELETE FROM subscribers WHERE LOWER(email) = :email'), {'email': email.lower()})
+                        except Exception as e:
+                                log_internal_comms('UNSUBSCRIBE', f'GET-unsubscribe failed for {email}: {e}')
+                                page = f"""
 <!doctype html>
 <html><head><meta charset="utf-8"><title>Unsubscribe</title></head>
 <body style="font-family:Arial,Helvetica,sans-serif;padding:24px;">
-  <h2>Unsubscribe</h2>
-  <p>If you want to stop receiving our emails, enter your email below and click Unsubscribe.</p>
-  <form method="post">
-    <label>Email: <input name="email" value="{html.escape(email)}" required></label><br><br>
-    <button type="submit">Unsubscribe</button>
-  </form>
+    <h2>Unsubscribe</h2>
+    <p>We were unable to process unsubscribe for <strong>{html.escape(email)}</strong>. Please try again later.</p>
+    <p style="margin-top:18px;"><a href="/" style="color:#1e88e5;text-decoration:underline;">Return to home</a></p>
 </body></html>
 """
-        return make_response(page)
+                                return make_response(page)
+
+                        # Success confirmation page
+                        page = f"""
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Unsubscribed</title></head>
+<body style="font-family:Arial,Helvetica,sans-serif;padding:24px;background:#ffffff;color:#111;">
+        <div style="max-width:640px;margin:auto;text-align:center;padding:28px;">
+                <h2>You have been unsubscribed</h2>
+                <p>We are sorry to see you go. <strong>{html.escape(email)}</strong> has been removed from our mailing list.</p>
+                <p style="margin-top:18px;"><a href="/" style="color:#1e88e5;text-decoration:underline;">Return to home</a></p>
+        </div>
+</body></html>
+"""
+                        resp = make_response(page)
+                        resp.headers['Content-Type'] = 'text/html; charset=utf-8'
+                        return resp
+
+                # No email param — render the unsubscribe form
+                email = ''
+                page = f"""
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Unsubscribe</title></head>
+<body style="font-family:Arial,Helvetica,sans-serif;padding:24px;">
+    <h2>Unsubscribe</h2>
+    <p>If you want to stop receiving our emails, enter your email below and click Unsubscribe.</p>
+    <form method="post">
+        <label>Email: <input name="email" value="{html.escape(email)}" required></label><br><br>
+        <button type="submit">Unsubscribe</button>
+    </form>
+</body></html>
+"""
+                return make_response(page)
 
     data = request.form.to_dict() or request.get_json(silent=True) or {}
     email = str(data.get('email') or '').strip().lower()
@@ -2747,6 +2791,144 @@ def admin_pump_water_tower():
         return jsonify({'status': 'completed', 'generated': generated}), 200
     except Exception as e:
         log_internal_comms('PUMP', f'pump failed: {e}')
+        return jsonify({'error': str(e)}), 500
+
+
+
+@app.route('/api/admin/master-sandbox-dump', methods=['POST', 'OPTIONS'])
+@require_admin_key
+def admin_master_sandbox_dump():
+    if request.method == 'OPTIONS':
+        return jsonify({}), 200
+
+    data = request.get_json(silent=True) or {}
+    target_email = (data.get('target_email') or '').strip()
+    topic = (data.get('topic') or 'Culinary Arts & Recipes').strip()
+    if not target_email:
+        return jsonify({'error': 'target_email required'}), 400
+
+    try:
+        # Force AI generation (bypass tank)
+        prompt = (
+            f"Write a comprehensive, premium newsletter about {topic}. "
+            "Include: a compelling hook/title, a detailed main section with multiple paragraphs, "
+            "and a 'Sources Scanned' section at the bottom listing sources. Output valid HTML: one <h2>, multiple <p>, and a final Sources block."
+        )
+        try:
+            html_out, model_name, status = execute_with_failover(STAFF_DNA.get('CCO', ''), prompt, 'CCO')
+        except Exception:
+            try:
+                html_out = run_ai_task('CCO', prompt)
+                model_name = 'fallback'
+                status = 'SUCCESS' if html_out else 'ERROR'
+            except Exception:
+                html_out = None
+                model_name = 'none'
+                status = 'ERROR'
+
+        if not isinstance(html_out, str) or '<h2' not in html_out.lower():
+            # Fallback generated content
+            html_out = f"<h2>{html.escape(topic)} — Briefing</h2><p>This is a generated sandbox briefing for {html.escape(topic)}.</p><hr style=\"border:1px solid #334155;margin-top:20px;\"><p style=\"font-size:12px;color:#64748b;\"><strong>Sources Scanned:</strong> internal sandbox</p>"
+
+        # Prepare four variants
+        lower_html = html_out.lower()
+        hr_idx = lower_html.find('<hr')
+        if hr_idx != -1:
+            trial_html = html_out[:hr_idx]
+        else:
+            trial_html = html_out
+
+        # Common parts
+        date_str = datetime.date.today().strftime('%B %d, %Y')
+
+        # 1) Trial (strip sources, simple)
+        trial_subject = f'Trial Edition - {topic}'
+        trial_body = f"""
+<div style="font-family:Arial,Helvetica,sans-serif;padding:20px;background:#ffffff;color:#111;max-width:640px;margin:auto;">
+  <div style="background:#f3f4f6;padding:18px;border-radius:10px;">
+    <div style="font-size:12px;color:#6b7280;font-weight:bold;">TRIAL PREVIEW</div>
+    <h2 style="margin-top:8px;">{html.escape(topic)}</h2>
+    <div style="margin-top:12px;">{trial_html}</div>
+    <p style="font-size:13px;color:#6b7280;margin-top:18px;">Manage your preferences: <a href="https://silvius.world/preferences?email={html.escape(target_email)}">Update preferences</a> • <a href="https://silvius.world/unsubscribe?email={html.escape(target_email)}">Unsubscribe</a></p>
+  </div>
+</div>
+"""
+
+        # 2) Starter (keep sources)
+        starter_subject = f'Starter Edition - {topic}'
+        starter_body = f"""
+<div style="font-family:Arial,Helvetica,sans-serif;padding:20px;background:#fffef6;color:#111;max-width:640px;margin:auto;">
+  <div style="background:#fff8e1;padding:18px;border-radius:10px;">
+    <div style="font-size:12px;color:#b45309;font-weight:bold;">STARTER TIER</div>
+    {html_out}
+    <p style="font-size:13px;color:#6b7280;margin-top:18px;">Manage your preferences: <a href="https://silvius.world/preferences?email={html.escape(target_email)}">Update preferences</a> • <a href="https://silvius.world/unsubscribe?email={html.escape(target_email)}">Unsubscribe</a></p>
+  </div>
+</div>
+"""
+
+        # 3) Standard (premium container + print)
+        standard_subject = f'Standard Edition - {topic}'
+        standard_body = f"""
+<div style="font-family:Arial,Helvetica,sans-serif;padding:20px;background:#ffffff;color:#111;max-width:640px;margin:auto;">
+  <div style="background:#ffffff;padding:22px;border-radius:12px;border:1px solid #e5e7eb;">
+    <div style="font-size:12px;color:#b45309;font-weight:bold;">STANDARD TIER</div>
+    {html_out}
+    <br><a href="https://silvius.world/print-view/0" style="display:inline-block;padding:12px 20px;background:#2e7d32;color:#fff;border-radius:6px;text-decoration:none;font-weight:bold;margin-top:12px;">🖨️ PRINT</a>
+    <p style="font-size:13px;color:#6b7280;margin-top:18px;">Manage your preferences: <a href="https://silvius.world/preferences?email={html.escape(target_email)}">Update preferences</a> • <a href="https://silvius.world/unsubscribe?email={html.escape(target_email)}">Unsubscribe</a></p>
+  </div>
+</div>
+"""
+
+        # 4) Premium (dark, print, VIP mailto)
+        premium_subject = f'VIP Premium - {topic}'
+        premium_body = f"""
+<div style="font-family:Arial,Helvetica,sans-serif;padding:20px;background:#020617;color:#e2e8f0;max-width:640px;margin:auto;">
+  <div style="background:#0f172a;padding:22px;border-radius:12px;border:1px solid #334155;">
+    <div style="font-size:12px;color:#94a3b8;font-weight:bold;">PREMIUM VIP TIER</div>
+    {html_out}
+    <br><a href="https://silvius.world/print-view/0" style="display:inline-block;padding:12px 20px;background:#2e7d32;color:#fff;border-radius:6px;text-decoration:none;font-weight:bold;margin-top:12px;">🖨️ PRINT</a>
+    <br><a href="mailto:ceo@silvius.world?subject=VIP%20Support%20Request:%20{html.escape(topic)}" style="display:inline-block;padding:12px 20px;background:#5c6bc0;color:#fff;border-radius:6px;text-decoration:none;font-weight:bold;margin-top:12px;">🎧 Access 24/7 VIP AI Support</a>
+    <p style="font-size:13px;color:#94a3b8;margin-top:18px;">Manage your preferences: <a href="https://silvius.world/preferences?email={html.escape(target_email)}">Update preferences</a> • <a href="https://silvius.world/unsubscribe?email={html.escape(target_email)}">Unsubscribe</a></p>
+  </div>
+</div>
+"""
+
+        # Send them sequentially with pacing and log deliveries
+        sent = []
+        try:
+            delivery_agent_send(target_email, trial_subject, trial_body)
+            sent.append(trial_subject)
+            time.sleep(3)
+            delivery_agent_send(target_email, starter_subject, starter_body)
+            sent.append(starter_subject)
+            time.sleep(3)
+            delivery_agent_send(target_email, standard_subject, standard_body)
+            sent.append(standard_subject)
+            time.sleep(3)
+            delivery_agent_send(target_email, premium_subject, premium_body)
+            sent.append(premium_subject)
+        except Exception as e:
+            try:
+                log_internal_comms('MASTER_SANDBOX', f'Failed to send sandbox dump to {target_email}: {e}')
+            except Exception:
+                pass
+
+        # Log to delivery_log for each
+        try:
+            with engine.begin() as log_conn:
+                for subj in sent:
+                    log_conn.execute(text('INSERT INTO delivery_log (email, subject, sent_at, article_id, status_code) VALUES (:email, :subject, :sent_at, :article_id, :status_code)'), {
+                        'email': target_email,
+                        'subject': subj,
+                        'sent_at': datetime.datetime.utcnow().isoformat(),
+                        'article_id': 0,
+                        'status_code': 200
+                    })
+        except Exception:
+            pass
+
+        return jsonify({'status': 'ok', 'sent': sent}), 200
+    except Exception as e:
         return jsonify({'error': str(e)}), 500
 
 
