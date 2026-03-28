@@ -2,6 +2,7 @@
 import os
 import sys
 import traceback
+from sqlalchemy import text
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 os.chdir(BASE_DIR)
