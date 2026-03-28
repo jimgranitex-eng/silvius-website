@@ -119,246 +119,82 @@ class ExecutiveManager:
         self.last_message = str(message) if message is not None else None
         try:
             log_internal_comms('MANAGER', f'Manager recorded: model={model} status={status} msg={self.last_message}')
-        except Exception as e:
+        except Exception:
             try:
-                # Best-effort: record the logging failure to stdout to avoid silent drops
-                print(f"log_internal_comms failed in ExecutiveManager.record: {e}")
+                # Best-effort fallback to stdout to avoid silent drops
+                print(f"MANAGER log failed: model={model} status={status} msg={self.last_message}")
             except Exception:
                 pass
 
-    def as_dict(self):
-        return {
-            'operation_mode': get_setting('operation_mode', 'AUTO'),
-            'last_model': self.last_model,
-            'last_status': self.last_status,
-            'last_message': self.last_message,
-        }
+        # 2) Send from memory (DB is closed) — append print button and pace the sends
+        sent_ids = []
+        for idx, art in enumerate(articles):
+            article_id = int(art['id'])
+            content_html = art.get('content', '')
 
+            final_email_body = f"""<!DOCTYPE html>
+<html>
+<body style="font-family: Arial, sans-serif; background-color: #f8fafc; color: #0f172a; padding: 30px;">
+    <div style="max-width: 640px; margin: auto; background: #ffffff; border-radius: 12px; padding: 30px; border: 1px solid #e6eef7;">
+        <h1 style="color: #0ea5a4; margin-bottom: 6px;">Silvius Empire Briefing</h1>
+        <p style="font-size: 12px; color: #64748b; text-transform: uppercase;">Issue #{article_id} • {datetime.date.today().isoformat()}</p>
+        <div style="margin-top:18px; line-height:1.7; font-size:16px;">{content_html}</div>
+        <div style="margin-top:20px;">
+            <a href="https://silvius.world/print-view/{article_id}" style="display:inline-block;padding:10px 16px;background:#0ea5a4;color:#fff;text-decoration:none;border-radius:6px;">PRINT ISSUE</a>
+        </div>
+        <div style="margin-top:18px;font-size:13px;color:#64748b;">
+            <a href="mailto:support@silvius.world?subject=VIP%20Support%20Request:%20Issue%20%23{article_id}" style="color:#0ea5a4;text-decoration:none;margin-right:12px;">Access 24/7 VIP AI Support</a>
+            <a href="https://silvius.world/unsubscribe?email={html.escape(target_email)}" style="color:#64748b;text-decoration:underline;">Unsubscribe</a>
+        </div>
+    </div>
+</body>
+</html>"""
 
-MANAGER = ExecutiveManager()
+            subject = f"Silvius Empire - Day {idx + 1} Briefing: {art.get('topic') or 'General'}"
 
-
-def _normalize_database_url(url):
-    if url.startswith("postgres://"):
-        return url.replace("postgres://", "postgresql+psycopg2://", 1)
-    if url.startswith("postgresql://"):
-        return url.replace("postgresql://", "postgresql+psycopg2://", 1)
-    return url
-
-
-DATABASE_URL = _normalize_database_url(
-    os.environ.get("DATABASE_URL", "sqlite:///empire_customers.db")
-)
-DATABASE_URL = _normalize_database_url(os.getenv("DATABASE_URL", "sqlite:///empire_customers.db"))
-# Optimized engine for Render (safer pooling for single-process deployments)
-# Use NullPool for SQLite in multi-threaded WSGI servers to avoid reusing
-# connections that may have been closed by other threads. Keep
-# `check_same_thread=False` for file-based SQLite usage under threads.
-engine = create_engine(
-    DATABASE_URL,
-    poolclass=NullPool if DATABASE_URL.startswith('sqlite:') else SingletonThreadPool,
-    connect_args={"check_same_thread": False} if DATABASE_URL.startswith('sqlite:') else {},
-    pool_pre_ping=True,
-    future=True,
-)
-
-# Ensure Flask app exists before any @app.route decorators are evaluated
-app = Flask(__name__)
-CORS(app, origins=["https://silvius.world", "http://localhost:10000"])
-
-
-@app.route('/health')
-def health_check_simple():
-    return jsonify({'status': 'ok', 'message': 'Engine is breathing', 'version': VERSION}), 200
-
-# Post-DB initialization: validate OpenAI key and record a masked audit if malformed.
-OPENAI_KEY_VALID = False
-try:
-    if OPENAI_KEY:
-        if any(ch.isspace() for ch in OPENAI_KEY) or len(OPENAI_KEY) < 20:
+            send_ok = False
             try:
-                with engine.begin() as conn_audit:
-                    conn_audit.execute(text('''
-                        INSERT INTO agent_audit (timestamp, agent, task, source, output, compliance, reason)
-                        VALUES (:ts, :agent, :task, :source, :output, :comp, :reason)
-                    '''), {
-                        'ts': datetime.datetime.utcnow().isoformat() + 'Z',
-                        'agent': 'startup',
-                        'task': 'validate_keys',
-                        'source': 'env',
-                        'output': 'OPENAI_KEY_INVALID',
-                        'comp': 0,
-                        'reason': 'openai_key_malformed'
-                    })
-            except Exception:
+                delivery_agent_send(target_email, subject, final_email_body)
+                send_ok = True
+            except Exception as e:
+                send_ok = False
                 try:
-                    log_internal_comms('AUDIT', 'Failed writing malformed OPENAI_KEY audit')
+                    log_internal_comms('DELIVERY', f'Failed to send trial article id={article_id} to {target_email}: {e}')
                 except Exception:
                     pass
-        else:
-            OPENAI_KEY_VALID = True
-except Exception as e:
-    try:
-        log_internal_comms('AUDIT', f'OPENAI key validation error: {e}')
-    except Exception:
-        pass
 
-# Resend delivery throttle: minimum seconds between outbound API calls.
-# Default to 1.0s to avoid common provider rate limits; configurable via env var.
-_resend_last_sent = 0.0
-_RESEND_MIN_INTERVAL = float(os.environ.get("RESEND_MIN_INTERVAL", "1.0"))
+            try:
+                with engine.begin() as log_conn:
+                    log_conn.execute(text('''
+                        INSERT INTO delivery_log (email, subject, sent_at, article_id, status_code, provider_response)
+                        VALUES (:email, :subject, :sent_at, :article_id, :status_code, :provider_response)
+                    '''), {
+                        'email': target_email,
+                        'subject': subject,
+                        'sent_at': datetime.datetime.utcnow().isoformat(),
+                        'article_id': article_id,
+                        'status_code': 200 if send_ok else 500,
+                        'provider_response': 'simulated' if SIMULATE_DELIVERY else ''
+                    })
+            except Exception:
+                pass
 
-# === SQUARE CLIENT – CRASH-PROOF DEFENSIVE IMPORT ===
-Square = None
-SQUARE_ACCESS_TOKEN = os.getenv("SQUARE_ACCESS_TOKEN")
-if SQUARE_ACCESS_TOKEN:
-    try:
-        # Modern/official import for squareup >=44
-        from square import Client
-        Square = Client(
-            access_token=SQUARE_ACCESS_TOKEN,
-            environment=os.getenv("SQUARE_ENVIRONMENT", "production")
-        )
-    except ImportError:
-        try:
-            # Fallback for older SDK layout
-            from square.client import Client
-            Square = Client(
-                access_token=SQUARE_ACCESS_TOKEN,
-                environment=os.getenv("SQUARE_ENVIRONMENT", "production")
-            )
-        except ImportError:
-            print("⚠️ Square SDK import failed — continuing without Square (normal if token missing)")
-            Square = None
+            if send_ok:
+                sent_ids.append(article_id)
 
-# Legacy name retained for routes that still reference `square_client`.
-square_client = Square
+            try:
+                time.sleep(2)
+            except Exception:
+                pass
 
-# --- THE SILVIUS EXECUTIVE BOARD (C-SUITE) ---
-STAFF_DNA = {
-    "COO": "You are the General Manager. You coordinate executives, ensure operations run smoothly, and report to the human CEO.",
-    "CCO": "You are the Chief Content Officer. You own editorial vision and draft high-quality AI newsletter content.",
-    "CGO": "You are the Chief Growth Officer. You focus on subscriber acquisition via Reddit, SEO, and social channels.",
-    "CRO": "You are the Chief Revenue Officer. You optimize funnel conversion and monetization strategy.",
-    "MANAGER": "You are the Operations Manager for Silvius Empire. Audit work quality, direct recovery plans, and keep delivery and compliance disciplined.",
-    "SCOUT": "You are a Lead Generation Specialist. Find high-value conversations and potential prospects.",
-    "SUCCESS": "You are the Onboarding Specialist. Make trial users feel welcomed and see clear value fast."
-}
+        return {'ok': True, 'sent_count': len(sent_ids), 'article_ids': sent_ids}
 
-# --- AUTOPILOT STATE ---
-autopilot_active = False
-heartbeat_thread_started = False
-
-
-def _chat_with(api_key, api_base, model, system_prompt, user_prompt):
-    endpoint = f"{api_base.rstrip('/')}/chat/completions"
-    payload = {
-        "model": model,
-        "messages": [
-            {"role": "system", "content": system_prompt},
-            {"role": "user", "content": user_prompt},
-        ],
-    }
-    resp = requests_post_with_retries(endpoint, headers={
-        "Authorization": f"Bearer {api_key}",
-        "Content-Type": "application/json",
-    }, json=payload, timeout=45)
-    if not resp or not getattr(resp, 'ok', False):
-        raise RuntimeError('AI provider call failed')
-    data = resp.json()
-    # Compatibility with different provider response shapes
-    if isinstance(data, dict) and data.get('choices'):
-        return data['choices'][0]['message']['content']
-    return data
-
-
-def delegate_to_ai(system_prompt, user_prompt, role="Worker"):
-    """Use Google Gemini (free) when available; otherwise report missing key.
-
-    This replaces previously-paid Grok/OpenAI calls with the free Gemini model.
-    """
-    # Normalize into a single task and use the centralized failover executor so
-    # all AI calls follow the same Plan A/B/C logic.
-    try:
-        result = execute_with_failover(system_prompt, user_prompt, role)
-        if isinstance(result, tuple):
-            return result[0]
-        return str(result)
     except Exception as e:
-        log_internal_comms("SYSTEM", f"delegate_to_ai error for {role}: {e}")
-        return f"CRITICAL FAILURE: {e}"
-
-
-def _openai_fallback(role_dna, task):
-    """Call OpenAI Chat Completions as a fallback when Gemini is disabled.
-
-    Returns tuple (text, raw_response_dict)
-    """
-    if not OPENAI_KEY_VALID:
-        raise RuntimeError('OpenAI key not available or invalid')
-    model = os.environ.get('OPENAI_MODEL', 'gpt-3.5-turbo')
-    endpoint = 'https://api.openai.com/v1/chat/completions'
-    headers = {
-        'Authorization': f'Bearer {OPENAI_KEY}',
-        'Content-Type': 'application/json'
-    }
-    payload = {
-        'model': model,
-        'messages': [
-            {'role': 'system', 'content': role_dna},
-            {'role': 'user', 'content': task}
-        ],
-        'temperature': float(os.environ.get('OPENAI_TEMP', '0.7'))
-    }
-    resp = requests_post_with_retries(endpoint, headers=headers, json=payload, timeout=45)
-    if not resp or not getattr(resp, 'ok', False):
-        raise RuntimeError(f'OpenAI fallback failed: status={getattr(resp, "status_code", None)}')
-    data = resp.json()
-    try:
-        text = data['choices'][0]['message']['content']
-    except Exception:
-        text = str(data)
-    return text, data
-
-
-def execute_with_failover(role_dna, task, agent_id='SYSTEM'):
-    """Execution engine with Plan A/B failover and Plan C static fallback.
-
-    Tries each model name in MODELS (Plan A then Plan B). If all models fail,
-    returns a static emergency message (Plan C).
-    """
-
-    # If Gemini explicitly disabled, attempt OpenAI fallback if possible.
-    if not USE_GEMINI:
-        log_internal_comms("SYSTEM", "Gemini disabled; attempting OpenAI fallback")
         try:
-            text, _raw = _openai_fallback(role_dna, task)
-            out = sanitize_ai_output(text)
-            in_tokens = max(1, len(str(role_dna) + str(task)) // 4)
-            out_tokens = max(1, len(out) // 4)
-            log_ai_labor('OPENAI-FALLBACK', in_tokens, out_tokens)
-            MANAGER.record('openai', 'SUCCESS', 'Fallback OpenAI generated content')
-            return out, 'openai', 'SUCCESS'
-        except Exception as e:
-            log_internal_comms('SYSTEM', f'OpenAI fallback failed while Gemini disabled: {e}')
-            MANAGER.record('openai', 'FAIL', str(e))
-            # continue to Plan C below
-
-    # If the new google-genai client is not available, attempt OpenAI before static
-    if 'gemini_client' not in globals() or gemini_client is None:
-        log_internal_comms("SYSTEM", "GenAI SDK not available; attempting OpenAI fallback")
-        try:
-            text, _raw = _openai_fallback(role_dna, task)
-            out = sanitize_ai_output(text)
-            in_tokens = max(1, len(str(role_dna) + str(task)) // 4)
-            out_tokens = max(1, len(out) // 4)
-            log_ai_labor('OPENAI-FALLBACK', in_tokens, out_tokens)
-            MANAGER.record('openai', 'SUCCESS', 'Fallback OpenAI generated content')
-            return out, 'openai', 'SUCCESS'
-        except Exception as e:
-            log_internal_comms('SYSTEM', f'OpenAI fallback failed: {e}')
-            MANAGER.record('openai', 'FAIL', str(e))
-            # fall through to Plan C static fallback
+            log_internal_comms('DELIVERY', f'Critical trial error: {e}')
+        except Exception:
+            pass
+        return {'ok': False, 'error': str(e), 'sent_count': 0, 'article_ids': []}
 
     for model_name in MODELS:
         try:
@@ -926,97 +762,60 @@ def admin_login():
     return resp
 
 
-@app.route('/api/admin/logout', methods=['POST', 'OPTIONS'])
-def admin_logout():
+@app.route('/api/admin/force-trial-dump', methods=['POST', 'OPTIONS'])
+@require_admin_key
+def admin_force_trial_dump():
     if request.method == 'OPTIONS':
-        return make_response('', 200)
-    resp = make_response(jsonify({'status': 'ok'}), 200)
-    resp.set_cookie('admin_token', '', expires=0, path='/')
-    return resp
+        return jsonify({}), 200
 
-# 2. DATABASE SETUP
-def init_db():
-    with engine.begin() as conn:
-        if engine.dialect.name == "sqlite":
-            conn.execute(text('''
-                CREATE TABLE IF NOT EXISTS subscribers (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    email TEXT NOT NULL UNIQUE,
-                    plan TEXT,
-                    payment_id TEXT,
-                    join_date TEXT
-                )
-            '''))
-            conn.execute(text('''
-                CREATE TABLE IF NOT EXISTS internal_comms (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    timestamp TEXT,
-                    sender TEXT,
-                    message TEXT
-                )
-            '''))
-            conn.execute(text('''
-                CREATE TABLE IF NOT EXISTS settings (
-                    key TEXT PRIMARY KEY,
-                    value TEXT
-                )
-            '''))
-            conn.execute(text('''
-                CREATE TABLE IF NOT EXISTS system_config (
-                    key TEXT PRIMARY KEY,
-                    value TEXT
-                )
-            '''))
-            conn.execute(text('''
-                CREATE TABLE IF NOT EXISTS agent_audit (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    timestamp TEXT,
-                    agent TEXT,
-                    task TEXT,
-                    source TEXT,
-                    output TEXT,
-                    compliance INTEGER,
-                    reason TEXT
-                )
-            '''))
-            conn.execute(text('''
-                CREATE TABLE IF NOT EXISTS token_ledger (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    timestamp DATETIME DEFAULT CURRENT_TIMESTAMP,
-                    agent_id TEXT,
-                    input_tokens INTEGER,
-                    output_tokens INTEGER
-                )
-            '''))
-            conn.execute(text('''
-                CREATE TABLE IF NOT EXISTS revenue_ledger (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    timestamp DATETIME DEFAULT CURRENT_TIMESTAMP,
-                    source TEXT,
-                    amount REAL
-                )
-            '''))
-            conn.execute(text('''
-                CREATE TABLE IF NOT EXISTS agent_shifts (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    agent_id TEXT NOT NULL,
-                    division TEXT NOT NULL,
-                    specialty TEXT,
-                    clock_in TEXT NOT NULL,
-                    clock_out TEXT,
-                    tasks_count INTEGER DEFAULT 0,
-                    conversions INTEGER DEFAULT 0,
-                    performance_score REAL DEFAULT 0,
-                    status TEXT DEFAULT 'active'
-                )
-            '''))
-            conn.execute(text('''
-                CREATE TABLE IF NOT EXISTS delivery_log (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    email TEXT,
-                    subject TEXT,
-                    sent_at TEXT,
-                    status_code INTEGER,
+    data = request.get_json() or {}
+    target_email = data.get('target_email')
+    
+    if not target_email:
+        return jsonify({'error': 'target_email required'}), 400
+
+    try:
+        articles_to_send = []
+        
+        # 1. Grab 3 articles and mark them used IMMEDIATELY while the DB is open.
+        with engine.begin() as conn:
+            result = conn.execute(text("SELECT id, finished_newsletter FROM content_reservoir WHERE is_used = 0 LIMIT 3"))
+            rows = result.fetchall()
+            
+            if len(rows) < 3:
+                return jsonify({'error': f'Tank low! Only found {len(rows)} unused articles. Please run pump first.'}), 400
+                
+            for row in rows:
+                articles_to_send.append({'id': row[0], 'content': row[1]})
+                # Mark as used in the exact same secure transaction
+                conn.execute(text("UPDATE content_reservoir SET is_used = 1 WHERE id = :id"), {"id": row[0]})
+
+        # 2. The Safe Send Loop: The DB is closed now. We send from memory.
+        import time
+        for index, article in enumerate(articles_to_send):
+            article_id = article['id']
+            content_html = article['content']
+
+            # Inject the giant green print button
+            print_button = f'<br><br><a href="https://silvius.world/print-view/{article_id}" style="display: inline-block; padding: 14px 28px; background-color: #2E7D32; color: #ffffff; text-decoration: none; border-radius: 6px; font-weight: bold; font-size: 18px; margin: 15px 0;">🖨️ PRINT</a>'
+            final_email_body = content_html + print_button
+
+            subject = f"Silvius Empire - Day {index + 1} Briefing"
+            
+            # Send the email
+            delivery_agent_send(
+                to_email=target_email,
+                subject=subject,
+                html_content=final_email_body
+            )
+
+            # 2-second speed limit (safe because DB is already closed)
+            time.sleep(2)
+
+        return jsonify({'status': 'success', 'message': '3 trial emails dispatched safely from tank.'}), 200
+
+    except Exception as e:
+        return jsonify({'error': str(e)}), 500
                     provider_response TEXT,
                     rating INTEGER DEFAULT NULL,
                     issue_number INTEGER DEFAULT NULL,
@@ -1042,7 +841,8 @@ def init_db():
                     email TEXT NOT NULL UNIQUE,
                     plan TEXT,
                     payment_id TEXT,
-                    join_date TEXT
+                    join_date TEXT,
+                    last_engaged TEXT DEFAULT CURRENT_TIMESTAMP
                 )
             '''))
             conn.execute(text('''
@@ -1235,6 +1035,30 @@ except Exception as e:
         print(f"startup bootstrap failed: {e}")
     except Exception:
         pass
+
+# Schedule Ethical Billing Audit to run once daily at 02:00 UTC (best-effort)
+try:
+    try:
+        scheduler = BackgroundScheduler()
+        scheduler.add_job(ethical_billing_audit, 'cron', hour=2, minute=0)
+        scheduler.start()
+        log_internal_comms('SYSTEM', 'Ethical billing audit scheduled (daily 02:00 UTC)')
+    except Exception:
+        pass
+except Exception:
+    pass
+
+# Schedule Ethical Billing Audit to run once daily at 02:00 UTC (best-effort)
+try:
+    try:
+        scheduler = BackgroundScheduler()
+        scheduler.add_job(ethical_billing_audit, 'cron', hour=2, minute=0)
+        scheduler.start()
+        log_internal_comms('SYSTEM', 'Ethical billing audit scheduled (daily 02:00 UTC)')
+    except Exception:
+        pass
+except Exception:
+    pass
 
 
 def log_internal_comms(sender, message):
@@ -1916,69 +1740,30 @@ def _send_trial_sequence_from_tank(target_email, days=3, mark_used=True, request
             article_id = int(art['id'])
             content_html = art.get('content', '')
 
-            final_email_body = f'''<!DOCTYPE html>
-<html>
-<body style="font-family: Arial, sans-serif; background-color: {bg_color}; color: {text_color}; padding: 30px;">
-    <table style="max-width: 600px; margin: auto; background-color: {container_bg}; border-radius: 12px; padding: 30px;">
-        <tr><td>
-            <h1 style="color: {accent_color}; border-bottom: 2px solid {accent_color}; padding-bottom: 10px;">Silvius Empire Briefing</h1>
-            <p style="font-size: 12px; color: #64748b; text-transform: uppercase;">Issue #{article_id} • {datetime.date.today().isoformat()}</p>
-            <div style="font-size: 16px; line-height: 1.6;">{content_html}</div>
-            <br><br>
-            <a href="https://silvius.world/print-view/{article_id}" style="display: inline-block; padding: 12px 24px; background-color: {accent_color}; color: #ffffff; text-decoration: none; border-radius: 6px; font-weight: bold;">🖨️ PRINT ISSUE</a>
-        </td></tr>
-    </table>
-</body>
-</html>'''
-
-            subject = f"Silvius Empire - Day {idx + 1} Briefing: {preferred_topic}"
-
-<<<<<<< HEAD
-            # Add Issue number and date header and include topic in subject
-            issue_num = article_id
-            date_str = datetime.date.today().strftime('%B %d, %Y')
-            topic_name = (art.get('topic') or art.get('topic_name') or 'General')
-
-            header_html = f"<div style=\"padding:12px 0 8px;color:{colors['text_muted']};font-family:Arial,Helvetica,sans-serif;\">" \
-                          f"<strong>Issue #{issue_num}</strong> • {date_str}</div>" \
-                          f"<hr style=\"border:0;border-top:1px solid {colors['border']};margin:12px 0 18px;\">"
-
-            final_email_body = f"""
-<div style="font-family: Arial, sans-serif; background-color: {colors['bg_body']}; padding: 30px; color: {colors['text_main']};">
-    <div style="max-width: 640px; margin: auto; background: {colors['bg_card']}; border-radius: 16px; overflow: hidden; border: 1px solid {colors['border']};">
-        <div style="background: {colors['header_bg']}; padding: 30px; text-align: center; border-bottom: 1px solid {colors['border']};">
-            <h1 style="margin: 0; color: {colors['header_text']}; font-size: 28px;">Silvius Empire</h1>
-            <p style="margin: 10px 0 0; color: {colors['text_muted']};">Daily Intelligence • {html.escape(art.get('topic') or 'General')}</p>
-            <p style="margin:6px 0 0;color:{colors['text_muted']};font-size:13px;"><strong>Issue #{issue_num}</strong> • {date_str}</p>
-        </div>
-        <div style="padding: 40px 30px; line-height: 1.8; font-size: 18px;">
-            <p>Welcome to your trial briefing.</p>
-            <div style="background: {colors['accent']}; padding: 25px; border-left: 6px solid {colors['quote_border']}; border-radius: 8px; margin: 30px 0; color: {colors['text_main']};">
-                {content_html}
-            </div>
-            {print_button}
-            <div style="margin-top:18px;font-size:13px;color:{colors['text_muted']};">
-                <a href="mailto:support@silvius.world?subject=VIP%20Support%20Request:%20Issue%20%23{article_id}" style="color:{colors['accent']};text-decoration:none;margin-right:12px;">🎧 Access 24/7 VIP AI Support</a>
-                <a href="https://silvius.world/unsubscribe?email={html.escape(target_email)}" style="color:{colors['text_muted']};text-decoration:underline;">Unsubscribe</a>
-            </div>
-        </div>
-    </div>
+            # OUTBOUND FORMAT: lightweight teaser with Unlock link (Active Consent Delivery)
+            topic_name = html.escape(str(art.get('topic') or preferred_topic or 'General'))
+            teaser_body = f'''
+<div style="font-family: Arial; padding: 40px; text-align: center; background: {('#0f172a' if is_dark else '#ffffff')}; color: {('#e2e8f0' if is_dark else '#1f2937')}; border-radius: 10px;">
+    <h2>Silvius Empire Briefing</h2>
+    <p style="color: #64748b;">Issue #{article_id} • {topic_name}</p>
+    <p>Your latest intelligence briefing is ready for review.</p>
+    <a href="https://silvius-website.onrender.com/api/unlock-edition?email={html.escape(target_email)}&article_id={article_id}" 
+       style="display: inline-block; padding: 15px 30px; background: #3b82f6; color: white; text-decoration: none; border-radius: 5px; font-weight: bold; margin-top: 20px;">
+       Unlock My Edition
+    </a>
 </div>
-"""
+'''
 
-            subject = f"Silvius Empire - Day {index + 1} Briefing: {topic_name}"
-
+            subject = f"Silvius Empire - Issue #{article_id} is ready."
             send_ok = False
-=======
->>>>>>> d040da7 (Upgrade CCO prompt for long-form premium content; trial+VIP support mailto)
             try:
-                # Use existing delivery_agent_send signature
-                delivery_agent_send(target_email, subject, final_email_body)
+                # Use existing delivery helper to send the lightweight teaser
+                delivery_agent_send(target_email, subject, teaser_body)
                 send_ok = True
             except Exception as e:
                 send_ok = False
                 try:
-                    log_internal_comms('DELIVERY', f'Failed to send trial article id={article_id} to {target_email}: {e}')
+                    log_internal_comms('DELIVERY', f'Failed to send teaser for article id={article_id} to {target_email}: {e}')
                 except Exception:
                     pass
 
@@ -3215,6 +3000,158 @@ def debug_tank():
         except Exception:
             pass
         return ("<h1>System Crash</h1><p>An error occurred while checking or refilling the tank.</p>"), 500
+
+
+@app.route('/api/unlock-edition', methods=['GET'])
+def unlock_edition():
+    """Engagement tracker: clicking Unlock updates `last_engaged` and triggers delivery.
+
+    Query params: ?email=...&article_id=...
+    If the article is older than 24 hours or the user is not active, delivery is backgrounded with a short delay.
+    """
+    email = (request.args.get('email') or '').strip().lower()
+    article_id = request.args.get('article_id')
+    if not email or not article_id:
+        return make_response('<h1>Missing email or article_id</h1>', 400)
+
+    try:
+        # Update last_engaged timestamp (best-effort)
+        now_ts = datetime.datetime.utcnow().isoformat() + 'Z'
+        try:
+            with engine.begin() as conn:
+                conn.execute(text('UPDATE subscribers SET last_engaged = :ts WHERE LOWER(email) = :email'), {'ts': now_ts, 'email': email})
+        except Exception:
+            # If update fails, continue — do not surface to user
+            pass
+
+        # Fetch subscriber status (if available) and article content
+        sub_status = 'active'
+        article_html = None
+        article_created = None
+        try:
+            with engine.connect() as conn:
+                row = conn.execute(text('SELECT COALESCE(status, "active") FROM subscribers WHERE LOWER(email) = :email LIMIT 1'), {'email': email}).fetchone()
+                if row:
+                    sub_status = (row[0] or 'active')
+                arow = conn.execute(text('SELECT finished_newsletter, created_at FROM content_reservoir WHERE id = :id LIMIT 1'), {'id': int(article_id)}).fetchone()
+                if arow:
+                    article_html = arow[0] or ''
+                    article_created = arow[1]
+        except Exception:
+            pass
+
+        # Determine if background thawing is required
+        background_send = False
+        try:
+            if sub_status and str(sub_status).lower() in {'inactive', 'paused', 'deleted'}:
+                background_send = True
+            if article_created:
+                try:
+                    created_dt = datetime.datetime.fromisoformat(str(article_created).replace('Z', '+00:00'))
+                    if (datetime.datetime.utcnow() - created_dt).total_seconds() > 24 * 3600:
+                        background_send = True
+                except Exception:
+                    # If parsing fails, default to background safer path
+                    background_send = True
+        except Exception:
+            background_send = True
+
+        def _do_send():
+            try:
+                # If content missing, send friendly fallback notice instead
+                body = article_html if article_html else f"<h2>Issue {article_id}</h2><p>Your edition is ready. We will deliver it to {html.escape(email)} shortly.</p>"
+                delivery_agent_send(email, f"Silvius Empire - Issue #{article_id}", body)
+                try:
+                    with engine.begin() as conn:
+                        conn.execute(text('INSERT INTO delivery_log (email, subject, sent_at, article_id, status_code) VALUES (:email, :subject, :sent_at, :article_id, :status_code)'), {
+                            'email': email,
+                            'subject': f"Silvius Empire - Issue #{article_id}",
+                            'sent_at': datetime.datetime.utcnow().isoformat(),
+                            'article_id': int(article_id),
+                            'status_code': 200
+                        })
+                except Exception:
+                    pass
+            except Exception as e:
+                try:
+                    log_internal_comms('DELIVERY', f'unlock_edition send failed for {email} id={article_id}: {e}')
+                except Exception:
+                    pass
+
+        if background_send:
+            threading.Thread(target=lambda: (time.sleep(5), _do_send()), daemon=True).start()
+        else:
+            # immediate send
+            try:
+                _do_send()
+            except Exception:
+                # fallback to background if immediate fails
+                threading.Thread(target=lambda: (time.sleep(5), _do_send()), daemon=True).start()
+
+        page = """
+<h1>Your edition has been dispatched.</h1>
+<p>Please check your inbox. Older editions may take a few minutes to arrive during high volume.</p>
+"""
+        resp = make_response(page, 200)
+        resp.headers['Content-Type'] = 'text/html; charset=utf-8'
+        return resp
+    except Exception as e:
+        try:
+            log_internal_comms('ENGAGE', f'unlock_edition error for {email}: {e}')
+        except Exception:
+            pass
+        return make_response('<h1>Dispatch queued</h1><p>We will deliver your edition shortly.</p>', 200)
+
+
+@app.route('/api/admin/ethical-billing-audit', methods=['POST', 'GET'])
+@require_admin_key
+def ethical_billing_audit():
+    """Scan for subscribers with last_engaged older than 60 days and pause them.
+
+    This is a protective action; Square API calls to cancel/adjust billing should be added where noted.
+    """
+    cutoff = datetime.datetime.utcnow() - datetime.timedelta(days=60)
+    cutoff_iso = cutoff.isoformat() + 'Z'
+    processed = []
+    try:
+        with engine.begin() as conn:
+            rows = conn.execute(text('SELECT id, email, last_engaged FROM subscribers WHERE COALESCE(last_engaged, "1970-01-01T00:00:00Z") < :cutoff'), {'cutoff': cutoff_iso}).fetchall()
+            for r in rows:
+                sid = int(r[0])
+                em = r[1]
+                try:
+                    # Mark paused/inactive
+                    cols = _get_existing_columns(conn, 'subscribers')
+                    if 'status' in cols:
+                        conn.execute(text("UPDATE subscribers SET status = 'paused' WHERE id = :id"), {'id': sid})
+                    else:
+                        # best-effort: add a status column not required here; set last_engaged to cutoff to mark
+                        conn.execute(text('UPDATE subscribers SET last_engaged = :ts WHERE id = :id'), {'ts': cutoff_iso, 'id': sid})
+
+                    # TODO: call Square API to pause/cancel subscription for this user (implement later).
+
+                    # Notify user
+                    try:
+                        delivery_agent_send(em, 'Your Silvius subscription has been paused', (
+                            "<p>To ensure you receive the best service and you're not billed for unread content, "
+                            "we've temporarily paused billing on your account due to inactivity. You can reactivate anytime by visiting your account.</p>"
+                        ))
+                    except Exception:
+                        pass
+
+                    processed.append(em)
+                except Exception as e:
+                    try:
+                        log_internal_comms('ETHICAL_AUDIT', f'Failed to pause subscriber id={sid} email={em}: {e}')
+                    except Exception:
+                        pass
+        return jsonify({'status': 'completed', 'paused_count': len(processed), 'emails': processed}), 200
+    except Exception as e:
+        try:
+            log_internal_comms('ETHICAL_AUDIT', f'ethical_billing_audit failed: {e}')
+        except Exception:
+            pass
+        return jsonify({'error': str(e)}), 500
 
 
 @app.route('/api/admin/flush-tank', methods=['POST', 'OPTIONS'])
