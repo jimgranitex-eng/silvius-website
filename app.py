@@ -2932,6 +2932,66 @@ def admin_master_sandbox_dump():
         return jsonify({'error': str(e)}), 500
 
 
+
+@app.route('/api/admin/run-cloud-scout', methods=['GET', 'POST'])
+@require_admin_key
+def run_cloud_scout():
+    """AI-Free Cloud Scout: scrapes a high-quality headline and inserts a premium HTML block into the reservoir.
+
+    Protected by admin key. Uses requests + BeautifulSoup if available; fails gracefully otherwise.
+    """
+    try:
+        if not requests:
+            return jsonify({'error': 'requests library not available on this host'}), 500
+
+        try:
+            from bs4 import BeautifulSoup
+        except Exception:
+            return jsonify({'error': 'beautifulsoup4 (bs4) not installed'}), 500
+
+        url = 'https://news.ycombinator.com/'
+        headers = {'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)'}
+        resp = requests.get(url, headers=headers, timeout=20)
+        if resp.status_code != 200:
+            return jsonify({'error': f'bad response from scout target: {resp.status_code}'}), 502
+
+        soup = BeautifulSoup(resp.text, 'html.parser')
+        top_story = soup.select_one('.titleline > a')
+        if not top_story:
+            # fallback: try the first story link
+            top_story = soup.find('a')
+        title = (top_story.text or 'Top Story').strip()
+        article_url = top_story.get('href') or url
+
+        premium_html = f"""
+<div style="background:#ffffff; padding:30px; border-radius:10px; color:#1e293b;">
+    <h2 style="color:#0f172a; font-size:24px; border-bottom:2px solid #3b82f6; padding-bottom:10px;">{html.escape(title)}</h2>
+    <p style="font-size:18px; line-height:1.6;">Our autonomous scouts have flagged a critical update circulating the tech and business sectors today.</p>
+    <div style="background:#f8fafc; padding:20px; border-left:5px solid #10b981; margin:20px 0;">
+        <p style="font-size:16px; margin:0;">Because we value your time, we have aggregated the source directly. You can read the full context and community analysis via the secured link below.</p>
+    </div>
+    <p style="font-size:14px; color:#64748b;"><strong>Source Scanned:</strong> {html.escape(article_url)}</p>
+</div>
+"""
+
+        with engine.begin() as conn:
+            conn.execute(text(
+                "INSERT INTO content_reservoir (niche_topic, finished_newsletter, is_used, created_at) VALUES (:t, :c, 0, :d)"
+            ), {
+                't': 'Technology & Business',
+                'c': premium_html,
+                'd': datetime.datetime.utcnow().isoformat() + 'Z'
+            })
+
+        return jsonify({"status": "success", "message": "Cloud Scout successfully scraped and secured new inventory."}), 200
+    except Exception as e:
+        try:
+            log_internal_comms('CLOUD_SCOUT', f'cloud scout failed: {e}')
+        except Exception:
+            pass
+        return jsonify({'error': str(e)}), 500
+
+
 @app.route('/debug-tank', methods=['GET'])
 def debug_tank():
     """Temporary debug route: checks reservoir and forces one 'General' brief if empty.
