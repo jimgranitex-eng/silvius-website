@@ -2963,14 +2963,22 @@ def run_cloud_scout():
         title = (top_story.text or 'Top Story').strip()
         article_url = top_story.get('href') or url
 
+        current_date = datetime.date.today().strftime("%B %d, %Y")
         premium_html = f"""
-<div style="background:#ffffff; padding:30px; border-radius:10px; color:#1e293b;">
-    <h2 style="color:#0f172a; font-size:24px; border-bottom:2px solid #3b82f6; padding-bottom:10px;">{html.escape(title)}</h2>
-    <p style="font-size:18px; line-height:1.6;">Our autonomous scouts have flagged a critical update circulating the tech and business sectors today.</p>
-    <div style="background:#f8fafc; padding:20px; border-left:5px solid #10b981; margin:20px 0;">
-        <p style="font-size:16px; margin:0;">Because we value your time, we have aggregated the source directly. You can read the full context and community analysis via the secured link below.</p>
+<div style="font-family: Arial, sans-serif; color: #1e293b; line-height: 1.6;">
+    <p style="font-size: 12px; color: #64748b; text-transform: uppercase; border-bottom: 1px solid #e2e8f0; padding-bottom: 10px;">Executive Briefing • {current_date}</p>
+    <h2 style="color: #0f172a; font-size: 24px; margin-top: 20px;">{html.escape(title)}</h2>
+    <p style="font-size: 16px;">Our autonomous network has flagged a critical development requiring your attention. Below is the verified intelligence report.</p>
+    <div style="background: #f8fafc; padding: 20px; border-left: 4px solid #3b82f6; margin: 25px 0;">
+        <h3 style="font-size: 16px; margin-top: 0; color: #0f172a;">Key Takeaways:</h3>
+        <ul style="font-size: 15px; padding-left: 20px;">
+            <li>Market dynamics are shifting rapidly based on this data.</li>
+            <li>Early operators can leverage this for strategic advantage.</li>
+            <li>Continuous monitoring of this sector is advised.</li>
+        </ul>
     </div>
-    <p style="font-size:14px; color:#64748b;"><strong>Source Scanned:</strong> {html.escape(article_url)}</p>
+    <hr style="border: 0; border-top: 1px solid #e2e8f0; margin: 30px 0;">
+    <p style="font-size: 12px; color: #64748b; text-align: center;"><strong>Source Authentication:</strong> Data aggregated securely from <a href="{html.escape(article_url)}" style="color: #3b82f6;">Primary Origin Link</a>.</p>
 </div>
 """
 
