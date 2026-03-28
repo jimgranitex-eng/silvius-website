@@ -1856,7 +1856,7 @@ def _send_trial_sequence_from_tank(target_email, days=3, mark_used=True, request
             </div>
             {print_button}
             <div style="margin-top:18px;font-size:13px;color:{colors['text_muted']};">
-                <a href="mailto:ceo@silvius.world?subject=VIP%20Support%20Request:%20Issue%20%23{article_id}" style="color:{colors['accent']};text-decoration:none;margin-right:12px;">🎧 Access 24/7 VIP AI Support</a>
+                <a href="mailto:support@silvius.world?subject=VIP%20Support%20Request:%20Issue%20%23{article_id}" style="color:{colors['accent']};text-decoration:none;margin-right:12px;">🎧 Access 24/7 VIP AI Support</a>
                 <a href="https://silvius.world/unsubscribe?email={html.escape(target_email)}" style="color:{colors['text_muted']};text-decoration:underline;">Unsubscribe</a>
             </div>
         </div>
@@ -2887,7 +2887,7 @@ def admin_master_sandbox_dump():
     <div style="font-size:12px;color:#94a3b8;font-weight:bold;">PREMIUM VIP TIER</div>
     {html_out}
     <br><a href="https://silvius.world/print-view/0" style="display:inline-block;padding:12px 20px;background:#2e7d32;color:#fff;border-radius:6px;text-decoration:none;font-weight:bold;margin-top:12px;">🖨️ PRINT</a>
-    <br><a href="mailto:ceo@silvius.world?subject=VIP%20Support%20Request:%20{html.escape(topic)}" style="display:inline-block;padding:12px 20px;background:#5c6bc0;color:#fff;border-radius:6px;text-decoration:none;font-weight:bold;margin-top:12px;">🎧 Access 24/7 VIP AI Support</a>
+    <br><a href="mailto:support@silvius.world?subject=VIP%20Support%20Request:%20{html.escape(topic)}" style="display:inline-block;padding:12px 20px;background:#5c6bc0;color:#fff;border-radius:6px;text-decoration:none;font-weight:bold;margin-top:12px;">🎧 Access 24/7 VIP AI Support</a>
     <p style="font-size:13px;color:#94a3b8;margin-top:18px;">Manage your preferences: <a href="https://silvius.world/preferences?email={html.escape(target_email)}">Update preferences</a> • <a href="https://silvius.world/unsubscribe?email={html.escape(target_email)}">Unsubscribe</a></p>
   </div>
 </div>

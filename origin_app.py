@@ -3280,9 +3280,19 @@ def issue_order():
     log_internal_comms("CGO", cgo_execution)
 
     # 3) CCO drafts content from growth findings
+    # Upgrade CCO prompt to produce long-form, premium newsletter HTML with image and structured sections
+    cco_prompt = (
+        f"The CGO found these leads/topics: '{cgo_execution}'. Write a comprehensive, premium newsletter about this. "
+        "You MUST use this exact HTML structure: 1. A bold <h2> headline. "
+        "Directly below the main <h2> headline, insert this exact image tag: <img src='https://images.unsplash.com/photo-1504711434969-e33886168f5c?auto=format&fit=crop&w=800&q=80' style='width: 100%; max-width: 600px; border-radius: 8px; margin: 20px 0;' alt='Newsletter Feature'>. "
+        "2. A 'Key Points' <ul> list with 3 bullet points. "
+        "3. A 'Deep Dive' section with at least 4 paragraphs of high-value, expert analysis. "
+        "4. A 'Bonus Content' <h3> section with a secondary, related topic. "
+        "Format everything beautifully in HTML. Do not include <html> or <body> tags, just the inner content."
+    )
     cco_draft = delegate_to_ai(
         STAFF_DNA["CCO"],
-        f"The CGO has identified this target audience: '{cgo_execution}'. Draft a short, high-value AI newsletter edition (2-3 paragraphs max) tailored specifically to them. Make it engaging, authoritative, and ready to send.",
+        cco_prompt,
         "CCO",
     )
     log_internal_comms("CCO", cco_draft)
