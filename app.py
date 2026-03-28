@@ -189,12 +189,7 @@ class ExecutiveManager:
 
         return {'ok': True, 'sent_count': len(sent_ids), 'article_ids': sent_ids}
 
-    except Exception as e:
-        try:
-            log_internal_comms('DELIVERY', f'Critical trial error: {e}')
-        except Exception:
-            pass
-        return {'ok': False, 'error': str(e), 'sent_count': 0, 'article_ids': []}
+    
 
     for model_name in MODELS:
         try:
@@ -331,6 +326,46 @@ def run_ai_task(role, task, agent_id=None):
         except Exception:
             pass
         raise
+
+
+# --- THE DUAL-BRAIN PROTOCOL ---
+def delegate_to_ai(system_prompt, user_prompt, role="Worker"):
+    """Tries Grok first. If it fails, instantly falls back to OpenAI."""
+    
+    # 1. Try Grok First
+    if GROK_KEY:
+        try:
+            response = openai.ChatCompletion.create(
+                api_key=GROK_KEY,
+                api_base="https://api.x.ai/v1",
+                model="grok-beta",
+                messages=[
+                    {"role": "system", "content": system_prompt},
+                    {"role": "user", "content": user_prompt}
+                ]
+            )
+            return response.choices[0].message.content
+        except Exception as e:
+            log_internal_comms("SYSTEM", f"Grok failed for {role}: {str(e)}. Falling back to OpenAI.")
+    
+    # 2. Try OpenAI Fallback
+    if OPENAI_KEY:
+        try:
+            response = openai.ChatCompletion.create(
+                api_key=OPENAI_KEY,
+                api_base="https://api.openai.com/v1", 
+                model="gpt-4" if role == "COO" else "gpt-3.5-turbo",
+                messages=[
+                    {"role": "system", "content": system_prompt},
+                    {"role": "user", "content": user_prompt}
+                ]
+            )
+            return response.choices[0].message.content
+        except Exception as e:
+            log_internal_comms("SYSTEM", f"OpenAI fallback failed for {role}: {str(e)}.")
+            return f"CRITICAL ERROR: Both Grok and OpenAI failed for {role}."
+            
+    return f"CRITICAL ERROR: No API Keys available for {role}."
 
 def _ai_provider_available():
     if USE_GEMINI and ('gemini_client' in globals()) and gemini_client is not None:
