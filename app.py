@@ -204,14 +204,20 @@ def start_trial():
         tc = "#e2e8f0" if is_dark else "#1e293b"
         
         final_html = f'''
-        <div style="font-family: Arial; padding: 40px; text-align: center; background: {bg}; color: {tc}; border-radius: 10px;">
-            <h2>Silvius Empire Briefing</h2>
-            <p style="color: #64748b;">Issue #{article_id} • {topic}</p>
-            <p>Your latest intelligence briefing is ready for review.</p>
-            <a href="https://silvius-website.onrender.com/api/unlock-edition?email={email}&article_id={article_id}" 
-               style="display: inline-block; padding: 15px 30px; background: #3b82f6; color: white; text-decoration: none; border-radius: 5px; font-weight: bold; margin-top: 20px;">
-               Unlock My Edition
-            </a>
+        <div style="background-color: #0f172a; padding: 50px 20px; text-align: center; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;">
+            <div style="max-width: 600px; margin: 0 auto; background-color: #1e293b; border-radius: 12px; overflow: hidden; box-shadow: 0 4px 6px rgba(0, 0, 0, 0.3);">
+                <div style="background-color: #10b981; padding: 20px;">
+                    <h1 style="color: #ffffff; margin: 0; font-size: 24px; letter-spacing: 1px;">SILVIUS EMPIRE</h1>
+                </div>
+                <div style="padding: 40px 30px;">
+                    <h2 style="color: #f8fafc; margin-top: 0;">Issue #{article_id} is Ready</h2>
+                    <p style="color: #94a3b8; font-size: 16px; line-height: 1.6;">Your latest encrypted intelligence briefing on <strong>{topic}</strong> has been successfully compiled and secured in your private portal.</p>
+                    <a href="https://silvius-website.onrender.com/api/unlock-edition?email={email}&article_id={article_id}" style="display: inline-block; background-color: #3b82f6; color: #ffffff; text-decoration: none; padding: 16px 32px; border-radius: 8px; font-weight: bold; font-size: 16px; margin-top: 25px; text-transform: uppercase; letter-spacing: 0.5px;">Unlock My Edition</a>
+                </div>
+                <div style="background-color: #0f172a; padding: 15px; border-top: 1px solid #334155;">
+                    <p style="color: #64748b; font-size: 12px; margin: 0;">© 2026 Silvius Empire. Secure Delivery Network.</p>
+                </div>
+            </div>
         </div>
         '''
         
@@ -233,7 +239,53 @@ def unlock_edition():
             row = conn.execute(text("SELECT finished_newsletter FROM content_reservoir WHERE id = :id"), {"id": article_id}).fetchone()
             
         if row:
-            return f"<h1>Edition #{article_id} Unlocked!</h1><p>Your engagement has been logged. Thank you, {email}.</p>"
+            article_content = row[0]
+            current_date = datetime.date.today().strftime("%B %d, %Y")
+            premium_portal_html = f'''
+            <!DOCTYPE html>
+            <html lang="en">
+            <head>
+                <meta charset="UTF-8">
+                <meta name="viewport" content="width=device-width, initial-scale=1.0">
+                <title>Silvius VIP Portal - Issue #{article_id}</title>
+                <style>
+                    body {{ background-color: #0f172a; color: #e2e8f0; font-family: 'Segoe UI', system-ui, sans-serif; margin: 0; padding: 0; line-height: 1.6; }}
+                    .nav-bar {{ background-color: #1e293b; padding: 15px 30px; border-bottom: 1px solid #334155; display: flex; justify-content: space-between; align-items: center; }}
+                    .nav-brand {{ font-weight: bold; font-size: 1.2rem; color: #10b981; letter-spacing: 1px; }}
+                    .user-badge {{ background-color: #334155; padding: 5px 15px; border-radius: 20px; font-size: 0.9rem; }}
+                    .container {{ max-width: 800px; margin: 40px auto; padding: 40px; background-color: #1e293b; border-radius: 12px; box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.5); }}
+                    .meta-bar {{ color: #94a3b8; font-size: 0.9rem; margin-bottom: 30px; border-bottom: 1px solid #334155; padding-bottom: 15px; }}
+                    .article-content h2 {{ color: #f8fafc; font-size: 2rem; border-bottom: 2px solid #3b82f6; padding-bottom: 10px; }}
+                    .article-content h3 {{ color: #cbd5e1; margin-top: 30px; }}
+                    .article-content p {{ font-size: 1.1rem; color: #cbd5e1; }}
+                    .article-content ul {{ font-size: 1.1rem; color: #cbd5e1; }}
+                    .action-bar {{ margin-top: 40px; padding-top: 20px; border-top: 1px solid #334155; display: flex; gap: 15px; }}
+                    .btn {{ padding: 10px 20px; border-radius: 6px; text-decoration: none; font-weight: bold; text-align: center; cursor: pointer; }}
+                    .btn-primary {{ background-color: #3b82f6; color: white; }}
+                    .btn-danger {{ background-color: transparent; color: #ef4444; border: 1px solid #ef4444; }}
+                </style>
+            </head>
+            <body>
+                <div class="nav-bar">
+                    <div class="nav-brand">SILVIUS EMPIRE</div>
+                    <div class="user-badge">👤 {email}</div>
+                </div>
+                <div class="container">
+                    <div class="meta-bar">
+                        <strong>ISSUE #{article_id}</strong> | DECRYPTED: {current_date}
+                    </div>
+                    <div class="article-content">
+                        {article_content}
+                    </div>
+                    <div class="action-bar">
+                        <a href="#" class="btn btn-primary" onclick="window.print()">🖨️ Print Dossier</a>
+                        <a href="mailto:support@silvius.world?subject=Account%20Cancellation%20Request:%20{email}" class="btn btn-danger">Cancel Auto-Bill</a>
+                    </div>
+                </div>
+            </body>
+            </html>
+            '''
+            return premium_portal_html
         return "Article not found.", 404
     except Exception as e:
         return str(e), 500
@@ -260,8 +312,27 @@ def admin_force_trial_dump():
 
         for index, article in enumerate(articles_to_send):
             article_id = article['id']
-            html = article['content'] + f'<br><br><a href="https://silvius.world/print-view/{article_id}" style="padding: 14px 28px; background-color: #2E7D32; color: #ffffff; text-decoration: none; border-radius: 6px; font-weight: bold;">🖨️ PRINT</a>'
-            delivery_agent_send(target_email, f"Silvius Empire - Day {index + 1}", html)
+            article_content = article['content']
+            # Use the premium teaser HTML for admin-run trial emails as well
+            final_html = f'''
+            <div style="background-color: #0f172a; padding: 50px 20px; text-align: center; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;">
+                <div style="max-width: 600px; margin: 0 auto; background-color: #1e293b; border-radius: 12px; overflow: hidden; box-shadow: 0 4px 6px rgba(0, 0, 0, 0.3);">
+                    <div style="background-color: #10b981; padding: 20px;">
+                        <h1 style="color: #ffffff; margin: 0; font-size: 24px; letter-spacing: 1px;">SILVIUS EMPIRE</h1>
+                    </div>
+                    <div style="padding: 40px 30px;">
+                        <h2 style="color: #f8fafc; margin-top: 0;">Issue #{article_id} is Ready</h2>
+                        <p style="color: #94a3b8; font-size: 16px; line-height: 1.6;">Your latest encrypted intelligence briefing has been compiled and secured in your private portal.</p>
+                        <div style="text-align:left; color:#cbd5e1; margin-top:20px;">{article_content}</div>
+                        <a href="https://silvius-website.onrender.com/api/unlock-edition?email={target_email}&article_id={article_id}" style="display: inline-block; background-color: #3b82f6; color: #ffffff; text-decoration: none; padding: 16px 32px; border-radius: 8px; font-weight: bold; font-size: 16px; margin-top: 25px; text-transform: uppercase; letter-spacing: 0.5px;">Unlock My Edition</a>
+                    </div>
+                    <div style="background-color: #0f172a; padding: 15px; border-top: 1px solid #334155;">
+                        <p style="color: #64748b; font-size: 12px; margin: 0;">© 2026 Silvius Empire. Secure Delivery Network.</p>
+                    </div>
+                </div>
+            </div>
+            '''
+            delivery_agent_send(target_email, f"Silvius Empire - Day {index + 1}", final_html)
             time.sleep(2)
             
         return jsonify({'status': 'success', 'message': '3 trial emails dispatched.'}), 200
