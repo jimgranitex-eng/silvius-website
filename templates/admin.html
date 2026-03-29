@@ -314,6 +314,8 @@
         <button data-call="forceFillReservoir" class="flex-1 bg-cyan-600 hover:bg-cyan-500 text-white border-cyan-700 py-4 rounded-lg font-bold text-lg transition-all border-b-4 active:border-b-0 active:translate-y-1">
           <i class="fas fa-layer-group mr-2"></i>Force Fill Reservoir
         </button>
+
+        <button onclick="requireConfirmation('PURGE TANK', 'This deletes all generated articles. Proceed?', () => secureExecute('/api/admin/purge-tank', 'POST'))" class="w-full bg-red-600 hover:bg-red-500 text-white font-bold py-2 px-4 rounded transition-colors mt-2">Purge Tank</button>
       </div>
     </div>
 

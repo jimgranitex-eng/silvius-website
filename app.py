@@ -208,6 +208,16 @@ def delivery_agent_send(target_email, subject, html_content, sender_name="newsle
         return False
 
 # ========================== ROUTES ==========================
+@app.route('/api/admin/purge-tank', methods=['POST'])
+@require_admin_key
+def admin_purge_tank():
+    try:
+        with engine.begin() as conn:
+            conn.execute(text("DELETE FROM content_reservoir"))
+        return jsonify({'status': 'success', 'message': 'Tank completely purged.'}), 200
+    except Exception as e:
+        return jsonify({'error': str(e)}), 500
+
 @app.route('/')
 def index():
     return send_from_directory('.', 'index.html')
