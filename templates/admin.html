@@ -1631,11 +1631,7 @@ function switchTab(tab){
 
 async function setAdminKey(){
   console.log('setAdminKey() invoked');
-<<<<<<< HEAD
   var v = await promptModal('Enter ADMIN_API_KEY for this session:');
-=======
-  var v = await requireInput('Enter ADMIN_API_KEY for this session:','');
->>>>>>> 4f65cc329ab7a542dbe37807fd063479f47466da
   if(!v) return;
   var key = String(v).trim();
   try{ sessionStorage.setItem('silvius_admin_key', key); }catch(e){}
@@ -1985,11 +1981,7 @@ async function runExecutiveAudit(){
 }
 
 async function runSendCheck(){
-<<<<<<< HEAD
-  var email = await promptModal('Target test email:');
-=======
-  var email = await requireInput('Target test email:','uubjin@gmail.com');
->>>>>>> 4f65cc329ab7a542dbe37807fd063479f47466da
+  var email = await promptModal('Target test email:','uubjin@gmail.com');
   if(!email) return;
   try{
     var j=await api('/api/office/test-fire',{method:'POST',body:JSON.stringify({emails:[email],subject:'Silvius Test',content:'Diagnostics test.'})},true);
