@@ -116,19 +116,65 @@ def init_db():
     seed_reservoir_if_empty()
 
 def seed_reservoir_if_empty(topic="General Intelligence"):
+    # Legacy seed preserved but replaced by batch generator when tank is empty.
     with engine.begin() as conn:
         count = conn.execute(text("SELECT COUNT(*) FROM content_reservoir WHERE niche_topic = :t AND is_used = 0"), {"t": topic}).scalar()
-        if count < 3:
-            fallback_articles = [
-                f"<h2>The Fundamentals of {topic}</h2><p>Our autonomous network is compiling deep-dives on {topic}. Mastering the basics is the key to early advantages in this sector.</p>",
-                f"<h2>Strategic Scaling in {topic}</h2><p>As the landscape shifts, early operators in {topic} are leveraging new tools to outpace the market.</p>",
-                f"<h2>Future Projections: {topic}</h2><p>Continuous monitoring of {topic} reveals emerging patterns that will dictate the next quarter's success.</p>"
-            ]
-            for content in fallback_articles:
+        if count < 1:
+            print(f"Executing Big Hunt for {topic}. Generating batch...")
+            # Make ONE API call to get multiple articles
+            article_batch = generate_article_batch(topic)
+
+            # Drop all pieces of the shattered batch into the tank
+            for content in article_batch:
                 conn.execute(text("""
                     INSERT INTO content_reservoir (niche_topic, finished_newsletter, is_used, created_at) 
                     VALUES (:t, :c, 0, :d)
                 """), {"t": topic, "c": content, "d": str(datetime.date.today())})
+
+            print(f"Tank filled with {len(article_batch)} premium issues for {topic}.")
+
+
+def generate_article_batch(topic):
+    if not OPENAI_KEY:
+        print("⚠️ No OpenAI Key. Using ghost seed.")
+        return [f"<h2>The Basics of {topic}</h2><p>Simulated content.</p>"] * 5
+        
+    try:
+        client = openai.OpenAI(api_key=OPENAI_KEY)
+        
+        system_prompt = '''You are the Chief Content Officer for Silvius Empire.
+        Your task is to write a MASSIVE master dossier on the provided topic, but you must break it into exactly 5 distinct, highly-focused intelligence briefings.
+        
+        Each of the 5 briefings must be formatted in pure HTML.
+        Each briefing must have an Executive Summary, a Deep Dive, and Actionable Intelligence.
+        
+        CRITICAL INSTRUCTION: You MUST separate each of the 5 briefings with this exact string on its own line:
+        |||SILVIUS_BREAK|||
+        
+        Do not use markdown blocks. Output only the raw HTML and the breaks.
+        '''
+        
+        user_prompt = f"Generate 5 distinct premium briefings on the topic: '{topic}'."
+        
+        response = client.chat.completions.create(
+            model="gpt-4o",
+            messages=[
+                {"role": "system", "content": system_prompt},
+                {"role": "user", "content": user_prompt}
+            ],
+            temperature=0.7
+        )
+        
+        raw_output = response.choices[0].message.content.strip()
+        
+        # The Shatter: Break the massive response into individual articles
+        articles = [art.strip() for art in raw_output.split("|||SILVIUS_BREAK|||") if len(art.strip()) > 50]
+        
+        return articles if articles else [f"<h2>Error</h2><p>Failed to parse {topic} batch.</p>"]
+        
+    except Exception as e:
+        print(f"⚠️ AI Batch Error: {e}")
+        return [f"<h2>Critical Update: {topic}</h2><p>Network error.</p>"]
 
 # ========================== DELIVERY AGENT ==========================
 def delivery_agent_send(target_email, subject, html_content, sender_name="newsletter"):
