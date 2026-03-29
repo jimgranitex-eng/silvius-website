@@ -22,6 +22,7 @@ CORS(app)
 OPENAI_KEY = os.environ.get("OPENAI_API_KEY")
 GROK_KEY = os.environ.get("GROK_API_KEY")
 RESEND_API_KEY = os.environ.get("RESEND_API_KEY")
+GEMINI_KEY = os.environ.get("GEMINI_API_KEY")
 
 # ========================== DATABASE ENGINE ==========================
 DATABASE_URL = os.getenv("DATABASE_URL", "sqlite:///empire_customers.db")
@@ -130,52 +131,86 @@ def seed_reservoir_if_empty(topic="General Intelligence"):
                     INSERT INTO content_reservoir (niche_topic, finished_newsletter, is_used, created_at) 
                     VALUES (:t, :c, 0, :d)
                 """), {"t": topic, "c": content, "d": str(datetime.date.today())})
-
             print(f"Tank filled with {len(article_batch)} premium issues for {topic}.")
 
 
+# ========================== GEMINI ARTICLE BATCH (Magazine Theory) ==========================
 def generate_article_batch(topic):
-    if not OPENAI_KEY:
-        print("⚠️ No OpenAI Key. Using ghost seed.")
+    # Use Gemini if available; otherwise fall back to ghost seed
+    if not GEMINI_KEY:
+        print("⚠️ No Gemini Key found. Using ghost seed.")
         return [f"<h2>The Basics of {topic}</h2><p>Simulated content.</p>"] * 5
-        
     try:
-        client = openai.OpenAI(api_key=OPENAI_KEY)
-        
-        system_prompt = '''You are the Chief Content Officer for Silvius Empire.
-        Your task is to write a MASSIVE master dossier on the provided topic, but you must break it into exactly 5 distinct, highly-focused intelligence briefings.
-        
-        Each of the 5 briefings must be formatted in pure HTML.
+        # Connect directly to Gemini 1.5 Flash (Fast and Free Tier Eligible)
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key={GEMINI_KEY}"
+        prompt_text = f'''You are the Chief Content Officer for Silvius Empire, a premium intelligence briefing service.
+        Write a MASSIVE master dossier on the topic: '{topic}'.
+        Break it into exactly 5 distinct, highly-focused intelligence briefings.
+        Each briefing must be formatted in pure HTML (no markdown blocks).
         Each briefing must have an Executive Summary, a Deep Dive, and Actionable Intelligence.
-        
-        CRITICAL INSTRUCTION: You MUST separate each of the 5 briefings with this exact string on its own line:
-        |||SILVIUS_BREAK|||
-        
-        Do not use markdown blocks. Output only the raw HTML and the breaks.
-        '''
-        
-        user_prompt = f"Generate 5 distinct premium briefings on the topic: '{topic}'."
-        
-        response = client.chat.completions.create(
-            model="gpt-4o",
-            messages=[
-                {"role": "system", "content": system_prompt},
-                {"role": "user", "content": user_prompt}
-            ],
-            temperature=0.7
-        )
-        
-        raw_output = response.choices[0].message.content.strip()
-        
-        # The Shatter: Break the massive response into individual articles
-        articles = [art.strip() for art in raw_output.split("|||SILVIUS_BREAK|||") if len(art.strip()) > 50]
-        
-        return articles if articles else [f"<h2>Error</h2><p>Failed to parse {topic} batch.</p>"]
-        
-    except Exception as e:
-        print(f"⚠️ AI Batch Error: {e}")
-        return [f"<h2>Critical Update: {topic}</h2><p>Network error.</p>"]
 
+        CRITICAL: You MUST separate each of the 5 briefings with this exact string on its own line:
+        |||SILVIUS_BREAK|||
+        '''
+        payload = {
+            "contents": [{"parts": [{"text": prompt_text}]}],
+            "generationConfig": {"temperature": 0.7}
+        }
+        response = requests.post(url, headers={"Content-Type": "application/json"}, json=payload, timeout=90)
+        data = response.json() if response is not None else {}
+        if response.status_code != 200:
+            print(f"⚠️ Gemini API Error: {data}")
+            return [f"<h2>Critical Update: {topic}</h2><p>API Authentication Error.</p>"] * 5
+        raw_output = data.get('candidates', [{}])[0].get('content', {}).get('parts', [{}])[0].get('text', '').strip()
+        # Remove any markdown formatting Gemini might try to sneak in
+        if raw_output.startswith("```html"):
+            raw_output = raw_output[7:]
+        if raw_output.endswith("```"):
+            raw_output = raw_output[:-3]
+        # The Shatter: Break into individual articles
+        articles = [art.strip() for art in raw_output.split("|||SILVIUS_BREAK|||") if len(art.strip()) > 50]
+        if not articles:
+            return [f"<h2>Error</h2><p>Failed to parse {topic} batch.</p>"] * 5
+        return articles
+    except Exception as e:
+        print(f"⚠️ Gemini Batch Error: {e}")
+        return [f"<h2>Critical Update: {topic}</h2><p>Network error.</p>"] * 5
+
+# Simple admin pump endpoint to generate and insert articles
+@app.route('/api/admin/pump-water-tower', methods=['POST', 'OPTIONS'])
+@require_admin_key
+def admin_pump_water_tower():
+    if request.method == 'OPTIONS':
+        return jsonify({}), 200
+    payload = request.get_json(silent=True) or {}
+    topic = payload.get('topic', 'General Intelligence')
+    try:
+        count = int(payload.get('count', 3))
+    except Exception:
+        count = 3
+
+    inserted = 0
+    try:
+        articles = []
+        # Keep calling Gemini batches until we have the desired count
+        while len(articles) < count:
+            batch = generate_article_batch(topic)
+            for a in batch:
+                articles.append(a)
+                if len(articles) >= count:
+                    break
+
+        with engine.begin() as conn:
+            for art in articles:
+                conn.execute(text("""
+                    INSERT INTO content_reservoir (niche_topic, finished_newsletter, is_used, created_at)
+                    VALUES (:t, :c, 0, :d)
+                """), {"t": topic, "c": art, "d": str(datetime.date.today())})
+                inserted += 1
+
+        return jsonify({'status': 'success', 'inserted': inserted}), 200
+    except Exception as e:
+        return jsonify({'status': 'error', 'error': str(e)}), 500
 # ========================== DELIVERY AGENT ==========================
 def delivery_agent_send(target_email, subject, html_content, sender_name="newsletter"):
     if not RESEND_API_KEY:

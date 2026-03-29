@@ -124,6 +124,32 @@
       }catch(e){}
     })();
   </script>
+  <!-- Non-blocking UI helpers: toast, confirm modal, prompt modal -->
+  <style>
+    #silvius-toast { position: fixed; right: 16px; bottom: 16px; z-index: 99999; display:flex; flex-direction:column; gap:8px; }
+    .silvius-toast-item { background: rgba(15,23,42,0.96); color:#e6fdf2; padding:10px 14px; border-radius:8px; box-shadow:0 6px 18px rgba(2,6,23,0.6); font-size:13px; min-width:180px; }
+    .silvius-modal-backdrop { position:fixed; inset:0; background:rgba(2,6,23,0.6); display:flex; align-items:center; justify-content:center; z-index:100000; }
+    .silvius-modal { background:#071028; color:#e6eef6; padding:18px; border-radius:10px; width:520px; max-width:92%; box-shadow:0 12px 40px rgba(0,0,0,0.6); }
+    .silvius-modal .actions { margin-top:12px; display:flex; gap:8px; justify-content:flex-end; }
+    .silvius-modal input[type=text], .silvius-modal input[type=email] { width:100%; padding:8px 10px; border-radius:8px; border:1px solid rgba(124,58,237,0.08); background:#0b1422; color:#e6eef6; }
+  </style>
+  <div id="silvius-toast" aria-live="polite" aria-atomic="true"></div>
+  <div id="silvius-modal-root" style="display:none"></div>
+  <script>
+    // Simple non-blocking toast
+    window.showToast = function(msg, level){ try{ var root=document.getElementById('silvius-toast'); if(!root) return; var item=document.createElement('div'); item.className='silvius-toast-item'; item.textContent=String(msg||''); root.appendChild(item); setTimeout(function(){ try{ item.style.opacity='0'; item.addEventListener('transitionend', function(){ try{ item.remove(); }catch(e){} }); }catch(e){} }, 3500); }catch(e){ console.log('toast',msg); } };
+
+    // Modal helpers that return Promises
+    function _renderModal(html){ var root=document.getElementById('silvius-modal-root'); root.innerHTML = html; root.style.display='block'; return root; }
+    function _clearModal(){ var root=document.getElementById('silvius-modal-root'); root.innerHTML=''; root.style.display='none'; }
+
+    window.confirmModal = function(message){ return new Promise(function(resolve){ try{ var id = 'm'+Math.random().toString(36).slice(2); var html = '<div class="silvius-modal-backdrop" id="'+id+'"><div class="silvius-modal"><div>'+String(message||'')+'</div><div class="actions"><button id="'+id+'-no" class="px-3 py-1 rounded bg-gray-700 text-white">Cancel</button><button id="'+id+'-yes" class="px-3 py-1 rounded bg-emerald-600 text-white">Confirm</button></div></div></div>'; var root=_renderModal(html); document.getElementById(id+'-yes').addEventListener('click',function(){ _clearModal(); resolve(true); }); document.getElementById(id+'-no').addEventListener('click',function(){ _clearModal(); resolve(false); }); }catch(e){ console.error(e); resolve(false); } }); };
+
+    window.promptModal = function(message, defaultValue){ return new Promise(function(resolve){ try{ var id = 'p'+Math.random().toString(36).slice(2); var html = '<div class="silvius-modal-backdrop" id="'+id+'"><div class="silvius-modal"><div style="margin-bottom:8px">'+String(message||'')+'</div><input id="'+id+'-input" type="text" value="'+(defaultValue?String(defaultValue).replace(/"/g,'&quot;'):'')+'" /><div class="actions"><button id="'+id+'-cancel" class="px-3 py-1 rounded bg-gray-700 text-white">Cancel</button><button id="'+id+'-ok" class="px-3 py-1 rounded bg-emerald-600 text-white">OK</button></div></div></div>'; var root=_renderModal(html); var input=document.getElementById(id+'-input'); input.focus(); document.getElementById(id+'-ok').addEventListener('click', function(){ var v = input.value; _clearModal(); resolve(String(v||'')); }); document.getElementById(id+'-cancel').addEventListener('click', function(){ _clearModal(); resolve(null); }); }catch(e){ console.error(e); resolve(null); } }); };
+
+    // Override global alert to non-blocking toast for this admin page
+    try{ window.alert = function(msg){ try{ showToast(msg); }catch(e){ console.log('alert:',msg); } }; }catch(e){}
+  </script>
   <script>
     // Capture clicks at document level and invoke mapped handlers in-page.
     // This avoids relying on inline `onclick` attributes which may execute
@@ -178,26 +204,25 @@
     // Admin auth shim: use server-side HttpOnly JWT cookie via /api/admin/login
     (function(){
       try{
-        // getAdminKey kept for backward-compat; modern flow uses HttpOnly cookie
-
+        // getAdminKey kept for backward-compat; modern flow uses an in-memory session key
         window.saveAdminKeyFromInput = function(){
           var inp = document.getElementById('admin-key-input'); if(!inp) return; var v = String(inp.value||'').trim();
-          if(!v) { showToast('Enter an admin key', 'error'); return; }
+          if(!v) { try{ showToast('Enter an admin key','warn'); }catch(e){ console.log('admin key missing'); } return; }
           try{
             // Store key in memory only and clear input immediately
             window.sessionAdminKey = v;
             inp.value = '';
             var k=document.getElementById('admin-key-inline'); if(k) k.style.display='none';
-            showToast('Admin Session Authenticated', 'success');
-          }catch(e){ showToast('Login error', 'error'); }
+            try{ showToast('Admin Session Authenticated','ok'); }catch(e){}
+          }catch(e){ try{ showToast('Login error','bad'); }catch(e){} }
         };
 
         window.clearAdminKeyFromInput = function(){
           try{
             window.sessionAdminKey = null;
             var k=document.getElementById('admin-key-inline'); if(k) k.style.display='none';
-            showToast('Admin session cleared', 'success');
-          }catch(e){ showToast('Failed to clear admin session', 'error'); }
+            try{ showToast('Admin session cleared','ok'); }catch(e){}
+          }catch(e){ try{ showToast('Failed to clear admin session','bad'); }catch(e){} }
         };
 
         window.showAdminKeyInput = function(){ var k=document.getElementById('admin-key-inline'); if(!k) return; k.style.display = (k.style.display==='flex'?'none':'flex'); };
@@ -206,8 +231,8 @@
         document.addEventListener('DOMContentLoaded', function(){
           try{
             var setBtn = document.getElementById('set-admin-btn'); if(setBtn && !setBtn._shim) { setBtn.addEventListener('click', showAdminKeyInput); setBtn._shim = true; }
-            var saveBtn = document.querySelector('#admin-key-inline button:nth-child(2)'); if(saveBtn && !saveBtn._shim) { saveBtn.addEventListener('click', saveAdminKeyFromInput); saveBtn._shim = true; }
-            var clearBtn = document.querySelector('#admin-key-inline button:nth-child(3)'); if(clearBtn && !clearBtn._shim){ clearBtn.addEventListener('click', clearAdminKeyFromInput); clearBtn._shim = true; }
+            var saveBtn = document.querySelector('#admin-key-inline button[data-call="saveAdminKeyFromInput"]'); if(saveBtn && !saveBtn._shim) { saveBtn.addEventListener('click', saveAdminKeyFromInput); saveBtn._shim = true; }
+            var clearBtn = document.querySelector('#admin-key-inline button[data-call="clearAdminKeyFromInput"]'); if(clearBtn && !clearBtn._shim){ clearBtn.addEventListener('click', clearAdminKeyFromInput); clearBtn._shim = true; }
           }catch(e){}
         });
       }catch(e){/* fail silently */}
@@ -327,125 +352,65 @@
       // New secure session key (memory-only)
       window.sessionAdminKey = null;
 
+<<<<<<< HEAD
+      async function forceFillReservoir() {
+        var key = getInlineAdminKey();
+        if(!key) { try{ showToast('Enter admin key via Set Admin Key first','warn'); }catch(e){} return; }
+        try{
+          var res = await fetch((window.getBackendBase?window.getBackendBase():'') + '/api/admin/pump-water-tower', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'X-Admin-Key': key },
+            body: JSON.stringify({ count: 3 })
+=======
       // --- Toast & Modal helpers (non-blocking) ---
       (function(){
         // Toast container
         function ensureToastContainer(){
-          if(window._toast_container) return window._toast_container;
-          const c = document.createElement('div'); c.id = 'toast-container';
-          c.style.position = 'fixed'; c.style.right = '20px'; c.style.top = '20px'; c.style.zIndex = 99999;
-          document.body.appendChild(c);
-          window._toast_container = c; return c;
-        }
-
-        window.showToast = function(message, type, timeout){
-          try{
-            const cont = ensureToastContainer();
-            const el = document.createElement('div');
-            el.className = 'toast ' + (type||'');
-            el.style.background = type==='error'? 'linear-gradient(90deg,#7f1d1d,#991b1b)' : type==='warning'? 'linear-gradient(90deg,#78350f,#92400e)' : 'linear-gradient(90deg,#064e3b,#065f46)';
-            el.style.color = '#fff'; el.style.padding = '10px 14px'; el.style.marginTop='8px'; el.style.borderRadius='10px'; el.style.boxShadow='0 6px 18px rgba(2,6,23,0.6)';
-            el.textContent = String(message||'');
-            cont.appendChild(el);
-            const t = typeof timeout === 'number' ? timeout : 3500;
-            setTimeout(()=>{ el.style.opacity = '0'; setTimeout(()=>el.remove(),300); }, t);
-            return el;
-          }catch(e){ console.log('toast', message); }
-        };
-
-        // Simple confirmation modal (non-blocking, uses callback)
-        window.requireConfirmation = function(title, message, onConfirm){
-          try{
-            const wrapper = document.createElement('div');
-            wrapper.style.position='fixed'; wrapper.style.left=0; wrapper.style.top=0; wrapper.style.width='100%'; wrapper.style.height='100%'; wrapper.style.background='rgba(0,0,0,0.6)'; wrapper.style.display='flex'; wrapper.style.alignItems='center'; wrapper.style.justifyContent='center'; wrapper.style.zIndex=100000;
-            const box = document.createElement('div'); box.style.background='#0b1220'; box.style.padding='18px'; box.style.borderRadius='12px'; box.style.maxWidth='520px'; box.style.width='90%'; box.style.color='#e6eef4';
-            const h = document.createElement('div'); h.style.fontWeight='700'; h.style.marginBottom='8px'; h.textContent = title || 'Confirm';
-            const p = document.createElement('div'); p.style.fontSize='13px'; p.style.marginBottom='14px'; p.textContent = message || '';
-            const btnRow = document.createElement('div'); btnRow.style.display='flex'; btnRow.style.gap='8px'; btnRow.style.justifyContent='flex-end';
-            const cancel = document.createElement('button'); cancel.textContent='Cancel'; cancel.style.padding='8px 12px'; cancel.style.borderRadius='8px'; cancel.style.background='transparent'; cancel.style.border='1px solid rgba(255,255,255,0.06)'; cancel.style.color='#cbd5e1';
-            const ok = document.createElement('button'); ok.textContent='Confirm'; ok.style.padding='8px 12px'; ok.style.borderRadius='8px'; ok.style.background='#10b981'; ok.style.border='none'; ok.style.color='#042';
-            btnRow.appendChild(cancel); btnRow.appendChild(ok);
-            box.appendChild(h); box.appendChild(p); box.appendChild(btnRow); wrapper.appendChild(box); document.body.appendChild(wrapper);
-            cancel.addEventListener('click', ()=>{ wrapper.remove(); });
-            ok.addEventListener('click', ()=>{ try{ onConfirm && onConfirm(); }catch(e){} wrapper.remove(); });
-          }catch(e){ console.warn('requireConfirmation failed', e); }
-        };
-
-        // Input prompt modal that returns a Promise<string|null>
-        window.requireInput = function(title, placeholder){
-          return new Promise((resolve)=>{
+          // Generic helper to call admin endpoints with the in-memory admin key and JSON body.
+          async function secureExecute(url, method='POST', bodyObj={}){
             try{
-              const wrapper = document.createElement('div');
-              wrapper.style.position='fixed'; wrapper.style.left=0; wrapper.style.top=0; wrapper.style.width='100%'; wrapper.style.height='100%'; wrapper.style.background='rgba(0,0,0,0.6)'; wrapper.style.display='flex'; wrapper.style.alignItems='center'; wrapper.style.justifyContent='center'; wrapper.style.zIndex=100000;
-              const box = document.createElement('div'); box.style.background='#0b1220'; box.style.padding='18px'; box.style.borderRadius='12px'; box.style.maxWidth='520px'; box.style.width='90%'; box.style.color='#e6eef4';
-              const h = document.createElement('div'); h.style.fontWeight='700'; h.style.marginBottom='8px'; h.textContent = title || 'Input';
-              const input = document.createElement('input'); input.type='text'; input.placeholder = placeholder || ''; input.style.width='100%'; input.style.padding='10px'; input.style.borderRadius='8px'; input.style.border='1px solid rgba(255,255,255,0.06)'; input.style.marginBottom='12px'; input.style.background='transparent'; input.style.color='#e6eef4';
-              const btnRow = document.createElement('div'); btnRow.style.display='flex'; btnRow.style.gap='8px'; btnRow.style.justifyContent='flex-end';
-              const cancel = document.createElement('button'); cancel.textContent='Cancel'; cancel.style.padding='8px 12px'; cancel.style.borderRadius='8px'; cancel.style.background='transparent'; cancel.style.border='1px solid rgba(255,255,255,0.06)'; cancel.style.color='#cbd5e1';
-              const ok = document.createElement('button'); ok.textContent='OK'; ok.style.padding='8px 12px'; ok.style.borderRadius='8px'; ok.style.background='#10b981'; ok.style.border='none'; ok.style.color='#042';
-              btnRow.appendChild(cancel); btnRow.appendChild(ok);
-              box.appendChild(h); box.appendChild(input); box.appendChild(btnRow); wrapper.appendChild(box); document.body.appendChild(wrapper);
-              input.focus();
-              cancel.addEventListener('click', ()=>{ wrapper.remove(); resolve(null); });
-              ok.addEventListener('click', ()=>{ const v = String(input.value||'').trim(); wrapper.remove(); resolve(v.length? v : null); });
-              input.addEventListener('keydown', (ev)=>{ if(ev.key==='Enter'){ ok.click(); } if(ev.key==='Escape'){ cancel.click(); } });
-            }catch(e){ console.warn('requireInput failed', e); resolve(null); }
-          });
-        };
-      })();
+              const base = (typeof getBackendBase === 'function' ? getBackendBase() : (typeof BACKEND_URL !== 'undefined' && BACKEND_URL ? BACKEND_URL : '')) || '';
+              const full = url.startsWith('http') ? url : (base + url);
+              const headers = {'Content-Type':'application/json'};
+              const key = getInlineAdminKey() || window.sessionAdminKey || (new URLSearchParams(window.location.search).get('key'));
+              if(key) headers['X-Admin-Key'] = key;
+              const res = await fetch(full, {method: method||'POST', headers: headers, body: (method==='GET' || !bodyObj) ? null : JSON.stringify(bodyObj)});
+              let data = {};
+              try{ data = await res.json(); }catch(e){ data = {ok: res.ok}; }
+              if(res.ok){ try{ showToast(data.message || 'OK', 'ok'); }catch(e){} } else { try{ showToast(data.error || ('Request failed: ' + res.status), 'bad'); }catch(e){} }
+              return data;
+            }catch(e){ try{ showToast('Network Error', 'bad'); }catch(e){} return {error: e.message}; }
+          }
 
-      // Secure Force Fill Reservoir (standard action)
-      async function forceFillReservoir() {
-        if(!window.sessionAdminKey) { showToast('Enter admin key via ?key=... or Set Admin Key', 'error'); return; }
-        requireConfirmation('Force Fill Reservoir', 'This will trigger reservoir refill actions. Proceed?', () => {
-          secureExecute((window.getBackendBase?window.getBackendBase():'') + '/api/admin/run-cloud-scout', 'POST', {});
-        });
-      }
+          // Purge Tank handler wired to the Purge Tank button via dataset mapping
+          function purgeTank(){
+            if(!window.sessionAdminKey) { try{ showToast('Set Admin Key first', 'warn'); }catch(e){} return; }
+            confirmModal('PURGE TANK', 'This deletes all generated articles. Proceed?').then(function(ok){ if(!ok) return; secureExecute((window.getBackendBase?window.getBackendBase():'') + '/api/admin/purge-tank', 'POST', {}).then(()=>{ setTimeout(()=>{ try{ fetch((window.getBackendBase?window.getBackendBase():'') + '/api/admin/seed-status', {headers: {'X-Admin-Key': getInlineAdminKey() || window.sessionAdminKey}}).then(()=>{}).catch(()=>{}); }catch(e){} }, 300); }); });
+          }
 
-      // Generic helper to call admin endpoints with the in-memory admin key and JSON body.
-      async function secureExecute(url, method='POST', bodyObj={}){
-        try{
-          const base = (typeof getBackendBase === 'function' ? getBackendBase() : (typeof BACKEND_URL !== 'undefined' && BACKEND_URL ? BACKEND_URL : '')) || '';
-          const full = url.startsWith('http') ? url : (base + url);
-          const headers = {'Content-Type':'application/json'};
-          const key = getInlineAdminKey() || window.sessionAdminKey || (new URLSearchParams(window.location.search).get('key'));
-          if(key) headers['X-Admin-Key'] = key;
-          const res = await fetch(full, {method: method||'POST', headers: headers, body: (method==='GET' || !bodyObj) ? null : JSON.stringify(bodyObj)});
-          let data = {};
-          try{ data = await res.json(); }catch(e){ data = {ok: res.ok}; }
-          if(res.ok){ showToast(data.message || 'OK', 'success'); } else { showToast(data.error || ('Request failed: ' + res.status), 'error'); }
-          return data;
-        }catch(e){ showToast('Network Error', 'error'); return {error: e.message}; }
-      }
+          // Force Fill Reservoir - ask for count and topic
+          async function forceFillReservoir(){
+            if(!window.sessionAdminKey) { try{ showToast('Enter admin key via Set Admin Key', 'warn'); }catch(e){} return; }
+            try{
+              var cnt = await promptModal('How many issues to generate? (per batch will be requested until reached)', '3');
+              if(!cnt) { try{ showToast('Cancelled','warn'); }catch(e){} return; }
+              var num = parseInt(cnt,10) || 3;
+              var topic = await promptModal('Topic for the issues','General Intelligence');
+              if(topic === null) topic = 'General Intelligence';
+              confirmModal('Force Fill Reservoir', 'This will generate '+num+' issues on topic: '+topic+'. Proceed?').then(function(ok){ if(!ok) return; secureExecute((window.getBackendBase?window.getBackendBase():'') + '/api/admin/pump-water-tower', 'POST', {count: num, topic: topic}); });
+            }catch(e){ try{ showToast('Error: '+(e.message||e),'bad'); }catch(ex){} }
+          }
 
-      // Purge Tank handler wired to the Purge Tank button via dataset mapping
-      function purgeTank(){
-        if(!window.sessionAdminKey) { showToast('Set Admin Key first', 'error'); return; }
-        requireConfirmation('PURGE TANK', 'This deletes all generated articles. Proceed?', () => {
-          secureExecute((window.getBackendBase?window.getBackendBase():'') + '/api/admin/purge-tank', 'POST', {}).then(()=>{
-            // Refresh seed status after purge
-            setTimeout(()=>{ try{ fetch((window.getBackendBase?window.getBackendBase():'') + '/api/admin/seed-status', {headers: {'X-Admin-Key': getInlineAdminKey() || window.sessionAdminKey}}).then(()=>{}).catch(()=>{}); }catch(e){} }, 300);
-          });
-        });
-      }
+          // Manual Ignition (destructive) uses confirmation modal and a fixed test recipient by default
+          function manualIgnition() {
+            if(!window.sessionAdminKey) { try{ showToast('Enter admin key via Set Admin Key', 'warn'); }catch(e){} return; }
+            confirmModal('Manual Ignition', 'This will dispatch 3 trial emails immediately. Proceed?').then(function(ok){ if(!ok) return; secureExecute((window.getBackendBase?window.getBackendBase():'') + '/api/admin/force-trial-dump', 'POST', { target_email: 'uubjin@gmail.com' }); });
+          }
 
-      // Manual Ignition (destructive) uses confirmation modal and a fixed test recipient by default
-      function manualIgnition() {
-        if(!window.sessionAdminKey) { showToast('Enter admin key via ?key=... or Set Admin Key', 'error'); return; }
-        requireConfirmation('Manual Ignition', 'This will dispatch 3 trial emails immediately. Proceed?', () => {
-          secureExecute((window.getBackendBase?window.getBackendBase():'') + '/api/admin/force-trial-dump', 'POST', { target_email: 'uubjin@gmail.com' });
-        });
-      }
-
-      // Expose for dataset-based mapping
-      window.forceFillReservoir = forceFillReservoir;
-      window.manualIgnition = manualIgnition;
-    </script>
-
-    <div class="grid grid-cols-2 md:grid-cols-4 xl:grid-cols-6 gap-4">
-      <div class="glass rounded-2xl p-5 metric-card text-center"><p class="text-xs text-slate-400 mb-1">Active Subs</p><p id="stat-active" class="text-3xl font-bold text-emerald-400">--</p></div>
-      <div class="glass rounded-2xl p-5 metric-card text-center"><p class="text-xs text-slate-400 mb-1">Trial Subs</p><p id="stat-trial" class="text-3xl font-bold text-blue-400">--</p></div>
-      <div class="glass rounded-2xl p-5 metric-card text-center"><p class="text-xs text-slate-400 mb-1">Paid Subs</p><p id="stat-paid" class="text-3xl font-bold text-purple-400">--</p></div>
+          // Expose for dataset-based mapping
+          window.forceFillReservoir = forceFillReservoir;
+          window.manualIgnition = manualIgnition;
+        </script>
       <div class="glass rounded-2xl p-5 metric-card text-center"><p class="text-xs text-slate-400 mb-1">Today</p><p id="metric-today" class="text-3xl font-bold text-amber-400">--</p></div>
       <div class="glass rounded-2xl p-5 metric-card text-center"><p class="text-xs text-slate-400 mb-1">Conversion</p><p id="metric-conversion" class="text-lg font-bold text-slate-200">--</p></div>
       <div class="glass rounded-2xl p-5 metric-card text-center"><p class="text-xs text-slate-400 mb-1">Revenue</p><p id="stat-revenue" class="text-lg font-bold text-slate-200">--</p></div>
@@ -1666,9 +1631,13 @@ function switchTab(tab){
 
 async function setAdminKey(){
   console.log('setAdminKey() invoked');
+<<<<<<< HEAD
+  var v = await promptModal('Enter ADMIN_API_KEY for this session:');
+=======
   var v = await requireInput('Enter ADMIN_API_KEY for this session:','');
+>>>>>>> 4f65cc329ab7a542dbe37807fd063479f47466da
   if(!v) return;
-  var key = v.trim();
+  var key = String(v).trim();
   try{ sessionStorage.setItem('silvius_admin_key', key); }catch(e){}
   try{ document.cookie = 'silvius_admin_key=' + encodeURIComponent(key) + '; path=/'; }catch(e){}
   setDiag('Admin key saved locally. Verifying against server...','ok');
@@ -1703,7 +1672,7 @@ async function setAdminKey(){
 async function deleteSubscriber(id, email, soft){
   if(!email && !id) return;
   var useSoft = (soft !== false);
-  if(!confirm('Remove subscriber '+(email||('#'+id))+' from active dashboard list?')) return;
+  if(!(await confirmModal('Remove subscriber '+(email||('#'+id))+' from active dashboard list?'))) return;
   try{
     // If we have a numeric id, prefer the new DELETE endpoint for immediacy.
     if(id && Number(id) > 0){
@@ -1911,7 +1880,10 @@ async function manualIgnition(){
     setDiag('Set Admin Key before running manual ignition.','bad');
     return;
   }
-  if(!confirm('Warning: force a live generation cycle now?')) return;
+  try{
+    var ok = await confirmModal('Warning: force a live generation cycle now?');
+    if(!ok) return;
+  }catch(e){ return; }
   try{
     setDiag('Ignition sequence started. Running cycle...','ok');
     var data=await api('/api/cron/trigger',{method:'POST'},true);
@@ -1926,7 +1898,7 @@ async function forceFillReservoir(){
     setDiag('Set Admin Key before force-filling the reservoir.','bad');
     return;
   }
-  if(!confirm('Start background reservoir refill now? This can take up to a minute.')) return;
+  if(!(await confirmModal('Start background reservoir refill now? This can take up to a minute.'))) return;
   try{
     setDiag('Submitting background reservoir refill...','ok');
     var data = await api('/api/admin/force-fill-reservoir', {
@@ -2013,7 +1985,11 @@ async function runExecutiveAudit(){
 }
 
 async function runSendCheck(){
+<<<<<<< HEAD
+  var email = await promptModal('Target test email:');
+=======
   var email = await requireInput('Target test email:','uubjin@gmail.com');
+>>>>>>> 4f65cc329ab7a542dbe37807fd063479f47466da
   if(!email) return;
   try{
     var j=await api('/api/office/test-fire',{method:'POST',body:JSON.stringify({emails:[email],subject:'Silvius Test',content:'Diagnostics test.'})},true);
@@ -2247,11 +2223,11 @@ async function hireAgents(type, btn){
       method:'POST',
       body: JSON.stringify({type:type, count:count})
     }, true);
-    alert('Hired ' + (data.hired||0) + ' ' + type + ' agents.');
+    try{ showToast('Hired ' + (data.hired||0) + ' ' + type + ' agents.','ok'); }catch(e){}
     updateWorkforceStats();
     fetchLiveActivity();
   }catch(e){
-    alert('Hiring failed: ' + e.message);
+    try{ showToast('Hiring failed: ' + e.message,'bad'); }catch(e){}
   }finally{
     if(btn){ btn.innerText = original; btn.disabled=false; }
   }
@@ -2321,7 +2297,7 @@ async function loadSubscribers(){
 async function deleteSubscriber(id, email, soft){
   if(!email && !id) return;
   var useSoft = (soft !== false);
-  if(!confirm('Remove subscriber '+(email||('#'+id))+' from active dashboard list?')) return;
+  if(!(await confirmModal('Remove subscriber '+(email||('#'+id))+' from active dashboard list?'))) return;
   try{
     // If we have a numeric id, prefer the new DELETE endpoint for immediacy.
     if(id && Number(id) > 0){
@@ -2477,7 +2453,7 @@ function pickScheduleDate(dateStr){
 
 async function deployAIAnalyst(){
   var email = window.__crmSelectedEmail;
-  if(!email){ alert('Select an operator first.'); return; }
+  if(!email){ try{ showToast('Select an operator first.','warn'); }catch(e){} return; }
   try{
     var data = await api('/api/admin/optimize-customer', {
       method:'POST',
@@ -2698,7 +2674,7 @@ window.__selectedAgent = null;
 
 // Show detailed agent info in subwindow panel
 async function showAgentDetail(agentId){
-  if(!agentId) return alert('Agent id required');
+  if(!agentId) { try{ showToast('Agent id required','warn'); }catch(e){} return; }
   try{
     const detail = await api('/api/agent/detail/' + encodeURIComponent(agentId), {}, true);
     window.__selectedAgent = { id: detail.id || agentId, key: detail.agent_key || agentKey || agentId };
@@ -2727,26 +2703,26 @@ async function showAgentDetail(agentId){
         return '<div class="mb-2 border border-slate-800 rounded p-2"><div class="text-blue-300">'+(l.page||'landing')+'</div><a target="_blank" class="underline text-slate-200" href="'+(l.url||'#')+'">'+(l.url||'')+'</a></div>';
       }).join('') : '<div class="text-slate-500">No tracked links generated yet.</div>';
     }
-  }catch(e){ alert('Error: '+(e.message||e)); }
+  }catch(e){ try{ showToast('Error: '+(e.message||e),'bad'); }catch(ex){} }
 }
 
 async function killSelectedAgent(){
   if(!window.__selectedAgent || !window.__selectedAgent.id){
-    alert('Select an agent first.');
+    try{ showToast('Select an agent first.','warn'); }catch(e){}
     return;
   }
-  if(!confirm('Terminate agent ' + window.__selectedAgent.id + ' immediately?')) return;
+  if(!(await confirmModal('Terminate agent ' + window.__selectedAgent.id + ' immediately?'))) return;
   try{
     await api('/api/agent/kill/' + encodeURIComponent(window.__selectedAgent.id), {
       method:'POST',
       body: JSON.stringify({ reason: 'manual_admin_termination' })
     }, true);
-    alert('Agent terminated.');
+    try{ showToast('Agent terminated.','ok'); }catch(e){}
     refreshAgentStatus();
     loadAgentPersonnel();
     showAgentDetail(window.__selectedAgent.id, window.__selectedAgent.key, 'Agent Detail');
   }catch(e){
-    alert('Termination failed: ' + (e.message || e));
+    try{ showToast('Termination failed: ' + (e.message || e),'bad'); }catch(ex){}
   }
 }
 
