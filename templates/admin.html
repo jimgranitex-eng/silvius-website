@@ -315,7 +315,7 @@
           <i class="fas fa-layer-group mr-2"></i>Force Fill Reservoir
         </button>
 
-        <button onclick="requireConfirmation('PURGE TANK', 'This deletes all generated articles. Proceed?', () => secureExecute('/api/admin/purge-tank', 'POST'))" class="w-full bg-red-600 hover:bg-red-500 text-white font-bold py-2 px-4 rounded transition-colors mt-2">Purge Tank</button>
+        <button data-call="purgeTank" class="w-full bg-red-600 hover:bg-red-500 text-white font-bold py-2 px-4 rounded transition-colors mt-2">Purge Tank</button>
       </div>
     </div>
 
@@ -399,6 +399,33 @@
         if(!window.sessionAdminKey) { showToast('Enter admin key via ?key=... or Set Admin Key', 'error'); return; }
         requireConfirmation('Force Fill Reservoir', 'This will trigger reservoir refill actions. Proceed?', () => {
           secureExecute((window.getBackendBase?window.getBackendBase():'') + '/api/admin/run-cloud-scout', 'POST', {});
+        });
+      }
+
+      // Generic helper to call admin endpoints with the in-memory admin key and JSON body.
+      async function secureExecute(url, method='POST', bodyObj={}){
+        try{
+          const base = (typeof getBackendBase === 'function' ? getBackendBase() : (typeof BACKEND_URL !== 'undefined' && BACKEND_URL ? BACKEND_URL : '')) || '';
+          const full = url.startsWith('http') ? url : (base + url);
+          const headers = {'Content-Type':'application/json'};
+          const key = getInlineAdminKey() || window.sessionAdminKey || (new URLSearchParams(window.location.search).get('key'));
+          if(key) headers['X-Admin-Key'] = key;
+          const res = await fetch(full, {method: method||'POST', headers: headers, body: (method==='GET' || !bodyObj) ? null : JSON.stringify(bodyObj)});
+          let data = {};
+          try{ data = await res.json(); }catch(e){ data = {ok: res.ok}; }
+          if(res.ok){ showToast(data.message || 'OK', 'success'); } else { showToast(data.error || ('Request failed: ' + res.status), 'error'); }
+          return data;
+        }catch(e){ showToast('Network Error', 'error'); return {error: e.message}; }
+      }
+
+      // Purge Tank handler wired to the Purge Tank button via dataset mapping
+      function purgeTank(){
+        if(!window.sessionAdminKey) { showToast('Set Admin Key first', 'error'); return; }
+        requireConfirmation('PURGE TANK', 'This deletes all generated articles. Proceed?', () => {
+          secureExecute((window.getBackendBase?window.getBackendBase():'') + '/api/admin/purge-tank', 'POST', {}).then(()=>{
+            // Refresh seed status after purge
+            setTimeout(()=>{ try{ fetch((window.getBackendBase?window.getBackendBase():'') + '/api/admin/seed-status', {headers: {'X-Admin-Key': getInlineAdminKey() || window.sessionAdminKey}}).then(()=>{}).catch(()=>{}); }catch(e){} }, 300);
+          });
         });
       }
 
