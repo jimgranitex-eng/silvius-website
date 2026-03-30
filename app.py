@@ -42,7 +42,9 @@ from functools import wraps
 def require_admin_key(f):
     @wraps(f)
     def wrapper(*args, **kwargs):
-        admin_key = os.environ.get('ADMIN_API_KEY', 'empire_master_key_2026')
+        admin_key = os.environ.get('ADMIN_API_KEY')
+        if not admin_key:
+            return jsonify({'error': 'Server misconfigured: ADMIN_API_KEY is not set', 'status': 500}), 500
         req_key = request.args.get('key') or request.headers.get('X-Admin-Key')
         if req_key != admin_key:
             return jsonify({'error': 'Unauthorized', 'status': 403}), 403
@@ -155,7 +157,7 @@ def seed_reservoir_if_empty(topic="General Intelligence"):
         count = conn.execute(text("SELECT COUNT(*) FROM content_reservoir WHERE niche_topic = :t AND is_used = 0"), {"t": topic}).scalar()
         
         if count < 1: 
-            print(f"Executing Big Hunt for {topic}. Generating batch with Gemini...")
+            print(f"Executing Big Hunt for {topic}. Generating local context-aware batch...")
             article_batch = generate_article_batch(topic)
             
             for content in article_batch:
@@ -484,7 +486,7 @@ def admin_last_update():
 @require_admin_key
 def admin_live_stats():
     with engine.begin() as conn:
-        active = conn.execute(text("SELECT COUNT(*) FROM subscribers WHERE status = 'active'")).scalar() or 0
+        active = conn.execute(text("SELECT COUNT(*) FROM subscribers WHERE status = 'active' ")).scalar() or 0
         trial = conn.execute(text("SELECT COUNT(*) FROM subscribers WHERE plan = 'Free Trial' ")).scalar() or 0
         paid = conn.execute(text("SELECT COUNT(*) FROM subscribers WHERE plan != 'Free Trial' ")).scalar() or 0
     return jsonify({"active": int(active), "trial": int(trial), "paid": int(paid), "revenue": float(paid) * 9.99}), 200
@@ -507,9 +509,7 @@ def admin_last_emails():
 @app.route('/api/admin/live-feed', methods=['GET'])
 @require_admin_key
 def admin_live_feed():
-    return jsonify({"feed": [
-        {"time": datetime.datetime.utcnow().isoformat(), "type": "SYSTEM", "text": "Dashboard live feed online"}
-    ]}), 200
+    return jsonify({"feed": [{"time": datetime.datetime.utcnow().isoformat(), "type": "SYSTEM", "text": "Dashboard live feed online"}]}), 200
 
 
 @app.route('/api/admin/subscribers', methods=['GET'])
