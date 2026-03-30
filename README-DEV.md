@@ -14,3 +14,18 @@ Set-Location C:\path\to\silvius-website
 - Rust toolchain (rustup): https://www.rust-lang.org/tools/install
 
 After installing those, re-run the setup script.
+
+4) Runtime authority
+- Primary runtime entrypoint is `app.py`.
+- `origin_app.py` is legacy/reference and should not be used as the active server entrypoint.
+
+5) Pre-push validation sequence
+
+```powershell
+Set-Location C:\path\to\silvius-website
+python scripts\find_markers.py
+python pre_deploy_test.py
+python scripts\smoke_check.py
+```
+
+If any command fails, fix before pushing.

@@ -32,7 +32,6 @@ try:
     import importlib
     mod = importlib.import_module('app')
     flask_app = getattr(mod, 'app', None)
-    engine = getattr(mod, 'engine', None)
     if flask_app is None:
         print('ERROR: Flask app object not found as `app` in module')
         sys.exit(1)
@@ -55,8 +54,9 @@ try:
 
     # Use the app's helper functions for DB checks (no SQLAlchemy required)
     try:
-        cr = getattr(mod, 'execute_scalar', lambda q, p=(): 0)('SELECT COUNT(*) FROM content_reservoir') or 0
-        dl = getattr(mod, 'execute_scalar', lambda q, p=(): 0)('SELECT COUNT(*) FROM delivery_logs') or 0
+        db_scalar = getattr(mod, 'scalar', lambda q, p=(): 0)
+        cr = db_scalar('SELECT COUNT(*) FROM content_reservoir') or 0
+        dl = db_scalar('SELECT COUNT(*) FROM delivery_logs') or 0
         print('DB content_reservoir count =', cr)
         print('DB delivery_logs count =', dl)
     except Exception as e:

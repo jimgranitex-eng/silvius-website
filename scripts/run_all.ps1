@@ -19,19 +19,37 @@ if (-Not (Test-Path $pip)) {
 Write-Host "Installing requirements into .venv (this may take a minute)..."
 & $pip install -r requirements.txt
 
+Write-Host "Checking for merge conflict markers in app.py"
+& $python .\scripts\find_markers.py
+if ($LASTEXITCODE -ne 0) {
+    Write-Error "Conflict marker check failed. Resolve markers before running tests."
+    exit $LASTEXITCODE
+}
+
+Write-Host "Running pre_deploy_test.py"
+& $python .\pre_deploy_test.py
+if ($LASTEXITCODE -ne 0) {
+    Write-Error "Pre-deploy check failed."
+    exit $LASTEXITCODE
+}
+
 # Ensure ADMIN_API_KEY is set for admin-protected test endpoints
 $env:ADMIN_API_KEY = 'testkey'
 
 Write-Host "Running test_coo.py"
 & $python .\scripts\test_coo.py
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 Write-Host "Running test_system_status.py"
 & $python .\scripts\test_system_status.py
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 Write-Host "Running check_subscribers.py"
 & $python .\scripts\check_subscribers.py
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 Write-Host "Running test_resend.py"
 & $python .\scripts\test_resend.py
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 Write-Host "All tests complete."
