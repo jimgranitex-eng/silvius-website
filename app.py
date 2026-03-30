@@ -156,13 +156,13 @@ def seed_reservoir_if_empty(topic="General Intelligence"):
     with engine.begin() as conn:
         count = conn.execute(text("SELECT COUNT(*) FROM content_reservoir WHERE niche_topic = :t AND is_used = 0"), {"t": topic}).scalar()
         
-        if count < 1: 
+        if count < 1:
             print(f"Executing Big Hunt for {topic}. Generating local context-aware batch...")
             article_batch = generate_article_batch(topic)
             
             for content in article_batch:
                 conn.execute(text("""
-                    INSERT INTO content_reservoir (niche_topic, finished_newsletter, is_used, created_at) 
+                    INSERT INTO content_reservoir (niche_topic, finished_newsletter, is_used, created_at)
                     VALUES (:t, :c, 0, :d)
                 """), {"t": topic, "c": content, "d": str(datetime.date.today())})
             print(f"Tank filled with {len(article_batch)} premium issues for {topic}.")
@@ -577,20 +577,20 @@ def start_trial():
     data = request.get_json() or {}
     email = data.get('email')
     topic = data.get('topic', 'General Market Radar')
-    
+
     if not email:
         return jsonify({'error': 'Email required'}), 400
 
     try:
         with engine.begin() as conn:
             conn.execute(text("""
-                INSERT INTO subscribers (email, plan, join_date, last_engaged) 
+                INSERT INTO subscribers (email, plan, join_date, last_engaged)
                 VALUES (:e, 'Free Trial', :d, CURRENT_TIMESTAMP)
                 ON CONFLICT(email) DO UPDATE SET last_engaged = CURRENT_TIMESTAMP
             """), {"e": email, "d": str(datetime.date.today())})
 
         seed_reservoir_if_empty(topic)
-        
+
         with engine.begin() as conn:
             row = conn.execute(text("SELECT id FROM content_reservoir WHERE is_used = 0 AND niche_topic = :t LIMIT 1"), {"t": topic}).fetchone()
             if not row:
@@ -599,7 +599,7 @@ def start_trial():
             conn.execute(text("UPDATE content_reservoir SET is_used = 1 WHERE id = :id"), {"id": article_id})
 
         secure_token = base64.urlsafe_b64encode(f"{email}|{article_id}".encode('utf-8')).decode('utf-8')
-        
+
         final_html = f'''
         <div style="background-color: #0f172a; padding: 50px 20px; text-align: center; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;">
             <div style="max-width: 600px; margin: 0 auto; background-color: #1e293b; border-radius: 12px; overflow: hidden; box-shadow: 0 4px 6px rgba(0, 0, 0, 0.3);">
@@ -614,7 +614,7 @@ def start_trial():
             </div>
         </div>
         '''
-        
+
         delivery_agent_send(email, f"Action Required: Issue #{article_id} is ready", final_html)
         return jsonify({'status': 'success', 'message': 'Trial activated! Check inbox.'}), 200
     except Exception as e:
@@ -625,21 +625,21 @@ def unlock_edition():
     token = request.args.get('token')
     if not token:
         return "Invalid Security Token", 403
-        
+
     try:
         decoded = base64.urlsafe_b64decode(token.encode('utf-8')).decode('utf-8')
         email, article_id = decoded.split('|')
-        
+
         with engine.begin() as conn:
             conn.execute(text("UPDATE subscribers SET last_engaged = CURRENT_TIMESTAMP WHERE email = :e"), {"e": email})
             current_article = conn.execute(text("SELECT finished_newsletter, created_at, niche_topic FROM content_reservoir WHERE id = :id"), {"id": article_id}).fetchone()
-            
+
             if current_article:
                 topic = current_article[2]
                 archive_rows = conn.execute(text("SELECT id, created_at FROM content_reservoir WHERE niche_topic = :t ORDER BY id DESC LIMIT 5"), {"t": topic}).fetchall()
             else:
                 archive_rows = []
-            
+
         if current_article:
             article_content, raw_date, article_topic = current_article
             # Format Main Article Date to 'Month DD, YYYY'
@@ -703,7 +703,7 @@ def unlock_edition():
                         {archive_html}
                     </ul>
                 </div>
-                
+
                 <div class="main-content">
                     <div class="article-container">
                         <div class="meta-bar">
