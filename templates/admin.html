@@ -178,7 +178,17 @@
     // Admin auth shim: use server-side HttpOnly JWT cookie via /api/admin/login
     (function(){
       try{
-        // getAdminKey kept for backward-compat; modern flow uses HttpOnly cookie
+        // Define getAdminKey early so upper scripts can call it before bottom script declarations.
+        window.getAdminKey = window.getAdminKey || function(){
+          try{
+            var k = (window && window.sessionAdminKey) ? String(window.sessionAdminKey || '') : '';
+            if(!k){
+              var urlKey = new URLSearchParams(window.location.search).get('key');
+              if(urlKey) k = String(urlKey).trim();
+            }
+            return k || '';
+          }catch(e){ return ''; }
+        };
 
         window.saveAdminKeyFromInput = function(){
           var inp = document.getElementById('admin-key-input'); if(!inp) return; var v = String(inp.value||'').trim();

@@ -3,7 +3,6 @@ requests>=2.25
 flask-cors
 google-generativeai
 openai
-requests
 squareup>=44.0.0
 SQLAlchemy
 waitress
