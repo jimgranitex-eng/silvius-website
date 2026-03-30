@@ -9,7 +9,8 @@ import base64
 import random
 from flask import Flask, request, jsonify, make_response, send_from_directory
 from flask_cors import CORS
-from contextlib import contextmanager
+from sqlalchemy import create_engine, text
+from sqlalchemy.pool import SingletonThreadPool
 
 # ========================== FLASK APP ==========================
 app = Flask(__name__, static_folder='assets')
@@ -25,47 +26,16 @@ LAST_UPDATE = {
     "message": "Bootstrap complete",
 }
 
-# ========================== DATABASE SETUP ==========================
-# Use a bulletproof per-request sqlite3 connection to avoid file-locking
-# and stale connection issues when Render (or similar hosts) spins down.
-DATABASE_URL = os.environ.get("DATABASE_URL", "empire_data.db")
-# Normalize sqlite URL formats like sqlite:///path
-if DATABASE_URL.startswith("sqlite:///"):
-    DATABASE_URL = DATABASE_URL.replace("sqlite:///", "")
-
-@contextmanager
-def get_db_connection():
-    conn = sqlite3.connect(DATABASE_URL, timeout=10)
-    conn.row_factory = sqlite3.Row
-    try:
-        yield conn
-    finally:
-        try:
-            conn.close()
-        except Exception:
-            pass
-
-def execute_sql(query, params=(), commit=False, fetchone=False):
-    """Execute raw SQL using a short-lived sqlite3 connection.
-    Returns list of sqlite3.Row objects (indexable and dict-like) unless commit=True,
-    in which case returns the lastrowid.
-    """
-    with get_db_connection() as conn:
-        cur = conn.execute(query, params)
-        if commit:
-            conn.commit()
-            return cur.lastrowid
-        rows = cur.fetchall()
-        if fetchone:
-            return rows[0] if rows else None
-        return rows
-
-def execute_scalar(query, params=()):
-    rows = execute_sql(query, params)
-    if not rows:
-        return 0
-    first = rows[0]
-    return first[0]
+# ========================== DATABASE ENGINE ==========================
+DATABASE_URL = os.getenv("DATABASE_URL", "sqlite:///empire_customers.db")
+engine = create_engine(
+    DATABASE_URL,
+    poolclass=SingletonThreadPool,
+    connect_args={"check_same_thread": False},
+    pool_pre_ping=True,
+    pool_recycle=1800,
+    future=True
+)
 
 # ========================== SECURITY DECORATOR ==========================
 from functools import wraps
@@ -83,35 +53,37 @@ def require_admin_key(f):
 
 # ========================== DATABASE INITIALIZATION ==========================
 def init_db():
-    print("Initializing Bulletproof DB Engine...")
-    with get_db_connection() as conn:
-        conn.execute('''CREATE TABLE IF NOT EXISTS subscribers (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            email TEXT UNIQUE NOT NULL,
-            plan TEXT,
-            payment_id TEXT,
-            join_date TEXT,
-            last_engaged TEXT DEFAULT CURRENT_TIMESTAMP,
-            status TEXT DEFAULT 'active'
-        )''')
-
-        conn.execute('''CREATE TABLE IF NOT EXISTS content_reservoir (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            niche_topic TEXT,
-            finished_newsletter TEXT,
-            is_used INTEGER DEFAULT 0,
-            created_at TEXT
-        )''')
-
-        conn.execute('''CREATE TABLE IF NOT EXISTS delivery_logs (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            target_email TEXT,
-            subject TEXT,
-            status TEXT,
-            provider_response TEXT,
-            created_at TEXT
-        )''')
-        conn.commit()
+    with engine.begin() as conn:
+        conn.execute(text('''
+            CREATE TABLE IF NOT EXISTS subscribers (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                email TEXT UNIQUE NOT NULL,
+                plan TEXT,
+                payment_id TEXT,
+                join_date TEXT,
+                last_engaged TEXT DEFAULT CURRENT_TIMESTAMP,
+                status TEXT DEFAULT 'active'
+            )
+        '''))
+        conn.execute(text('''
+            CREATE TABLE IF NOT EXISTS content_reservoir (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                niche_topic TEXT,
+                finished_newsletter TEXT,
+                is_used INTEGER DEFAULT 0,
+                created_at TEXT
+            )
+        '''))
+        conn.execute(text('''
+            CREATE TABLE IF NOT EXISTS delivery_logs (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                target_email TEXT,
+                subject TEXT,
+                status TEXT,
+                provider_response TEXT,
+                created_at TEXT
+            )
+        '''))
     seed_reservoir_if_empty()
 
 # ========================== GEMINI AI ENGINE ==========================
@@ -181,19 +153,19 @@ def generate_article_batch(topic):
         return [f"<h2>Fallback Issue: {topic}</h2><p>Local generator failed.</p>"] * 5
 
 def seed_reservoir_if_empty(topic="General Intelligence"):
-    count = execute_scalar("SELECT COUNT(*) FROM content_reservoir WHERE niche_topic = ? AND is_used = 0", (topic,))
-
-    if count < 1:
-        print(f"Executing Big Hunt for {topic}. Generating batch...")
-        article_batch = generate_article_batch(topic)
-
-        for content in article_batch:
-            execute_sql(
-                "INSERT INTO content_reservoir (niche_topic, finished_newsletter, is_used, created_at) VALUES (?, ?, 0, ?)",
-                (topic, content, str(datetime.date.today())),
-                commit=True,
-            )
-        print(f"Tank filled with {len(article_batch)} premium issues for {topic}.")
+    with engine.begin() as conn:
+        count = conn.execute(text("SELECT COUNT(*) FROM content_reservoir WHERE niche_topic = :t AND is_used = 0"), {"t": topic}).scalar()
+        
+        if count < 1:
+            print(f"Executing Big Hunt for {topic}. Generating local context-aware batch...")
+            article_batch = generate_article_batch(topic)
+            
+            for content in article_batch:
+                conn.execute(text("""
+                    INSERT INTO content_reservoir (niche_topic, finished_newsletter, is_used, created_at)
+                    VALUES (:t, :c, 0, :d)
+                """), {"t": topic, "c": content, "d": str(datetime.date.today())})
+            print(f"Tank filled with {len(article_batch)} premium issues for {topic}.")
 
 # ========================== DELIVERY AGENT ==========================
 def delivery_agent_send(target_email, subject, html_content):
@@ -238,26 +210,31 @@ def serve_assets(path):
 @app.route('/api/stats', methods=['GET'])
 def get_stats():
     try:
-        total_subs = int(execute_scalar("SELECT COUNT(*) FROM subscribers") or 0)
-        unused = int(execute_scalar("SELECT COUNT(*) FROM content_reservoir WHERE is_used = 0") or 0)
-        return jsonify({"subscribers": total_subs, "revenue": round(total_subs * 9.99, 2), "status": "Operational", "unused_articles": unused}), 200
+        with engine.begin() as conn:
+            total_subs = conn.execute(text("SELECT COUNT(*) FROM subscribers")).scalar()
+            unused = conn.execute(text("SELECT COUNT(*) FROM content_reservoir WHERE is_used = 0")).scalar()
+        return jsonify({"subscribers": total_subs, "revenue": total_subs * 9.99, "status": "Operational", "unused_articles": unused}), 200
     except Exception:
         return jsonify({"subscribers": 0, "revenue": 0.00, "status": "Offline", "unused_articles": 0}), 200
+
 
 @app.route('/api/health', methods=['GET'])
 def api_health():
     try:
-        _ = execute_scalar("SELECT 1")
+        with engine.begin() as conn:
+            conn.execute(text("SELECT 1"))
         return jsonify({"ok": True, "version": "local", "db": "ok"}), 200
     except Exception as e:
         return jsonify({"ok": False, "version": "local", "db": f"error: {str(e)}"}), 500
+
 @app.route('/api/admin/purge-tank', methods=['POST', 'OPTIONS'])
 @require_admin_key
 def admin_purge_tank():
     if request.method == 'OPTIONS':
         return jsonify({}), 200
     try:
-        execute_sql("DELETE FROM content_reservoir", commit=True)
+        with engine.begin() as conn:
+            conn.execute(text("DELETE FROM content_reservoir"))
         return jsonify({'status': 'success', 'message': 'Tank purged successfully.'}), 200
     except Exception as e:
         return jsonify({'error': str(e)}), 500
@@ -266,8 +243,9 @@ def admin_purge_tank():
 @app.route('/api/system-status', methods=['GET'])
 def system_status():
     try:
-        count = int(execute_scalar("SELECT COUNT(*) FROM content_reservoir WHERE is_used = 0") or 0)
-        return jsonify({"status": "ok", "unused_articles": int(count)}), 200
+        with engine.begin() as conn:
+            count = conn.execute(text("SELECT COUNT(*) FROM content_reservoir WHERE is_used = 0")).scalar()
+        return jsonify({"status": "ok", "unused_articles": int(count or 0)}), 200
     except Exception as e:
         return jsonify({"status": "error", "message": str(e)}), 500
 
@@ -277,7 +255,8 @@ def system_status():
 def admin_system_status_alias():
     """Compatibility alias for admin dashboard calls."""
     try:
-        count = int(execute_scalar("SELECT COUNT(*) FROM content_reservoir WHERE is_used = 0") or 0)
+        with engine.begin() as conn:
+            count = conn.execute(text("SELECT COUNT(*) FROM content_reservoir WHERE is_used = 0")).scalar() or 0
         return jsonify({
             "master_status": "active",
             "division_6": "active",
@@ -288,6 +267,8 @@ def admin_system_status_alias():
         }), 200
     except Exception as e:
         return jsonify({"error": str(e)}), 500
+
+
 @app.route('/api/admin/run-cloud-scout', methods=['POST', 'OPTIONS'])
 @require_admin_key
 def admin_run_cloud_scout():
@@ -310,13 +291,16 @@ def admin_force_fill_reservoir():
     if request.method == 'OPTIONS':
         return jsonify({}), 200
     return admin_run_cloud_scout()
+
+
 @app.route('/api/admin/seed-status', methods=['GET', 'OPTIONS'])
 @require_admin_key
 def admin_seed_status():
     if request.method == 'OPTIONS':
         return jsonify({}), 200
     try:
-        count = int(execute_scalar("SELECT COUNT(*) FROM content_reservoir WHERE is_used = 0") or 0)
+        with engine.begin() as conn:
+            count = conn.execute(text("SELECT COUNT(*) FROM content_reservoir WHERE is_used = 0")).scalar() or 0
         return jsonify({'status': 'ok', 'unused_articles': int(count)}), 200
     except Exception as e:
         return jsonify({'status': 'error', 'error': str(e)}), 500
@@ -344,17 +328,6 @@ def admin_pump_water_tower():
                 if len(articles) >= count:
                     break
 
-<<<<<<< HEAD
-        for art in articles:
-            execute_sql(
-                "INSERT INTO content_reservoir (niche_topic, finished_newsletter, is_used, created_at) VALUES (?, ?, 0, ?)",
-                (topic, art, str(datetime.date.today())),
-                commit=True,
-            )
-            inserted += 1
-
-        mark_last_update("WATER_TOWER", f"Inserted {inserted} items for {topic}")
-=======
         with engine.begin() as conn:
             for art in articles:
                 conn.execute(text("""
@@ -362,13 +335,13 @@ def admin_pump_water_tower():
                     VALUES (:t, :c, 0, :d)
                 """), {"t": topic, "c": art, "d": str(datetime.date.today())})
                 inserted += 1
->>>>>>> c41cc6a (024)
+
+            mark_last_update("WATER_TOWER", f"Inserted {inserted} items for {topic}")
 
         return jsonify({'status': 'success', 'inserted': inserted}), 200
     except Exception as e:
         return jsonify({'status': 'error', 'error': str(e)}), 500
 
-<<<<<<< HEAD
 
 @app.route('/api/admin/force-trial-dump', methods=['POST', 'OPTIONS'])
 @require_admin_key
@@ -390,11 +363,12 @@ def admin_force_trial_dump():
     for _ in range(count):
         try:
             seed_reservoir_if_empty(topic)
-            row = execute_sql("SELECT id FROM content_reservoir WHERE is_used = 0 AND niche_topic = ? LIMIT 1", (topic,), fetchone=True)
-            if not row:
-                continue
-            article_id = row[0]
-            execute_sql("UPDATE content_reservoir SET is_used = 1 WHERE id = ?", (article_id,), commit=True)
+            with engine.begin() as conn:
+                row = conn.execute(text("SELECT id FROM content_reservoir WHERE is_used = 0 AND niche_topic = :t LIMIT 1"), {"t": topic}).fetchone()
+                if not row:
+                    continue
+                article_id = row[0]
+                conn.execute(text("UPDATE content_reservoir SET is_used = 1 WHERE id = :id"), {"id": article_id})
 
             token = base64.urlsafe_b64encode(f"{target_email}|{article_id}".encode('utf-8')).decode('utf-8')
             html = f"<p>Issue #{article_id} ready for {topic}.</p><p><a href='https://silvius-website.onrender.com/api/unlock-edition?token={token}'>Unlock</a></p>"
@@ -429,8 +403,9 @@ def admin_delivery_status():
 @require_admin_key
 def admin_run_diagnostics():
     try:
-        subscribers_count = int(execute_scalar("SELECT COUNT(*) FROM subscribers") or 0)
-        reservoir_count = int(execute_scalar("SELECT COUNT(*) FROM content_reservoir") or 0)
+        with engine.begin() as conn:
+            subscribers_count = conn.execute(text("SELECT COUNT(*) FROM subscribers")).scalar() or 0
+            reservoir_count = conn.execute(text("SELECT COUNT(*) FROM content_reservoir")).scalar() or 0
         return jsonify({"db_ok": True, "subscribers_count": int(subscribers_count), "reservoir_count": int(reservoir_count)}), 200
     except Exception as e:
         return jsonify({"db_ok": False, "error": str(e)}), 500
@@ -440,8 +415,9 @@ def admin_run_diagnostics():
 @require_admin_key
 def admin_executive_audit():
     try:
-        total_subs = int(execute_scalar("SELECT COUNT(*) FROM subscribers") or 0)
-        unused = int(execute_scalar("SELECT COUNT(*) FROM content_reservoir WHERE is_used = 0") or 0)
+        with engine.begin() as conn:
+            total_subs = conn.execute(text("SELECT COUNT(*) FROM subscribers")).scalar() or 0
+            unused = conn.execute(text("SELECT COUNT(*) FROM content_reservoir WHERE is_used = 0")).scalar() or 0
         score = 80 if unused > 0 else 65
         grade = 'A' if score >= 90 else ('B' if score >= 80 else 'C')
         summary = f"System stable. Subscribers: {total_subs}. Unused issues: {unused}."
@@ -483,8 +459,9 @@ def api_cron_trigger():
 @app.route('/api/admin/tank-telemetry', methods=['GET'])
 @require_admin_key
 def admin_tank_telemetry():
-    unused = int(execute_scalar("SELECT COUNT(*) FROM content_reservoir WHERE is_used = 0") or 0)
-    used = int(execute_scalar("SELECT COUNT(*) FROM content_reservoir WHERE is_used = 1") or 0)
+    with engine.begin() as conn:
+        unused = conn.execute(text("SELECT COUNT(*) FROM content_reservoir WHERE is_used = 0")).scalar() or 0
+        used = conn.execute(text("SELECT COUNT(*) FROM content_reservoir WHERE is_used = 1")).scalar() or 0
     total = int(unused + used)
     ceiling = max(50, total if total > 0 else 50)
     pct = (unused / ceiling) * 100 if ceiling else 0
@@ -508,9 +485,10 @@ def admin_last_update():
 @app.route('/api/admin/live-stats', methods=['GET'])
 @require_admin_key
 def admin_live_stats():
-    active = int(execute_scalar("SELECT COUNT(*) FROM subscribers WHERE status = 'active'") or 0)
-    trial = int(execute_scalar("SELECT COUNT(*) FROM subscribers WHERE plan = 'Free Trial'") or 0)
-    paid = int(execute_scalar("SELECT COUNT(*) FROM subscribers WHERE plan != 'Free Trial'") or 0)
+    with engine.begin() as conn:
+        active = conn.execute(text("SELECT COUNT(*) FROM subscribers WHERE status = 'active' ")).scalar() or 0
+        trial = conn.execute(text("SELECT COUNT(*) FROM subscribers WHERE plan = 'Free Trial' ")).scalar() or 0
+        paid = conn.execute(text("SELECT COUNT(*) FROM subscribers WHERE plan != 'Free Trial' ")).scalar() or 0
     return jsonify({"active": int(active), "trial": int(trial), "paid": int(paid), "revenue": float(paid) * 9.99}), 200
 
 
@@ -521,43 +499,46 @@ def admin_last_emails():
     try:
         limit = max(1, min(200, int(n)))
     except Exception:
-        try:
-            count = int(payload.get('count', 3))
-        except Exception:
-            count = 3
+        limit = 20
+    with engine.begin() as conn:
+        rows = conn.execute(text("SELECT created_at, target_email, subject, status FROM delivery_logs ORDER BY id DESC LIMIT :n"), {"n": limit}).fetchall()
+    out = [{"timestamp": r[0], "sender": r[1], "message": f"{r[2]} [{r[3]}]"} for r in rows]
+    return jsonify(out), 200
 
-        inserted = 0
-        try:
-            articles = []
-            while len(articles) < count:
-                batch = generate_article_batch(topic)
-                for a in batch:
-                    articles.append(a)
-                    if len(articles) >= count:
-                        break
 
-            for art in articles:
-                execute_sql(
-                    "INSERT INTO content_reservoir (niche_topic, finished_newsletter, is_used, created_at) VALUES (?, ?, 0, ?)",
-                    (topic, art, str(datetime.date.today())),
-                    commit=True,
-                )
-                inserted += 1
+@app.route('/api/admin/live-feed', methods=['GET'])
+@require_admin_key
+def admin_live_feed():
+    return jsonify({"feed": [{"time": datetime.datetime.utcnow().isoformat(), "type": "SYSTEM", "text": "Dashboard live feed online"}]}), 200
 
-            mark_last_update("WATER_TOWER", f"Inserted {inserted} items for {topic}")
 
-            return jsonify({'status': 'success', 'inserted': inserted}), 200
-        except Exception as e:
-            return jsonify({'status': 'error', 'error': str(e)}), 500
+@app.route('/api/admin/subscribers', methods=['GET'])
+@require_admin_key
+def admin_subscribers():
+    limit = request.args.get('limit', 100)
+    try:
+        n = max(1, min(500, int(limit)))
+    except Exception:
+        n = 100
+    with engine.begin() as conn:
+        rows = conn.execute(text("SELECT id, email, plan, join_date, status FROM subscribers ORDER BY id DESC LIMIT :n"), {"n": n}).fetchall()
+    return jsonify([{"id": r[0], "email": r[1], "plan": r[2], "join_date": r[3], "status": r[4]} for r in rows]), 200
+
+
+@app.route('/api/admin/subscribers/today', methods=['GET'])
+@require_admin_key
+def admin_subscribers_today():
     today = str(datetime.date.today())
-    rows = execute_sql("SELECT id, email, plan, join_date, status FROM subscribers WHERE join_date = ? ORDER BY id DESC", (today,))
+    with engine.begin() as conn:
+        rows = conn.execute(text("SELECT id, email, plan, join_date, status FROM subscribers WHERE join_date = :d ORDER BY id DESC"), {"d": today}).fetchall()
     return jsonify([{"id": r[0], "email": r[1], "plan": r[2], "join_date": r[3], "status": r[4]} for r in rows]), 200
 
 
 @app.route('/api/subscribers/<int:subscriber_id>', methods=['DELETE'])
 @require_admin_key
 def delete_subscriber_by_id(subscriber_id):
-    execute_sql("DELETE FROM subscribers WHERE id = ?", (subscriber_id,), commit=True)
+    with engine.begin() as conn:
+        conn.execute(text("DELETE FROM subscribers WHERE id = :id"), {"id": subscriber_id})
     mark_last_update("SUBSCRIBERS", f"Deleted subscriber id={subscriber_id}")
     return jsonify({"status": "ok", "deleted_id": subscriber_id}), 200
 
@@ -569,7 +550,8 @@ def admin_subscriber_delete():
     email = data.get('email')
     if not email:
         return jsonify({"error": "email required"}), 400
-    execute_sql("DELETE FROM subscribers WHERE email = ?", (email,), commit=True)
+    with engine.begin() as conn:
+        conn.execute(text("DELETE FROM subscribers WHERE email = :e"), {"e": email})
     mark_last_update("SUBSCRIBERS", f"Deleted subscriber email={email}")
     return jsonify({"status": "ok", "deleted_email": email}), 200
 
@@ -588,8 +570,6 @@ def office_test_fire():
     mark_last_update("OFFICE", f"Test fire sent {sent}/{len(emails)}")
     return jsonify({"ok": True, "sent": sent, "requested": len(emails)}), 200
 
-=======
->>>>>>> c41cc6a (024)
 @app.route('/start-trial', methods=['POST', 'OPTIONS'])
 def start_trial():
     if request.method == 'OPTIONS':
@@ -597,29 +577,29 @@ def start_trial():
     data = request.get_json() or {}
     email = data.get('email')
     topic = data.get('topic', 'General Market Radar')
-    
+
     if not email:
         return jsonify({'error': 'Email required'}), 400
 
     try:
-        execute_sql(
-            """INSERT INTO subscribers (email, plan, join_date, last_engaged) 
-               VALUES (?, 'Free Trial', ?, CURRENT_TIMESTAMP)
-               ON CONFLICT(email) DO UPDATE SET last_engaged = CURRENT_TIMESTAMP""",
-            (email, str(datetime.date.today())),
-            commit=True,
-        )
+        with engine.begin() as conn:
+            conn.execute(text("""
+                INSERT INTO subscribers (email, plan, join_date, last_engaged)
+                VALUES (:e, 'Free Trial', :d, CURRENT_TIMESTAMP)
+                ON CONFLICT(email) DO UPDATE SET last_engaged = CURRENT_TIMESTAMP
+            """), {"e": email, "d": str(datetime.date.today())})
 
         seed_reservoir_if_empty(topic)
 
-        row = execute_sql("SELECT id FROM content_reservoir WHERE is_used = 0 AND niche_topic = ? LIMIT 1", (topic,), fetchone=True)
-        if not row:
-            return jsonify({'error': 'Tank empty.'}), 400
-        article_id = row[0]
-        execute_sql("UPDATE content_reservoir SET is_used = 1 WHERE id = ?", (article_id,), commit=True)
+        with engine.begin() as conn:
+            row = conn.execute(text("SELECT id FROM content_reservoir WHERE is_used = 0 AND niche_topic = :t LIMIT 1"), {"t": topic}).fetchone()
+            if not row:
+                return jsonify({'error': 'Tank empty.'}), 400
+            article_id = row[0]
+            conn.execute(text("UPDATE content_reservoir SET is_used = 1 WHERE id = :id"), {"id": article_id})
 
         secure_token = base64.urlsafe_b64encode(f"{email}|{article_id}".encode('utf-8')).decode('utf-8')
-        
+
         final_html = f'''
         <div style="background-color: #0f172a; padding: 50px 20px; text-align: center; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;">
             <div style="max-width: 600px; margin: 0 auto; background-color: #1e293b; border-radius: 12px; overflow: hidden; box-shadow: 0 4px 6px rgba(0, 0, 0, 0.3);">
@@ -634,7 +614,7 @@ def start_trial():
             </div>
         </div>
         '''
-        
+
         delivery_agent_send(email, f"Action Required: Issue #{article_id} is ready", final_html)
         return jsonify({'status': 'success', 'message': 'Trial activated! Check inbox.'}), 200
     except Exception as e:
@@ -645,20 +625,21 @@ def unlock_edition():
     token = request.args.get('token')
     if not token:
         return "Invalid Security Token", 403
-        
+
     try:
         decoded = base64.urlsafe_b64decode(token.encode('utf-8')).decode('utf-8')
         email, article_id = decoded.split('|')
-        
-        execute_sql("UPDATE subscribers SET last_engaged = CURRENT_TIMESTAMP WHERE email = ?", (email,), commit=True)
-        current_article = execute_sql("SELECT finished_newsletter, created_at, niche_topic FROM content_reservoir WHERE id = ?", (article_id,), fetchone=True)
 
-        if current_article:
-            topic = current_article[2]
-            archive_rows = execute_sql("SELECT id, created_at FROM content_reservoir WHERE niche_topic = ? ORDER BY id DESC LIMIT 5", (topic,))
-        else:
-            archive_rows = []
-            
+        with engine.begin() as conn:
+            conn.execute(text("UPDATE subscribers SET last_engaged = CURRENT_TIMESTAMP WHERE email = :e"), {"e": email})
+            current_article = conn.execute(text("SELECT finished_newsletter, created_at, niche_topic FROM content_reservoir WHERE id = :id"), {"id": article_id}).fetchone()
+
+            if current_article:
+                topic = current_article[2]
+                archive_rows = conn.execute(text("SELECT id, created_at FROM content_reservoir WHERE niche_topic = :t ORDER BY id DESC LIMIT 5"), {"t": topic}).fetchall()
+            else:
+                archive_rows = []
+
         if current_article:
             article_content, raw_date, article_topic = current_article
             # Format Main Article Date to 'Month DD, YYYY'
@@ -722,7 +703,7 @@ def unlock_edition():
                         {archive_html}
                     </ul>
                 </div>
-                
+
                 <div class="main-content">
                     <div class="article-container">
                         <div class="meta-bar">
@@ -746,17 +727,4 @@ def unlock_edition():
         return "Token Decryption Failed.", 403
 
 # ========================== STARTUP ==========================
-<<<<<<< HEAD
-# Run DB initialization but don't raise on import-time failures —
-# keep startup resilient for environments where DB access may be
-# temporarily unavailable (tests / CI). Errors are logged but
-# won't prevent the module from importing.
-try:
-    init_db()
-except Exception as e:
-    # Log non-fatal initialization error; keep the app importable.
-    print(f"⚠️ init_db() failed (non-fatal): {e}")
-=======
 init_db()
-
->>>>>>> c41cc6a (024)
