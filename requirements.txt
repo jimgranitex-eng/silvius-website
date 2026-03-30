@@ -10,3 +10,4 @@ beautifulsoup4
 PyJWT>=2.8.0
 redis>=5.0.0
 APScheduler==3.10.4
+feedparser

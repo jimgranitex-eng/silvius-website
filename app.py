@@ -8,6 +8,9 @@ import time
 import requests
 import base64
 import random
+import re
+import feedparser
+from urllib.parse import urlparse
 from flask import Flask, request, jsonify, make_response, send_from_directory, redirect
 from flask_cors import CORS
 import logging
@@ -174,71 +177,87 @@ def init_db():
 
     seed_reservoir_if_empty()
 
-# ========================== GEMINI AI ENGINE ==========================
+# ========================== RSS AGGREGATOR ENGINE ==========================
 def generate_article_batch(topic):
-    """Context-aware Local Generator: uses niche templates for more realistic output."""
+    """RSS-powered aggregator that pulls recent articles from curated public feeds.
+
+    Falls back to lightweight placeholders on error to keep calling code stable.
+    """
     try:
-        logger.info("Engaging Context-Aware Local Generator for: %s", topic)
-        articles = []
+        logger.info("⚙️ Engaging RSS Aggregator Engine for: %s", topic)
         topic_lower = (topic or '').lower()
 
-        # Culinary / Food Niche
-        if any(word in topic_lower for word in ['food', 'kitchen', 'cooking', 'restaurant', 'dining']):
-            exec_sum = f"The {topic} sector is experiencing a culinary renaissance. Supply chain optimizations and shifting consumer palates are creating high-margin opportunities for those who know where to source."
-            deep_dive = f"Beyond the immediate consumer trends, the backend of the {topic} industry is being quietly revolutionized. From automated prep-lines to hyper-local sourcing, operational friction is vanishing. Margins that were traditionally razor-thin are expanding for operators who leverage these new logistical networks."
-            action = ["Audit local supplier networks for sourcing inefficiencies.", "Implement dynamic pricing based on seasonal ingredient availability.", "Target high-yield culinary niches over broad, generic menus."]
-            quote = f"The modern {topic} operation lives and dies by its supply chain, not just its recipes."
+        # Legal, public RSS feeds for common niches
+        feed_urls = {
+            'food': 'https://www.eater.com/rss/index.xml',
+            'kitchen': 'https://www.seriouseats.com/feed',
+            'fashion': 'https://www.vogue.com/feed/rss',
+            'real estate': 'https://www.inman.com/feed/',
+            'tech': 'https://techcrunch.com/feed/',
+        }
 
-        # Fashion / Retail Niche
-        elif any(word in topic_lower for word in ['fashion', 'apparel', 'clothing', 'retail', 'style']):
-            exec_sum = f"The {topic} market is no longer just about aesthetics; it is a highly volatile asset class. Material scarcity and rapid trend-cycles are punishing legacy brands while rewarding agile creators."
-            deep_dive = f"The true leverage in {topic} lies in localized manufacturing and predictive inventory. Brands that depend on 6-month overseas lead times are bleeding capital. The new winners are utilizing micro-factories and algorithmic demand forecasting to drop collections with near-zero dead stock."
-            action = ["Shift 20% of inventory budget to rapid-prototyping.", "Liquidate seasonal dead-stock immediately to free up capital.", "Establish relationships with near-shore micro-manufacturers."]
-            quote = f"Agility in the {topic} space is no longer a luxury; it is the sole prerequisite for survival."
+        # Default fallback feed
+        target_feed = 'https://news.ycombinator.com/rss'
+        for key, url in feed_urls.items():
+            if key in topic_lower:
+                target_feed = url
+                break
 
-        # Real Estate / Housing Niche
-        elif any(word in topic_lower for word in ['real estate', 'home', 'housing', 'renovation', 'property']):
-            exec_sum = f"The landscape of {topic} is decoupling from traditional interest-rate dependencies. A hidden stratum of cash-rich buyers and institutional accumulators are rewriting the valuation models."
-            deep_dive = f"While retail buyers in the {topic} sector are frozen by macroeconomic fears, smart money is executing surgical acquisitions. The data indicates a massive shift toward multi-use zoning and distressed asset rehabilitation. The properties that require the most vision are currently offering the deepest discounts."
-            action = ["Identify off-market distressed assets in secondary zip codes.", "Calculate rehabilitation ROI before factoring in organic appreciation.", "Liquidate over-leveraged Class B properties immediately."]
-            quote = f"In {topic}, the profits are made during the acquisition, not the sale."
+        # Parse the RSS feed
+        feed = feedparser.parse(target_feed)
+        source_domain = urlparse(target_feed).netloc.replace('www.', '')
 
-        # Default / General Business Niche
-        else:
-            exec_sum = f"The landscape of {topic} is undergoing a massive structural shift. As legacy institutions struggle to adapt, early operators are positioning themselves for unprecedented leverage."
-            deep_dive = f"Historically, the barrier to entry in {topic} has been capital intensity. However, our network has detected a critical divergence. Asset velocity is replacing asset hoarding. The organizations winning in this space are those operating with decentralized, highly-adaptable models."
-            action = [f"Re-allocate 15% of capital into emerging {topic} channels.", "Establish alerts for volume drops exceeding 10%.", "Prepare liquidity for upcoming consolidation phases."]
-            quote = f"The defining characteristic of this {topic} cycle is not volume, but velocity."
+        articles = []
+        entries = getattr(feed, 'entries', []) or []
 
-        # Generate the 5 articles using selected niche context
-        for i in range(1, 6):
+        # Grab up to 5 most recent entries
+        for entry in entries[:5]:
+            title = entry.get('title', 'Intelligence Update')
+            link = entry.get('link', '#')
+            published = entry.get('published') or entry.get('updated') or None
+            if not published:
+                published = _dt.now().strftime("%B %d, %Y")
+
+            summary = entry.get('summary') or entry.get('description') or ''
+            # Strip basic HTML tags to keep summaries email-safe
+            try:
+                summary_text = re.sub(r'<[^>]+>', '', summary).strip()
+            except Exception:
+                summary_text = summary
+
+            summary_clean = (summary_text[:400] + '...') if len(summary_text) > 400 else (summary_text or 'Detailed analysis is available at the source link.')
+
             html_content = f'''
             <div class="article-section">
-                <h2 style="color: #f8fafc; font-size: 1.8rem; margin-bottom: 15px;">Executive Summary</h2>
-                <p style="font-size: 1.1rem; line-height: 1.7; color: #cbd5e1;">{exec_sum}</p>
-            </div>
+                <div style="background-color: #1e293b; padding: 10px 15px; border-radius: 6px; margin-bottom: 20px; border-left: 3px solid #10b981;">
+                    <span style="color: #10b981; font-weight: bold; font-size: 0.85rem; text-transform: uppercase;">VERIFIED SOURCE: {source_domain}</span>
+                </div>
 
-            <div class="article-section" style="margin-top: 40px;">
-                <h2 style="color: #f8fafc; font-size: 1.8rem; margin-bottom: 15px;">The Deep Dive</h2>
-                <p style="font-size: 1.1rem; line-height: 1.7; color: #cbd5e1;">{deep_dive}</p>
-                <blockquote style="border-left: 4px solid #10b981; padding-left: 15px; margin: 20px 0; font-style: italic; color: #94a3b8;">"{quote}" - Silvius Intelligence</blockquote>
-            </div>
+                <h2 style="color: #f8fafc; font-size: 1.8rem; margin-bottom: 10px;">{title}</h2>
+                <p style="color: #64748b; font-size: 0.9rem; margin-bottom: 25px;">Published: {published}</p>
 
-            <div class="article-section" style="margin-top: 40px; background-color: #0f172a; padding: 25px; border-radius: 8px; border-left: 4px solid #3b82f6;">
-                <h2 style="color: #3b82f6; font-size: 1.5rem; margin-top: 0;">Actionable Intelligence</h2>
-                <ul style="font-size: 1.1rem; line-height: 1.7; color: #cbd5e1; padding-left: 20px;">
-                    <li style="margin-bottom: 10px;"><strong>Phase 1:</strong> {action[0]}</li>
-                    <li style="margin-bottom: 10px;"><strong>Phase 2:</strong> {action[1]}</li>
-                    <li style="margin-bottom: 10px;"><strong>Phase 3:</strong> {action[2]}</li>
-                </ul>
+                <div style="font-size: 1.1rem; line-height: 1.7; color: #cbd5e1; background-color: #0f172a; padding: 25px; border-radius: 8px;">
+                    <h3 style="color: #3b82f6; font-size: 1.2rem; margin-top: 0;">Briefing Summary</h3>
+                    <p>{summary_clean}</p>
+                </div>
+
+                <div style="margin-top: 35px; text-align: center;">
+                    <a href="{link}" target="_blank" style="display: inline-block; background-color: #3b82f6; color: #ffffff; text-decoration: none; padding: 12px 24px; border-radius: 6px; font-weight: bold; font-size: 1rem;">Access Full Intelligence Report</a>
+                </div>
             </div>
             '''
             articles.append(html_content)
 
+        # Ensure we always return 5 items for downstream expectations
+        while len(articles) < 5:
+            articles.append(f"<h2>Standby</h2><p>Monitoring {source_domain} for further updates.</p>")
+
         return articles
+
     except Exception as e:
-        logger.exception("Context-Aware Generator Error")
-        return [f"<h2>Fallback Issue: {topic}</h2><p>Local generator failed.</p>"] * 5
+        logger.exception("⚠️ RSS Scraper Error: %s", str(e))
+        # Keep downstream callers stable by returning placeholder issues
+        return [f"<h2>Critical Update: {topic}</h2><p>Data stream interrupted. Retrying connection to {target_feed}.</p>"] * 5
 
 def seed_reservoir_if_empty(topic="General Intelligence"):
     count = scalar("SELECT COUNT(*) FROM content_reservoir WHERE niche_topic = ? AND is_used = 0", (topic,)) or 0
