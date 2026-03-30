@@ -7,7 +7,7 @@ import time
 import requests
 import base64
 import random
-from flask import Flask, request, jsonify, make_response, send_from_directory
+from flask import Flask, request, jsonify, make_response, send_from_directory, redirect
 from flask_cors import CORS
 from sqlalchemy import create_engine, text
 from sqlalchemy.pool import SingletonThreadPool
@@ -202,6 +202,19 @@ def index():
 @require_admin_key
 def command_center():
     return send_from_directory('templates', 'admin.html')
+
+
+# Public admin UI route for legacy links and redirects (serves the SPA which then performs auth)
+@app.route('/admin')
+def admin_ui():
+    return send_from_directory('templates', 'admin.html')
+
+
+# Support common typos and legacy /admin.html or misspelled /admin.hmtl links by redirecting to /admin
+@app.route('/admin.html')
+@app.route('/admin.hmtl')
+def admin_redirects():
+    return redirect('/admin')
 
 @app.route('/assets/<path:path>')
 def serve_assets(path):
