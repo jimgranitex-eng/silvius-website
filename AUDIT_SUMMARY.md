@@ -9,3 +9,5 @@
 - Ran repository syntax checks (py_compile) — OK.
 
 Next steps: review remote deployment logs for residual SQLite 'closed database' errors during cold-starts; consider switching to per-request sqlite3 connections or NullPool if running under threaded WSGI hosts.
+
+- Fixed admin 404: added `/admin` route to serve `templates/admin.html` and redirects for `/admin.html` and misspelled `/admin.hmtl` to avoid 404s and stale-UI redirects.
