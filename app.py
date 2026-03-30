@@ -10,7 +10,6 @@ import random
 from flask import Flask, request, jsonify, make_response, send_from_directory
 from flask_cors import CORS
 from contextlib import contextmanager
-import sqlite3
 
 # ========================== FLASK APP ==========================
 app = Flask(__name__, static_folder='assets')
@@ -245,7 +244,6 @@ def get_stats():
     except Exception:
         return jsonify({"subscribers": 0, "revenue": 0.00, "status": "Offline", "unused_articles": 0}), 200
 
-
 @app.route('/api/health', methods=['GET'])
 def api_health():
     try:
@@ -253,7 +251,6 @@ def api_health():
         return jsonify({"ok": True, "version": "local", "db": "ok"}), 200
     except Exception as e:
         return jsonify({"ok": False, "version": "local", "db": f"error: {str(e)}"}), 500
-
 @app.route('/api/admin/purge-tank', methods=['POST', 'OPTIONS'])
 @require_admin_key
 def admin_purge_tank():
@@ -291,8 +288,6 @@ def admin_system_status_alias():
         }), 200
     except Exception as e:
         return jsonify({"error": str(e)}), 500
-
-
 @app.route('/api/admin/run-cloud-scout', methods=['POST', 'OPTIONS'])
 @require_admin_key
 def admin_run_cloud_scout():
@@ -315,8 +310,6 @@ def admin_force_fill_reservoir():
     if request.method == 'OPTIONS':
         return jsonify({}), 200
     return admin_run_cloud_scout()
-
-
 @app.route('/api/admin/seed-status', methods=['GET', 'OPTIONS'])
 @require_admin_key
 def admin_seed_status():
@@ -351,6 +344,7 @@ def admin_pump_water_tower():
                 if len(articles) >= count:
                     break
 
+<<<<<<< HEAD
         for art in articles:
             execute_sql(
                 "INSERT INTO content_reservoir (niche_topic, finished_newsletter, is_used, created_at) VALUES (?, ?, 0, ?)",
@@ -360,11 +354,21 @@ def admin_pump_water_tower():
             inserted += 1
 
         mark_last_update("WATER_TOWER", f"Inserted {inserted} items for {topic}")
+=======
+        with engine.begin() as conn:
+            for art in articles:
+                conn.execute(text("""
+                    INSERT INTO content_reservoir (niche_topic, finished_newsletter, is_used, created_at)
+                    VALUES (:t, :c, 0, :d)
+                """), {"t": topic, "c": art, "d": str(datetime.date.today())})
+                inserted += 1
+>>>>>>> c41cc6a (024)
 
         return jsonify({'status': 'success', 'inserted': inserted}), 200
     except Exception as e:
         return jsonify({'status': 'error', 'error': str(e)}), 500
 
+<<<<<<< HEAD
 
 @app.route('/api/admin/force-trial-dump', methods=['POST', 'OPTIONS'])
 @require_admin_key
@@ -517,33 +521,34 @@ def admin_last_emails():
     try:
         limit = max(1, min(200, int(n)))
     except Exception:
-        limit = 20
-    rows = execute_sql("SELECT created_at, target_email, subject, status FROM delivery_logs ORDER BY id DESC LIMIT ?", (limit,))
-    out = [{"timestamp": r[0], "sender": r[1], "message": f"{r[2]} [{r[3]}]"} for r in rows]
-    return jsonify(out), 200
+        try:
+            count = int(payload.get('count', 3))
+        except Exception:
+            count = 3
 
+        inserted = 0
+        try:
+            articles = []
+            while len(articles) < count:
+                batch = generate_article_batch(topic)
+                for a in batch:
+                    articles.append(a)
+                    if len(articles) >= count:
+                        break
 
-@app.route('/api/admin/live-feed', methods=['GET'])
-@require_admin_key
-def admin_live_feed():
-    return jsonify({"feed": [{"time": datetime.datetime.utcnow().isoformat(), "type": "SYSTEM", "text": "Dashboard live feed online"}]}), 200
+            for art in articles:
+                execute_sql(
+                    "INSERT INTO content_reservoir (niche_topic, finished_newsletter, is_used, created_at) VALUES (?, ?, 0, ?)",
+                    (topic, art, str(datetime.date.today())),
+                    commit=True,
+                )
+                inserted += 1
 
+            mark_last_update("WATER_TOWER", f"Inserted {inserted} items for {topic}")
 
-@app.route('/api/admin/subscribers', methods=['GET'])
-@require_admin_key
-def admin_subscribers():
-    limit = request.args.get('limit', 100)
-    try:
-        n = max(1, min(500, int(limit)))
-    except Exception:
-        n = 100
-    rows = execute_sql("SELECT id, email, plan, join_date, status FROM subscribers ORDER BY id DESC LIMIT ?", (n,))
-    return jsonify([{"id": r[0], "email": r[1], "plan": r[2], "join_date": r[3], "status": r[4]} for r in rows]), 200
-
-
-@app.route('/api/admin/subscribers/today', methods=['GET'])
-@require_admin_key
-def admin_subscribers_today():
+            return jsonify({'status': 'success', 'inserted': inserted}), 200
+        except Exception as e:
+            return jsonify({'status': 'error', 'error': str(e)}), 500
     today = str(datetime.date.today())
     rows = execute_sql("SELECT id, email, plan, join_date, status FROM subscribers WHERE join_date = ? ORDER BY id DESC", (today,))
     return jsonify([{"id": r[0], "email": r[1], "plan": r[2], "join_date": r[3], "status": r[4]} for r in rows]), 200
@@ -583,6 +588,8 @@ def office_test_fire():
     mark_last_update("OFFICE", f"Test fire sent {sent}/{len(emails)}")
     return jsonify({"ok": True, "sent": sent, "requested": len(emails)}), 200
 
+=======
+>>>>>>> c41cc6a (024)
 @app.route('/start-trial', methods=['POST', 'OPTIONS'])
 def start_trial():
     if request.method == 'OPTIONS':
@@ -739,6 +746,7 @@ def unlock_edition():
         return "Token Decryption Failed.", 403
 
 # ========================== STARTUP ==========================
+<<<<<<< HEAD
 # Run DB initialization but don't raise on import-time failures —
 # keep startup resilient for environments where DB access may be
 # temporarily unavailable (tests / CI). Errors are logged but
@@ -748,3 +756,7 @@ try:
 except Exception as e:
     # Log non-fatal initialization error; keep the app importable.
     print(f"⚠️ init_db() failed (non-fatal): {e}")
+=======
+init_db()
+
+>>>>>>> c41cc6a (024)
