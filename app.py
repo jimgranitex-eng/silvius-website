@@ -19,6 +19,12 @@ CORS(app)
 # ========================== AI & DELIVERY CONFIG ==========================
 GEMINI_KEY = os.environ.get("GEMINI_API_KEY")
 RESEND_API_KEY = os.environ.get("RESEND_API_KEY")
+ENGINE_STATE = "ONLINE"
+LAST_UPDATE = {
+    "timestamp": datetime.datetime.utcnow().isoformat(),
+    "sender": "SYSTEM",
+    "message": "Bootstrap complete",
+}
 
 # ========================== DATABASE ENGINE ==========================
 DATABASE_URL = os.getenv("DATABASE_URL", "sqlite:///empire_customers.db")
@@ -179,6 +185,12 @@ def delivery_agent_send(target_email, subject, html_content):
         print(f"System Error: {str(e)}")
         return False
 
+
+def mark_last_update(sender: str, message: str):
+    LAST_UPDATE["timestamp"] = datetime.datetime.utcnow().isoformat()
+    LAST_UPDATE["sender"] = sender
+    LAST_UPDATE["message"] = message
+
 # ========================== ROUTES ==========================
 @app.route('/')
 def index():
@@ -264,6 +276,7 @@ def admin_run_cloud_scout():
         data = request.get_json(silent=True) or {}
         topic = data.get('topic', 'General Market Radar')
         seed_reservoir_if_empty(topic)
+        mark_last_update("CLOUD_SCOUT", f"Reservoir refilled for {topic}")
         return jsonify({'status': 'success', 'message': f'Reservoir Force-Filled for {topic}.'}), 200
     except Exception as e:
         return jsonify({'error': str(e)}), 500
@@ -321,6 +334,8 @@ def admin_pump_water_tower():
                 """), {"t": topic, "c": art, "d": str(datetime.date.today())})
                 inserted += 1
 
+            mark_last_update("WATER_TOWER", f"Inserted {inserted} items for {topic}")
+
         return jsonify({'status': 'success', 'inserted': inserted}), 200
     except Exception as e:
         return jsonify({'status': 'error', 'error': str(e)}), 500
@@ -359,6 +374,8 @@ def admin_force_trial_dump():
             sent += 1
         except Exception as e:
             errors.append(str(e))
+
+    mark_last_update("MANUAL_IGNITION", f"Dispatched {sent}/{count} trial dumps")
 
     return jsonify({"status": "success", "requested": count, "dispatched": sent, "errors": errors[:3]}), 200
 
@@ -411,6 +428,147 @@ def admin_executive_audit():
 @require_admin_key
 def admin_stats_alias():
     return get_stats()
+
+
+@app.route('/api/admin/engine/status', methods=['GET'])
+@require_admin_key
+def admin_engine_status():
+    return jsonify({"engine_state": ENGINE_STATE}), 200
+
+
+@app.route('/api/admin/engine/toggle', methods=['POST'])
+@require_admin_key
+def admin_engine_toggle():
+    global ENGINE_STATE
+    ENGINE_STATE = "OFFLINE" if ENGINE_STATE == "ONLINE" else "ONLINE"
+    mark_last_update("ENGINE", f"Engine switched to {ENGINE_STATE}")
+    return jsonify({"engine_state": ENGINE_STATE}), 200
+
+
+@app.route('/api/cron/trigger', methods=['POST'])
+@require_admin_key
+def api_cron_trigger():
+    topic = (request.get_json(silent=True) or {}).get('topic', 'General Market Radar')
+    seed_reservoir_if_empty(topic)
+    mark_last_update("CRON", f"Cycle triggered for {topic}")
+    return jsonify({"status": f"Cycle completed for {topic}"}), 200
+
+
+@app.route('/api/admin/tank-telemetry', methods=['GET'])
+@require_admin_key
+def admin_tank_telemetry():
+    with engine.begin() as conn:
+        unused = conn.execute(text("SELECT COUNT(*) FROM content_reservoir WHERE is_used = 0")).scalar() or 0
+        used = conn.execute(text("SELECT COUNT(*) FROM content_reservoir WHERE is_used = 1")).scalar() or 0
+    total = int(unused + used)
+    ceiling = max(50, total if total > 0 else 50)
+    pct = (unused / ceiling) * 100 if ceiling else 0
+    return jsonify({
+        "unused_inventory": int(unused),
+        "used_inventory": int(used),
+        "total_inventory": int(total),
+        "dynamic_ceiling": int(ceiling),
+        "tank_percentage": float(round(pct, 2)),
+        "daily_burn_rate": 1,
+        "days_remaining": float(round(unused / 1, 2)) if unused else 0.0,
+    }), 200
+
+
+@app.route('/api/admin/last-update', methods=['GET'])
+@require_admin_key
+def admin_last_update():
+    return jsonify({"ok": True, **LAST_UPDATE}), 200
+
+
+@app.route('/api/admin/live-stats', methods=['GET'])
+@require_admin_key
+def admin_live_stats():
+    with engine.begin() as conn:
+        active = conn.execute(text("SELECT COUNT(*) FROM subscribers WHERE status = 'active'")).scalar() or 0
+        trial = conn.execute(text("SELECT COUNT(*) FROM subscribers WHERE plan = 'Free Trial' ")).scalar() or 0
+        paid = conn.execute(text("SELECT COUNT(*) FROM subscribers WHERE plan != 'Free Trial' ")).scalar() or 0
+    return jsonify({"active": int(active), "trial": int(trial), "paid": int(paid), "revenue": float(paid) * 9.99}), 200
+
+
+@app.route('/api/admin/last-emails', methods=['GET'])
+@require_admin_key
+def admin_last_emails():
+    n = request.args.get('n', 20)
+    try:
+        limit = max(1, min(200, int(n)))
+    except Exception:
+        limit = 20
+    with engine.begin() as conn:
+        rows = conn.execute(text("SELECT created_at, target_email, subject, status FROM delivery_logs ORDER BY id DESC LIMIT :n"), {"n": limit}).fetchall()
+    out = [{"timestamp": r[0], "sender": r[1], "message": f"{r[2]} [{r[3]}]"} for r in rows]
+    return jsonify(out), 200
+
+
+@app.route('/api/admin/live-feed', methods=['GET'])
+@require_admin_key
+def admin_live_feed():
+    return jsonify({"feed": [
+        {"time": datetime.datetime.utcnow().isoformat(), "type": "SYSTEM", "text": "Dashboard live feed online"}
+    ]}), 200
+
+
+@app.route('/api/admin/subscribers', methods=['GET'])
+@require_admin_key
+def admin_subscribers():
+    limit = request.args.get('limit', 100)
+    try:
+        n = max(1, min(500, int(limit)))
+    except Exception:
+        n = 100
+    with engine.begin() as conn:
+        rows = conn.execute(text("SELECT id, email, plan, join_date, status FROM subscribers ORDER BY id DESC LIMIT :n"), {"n": n}).fetchall()
+    return jsonify([{"id": r[0], "email": r[1], "plan": r[2], "join_date": r[3], "status": r[4]} for r in rows]), 200
+
+
+@app.route('/api/admin/subscribers/today', methods=['GET'])
+@require_admin_key
+def admin_subscribers_today():
+    today = str(datetime.date.today())
+    with engine.begin() as conn:
+        rows = conn.execute(text("SELECT id, email, plan, join_date, status FROM subscribers WHERE join_date = :d ORDER BY id DESC"), {"d": today}).fetchall()
+    return jsonify([{"id": r[0], "email": r[1], "plan": r[2], "join_date": r[3], "status": r[4]} for r in rows]), 200
+
+
+@app.route('/api/subscribers/<int:subscriber_id>', methods=['DELETE'])
+@require_admin_key
+def delete_subscriber_by_id(subscriber_id):
+    with engine.begin() as conn:
+        conn.execute(text("DELETE FROM subscribers WHERE id = :id"), {"id": subscriber_id})
+    mark_last_update("SUBSCRIBERS", f"Deleted subscriber id={subscriber_id}")
+    return jsonify({"status": "ok", "deleted_id": subscriber_id}), 200
+
+
+@app.route('/api/admin/subscriber/delete', methods=['POST'])
+@require_admin_key
+def admin_subscriber_delete():
+    data = request.get_json(silent=True) or {}
+    email = data.get('email')
+    if not email:
+        return jsonify({"error": "email required"}), 400
+    with engine.begin() as conn:
+        conn.execute(text("DELETE FROM subscribers WHERE email = :e"), {"e": email})
+    mark_last_update("SUBSCRIBERS", f"Deleted subscriber email={email}")
+    return jsonify({"status": "ok", "deleted_email": email}), 200
+
+
+@app.route('/api/office/test-fire', methods=['POST'])
+@require_admin_key
+def office_test_fire():
+    data = request.get_json(silent=True) or {}
+    emails = data.get('emails', []) or []
+    subject = data.get('subject', 'Silvius Test')
+    content = data.get('content', 'Diagnostics test.')
+    sent = 0
+    for e in emails:
+        if delivery_agent_send(e, subject, f"<p>{content}</p>"):
+            sent += 1
+    mark_last_update("OFFICE", f"Test fire sent {sent}/{len(emails)}")
+    return jsonify({"ok": True, "sent": sent, "requested": len(emails)}), 200
 
 @app.route('/start-trial', methods=['POST', 'OPTIONS'])
 def start_trial():
