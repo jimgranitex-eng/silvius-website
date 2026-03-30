@@ -1,4 +1,5 @@
-flask
+Flask>=2.0
+requests>=2.25
 flask-cors
 google-generativeai
 openai

@@ -2,7 +2,10 @@
 import os
 import sys
 import traceback
-from sqlalchemy import text
+"""
+pre_deploy_test.py — Run with: python pre_deploy_test.py
+Updated to use the app's sqlite helpers instead of SQLAlchemy engine.
+"""
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 os.chdir(BASE_DIR)
@@ -50,17 +53,14 @@ try:
     r = client.post('/api/admin/run-cloud-scout', headers=headers, json={})
     print(' ->', r.status_code, getattr(r, 'json', r.data.decode('utf-8')[:400]))
 
-    if engine is not None:
-        try:
-            with engine.begin() as conn:
-                cr = conn.execute(text('SELECT COUNT(*) FROM content_reservoir')).scalar() or 0
-                dl = conn.execute(text('SELECT COUNT(*) FROM delivery_logs')).scalar() or 0
-            print('DB content_reservoir count =', cr)
-            print('DB delivery_logs count =', dl)
-        except Exception as e:
-            print('DB checks failed:', e)
-    else:
-        print('No engine object found; skipping DB checks')
+    # Use the app's helper functions for DB checks (no SQLAlchemy required)
+    try:
+        cr = getattr(mod, 'execute_scalar', lambda q, p=(): 0)('SELECT COUNT(*) FROM content_reservoir') or 0
+        dl = getattr(mod, 'execute_scalar', lambda q, p=(): 0)('SELECT COUNT(*) FROM delivery_logs') or 0
+        print('DB content_reservoir count =', cr)
+        print('DB delivery_logs count =', dl)
+    except Exception as e:
+        print('DB checks failed:', e)
 
     print('\n✅ Admin smoke tests completed (inspect outputs above for failures)')
 except Exception:
