@@ -1,5 +1,3 @@
-<<<<<<< HEAD
-=======
 import os
 import sqlite3
 
@@ -214,7 +212,7 @@ def generate_article_batch(topic):
 
         # Generate the 5 articles using selected niche context
         for i in range(1, 6):
-            html_content = f"""
+            html_content = f'''
             <div class="article-section">
                 <h2 style="color: #f8fafc; font-size: 1.8rem; margin-bottom: 15px;">Executive Summary</h2>
                 <p style="font-size: 1.1rem; line-height: 1.7; color: #cbd5e1;">{exec_sum}</p>
@@ -234,7 +232,7 @@ def generate_article_batch(topic):
                     <li style="margin-bottom: 10px;"><strong>Phase 3:</strong> {action[2]}</li>
                 </ul>
             </div>
-            """
+            '''
             articles.append(html_content)
 
         return articles
@@ -669,6 +667,7 @@ def office_test_fire():
     mark_last_update("OFFICE", f"Test fire sent {sent}/{len(emails)}")
     return jsonify({"ok": True, "sent": sent, "requested": len(emails)}), 200
 
+
 def log_agent_action(agent: str, task: str, source: str, output: str, compliance: int = 80, reason: str = "ok"):
     try:
         execute_sql(
@@ -948,8 +947,8 @@ def agent_factory_create():
     agent_type = str(data.get('type', 'general'))
     aid = f"F-{agent_type[:3]}-{int(time.time())}"
     execute_sql(
-        "INSERT INTO agent_shifts (agent_id,type, division, specialty, clock_in, status) VALUES (?, '9', ?, ?, 'active')",
-        (aid, agent_type, datetime.datetime.utcnow().isoformat()),
+        "INSERT INTO agent_shifts (agent_id, division, specialty, clock_in, status) VALUES (?, ?, ?, ?, 'active')",
+        (aid, '9', agent_type, datetime.datetime.utcnow().isoformat()),
         commit=True,
     )
     log_agent_action("FACTORY", f"create-{agent_type}", "dashboard", aid, 90, "agent created")
@@ -1004,7 +1003,7 @@ def admin_simulate_signup():
     plan_map = {"Trial": "Free Trial", "Standard": "Standard", "Premium": "Premium"}
     plan = plan_map.get(str(data.get('tier', 'Trial')), str(data.get('tier', 'Free Trial')))
     try:
-        execute_sql("INSERT INTO subscribers (emai, plan, join_date, last_engaged, status) VALUES (?, ?, ?, CURRENT_TIMESTAMP, 'active')", (email, plan, str(datetime.date.today())), commit=True)
+        execute_sql("INSERT INTO subscribers (email, plan, join_date, last_engaged, status) VALUES (?, ?, ?, CURRENT_TIMESTAMP, 'active')", (email, plan, str(datetime.date.today())), commit=True)
     except sqlite3.IntegrityError:
         execute_sql("UPDATE subscribers SET plan = ?, last_engaged = CURRENT_TIMESTAMP, status = 'active' WHERE email = ?", (plan, email), commit=True)
     mark_last_update("FLOW_TEST", f"Injected test signup for {email}")
@@ -1049,7 +1048,7 @@ def start_trial():
 
         secure_token = base64.urlsafe_b64encode(f"{email}|{article_id}".encode('utf-8')).decode('utf-8')
 
-        final_html = f"""
+        final_html = f'''
         <div style="background-color: #0f172a; padding: 50px 20px; text-align: center; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;">
             <div style="max-width: 600px; margin: 0 auto; background-color: #1e293b; border-radius: 12px; overflow: hidden; box-shadow: 0 4px 6px rgba(0, 0, 0, 0.3);">
                 <div style="background-color: #10b981; padding: 20px;">
@@ -1062,7 +1061,7 @@ def start_trial():
                 </div>
             </div>
         </div>
-        """
+        '''
 
         delivery_agent_send(email, f"Action Required: Issue #{article_id} is ready", final_html)
         return jsonify({'status': 'success', 'message': 'Trial activated! Check inbox.'}), 200
@@ -1114,7 +1113,7 @@ def unlock_edition():
                     d_date = str(a_date)[:10]
                 archive_html += f'<li style="margin-bottom: 12px;"><a href="#" style="color: #3b82f6; text-decoration: none; font-size: 0.95rem;">Issue #{a_id} — {d_date}</a></li>'
 
-            premium_portal_html = f"""
+            premium_portal_html = f'''
             <!DOCTYPE html>
             <html lang="en">
             <head>
@@ -1168,7 +1167,7 @@ def unlock_edition():
                 </div>
             </body>
             </html>
-            """
+            '''
             return premium_portal_html
         return "Article secured or not found.", 404
     except Exception as e:
@@ -1176,4 +1175,3 @@ def unlock_edition():
 
 # ========================== STARTUP ==========================
 init_db()
->>>>>>> c01935b08dd7bc900fdb3fd1de2c82ecd7666cd9
