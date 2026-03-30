@@ -42,8 +42,8 @@ try:
     r = client.get('/api/admin/seed-status', headers=headers)
     print(' ->', r.status_code, getattr(r, 'json', r.data.decode('utf-8')[:400]))
 
-    print('Calling /api/admin/master-sandbox-dump (POST)')
-    r = client.post('/api/admin/master-sandbox-dump', headers=headers, json={})
+    print('Calling /api/admin/pump-water-tower (POST)')
+    r = client.post('/api/admin/pump-water-tower', headers=headers, json={'topic': 'Smoke Test', 'count': 2})
     print(' ->', r.status_code, getattr(r, 'json', r.data.decode('utf-8')[:400]))
 
     print('Calling /api/admin/run-cloud-scout (POST)')
@@ -54,9 +54,9 @@ try:
         try:
             with engine.begin() as conn:
                 cr = conn.execute(text('SELECT COUNT(*) FROM content_reservoir')).scalar() or 0
-                dl = conn.execute(text('SELECT COUNT(*) FROM delivery_log')).scalar() or 0
+                dl = conn.execute(text('SELECT COUNT(*) FROM delivery_logs')).scalar() or 0
             print('DB content_reservoir count =', cr)
-            print('DB delivery_log count =', dl)
+            print('DB delivery_logs count =', dl)
         except Exception as e:
             print('DB checks failed:', e)
     else:
