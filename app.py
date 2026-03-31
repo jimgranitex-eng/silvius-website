@@ -22,102 +22,87 @@ from contextlib import contextmanager
 # Configure logging
 LOG_LEVEL = logging.DEBUG if os.environ.get('DEBUG', 'false').lower() in ('1', 'true', 'yes') else logging.INFO
 logging.basicConfig(format='%(asctime)s %(levelname)s %(name)s: %(message)s')
+
+# Logger and Flask app
 logger = logging.getLogger('silvius')
 logger.setLevel(LOG_LEVEL)
 
-# ========================== FLASK APP ==========================
-app = Flask(__name__, static_folder='assets')
+app = Flask(__name__)
 CORS(app)
 
-# ========================== AI & DELIVERY CONFIG ==========================
- 
-RESEND_API_KEY = os.environ.get("RESEND_API_KEY")
-GEMINI_KEY = os.environ.get("GEMINI_API_KEY", "")
-ENGINE_STATE = "ONLINE"
-MASTER_STATUS = "active"
-DIVISION_STATUS = {"6": "active", "2": "active"}
+# Configuration and globals
+DB_PATH = os.environ.get('DB_PATH', 'silvius_data.db')
+ADMIN_API_KEY = os.environ.get('ADMIN_API_KEY', '')
+RESEND_API_KEY = os.environ.get('RESEND_API_KEY', '')
+GEMINI_KEY = os.environ.get('GEMINI_KEY', '')
+MASTER_STATUS = 'active'
+ENGINE_STATE = 'ONLINE'
+DIVISION_STATUS = {"6": "active", "2": "active", "9": "active"}
+OFFICE_THEME = 'General Market Radar'
 FACTORY_ENABLED = True
-OFFICE_THEME = "General AI Automation"
-LAST_UPDATE = {
-    "timestamp": datetime.datetime.utcnow().isoformat(),
-    "sender": "SYSTEM",
-    "message": "Bootstrap complete",
-}
+LAST_UPDATE = {"timestamp": _dt.utcnow().isoformat() + "Z", "sender": "boot", "message": "system start"}
 
-# ========================== PURE SQLITE SETUP ==========================
-# Use a fresh sqlite3 connection per operation to avoid pooled/stale cursor issues
-DATABASE_URL = os.getenv("DATABASE_URL", "sqlite:///empire_customers.db")
-if DATABASE_URL.startswith("sqlite:///"):
-    DATABASE_PATH = DATABASE_URL.replace("sqlite:///", "")
-else:
-    DATABASE_PATH = DATABASE_URL
-
-
-@contextmanager
-def get_db_connection():
-    # Opens a fresh connection every single time, avoiding Render file-locks
-    conn = sqlite3.connect(DATABASE_PATH, timeout=15)
+# Database helper wrappers
+def get_db():
+    conn = sqlite3.connect(DB_PATH, timeout=10, check_same_thread=False)
     conn.row_factory = sqlite3.Row
+    return conn
+
+
+def execute_sql(sql, params=(), commit=False):
+    conn = get_db()
+    cur = conn.cursor()
     try:
-        yield conn
+        cur.execute(sql, params)
+        if commit:
+            conn.commit()
+            return True
+        return cur.fetchall()
     finally:
+        cur.close()
         conn.close()
 
 
-def execute_sql(query, params=None, commit=False):
-    params = params or ()
-    with get_db_connection() as conn:
-        cursor = conn.cursor()
-        cursor.execute(query, params)
-        if commit:
-            conn.commit()
-            return cursor.lastrowid
-        return cursor.fetchall()
-
-
-def fetch_one(query, params=None):
-    rows = execute_sql(query, params)
+def fetch_one(sql, params=()):
+    rows = execute_sql(sql, params)
     return rows[0] if rows else None
 
 
-def scalar(query, params=None):
-    row = fetch_one(query, params)
+def scalar(sql, params=()):
+    row = fetch_one(sql, params)
     if not row:
-        return None
+        return 0
     try:
-        return row[0]
+        return int(row[0])
     except Exception:
-        try:
-            return list(row)[0]
-        except Exception:
-            return row
+        return row[0]
 
-# ========================== SECURITY DECORATOR ==========================
+
 from functools import wraps
+
+
 def require_admin_key(f):
     @wraps(f)
     def wrapper(*args, **kwargs):
-        admin_key = os.environ.get('ADMIN_API_KEY')
-        if not admin_key:
-            return jsonify({'error': 'Server misconfigured: ADMIN_API_KEY is not set', 'status': 500}), 500
-        req_key = request.args.get('key') or request.headers.get('X-Admin-Key')
-        if req_key != admin_key:
-            return jsonify({'error': 'Unauthorized', 'status': 403}), 403
+        if ADMIN_API_KEY:
+            key = request.headers.get('X-Admin-Key') or request.args.get('admin_key') or request.headers.get('Authorization')
+            if key != ADMIN_API_KEY:
+                return jsonify({"error": "admin key required"}), 403
         return f(*args, **kwargs)
+
     return wrapper
 
-# ========================== DATABASE INITIALIZATION ==========================
-def init_db():
-    logger.info("Initializing Pure SQLite Engine...")
+
+# Ensure basic tables exist
+try:
     execute_sql('''
         CREATE TABLE IF NOT EXISTS subscribers (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
-            email TEXT UNIQUE NOT NULL,
+            email TEXT UNIQUE,
             plan TEXT,
-            payment_id TEXT,
             join_date TEXT,
-            last_engaged TEXT DEFAULT CURRENT_TIMESTAMP,
-            status TEXT DEFAULT 'active'
+            last_engaged TEXT,
+            status TEXT
         )
     ''', commit=True)
 
@@ -177,8 +162,8 @@ def init_db():
             message TEXT
         )
     ''', commit=True)
-
-    seed_reservoir_if_empty()
+except Exception:
+    logger.exception("DB init failed")
 
 # ========================== RSS/Full-text AGGREGATOR ENGINE ==========================
 def generate_article_batch(topic):
@@ -219,118 +204,103 @@ def generate_article_batch(topic):
     entries = getattr(feed, 'entries', []) or []
 
     for entry in entries[:5]:
-        title = entry.get('title', 'Intelligence Update')
-        link = entry.get('link', '#')
-        published = entry.get('published') or entry.get('updated') or _dt.now().strftime("%B %d, %Y")
-
-        if link and link != '#' and use_newspaper:
-            try:
-                # Full-text extraction path
-                article = Article(link)
-                article.download()
-                article.parse()
-
-                full_text = (article.text or entry.get('summary', '')).strip()
-                paragraphs = [p.strip() for p in full_text.split('\n\n') if p.strip()]
-                content_body = '<br><br>'.join(paragraphs[:4]) if len(paragraphs) > 4 else full_text.replace('\n\n', '<br><br>')
-                image_html = f'<img src="{article.top_image}" style="width: 100%; border-radius: 8px; margin-bottom: 20px;" alt="{title}">' if getattr(article, 'top_image', None) else ''
-
-                try:
-                    from dateutil import parser
-                    parsed_date = parser.parse(published).strftime("%B %d, %Y")
-                except Exception:
-                    parsed_date = str(published)[:10]
-
-                html_content = f'''
-                <div class="article-section">
-                    <div style="background-color: #1e293b; padding: 10px 15px; border-radius: 6px; margin-bottom: 20px; border-left: 3px solid #10b981; display: flex; justify-content: space-between; align-items: center;">
-                        <span style="color: #10b981; font-weight: bold; font-size: 0.85rem; text-transform: uppercase;">VERIFIED SOURCE: {source_domain}</span>
-                        <span style="color: #64748b; font-size: 0.85rem;">{parsed_date}</span>
-                    </div>
-                    
-                    <h2 style="color: #f8fafc; font-size: 2.2rem; margin-bottom: 20px; font-family: 'Georgia', serif;">{title}</h2>
-                    
-                    {image_html}
-                    
-                    <div style="font-size: 1.15rem; line-height: 1.8; color: #cbd5e1; font-family: 'Georgia', serif; margin-bottom: 40px;">
-                        {content_body}
-                    </div>
-                    
-                    <hr style="border-color: #334155; margin-bottom: 20px;">
-                    
-                    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 30px;">
-                        <div style="font-size: 0.85rem; color: #64748b;">
-                            <p style="margin: 0;">Source: {source_domain}</p>
-                        </div>
-                        <div class="interactive-tools" style="display: flex; gap: 15px;">
-                            <button onclick="window.print()" style="background: none; border: 1px solid #475569; color: #94a3b8; padding: 5px 10px; border-radius: 4px; cursor: pointer;">🖨️ Print</button>
-                            <a href="mailto:?subject=Silvius Intelligence: {title}&body=I thought you might find this interesting." style="background: none; border: 1px solid #475569; color: #94a3b8; padding: 5px 10px; border-radius: 4px; text-decoration: none; cursor: pointer;">✉️ Email</a>
-                        </div>
-                    </div>
-
-                    <div style="background-color: #0f172a; padding: 15px; border-radius: 4px; font-size: 0.75rem; color: #475569; text-align: justify;">
-                        <strong>LEGAL DISCLAIMER:</strong> The information provided in this briefing is aggregated from public sources for informational and entertainment purposes only. Silvius Empire and its affiliates do not verify the accuracy of third-party content and accept no liability for decisions made based on this information. 
-                    </div>
-                </div>
-                '''
-                articles.append(html_content)
-                continue
-            except Exception as e:
-                logger.warning("newspaper3k extraction failed for %s: %s", link, str(e))
-
-        # Fallback: use RSS-provided content/summary and clean it
         try:
-            content_html = ''
-            c = entry.get('content')
-            if c and isinstance(c, list) and len(c) > 0:
-                first = c[0]
-                content_html = first.get('value') if isinstance(first, dict) else str(first)
-            else:
-                content_html = entry.get('summary') or entry.get('description') or ''
+            title = entry.get('title', 'Intelligence Update')
+            link = entry.get('link', '#')
+            if link == '#':
+                continue
 
-            content_html = re.sub(r'(?is)<(script|style).*?>.*?</\1>', '', content_html)
-            content_html = re.sub(r'(?is)<a[^>]*>(.*?)</a>', r"\1", content_html)
-            summary = re.sub(r'<[^>]+>', '', content_html).strip()
+            published = entry.get('published') or entry.get('updated') or _dt.now().strftime("%B %d, %Y")
 
-            try:
-                from dateutil import parser
-                parsed_date = parser.parse(published).strftime("%B %d, %Y")
-            except Exception:
-                parsed_date = str(published)[:10]
+            # Default fallback digest from RSS summary
+            raw_summary = entry.get('summary', 'Detailed analysis is available at the source link.')
+            clean_summary = re.sub(r'<[^<]+>', '', raw_summary)
+            teaser_text = clean_summary[:350] + '...' if len(clean_summary) > 350 else clean_summary
+            content_body = teaser_text
+
+            # LEGAL COMPLIANCE: "B-Roll / Aesthetic" Proxy Image
+            # We avoid portraits/faces so we don't accidentally show the "wrong" person.
+            # Instead, we show 5-star settings, interiors, and objects matching the topic.
+            aesthetic_map = {
+                'food': ['restaurant interior', 'fine dining', 'culinary', 'kitchen aesthetic', 'plating'],
+                'kitchen': ['modern kitchen', 'cooking tools', 'kitchen interior', 'marble countertop'],
+                'fashion': ['boutique interior', 'fabric texture', 'clothing rack', 'runway abstract', 'mannequin'],
+                'real estate': ['modern architecture', 'luxury interior', 'living room', 'property', 'city skyline'],
+                'tech': ['server room', 'modern office', 'abstract data', 'keyboard', 'digital aesthetic']
+            }
+
+            # Fallback to luxury/business settings if topic isn't perfectly matched
+            safe_keywords = aesthetic_map.get(topic_lower, ['luxury interior', 'modern business', 'office desk', 'abstract architecture'])
+
+            # Pick one random aesthetic setting for this article
+            chosen_setting = random.choice(safe_keywords).replace(' ', ',')
+            search_query = f"{topic_lower},{chosen_setting},aesthetic"
+
+            random_seed = random.randint(1, 1000)
+
+            # Fetch the faceless B-roll image
+            image_html = f'<div style="width: 100%; height: 350px; overflow: hidden; border-radius: 8px; margin-bottom: 20px;"><img src="https://source.unsplash.com/featured/800x400/?{search_query}&sig={random_seed}" style="width: 100%; height: 100%; object-fit: cover;" alt="Premium {topic} setting"></div>'
+
+            # Keep newspaper pipeline; apply fair-use truncation only
+            if use_newspaper and link and link != '#':
+                try:
+                    article = Article(link)
+                    article.download()
+                    article.parse()
+
+                    # LEGAL COMPLIANCE: Fair Use Truncation (First 2 paragraphs only)
+                    raw_text = article.text
+                    paragraphs = [p.strip() for p in raw_text.split('\n\n') if len(p.strip()) > 50]
+
+                    # Take only the first 1 or 2 meaningful paragraphs for the Executive Digest
+                    digest_paragraphs = paragraphs[:2] if len(paragraphs) >= 2 else paragraphs
+                    content_body = '<br><br>'.join(digest_paragraphs)
+
+                    if len(paragraphs) > 2:
+                        content_body += ' <span style="color: #64748b; font-style: italic;">[Digest truncated for brevity...]</span>'
+                except Exception as e:
+                    logger.warning("newspaper3k extraction failed for %s: %s", link, str(e))
 
             html_content = f'''
             <div class="article-section">
                 <div style="background-color: #1e293b; padding: 10px 15px; border-radius: 6px; margin-bottom: 20px; border-left: 3px solid #10b981; display: flex; justify-content: space-between; align-items: center;">
-                    <span style="color: #10b981; font-weight: bold; font-size: 0.85rem; text-transform: uppercase;">VERIFIED SOURCE: {source_domain}</span>
-                    <span style="color: #64748b; font-size: 0.85rem;">{parsed_date}</span>
+                    <span style="color: #10b981; font-weight: bold; font-size: 0.85rem; text-transform: uppercase;">CURATED BRIEFING: {source_domain}</span>
+                    <span style="color: #64748b; font-size: 0.85rem;">{published[:16]}</span>
                 </div>
-                
+
                 <h2 style="color: #f8fafc; font-size: 2.2rem; margin-bottom: 20px; font-family: 'Georgia', serif;">{title}</h2>
-                
-                <div style="font-size: 1.15rem; line-height: 1.8; color: #cbd5e1; font-family: 'Georgia', serif; margin-bottom: 40px;">
-                    {summary}
+
+                {image_html}
+
+                <div style="font-size: 1.15rem; line-height: 1.8; color: #cbd5e1; font-family: 'Georgia', serif; margin-bottom: 30px;">
+                    <p style="font-style: italic; color: #94a3b8; border-left: 4px solid #334155; padding-left: 15px; margin-bottom: 20px;">Executive Digest:</p>
+                    {content_body}
                 </div>
-                
+
+                <div style="margin-top: 20px; margin-bottom: 40px; text-align: left;">
+                    <a href="{link}" target="_blank" style="display: inline-block; background-color: #3b82f6; color: #ffffff; text-decoration: none; padding: 10px 20px; border-radius: 6px; font-weight: bold; font-size: 0.95rem; transition: background-color 0.2s;">Read Full Report at {source_domain} &rarr;</a>
+                </div>
+
                 <hr style="border-color: #334155; margin-bottom: 20px;">
-                
+
                 <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 30px;">
                     <div style="font-size: 0.85rem; color: #64748b;">
-                        <p style="margin: 0;">Source: {source_domain}</p>
+                        <p style="margin: 0;">Curated via public feeds.</p>
                     </div>
                     <div class="interactive-tools" style="display: flex; gap: 15px;">
-                        <button onclick="window.print()" style="background: none; border: 1px solid #475569; color: #94a3b8; padding: 5px 10px; border-radius: 4px; cursor: pointer;">🖨️ Print</button>
-                        <a href="mailto:?subject=Silvius Intelligence: {title}&body=I thought you might find this interesting." style="background: none; border: 1px solid #475569; color: #94a3b8; padding: 5px 10px; border-radius: 4px; text-decoration: none; cursor: pointer;">✉️ Email</a>
+                        <button onclick="window.print()" style="background: none; border: 1px solid #475569; color: #94a3b8; padding: 5px 10px; border-radius: 4px; cursor: pointer;">🖨️ Print Digest</button>
+                        <a href="mailto:?subject=Silvius Intelligence: {title}&body=I thought you might find this briefing interesting: {link}" style="background: none; border: 1px solid #475569; color: #94a3b8; padding: 5px 10px; border-radius: 4px; text-decoration: none; cursor: pointer;">✉️ Email Digest</a>
                     </div>
                 </div>
 
-                <div style="background-color: #0f172a; padding: 15px; border-radius: 4px; font-size: 0.75rem; color: #475569; text-align: justify;">
-                    <strong>LEGAL DISCLAIMER:</strong> The information provided in this briefing is aggregated from public sources for informational and entertainment purposes only. Silvius Empire and its affiliates do not verify the accuracy of third-party content and accept no liability for decisions made based on this information. 
+                <div style="background-color: #0f172a; padding: 15px; border-radius: 4px; font-size: 0.75rem; color: #475569; text-align: justify; line-height: 1.5;">
+                    <strong>FAIR USE & LEGAL DISCLAIMER:</strong> This is a curated digest. Silvius Empire does not claim ownership of the linked content or original trademarks. Headlines and short excerpts are provided under Fair Use for commentary and curation purposes. Images are provided via Unsplash under a royalty-free license. Silvius Empire is not affiliated with {source_domain}.
                 </div>
             </div>
             '''
             articles.append(html_content)
         except Exception as e:
-            logger.warning("Failed to build fallback summary for %s: %s", link, str(e))
+            logger.warning("Failed to parse individual article: %s", str(e))
             continue
 
     while len(articles) < 5:
@@ -457,101 +427,7 @@ def system_status():
         count = scalar("SELECT COUNT(*) FROM content_reservoir WHERE is_used = 0") or 0
         return jsonify({"ok": True, "unused_articles": int(count or 0)}), 200
     except Exception as e:
-        def generate_article_batch(topic):
-            """Full-text aggregator using RSS to find links and newspaper3k to extract article text.
-
-            This follows the RSS link to the article page and extracts substantial content and image
-            so the newsletter contains meaningful, formatted text rather than short teasers.
-            """
-            try:
-                logger.info("⚙️ Engaging Full-Text Aggregator Engine for: %s", topic)
-                topic_lower = (topic or '').lower()
-
-                feed_urls = {
-                    'food': 'https://www.eater.com/rss/index.xml',
-                    'kitchen': 'https://www.seriouseats.com/feed',
-                    'fashion': 'https://www.vogue.com/feed/rss',
-                    'real estate': 'https://www.inman.com/feed/',
-                    'tech': 'https://techcrunch.com/feed/',
-                }
-
-                # Keep a content-rich fallback
-                target_feed = 'https://techcrunch.com/feed/'
-                for key, url in feed_urls.items():
-                    if key in topic_lower:
-                        target_feed = url
-                        break
-
-                feed = feedparser.parse(target_feed)
-                source_domain = urlparse(target_feed).netloc.replace('www.', '')
-
-                articles = []
-                entries = getattr(feed, 'entries', []) or []
-
-                for entry in entries[:5]:
-                    link = entry.get('link', '#')
-                    if not link or link == '#':
-                        continue
-
-                    try:
-                        # Use newspaper3k to download and parse the full article
-                        article = Article(link)
-                        article.download()
-                        article.parse()
-
-                        title = article.title or entry.get('title', 'Intelligence Update')
-                        full_text = article.text or entry.get('summary', '')
-                        paragraphs = [p.strip() for p in full_text.split('\n\n') if p.strip()]
-                        content_body = '<br><br>'.join(paragraphs[:4]) if len(paragraphs) > 4 else full_text.replace('\n\n', '<br><br>')
-
-                        published = entry.get('published') or entry.get('updated') or _dt.now().strftime("%B %d, %Y")
-                        image_html = f'<img src="{article.top_image}" style="width: 100%; border-radius: 8px; margin-bottom: 20px;" alt="{title}">' if getattr(article, 'top_image', None) else ''
-
-                        html_content = f'''
-                        <div class="article-section">
-                            <div style="background-color: #1e293b; padding: 10px 15px; border-radius: 6px; margin-bottom: 20px; border-left: 3px solid #10b981; display: flex; justify-content: space-between; align-items: center;">
-                                <span style="color: #10b981; font-weight: bold; font-size: 0.85rem; text-transform: uppercase;">VERIFIED SOURCE: {source_domain}</span>
-                                <span style="color: #64748b; font-size: 0.85rem;">{published[:16]}</span>
-                            </div>
-                    
-                            <h2 style="color: #f8fafc; font-size: 2.2rem; margin-bottom: 20px; font-family: 'Georgia', serif;">{title}</h2>
-                    
-                            {image_html}
-                    
-                            <div style="font-size: 1.15rem; line-height: 1.8; color: #cbd5e1; font-family: 'Georgia', serif; margin-bottom: 40px;">
-                                {content_body}
-                            </div>
-                    
-                            <hr style="border-color: #334155; margin-bottom: 20px;">
-                    
-                            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 30px;">
-                                <div style="font-size: 0.85rem; color: #64748b;">
-                                    <p style="margin: 0;">Source: {source_domain}</p>
-                                </div>
-                                <div class="interactive-tools" style="display: flex; gap: 15px;">
-                                    <button onclick="window.print()" style="background: none; border: 1px solid #475569; color: #94a3b8; padding: 5px 10px; border-radius: 4px; cursor: pointer;">🖨️ Print</button>
-                                    <a href="mailto:?subject=Silvius Intelligence: {title}&body=I thought you might find this interesting." style="background: none; border: 1px solid #475569; color: #94a3b8; padding: 5px 10px; border-radius: 4px; text-decoration: none; cursor: pointer;">✉️ Email</a>
-                                </div>
-                            </div>
-
-                            <div style="background-color: #0f172a; padding: 15px; border-radius: 4px; font-size: 0.75rem; color: #475569; text-align: justify;">
-                                <strong>LEGAL DISCLAIMER:</strong> The information provided in this briefing is aggregated from public sources for informational and entertainment purposes only. Silvius Empire and its affiliates do not verify the accuracy of third-party content and accept no liability for decisions made based on this information. 
-                            </div>
-                        </div>
-                        '''
-                        articles.append(html_content)
-                    except Exception as e:
-                        logger.warning("Failed to parse article %s: %s", link, str(e))
-                        continue
-
-                while len(articles) < 5:
-                    articles.append(f"<h2>Standby</h2><p>Monitoring {source_domain} for updates.</p>")
-
-                return articles
-
-            except Exception as e:
-                logger.exception("⚠️ RSS Scraper Error: %s", str(e))
-                return [f"<h2>Critical Update: {topic}</h2><p>Data stream interrupted. Retrying connection to {target_feed}.</p>"] * 5
+        return jsonify({"ok": False, "error": str(e)}), 500
 
     sent = 0
     errors = []
@@ -1213,4 +1089,17 @@ def unlock_edition():
         return "Token Decryption Failed.", 403
 
 # ========================== STARTUP ==========================
+def init_db():
+    """Initialize runtime state after function definitions are loaded."""
+    try:
+        seed_reservoir_if_empty()
+    except Exception:
+        logger.exception("init_db failed")
+
+
 init_db()
+
+
+if __name__ == '__main__':
+    port = int(os.environ.get('PORT', '5000'))
+    app.run(host='0.0.0.0', port=port, debug=os.environ.get('DEBUG', 'false').lower() in ('1', 'true', 'yes'))
