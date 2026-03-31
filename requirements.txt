@@ -1,17 +1,8 @@
 Flask>=2.0
 requests>=2.25
 flask-cors
-google-generativeai
-openai
-squareup>=44.0.0
-SQLAlchemy
 waitress
 beautifulsoup4
-PyJWT>=2.8.0
-redis>=5.0.0
 APScheduler==3.10.4
 feedparser
 python-dateutil
-newspaper3k
-lxml
-lxml_html_clean
