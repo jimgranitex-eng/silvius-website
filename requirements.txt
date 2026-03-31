@@ -13,3 +13,5 @@ APScheduler==3.10.4
 feedparser
 python-dateutil
 newspaper3k
+lxml
+lxml_html_clean

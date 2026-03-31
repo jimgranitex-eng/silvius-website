@@ -10,8 +10,10 @@ import base64
 import random
 import re
 import feedparser
-from newspaper import Article
 from urllib.parse import urlparse
+# Note: newspaper3k is an optional, heavier dependency. We import Article lazily
+# inside generate_article_batch to avoid ImportError at module import time when
+# lxml_html_clean or newspaper3k aren't installed on the host.
 from flask import Flask, request, jsonify, make_response, send_from_directory, redirect, render_template
 from flask_cors import CORS
 import logging
@@ -178,71 +180,118 @@ def init_db():
 
     seed_reservoir_if_empty()
 
-# ========================== RSS AGGREGATOR ENGINE ==========================
+# ========================== RSS/Full-text AGGREGATOR ENGINE ==========================
 def generate_article_batch(topic):
-    """RSS-powered aggregator that pulls recent articles from curated public feeds.
+    """Aggregator that prefers full-text extraction (newspaper3k) but gracefully
+    falls back to RSS summaries when the environment lacks the optional deps.
 
-    Embeds the cleaned article text directly (closed-loop), strips outbound links, and
-    includes a legal disclaimer. Always returns 5 items to satisfy downstream callers.
+    Always returns a list of 5 HTML fragments to satisfy downstream callers.
     """
+    logger.info("⚙️ Engaging Aggregator Engine for: %s", topic)
+    topic_lower = (topic or '').lower()
+
+    feed_urls = {
+        'food': 'https://www.eater.com/rss/index.xml',
+        'kitchen': 'https://www.seriouseats.com/feed',
+        'fashion': 'https://www.vogue.com/feed/rss',
+        'real estate': 'https://www.inman.com/feed/',
+        'tech': 'https://techcrunch.com/feed/',
+    }
+
+    target_feed = 'https://techcrunch.com/feed/'
+    for key, url in feed_urls.items():
+        if key in topic_lower:
+            target_feed = url
+            break
+
+    feed = feedparser.parse(target_feed)
+    source_domain = urlparse(target_feed).netloc.replace('www.', '')
+
+    # Try to import newspaper's Article lazily; if it fails we operate in lightweight mode
+    use_newspaper = True
     try:
-        logger.info("⚙️ Engaging RSS Aggregator Engine for: %s", topic)
-        topic_lower = (topic or '').lower()
+        from newspaper import Article  # type: ignore
+    except Exception as e:
+        use_newspaper = False
+        logger.debug("newspaper3k not available, falling back to RSS summaries: %s", str(e))
 
-        feed_urls = {
-            'food': 'https://www.eater.com/rss/index.xml',
-            'kitchen': 'https://www.seriouseats.com/feed',
-            'fashion': 'https://www.vogue.com/feed/rss',
-            'real estate': 'https://www.inman.com/feed/',
-            'tech': 'https://techcrunch.com/feed/',
-        }
+    articles = []
+    entries = getattr(feed, 'entries', []) or []
 
-        # Fallback to a reliable, content-rich tech/business feed instead of Hacker News
-        target_feed = 'https://techcrunch.com/feed/'
-        for key, url in feed_urls.items():
-            if key in topic_lower:
-                target_feed = url
-                break
+    for entry in entries[:5]:
+        title = entry.get('title', 'Intelligence Update')
+        link = entry.get('link', '#')
+        published = entry.get('published') or entry.get('updated') or _dt.now().strftime("%B %d, %Y")
 
-        feed = feedparser.parse(target_feed)
-        source_domain = urlparse(target_feed).netloc.replace('www.', '')
-
-        articles = []
-        entries = getattr(feed, 'entries', []) or []
-
-        for entry in entries[:5]:
-            title = entry.get('title', 'Intelligence Update')
-            link = entry.get('link', '#')
-            published = entry.get('published') or entry.get('updated') or None
-            if not published:
-                published = _dt.now().strftime("%B %d, %Y")
-
-            # Extract the best available content (prefer full content when present)
-            content_html = ''
+        if link and link != '#' and use_newspaper:
             try:
-                c = entry.get('content')
-                if c and isinstance(c, list) and len(c) > 0:
-                    # content may be [{'value': '...'}] or a string
-                    first = c[0]
-                    if isinstance(first, dict):
-                        content_html = first.get('value', '')
-                    else:
-                        content_html = str(first)
-                else:
-                    content_html = entry.get('summary') or entry.get('description') or ''
-            except Exception:
+                # Full-text extraction path
+                article = Article(link)
+                article.download()
+                article.parse()
+
+                full_text = (article.text or entry.get('summary', '')).strip()
+                paragraphs = [p.strip() for p in full_text.split('\n\n') if p.strip()]
+                content_body = '<br><br>'.join(paragraphs[:4]) if len(paragraphs) > 4 else full_text.replace('\n\n', '<br><br>')
+                image_html = f'<img src="{article.top_image}" style="width: 100%; border-radius: 8px; margin-bottom: 20px;" alt="{title}">' if getattr(article, 'top_image', None) else ''
+
+                try:
+                    from dateutil import parser
+                    parsed_date = parser.parse(published).strftime("%B %d, %Y")
+                except Exception:
+                    parsed_date = str(published)[:10]
+
+                html_content = f'''
+                <div class="article-section">
+                    <div style="background-color: #1e293b; padding: 10px 15px; border-radius: 6px; margin-bottom: 20px; border-left: 3px solid #10b981; display: flex; justify-content: space-between; align-items: center;">
+                        <span style="color: #10b981; font-weight: bold; font-size: 0.85rem; text-transform: uppercase;">VERIFIED SOURCE: {source_domain}</span>
+                        <span style="color: #64748b; font-size: 0.85rem;">{parsed_date}</span>
+                    </div>
+                    
+                    <h2 style="color: #f8fafc; font-size: 2.2rem; margin-bottom: 20px; font-family: 'Georgia', serif;">{title}</h2>
+                    
+                    {image_html}
+                    
+                    <div style="font-size: 1.15rem; line-height: 1.8; color: #cbd5e1; font-family: 'Georgia', serif; margin-bottom: 40px;">
+                        {content_body}
+                    </div>
+                    
+                    <hr style="border-color: #334155; margin-bottom: 20px;">
+                    
+                    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 30px;">
+                        <div style="font-size: 0.85rem; color: #64748b;">
+                            <p style="margin: 0;">Source: {source_domain}</p>
+                        </div>
+                        <div class="interactive-tools" style="display: flex; gap: 15px;">
+                            <button onclick="window.print()" style="background: none; border: 1px solid #475569; color: #94a3b8; padding: 5px 10px; border-radius: 4px; cursor: pointer;">🖨️ Print</button>
+                            <a href="mailto:?subject=Silvius Intelligence: {title}&body=I thought you might find this interesting." style="background: none; border: 1px solid #475569; color: #94a3b8; padding: 5px 10px; border-radius: 4px; text-decoration: none; cursor: pointer;">✉️ Email</a>
+                        </div>
+                    </div>
+
+                    <div style="background-color: #0f172a; padding: 15px; border-radius: 4px; font-size: 0.75rem; color: #475569; text-align: justify;">
+                        <strong>LEGAL DISCLAIMER:</strong> The information provided in this briefing is aggregated from public sources for informational and entertainment purposes only. Silvius Empire and its affiliates do not verify the accuracy of third-party content and accept no liability for decisions made based on this information. 
+                    </div>
+                </div>
+                '''
+                articles.append(html_content)
+                continue
+            except Exception as e:
+                logger.warning("newspaper3k extraction failed for %s: %s", link, str(e))
+
+        # Fallback: use RSS-provided content/summary and clean it
+        try:
+            content_html = ''
+            c = entry.get('content')
+            if c and isinstance(c, list) and len(c) > 0:
+                first = c[0]
+                content_html = first.get('value') if isinstance(first, dict) else str(first)
+            else:
                 content_html = entry.get('summary') or entry.get('description') or ''
 
-            # Remove scripts/styles and replace anchor tags with their inner text to avoid outbound links
-            try:
-                content_html = re.sub(r'(?is)<(script|style).*?>.*?</\1>', '', content_html)
-                content_html = re.sub(r'(?is)<a[^>]*>(.*?)</a>', r"\1", content_html)
-                # Strip remaining tags to keep the embedded text clean (preserve readability)
-                summary = re.sub(r'<[^>]+>', '', content_html).strip()
-            except Exception:
-                summary = re.sub(r'<[^>]+>', '', str(content_html)).strip()
+            content_html = re.sub(r'(?is)<(script|style).*?>.*?</\1>', '', content_html)
+            content_html = re.sub(r'(?is)<a[^>]*>(.*?)</a>', r"\1", content_html)
+            summary = re.sub(r'<[^>]+>', '', content_html).strip()
 
-            # Parse clean date
             try:
                 from dateutil import parser
                 parsed_date = parser.parse(published).strftime("%B %d, %Y")
@@ -280,15 +329,14 @@ def generate_article_batch(topic):
             </div>
             '''
             articles.append(html_content)
+        except Exception as e:
+            logger.warning("Failed to build fallback summary for %s: %s", link, str(e))
+            continue
 
-        while len(articles) < 5:
-            articles.append(f"<h2>Standby</h2><p>Monitoring {source_domain} for updates.</p>")
+    while len(articles) < 5:
+        articles.append(f"<h2>Standby</h2><p>Monitoring {source_domain} for updates.</p>")
 
-        return articles
-
-    except Exception as e:
-        logger.exception("⚠️ RSS Scraper Error: %s", str(e))
-        return [f"<h2>Critical Update: {topic}</h2><p>Data stream interrupted. Retrying connection to {target_feed}.</p>"] * 5
+    return articles
 
 def seed_reservoir_if_empty(topic="General Intelligence"):
     count = scalar("SELECT COUNT(*) FROM content_reservoir WHERE niche_topic = ? AND is_used = 0", (topic,)) or 0
