@@ -10,6 +10,7 @@ import base64
 import random
 import re
 import feedparser
+from newspaper import Article
 from urllib.parse import urlparse
 from flask import Flask, request, jsonify, make_response, send_from_directory, redirect, render_template
 from flask_cors import CORS
@@ -408,111 +409,101 @@ def system_status():
         count = scalar("SELECT COUNT(*) FROM content_reservoir WHERE is_used = 0") or 0
         return jsonify({"ok": True, "unused_articles": int(count or 0)}), 200
     except Exception as e:
-        logger.exception("system_status db error")
-        return jsonify({"ok": False, "version": "local", "db": f"error: {str(e)}"}), 500
+        def generate_article_batch(topic):
+            """Full-text aggregator using RSS to find links and newspaper3k to extract article text.
 
+            This follows the RSS link to the article page and extracts substantial content and image
+            so the newsletter contains meaningful, formatted text rather than short teasers.
+            """
+            try:
+                logger.info("⚙️ Engaging Full-Text Aggregator Engine for: %s", topic)
+                topic_lower = (topic or '').lower()
 
-@app.route('/api/admin/system-status', methods=['GET'])
-@require_admin_key
-def admin_system_status_alias():
-    """Compatibility alias for admin dashboard calls."""
-    try:
-        count = scalar("SELECT COUNT(*) FROM content_reservoir WHERE is_used = 0") or 0
-        return jsonify({
-            "master_status": MASTER_STATUS,
-            "division_6": DIVISION_STATUS.get("6", "active"),
-            "division_2": DIVISION_STATUS.get("2", "active"),
-            "factory": "enabled" if FACTORY_ENABLED else "disabled",
-            "engine_state": ENGINE_STATE,
-            "unused_articles": int(count),
-        }), 200
-    except Exception as e:
-        return jsonify({"error": str(e)}), 500
+                feed_urls = {
+                    'food': 'https://www.eater.com/rss/index.xml',
+                    'kitchen': 'https://www.seriouseats.com/feed',
+                    'fashion': 'https://www.vogue.com/feed/rss',
+                    'real estate': 'https://www.inman.com/feed/',
+                    'tech': 'https://techcrunch.com/feed/',
+                }
 
+                # Keep a content-rich fallback
+                target_feed = 'https://techcrunch.com/feed/'
+                for key, url in feed_urls.items():
+                    if key in topic_lower:
+                        target_feed = url
+                        break
 
-@app.route('/api/admin/run-cloud-scout', methods=['POST', 'OPTIONS'])
-@require_admin_key
-def admin_run_cloud_scout():
-    if request.method == 'OPTIONS':
-        return jsonify({}), 200
-    try:
-        data = request.get_json(silent=True) or {}
-        topic = data.get('topic', 'General Market Radar')
-        seed_reservoir_if_empty(topic)
-        mark_last_update("CLOUD_SCOUT", f"Reservoir refilled for {topic}")
-        return jsonify({'status': 'success', 'message': f'Reservoir Force-Filled for {topic}.'}), 200
-    except Exception as e:
-        return jsonify({'error': str(e)}), 500
+                feed = feedparser.parse(target_feed)
+                source_domain = urlparse(target_feed).netloc.replace('www.', '')
 
+                articles = []
+                entries = getattr(feed, 'entries', []) or []
 
-@app.route('/api/admin/force-fill-reservoir', methods=['POST', 'OPTIONS'])
-@require_admin_key
-def admin_force_fill_reservoir():
-    """Compatibility endpoint expected by admin dashboard JS."""
-    if request.method == 'OPTIONS':
-        return jsonify({}), 200
-    return admin_run_cloud_scout()
+                for entry in entries[:5]:
+                    link = entry.get('link', '#')
+                    if not link or link == '#':
+                        continue
 
+                    try:
+                        # Use newspaper3k to download and parse the full article
+                        article = Article(link)
+                        article.download()
+                        article.parse()
 
-@app.route('/api/admin/seed-status', methods=['GET', 'OPTIONS'])
-@require_admin_key
-def admin_seed_status():
-    if request.method == 'OPTIONS':
-        return jsonify({}), 200
-    try:
-        count = scalar("SELECT COUNT(*) FROM content_reservoir WHERE is_used = 0") or 0
-        return jsonify({'status': 'ok', 'unused_articles': int(count)}), 200
-    except Exception as e:
-        return jsonify({'status': 'error', 'error': str(e)}), 500
+                        title = article.title or entry.get('title', 'Intelligence Update')
+                        full_text = article.text or entry.get('summary', '')
+                        paragraphs = [p.strip() for p in full_text.split('\n\n') if p.strip()]
+                        content_body = '<br><br>'.join(paragraphs[:4]) if len(paragraphs) > 4 else full_text.replace('\n\n', '<br><br>')
 
+                        published = entry.get('published') or entry.get('updated') or _dt.now().strftime("%B %d, %Y")
+                        image_html = f'<img src="{article.top_image}" style="width: 100%; border-radius: 8px; margin-bottom: 20px;" alt="{title}">' if getattr(article, 'top_image', None) else ''
 
-@app.route('/api/admin/pump-water-tower', methods=['POST', 'OPTIONS'])
-@require_admin_key
-def admin_pump_water_tower():
-    if request.method == 'OPTIONS':
-        return jsonify({}), 200
-    payload = request.get_json(silent=True) or {}
-    topic = payload.get('topic', 'General Intelligence')
-    try:
-        count = int(payload.get('count', 3))
-    except Exception:
-        count = 3
+                        html_content = f'''
+                        <div class="article-section">
+                            <div style="background-color: #1e293b; padding: 10px 15px; border-radius: 6px; margin-bottom: 20px; border-left: 3px solid #10b981; display: flex; justify-content: space-between; align-items: center;">
+                                <span style="color: #10b981; font-weight: bold; font-size: 0.85rem; text-transform: uppercase;">VERIFIED SOURCE: {source_domain}</span>
+                                <span style="color: #64748b; font-size: 0.85rem;">{published[:16]}</span>
+                            </div>
+                    
+                            <h2 style="color: #f8fafc; font-size: 2.2rem; margin-bottom: 20px; font-family: 'Georgia', serif;">{title}</h2>
+                    
+                            {image_html}
+                    
+                            <div style="font-size: 1.15rem; line-height: 1.8; color: #cbd5e1; font-family: 'Georgia', serif; margin-bottom: 40px;">
+                                {content_body}
+                            </div>
+                    
+                            <hr style="border-color: #334155; margin-bottom: 20px;">
+                    
+                            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 30px;">
+                                <div style="font-size: 0.85rem; color: #64748b;">
+                                    <p style="margin: 0;">Source: {source_domain}</p>
+                                </div>
+                                <div class="interactive-tools" style="display: flex; gap: 15px;">
+                                    <button onclick="window.print()" style="background: none; border: 1px solid #475569; color: #94a3b8; padding: 5px 10px; border-radius: 4px; cursor: pointer;">🖨️ Print</button>
+                                    <a href="mailto:?subject=Silvius Intelligence: {title}&body=I thought you might find this interesting." style="background: none; border: 1px solid #475569; color: #94a3b8; padding: 5px 10px; border-radius: 4px; text-decoration: none; cursor: pointer;">✉️ Email</a>
+                                </div>
+                            </div>
 
-    inserted = 0
-    try:
-        articles = []
-        while len(articles) < count:
-            batch = generate_article_batch(topic)
-            for a in batch:
-                articles.append(a)
-                if len(articles) >= count:
-                    break
+                            <div style="background-color: #0f172a; padding: 15px; border-radius: 4px; font-size: 0.75rem; color: #475569; text-align: justify;">
+                                <strong>LEGAL DISCLAIMER:</strong> The information provided in this briefing is aggregated from public sources for informational and entertainment purposes only. Silvius Empire and its affiliates do not verify the accuracy of third-party content and accept no liability for decisions made based on this information. 
+                            </div>
+                        </div>
+                        '''
+                        articles.append(html_content)
+                    except Exception as e:
+                        logger.warning("Failed to parse article %s: %s", link, str(e))
+                        continue
 
-        for art in articles:
-            execute_sql("INSERT INTO content_reservoir (niche_topic, finished_newsletter, is_used, created_at) VALUES (?, ?, 0, ?)", (topic, art, str(datetime.date.today())), commit=True)
-            inserted += 1
+                while len(articles) < 5:
+                    articles.append(f"<h2>Standby</h2><p>Monitoring {source_domain} for updates.</p>")
 
-        mark_last_update("WATER_TOWER", f"Inserted {inserted} items for {topic}")
+                return articles
 
-        return jsonify({'status': 'success', 'inserted': inserted}), 200
-    except Exception as e:
-        return jsonify({'status': 'error', 'error': str(e)}), 500
-
-
-@app.route('/api/admin/force-trial-dump', methods=['POST', 'OPTIONS'])
-@require_admin_key
-def admin_force_trial_dump():
-    """Minimal safe manual ignition endpoint for dashboard compatibility."""
-    if request.method == 'OPTIONS':
-        return jsonify({}), 200
-    payload = request.get_json(silent=True) or {}
-    target_email = payload.get('target_email', 'uubjin@gmail.com')
-    topic = payload.get('topic', 'General Market Radar')
-    requested = payload.get('count', 3)
-    try:
-        count = max(1, int(requested))
-    except Exception:
-        count = 3
+            except Exception as e:
+                logger.exception("⚠️ RSS Scraper Error: %s", str(e))
+                return [f"<h2>Critical Update: {topic}</h2><p>Data stream interrupted. Retrying connection to {target_feed}.</p>"] * 5
 
     sent = 0
     errors = []
