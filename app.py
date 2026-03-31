@@ -196,7 +196,8 @@ def generate_article_batch(topic):
             'tech': 'https://techcrunch.com/feed/',
         }
 
-        target_feed = 'https://news.ycombinator.com/rss'
+        # Fallback to a reliable, content-rich tech/business feed instead of Hacker News
+        target_feed = 'https://techcrunch.com/feed/'
         for key, url in feed_urls.items():
             if key in topic_lower:
                 target_feed = url
@@ -525,7 +526,7 @@ def admin_force_trial_dump():
             execute_sql("UPDATE content_reservoir SET is_used = 1 WHERE id = ?", (article_id,), commit=True)
 
             token = base64.urlsafe_b64encode(f"{target_email}|{article_id}".encode('utf-8')).decode('utf-8')
-            html = f"<p>Issue #{article_id} ready for {topic}.</p><p><a href='https://silvius-website.onrender.com/api/unlock-edition?token={token}'>Unlock</a></p>"
+            html = f"<p>Issue #{article_id} ready for {topic}.</p><p><a href='https://silvius-website.onrender.com/api/unlock-edition?token={token}&article={article_id}'>Unlock</a></p>"
             delivery_agent_send(target_email, f"Issue #{article_id} is ready", html)
             sent += 1
         except Exception as e:
@@ -1105,7 +1106,7 @@ def start_trial():
                 <div style="padding: 40px 30px;">
                     <h2 style="color: #f8fafc; margin-top: 0;">Issue #{article_id} is Ready</h2>
                     <p style="color: #94a3b8; font-size: 16px; line-height: 1.6;">Your latest encrypted intelligence briefing on <strong>{topic}</strong> has been successfully compiled.</p>
-                    <a href="https://silvius-website.onrender.com/api/unlock-edition?token={secure_token}" style="display: inline-block; background-color: #3b82f6; color: #ffffff; text-decoration: none; padding: 16px 32px; border-radius: 8px; font-weight: bold; font-size: 16px; margin-top: 25px; text-transform: uppercase; letter-spacing: 0.5px;">Unlock My Edition</a>
+                    <a href="https://silvius-website.onrender.com/api/unlock-edition?token={secure_token}&article={article_id}" style="display: inline-block; background-color: #3b82f6; color: #ffffff; text-decoration: none; padding: 16px 32px; border-radius: 8px; font-weight: bold; font-size: 16px; margin-top: 25px; text-transform: uppercase; letter-spacing: 0.5px;">Unlock My Edition</a>
                 </div>
             </div>
         </div>
@@ -1125,6 +1126,11 @@ def unlock_edition():
     try:
         decoded = base64.urlsafe_b64decode(token.encode('utf-8')).decode('utf-8')
         email, article_id = decoded.split('|')
+
+        # LEGAL GATEWAY: require explicit acceptance before rendering the VIP portal
+        accepted_terms = request.args.get('accepted_terms')
+        if accepted_terms != 'true':
+            return render_template('legal_gateway.html', token=token, article_id=article_id)
 
         execute_sql("UPDATE subscribers SET last_engaged = CURRENT_TIMESTAMP WHERE email = ?", (email,), commit=True)
         current_article = fetch_one("SELECT finished_newsletter, created_at, niche_topic FROM content_reservoir WHERE id = ?", (article_id,))
