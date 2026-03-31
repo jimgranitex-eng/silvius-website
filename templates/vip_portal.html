@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Silvius VIP Dashboard</title>
+    <style>
+        body { background-color: #0f172a; color: #e2e8f0; font-family: 'Segoe UI', system-ui, sans-serif; margin: 0; padding: 0; display: flex; min-height: 100vh; }
+        .sidebar { width: 280px; background-color: #1e293b; border-right: 1px solid #334155; padding: 24px; display: flex; flex-direction: column; }
+        .brand { font-weight: bold; color: #10b981; font-size: 1.2rem; margin-bottom: 18px; letter-spacing: 1px; }
+        .profile-card { background: #0f172a; padding: 16px; border-radius: 8px; margin-bottom: 18px; border: 1px solid #334155; }
+        .archive-list { list-style: none; padding: 0; overflow-y: auto; flex-grow: 1; margin: 0; }
+        .main-content { flex-grow: 1; padding: 32px; overflow-y: auto; background-color: #0f172a; }
+        .article-container { max-width: 900px; margin: 0 auto; background-color: #1e293b; padding: 40px; border-radius: 12px; box-shadow: 0 10px 15px -3px rgba(0,0,0,0.5); }
+        .meta-bar { color: #94a3b8; font-size: 0.9rem; margin-bottom: 20px; border-bottom: 1px solid #334155; padding-bottom: 12px; display: flex; justify-content: space-between; }
+        .article-content h2 { color: #f8fafc; border-bottom: 2px solid #3b82f6; padding-bottom: 10px; margin-top: 18px; }
+        .article-content p, .article-content li { font-size: 1.05rem; line-height: 1.7; color: #cbd5e1; }
+        .btn { padding: 10px 20px; border-radius: 6px; text-decoration: none; font-weight: bold; display: inline-block; margin-top: 20px; }
+        .btn-danger { border: 1px solid #ef4444; color: #ef4444; }
+        .small { font-size: 0.85rem; color: #64748b; }
+    </style>
+</head>
+<body>
+    <div class="sidebar">
+        <div class="brand">SILVIUS EMPIRE</div>
+        <div class="profile-card">
+            <p class="text-xs text-slate-400 font-bold uppercase tracking-wider mb-1" style="margin:0 0 6px 0; color:#94a3b8; font-size:0.75rem;">VIP MEMBER</p>
+            <p class="text-sm text-white font-bold mb-2" style="margin:0 0 6px 0; font-weight:bold; color:#fff;">{{ email }}</p>
+            <p class="text-xs text-emerald-400 mb-1" style="margin:0 0 6px 0; color:#10b981; font-size:0.85rem;">Status: Active</p>
+            <p class="text-xs text-slate-400 mb-4" style="margin:0 0 10px 0; color:#94a3b8; font-size:0.85rem;">Member for: <span id="member-days-counter" class="font-bold text-white">Calculating...</span></p>
+            <button onclick="requestCancellation()" class="w-full bg-transparent border" style="width:100%; border:1px solid rgba(239,68,68,0.3); color:#f87171; padding:8px 10px; border-radius:6px; cursor:pointer; font-size:0.85rem;">Manage Billing</button>
+        </div>
+        <h3 style="font-size: 0.95rem; color: #64748b; border-bottom: 1px solid #334155; padding-bottom: 8px; margin: 12px 0;">THE ARCHIVE</h3>
+        <ul class="archive-list">
+            {% for a_id, a_date in archive %}
+                <li style="margin-bottom: 12px;"><a href="#" style="color: #3b82f6; text-decoration: none; font-size: 0.95rem;">Issue #{{ a_id }} — {{ a_date }}</a></li>
+            {% endfor %}
+        </ul>
+    </div>
+
+    <div class="main-content">
+        <div class="article-container">
+            <div class="meta-bar">
+                <span><strong>ISSUE #{{ article_id }}</strong> | {{ article_topic }}</span>
+                <span>DECRYPTED: {{ display_date }}</span>
+            </div>
+
+            <div class="article-content">
+                {{ article_content|safe }}
+            </div>
+
+            <div class="mt-8 pt-6" style="margin-top:32px; padding-top:24px; border-top:1px solid #334155; display:flex; flex-direction:column; align-items:center;">
+                <p class="text-sm text-slate-400 mb-3" style="color:#94a3b8; font-weight:bold; letter-spacing:1px; font-size:0.8rem;">Rate this Intelligence</p>
+                <div class="flex" id="star-rating" style="display:flex; gap:10px; font-size:28px; color:#94a3b8; cursor:pointer;">
+                    <span onclick="submitRating(1)">★</span>
+                    <span onclick="submitRating(2)">★</span>
+                    <span onclick="submitRating(3)">★</span>
+                    <span onclick="submitRating(4)">★</span>
+                    <span onclick="submitRating(5)">★</span>
+                </div>
+                <p class="text-xs" style="color:#94a3b8; margin-top:8px;"><span id="total-ratings">412</span> Members Rated This</p>
+            </div>
+
+        </div>
+    </div>
+
+    <script>
+        // Calculate Membership Days (simple randomized placeholder for now)
+        try {
+            document.getElementById('member-days-counter').innerText = Math.floor(Math.random() * 15 + 1) + " Days";
+        } catch(e) { /* ignore in non-browser environments */ }
+
+        function submitRating(stars) {
+            try {
+                let starsHtml = document.getElementById('star-rating').children;
+                for(let i=0; i<5; i++) {
+                    starsHtml[i].style.color = i < stars ? "#fbbf24" : "#94a3b8";
+                }
+                let currentRatings = parseInt(document.getElementById('total-ratings').innerText);
+                document.getElementById('total-ratings').innerText = currentRatings + 1;
+                // TODO: send to backend in Phase 2
+            } catch(e) {}
+        }
+
+        function requestCancellation() {
+            alert("Billing management access requested. A support operative will contact you securely.");
+        }
+    </script>
+</body>
+</html>

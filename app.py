@@ -11,7 +11,7 @@ import random
 import re
 import feedparser
 from urllib.parse import urlparse
-from flask import Flask, request, jsonify, make_response, send_from_directory, redirect
+from flask import Flask, request, jsonify, make_response, send_from_directory, redirect, render_template
 from flask_cors import CORS
 import logging
 from contextlib import contextmanager
@@ -181,13 +181,13 @@ def init_db():
 def generate_article_batch(topic):
     """RSS-powered aggregator that pulls recent articles from curated public feeds.
 
-    Falls back to lightweight placeholders on error to keep calling code stable.
+    Embeds the cleaned article text directly (closed-loop), strips outbound links, and
+    includes a legal disclaimer. Always returns 5 items to satisfy downstream callers.
     """
     try:
         logger.info("⚙️ Engaging RSS Aggregator Engine for: %s", topic)
         topic_lower = (topic or '').lower()
 
-        # Legal, public RSS feeds for common niches
         feed_urls = {
             'food': 'https://www.eater.com/rss/index.xml',
             'kitchen': 'https://www.seriouseats.com/feed',
@@ -196,21 +196,18 @@ def generate_article_batch(topic):
             'tech': 'https://techcrunch.com/feed/',
         }
 
-        # Default fallback feed
         target_feed = 'https://news.ycombinator.com/rss'
         for key, url in feed_urls.items():
             if key in topic_lower:
                 target_feed = url
                 break
 
-        # Parse the RSS feed
         feed = feedparser.parse(target_feed)
         source_domain = urlparse(target_feed).netloc.replace('www.', '')
 
         articles = []
         entries = getattr(feed, 'entries', []) or []
 
-        # Grab up to 5 most recent entries
         for entry in entries[:5]:
             title = entry.get('title', 'Intelligence Update')
             link = entry.get('link', '#')
@@ -218,45 +215,77 @@ def generate_article_batch(topic):
             if not published:
                 published = _dt.now().strftime("%B %d, %Y")
 
-            summary = entry.get('summary') or entry.get('description') or ''
-            # Strip basic HTML tags to keep summaries email-safe
+            # Extract the best available content (prefer full content when present)
+            content_html = ''
             try:
-                summary_text = re.sub(r'<[^>]+>', '', summary).strip()
+                c = entry.get('content')
+                if c and isinstance(c, list) and len(c) > 0:
+                    # content may be [{'value': '...'}] or a string
+                    first = c[0]
+                    if isinstance(first, dict):
+                        content_html = first.get('value', '')
+                    else:
+                        content_html = str(first)
+                else:
+                    content_html = entry.get('summary') or entry.get('description') or ''
             except Exception:
-                summary_text = summary
+                content_html = entry.get('summary') or entry.get('description') or ''
 
-            summary_clean = (summary_text[:400] + '...') if len(summary_text) > 400 else (summary_text or 'Detailed analysis is available at the source link.')
+            # Remove scripts/styles and replace anchor tags with their inner text to avoid outbound links
+            try:
+                content_html = re.sub(r'(?is)<(script|style).*?>.*?</\1>', '', content_html)
+                content_html = re.sub(r'(?is)<a[^>]*>(.*?)</a>', r"\1", content_html)
+                # Strip remaining tags to keep the embedded text clean (preserve readability)
+                summary = re.sub(r'<[^>]+>', '', content_html).strip()
+            except Exception:
+                summary = re.sub(r'<[^>]+>', '', str(content_html)).strip()
+
+            # Parse clean date
+            try:
+                from dateutil import parser
+                parsed_date = parser.parse(published).strftime("%B %d, %Y")
+            except Exception:
+                parsed_date = str(published)[:10]
 
             html_content = f'''
             <div class="article-section">
-                <div style="background-color: #1e293b; padding: 10px 15px; border-radius: 6px; margin-bottom: 20px; border-left: 3px solid #10b981;">
+                <div style="background-color: #1e293b; padding: 10px 15px; border-radius: 6px; margin-bottom: 20px; border-left: 3px solid #10b981; display: flex; justify-content: space-between; align-items: center;">
                     <span style="color: #10b981; font-weight: bold; font-size: 0.85rem; text-transform: uppercase;">VERIFIED SOURCE: {source_domain}</span>
+                    <span style="color: #64748b; font-size: 0.85rem;">{parsed_date}</span>
+                </div>
+                
+                <h2 style="color: #f8fafc; font-size: 2.2rem; margin-bottom: 20px; font-family: 'Georgia', serif;">{title}</h2>
+                
+                <div style="font-size: 1.15rem; line-height: 1.8; color: #cbd5e1; font-family: 'Georgia', serif; margin-bottom: 40px;">
+                    {summary}
+                </div>
+                
+                <hr style="border-color: #334155; margin-bottom: 20px;">
+                
+                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 30px;">
+                    <div style="font-size: 0.85rem; color: #64748b;">
+                        <p style="margin: 0;">Source: {source_domain}</p>
+                    </div>
+                    <div class="interactive-tools" style="display: flex; gap: 15px;">
+                        <button onclick="window.print()" style="background: none; border: 1px solid #475569; color: #94a3b8; padding: 5px 10px; border-radius: 4px; cursor: pointer;">🖨️ Print</button>
+                        <a href="mailto:?subject=Silvius Intelligence: {title}&body=I thought you might find this interesting." style="background: none; border: 1px solid #475569; color: #94a3b8; padding: 5px 10px; border-radius: 4px; text-decoration: none; cursor: pointer;">✉️ Email</a>
+                    </div>
                 </div>
 
-                <h2 style="color: #f8fafc; font-size: 1.8rem; margin-bottom: 10px;">{title}</h2>
-                <p style="color: #64748b; font-size: 0.9rem; margin-bottom: 25px;">Published: {published}</p>
-
-                <div style="font-size: 1.1rem; line-height: 1.7; color: #cbd5e1; background-color: #0f172a; padding: 25px; border-radius: 8px;">
-                    <h3 style="color: #3b82f6; font-size: 1.2rem; margin-top: 0;">Briefing Summary</h3>
-                    <p>{summary_clean}</p>
-                </div>
-
-                <div style="margin-top: 35px; text-align: center;">
-                    <a href="{link}" target="_blank" style="display: inline-block; background-color: #3b82f6; color: #ffffff; text-decoration: none; padding: 12px 24px; border-radius: 6px; font-weight: bold; font-size: 1rem;">Access Full Intelligence Report</a>
+                <div style="background-color: #0f172a; padding: 15px; border-radius: 4px; font-size: 0.75rem; color: #475569; text-align: justify;">
+                    <strong>LEGAL DISCLAIMER:</strong> The information provided in this briefing is aggregated from public sources for informational and entertainment purposes only. Silvius Empire and its affiliates do not verify the accuracy of third-party content and accept no liability for decisions made based on this information. 
                 </div>
             </div>
             '''
             articles.append(html_content)
 
-        # Ensure we always return 5 items for downstream expectations
         while len(articles) < 5:
-            articles.append(f"<h2>Standby</h2><p>Monitoring {source_domain} for further updates.</p>")
+            articles.append(f"<h2>Standby</h2><p>Monitoring {source_domain} for updates.</p>")
 
         return articles
 
     except Exception as e:
         logger.exception("⚠️ RSS Scraper Error: %s", str(e))
-        # Keep downstream callers stable by returning placeholder issues
         return [f"<h2>Critical Update: {topic}</h2><p>Data stream interrupted. Retrying connection to {target_feed}.</p>"] * 5
 
 def seed_reservoir_if_empty(topic="General Intelligence"):
@@ -1118,8 +1147,8 @@ def unlock_edition():
             except Exception:
                 display_date = str(raw_date)[:10]
 
-            # Build Archive Links dynamically with formatted dates
-            archive_html = ""
+            # Build archive entries (id and formatted date)
+            archive_entries = []
             for row in archive_rows:
                 a_id, a_date = row
                 try:
@@ -1130,64 +1159,10 @@ def unlock_edition():
                         d_date = "Recent"
                 except Exception:
                     d_date = str(a_date)[:10]
-                archive_html += f'<li style="margin-bottom: 12px;"><a href="#" style="color: #3b82f6; text-decoration: none; font-size: 0.95rem;">Issue #{a_id} — {d_date}</a></li>'
+                archive_entries.append((a_id, d_date))
 
-            premium_portal_html = f'''
-            <!DOCTYPE html>
-            <html lang="en">
-            <head>
-                <meta charset="UTF-8">
-                <meta name="viewport" content="width=device-width, initial-scale=1.0">
-                <title>Silvius VIP Dashboard</title>
-                <style>
-                    body {{ background-color: #0f172a; color: #e2e8f0; font-family: 'Segoe UI', system-ui, sans-serif; margin: 0; padding: 0; display: flex; height: 100vh; overflow: hidden; }}
-                    /* Sidebar */
-                    .sidebar {{ width: 250px; background-color: #1e293b; border-right: 1px solid #334155; padding: 20px; display: flex; flex-direction: column; }}
-                    .brand {{ font-weight: bold; color: #10b981; font-size: 1.2rem; margin-bottom: 30px; letter-spacing: 1px; }}
-                    .profile-card {{ background: #0f172a; padding: 15px; border-radius: 8px; margin-bottom: 30px; border: 1px solid #334155; }}
-                    .archive-list {{ list-style: none; padding: 0; overflow-y: auto; flex-grow: 1; }}
-                    /* Main Content */
-                    .main-content {{ flex-grow: 1; padding: 40px; overflow-y: auto; background-color: #0f172a; }}
-                    .article-container {{ max-width: 800px; margin: 0 auto; background-color: #1e293b; padding: 40px; border-radius: 12px; box-shadow: 0 10px 15px -3px rgba(0,0,0,0.5); }}
-                    .meta-bar {{ color: #94a3b8; font-size: 0.9rem; margin-bottom: 30px; border-bottom: 1px solid #334155; padding-bottom: 15px; display: flex; justify-content: space-between; }}
-                    .article-content h2 {{ color: #f8fafc; border-bottom: 2px solid #3b82f6; padding-bottom: 10px; margin-top: 30px; }}
-                    .article-content p, .article-content li {{ font-size: 1.1rem; line-height: 1.7; color: #cbd5e1; }}
-                    .btn {{ padding: 10px 20px; border-radius: 6px; text-decoration: none; font-weight: bold; display: inline-block; margin-top: 20px; }}
-                    .btn-danger {{ border: 1px solid #ef4444; color: #ef4444; }}
-                </style>
-            </head>
-            <body>
-                <div class="sidebar">
-                    <div class="brand">SILVIUS EMPIRE</div>
-                    <div class="profile-card">
-                        <div style="font-size: 0.8rem; color: #94a3b8;">VIP MEMBER</div>
-                        <div style="font-weight: bold; font-size: 0.9rem; word-wrap: break-word;">{email}</div>
-                        <div style="margin-top: 10px; font-size: 0.8rem; color: #10b981;">Status: Active</div>
-                    </div>
-                    <h3 style="font-size: 1rem; color: #64748b; border-bottom: 1px solid #334155; padding-bottom: 5px;">THE ARCHIVE</h3>
-                    <ul class="archive-list">
-                        {archive_html}
-                    </ul>
-                </div>
-
-                <div class="main-content">
-                    <div class="article-container">
-                        <div class="meta-bar">
-                            <span><strong>ISSUE #{article_id}</strong> | {article_topic}</span>
-                            <span>DECRYPTED: {display_date}</span>
-                        </div>
-                        <div class="article-content">
-                            {article_content}
-                        </div>
-                        <div style="margin-top: 40px; padding-top: 20px; border-top: 1px solid #334155;">
-                            <a href="#" class="btn btn-danger">Cancel Auto-Bill</a>
-                        </div>
-                    </div>
-                </div>
-            </body>
-            </html>
-            '''
-            return premium_portal_html
+            # Render the VIP portal template with the article and archive
+            return render_template('vip_portal.html', email=email, article_id=article_id, article_topic=article_topic, display_date=display_date, article_content=article_content, archive=archive_entries)
         return "Article secured or not found.", 404
     except Exception as e:
         return "Token Decryption Failed.", 403
