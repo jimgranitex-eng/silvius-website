@@ -218,35 +218,12 @@ def generate_article_batch(topic):
             teaser_text = clean_summary[:350] + '...' if len(clean_summary) > 350 else clean_summary
             content_body = teaser_text
 
-            # IMAGE STRATEGY: default to faceless B-roll, but prefer publisher-provided images when available
-            image_url = None
-            attribution_html = ''
+            # LEGAL COMPLIANCE: Real Image with Strict Press Attribution Block
+            # Prefer the publisher-provided image exposed via Open Graph/newspaper metadata
+            # and attach a compact press citation block beneath it to establish proof-of-evidence.
+            image_html = ''
 
-            # LEGAL COMPLIANCE: "B-Roll / Aesthetic" Proxy Image (fallback)
-            # We avoid portraits/faces so we don't accidentally show the "wrong" person.
-            # Instead, we show 5-star settings, interiors, and objects matching the topic.
-            aesthetic_map = {
-                'food': ['restaurant interior', 'fine dining', 'culinary', 'kitchen aesthetic', 'plating'],
-                'kitchen': ['modern kitchen', 'cooking tools', 'kitchen interior', 'marble countertop'],
-                'fashion': ['boutique interior', 'fabric texture', 'clothing rack', 'runway abstract', 'mannequin'],
-                'real estate': ['modern architecture', 'luxury interior', 'living room', 'property', 'city skyline'],
-                'tech': ['server room', 'modern office', 'abstract data', 'keyboard', 'digital aesthetic']
-            }
-
-            # Fallback to luxury/business settings if topic isn't perfectly matched
-            safe_keywords = aesthetic_map.get(topic_lower, ['luxury interior', 'modern business', 'office desk', 'abstract architecture'])
-
-            # Pick one random aesthetic setting for this article
-            chosen_setting = random.choice(safe_keywords).replace(' ', ',')
-            search_query = f"{topic_lower},{chosen_setting},aesthetic"
-
-            random_seed = random.randint(1, 1000)
-
-            # Build a fallback Unsplash B-roll URL (faceless aesthetic)
-            image_url = f"https://source.unsplash.com/featured/800x400/?{search_query}&sig={random_seed}"
-            attribution_html = f'<div style="background-color: #071022; color: #94a3b8; padding: 8px 12px; border-radius: 0 0 6px 6px; margin-top: -10px; font-size: 0.85rem;">📷 Image Source: <a href="https://unsplash.com" target="_blank" style="color: #9fd0ff; text-decoration: underline;">Unsplash</a></div>'
-
-            # Keep newspaper pipeline; apply fair-use truncation only
+            # Keep newspaper pipeline; apply fair-use truncation only and attach publisher image
             if use_newspaper and link and link != '#':
                 try:
                     article = Article(link)
@@ -263,34 +240,32 @@ def generate_article_batch(topic):
 
                     if len(paragraphs) > 2:
                         content_body += ' <span style="color: #64748b; font-style: italic;">[Digest truncated for brevity...]</span>'
+
+                    # LEGAL COMPLIANCE: Real Image with Strict Press Attribution Block
+                    # We pull the actual image provided by the publisher's Open Graph data, 
+                    # but wrap it in a strict legal citation to prove source and claim Fair Use curation.
+                    top_image = getattr(article, 'top_image', None)
+                    image_html = ''
+
+                    if top_image:
+                        image_html = f'''
+                        <div style="margin-bottom: 30px; box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.5);">
+                            <div style="width: 100%; height: 350px; overflow: hidden; border-radius: 8px 8px 0 0;">
+                                <img src="{top_image}" style="width: 100%; height: 100%; object-fit: cover;" alt="Article Intelligence Image">
+                            </div>
+                            <div style="background-color: #0f172a; padding: 10px 15px; border-radius: 0 0 8px 8px; border-top: 1px solid #334155; display: flex; justify-content: space-between; align-items: center;">
+                                <span style="font-size: 0.75rem; color: #475569; text-transform: uppercase; font-weight: bold;">Editorial Curation</span>
+                                <span style="font-size: 0.75rem; color: #64748b;">
+                                    📷 Image Source: <a href="{link}" target="_blank" style="color: #3b82f6; text-decoration: none;">{source_domain}</a>
+                                </span>
+                            </div>
+                        </div>
+                        '''
                 except Exception as e:
                     logger.warning("newspaper3k extraction failed for %s: %s", link, str(e))
-
-            # Prefer publisher-provided top image (proof-of-evidence). If the full-text extractor
-            # found a top_image, use it and attach a compact attribution bar that links to the
-            # source article (this provides the 'Image Source' proof-of-evidence block requested).
-            try:
-                top_img = None
-                if 'article' in locals():
-                    top_img = getattr(article, 'top_image', None)
-                if top_img:
-                    image_url = top_img
-                    attribution_html = f'<div style="background-color: #071022; color: #94a3b8; padding: 8px 12px; border-radius: 0 0 6px 6px; margin-top: -10px; font-size: 0.85rem; display:flex; justify-content:space-between; align-items:center;">'
-                    attribution_html += f'<span>📷 Image Source: <a href="{link}" target="_blank" style="color: #9fd0ff; text-decoration: underline;">{source_domain}</a></span>'
-                    attribution_html += '</div>'
-            except Exception:
-                pass
-
-            # Final composed image HTML (image + attribution)
-            if image_url:
-                image_html = (
-                    f'<div style="margin-bottom: 18px;">'
-                    f'<div style="width: 100%; height: 350px; overflow: hidden; border-radius: 8px;">'
-                    f'<img src="{image_url}" style="width: 100%; height: 100%; object-fit: cover; display: block;" alt="Premium {topic} representation">'
-                    f'</div>'
-                    f'{attribution_html}'
-                    f'</div>'
-                )
+            else:
+                # No newspaper extraction available; leave image_html empty to avoid unverified image use
+                image_html = ''
 
             html_content = f'''
             <div class="article-section">
