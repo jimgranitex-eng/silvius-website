@@ -287,6 +287,37 @@ def generate_article_batch(topic):
                     logger.warning("newspaper3k extraction failed for %s: %s", link, str(e))
 
             # Avoid blank image containers if no image was found
+            # If no image found via newspaper, attempt a lightweight OG:image fetch from the publisher
+            if not top_image:
+                try:
+                    # Try a short GET to pull meta tags and extract og:image / twitter:image
+                    resp = requests.get(link, timeout=5, headers={'User-Agent': 'Silvius-Agent/1.0'})
+                    if resp and resp.status_code == 200 and resp.text:
+                        m = re.search(r'<meta[^>]+property=["\']og:image["\'][^>]*content=["\']([^"\']+)["\']', resp.text, re.I)
+                        if not m:
+                            m = re.search(r'<meta[^>]+name=["\']twitter:image["\'][^>]*content=["\']([^"\']+)["\']', resp.text, re.I)
+                        if m:
+                            top_image = m.group(1)
+                except Exception:
+                    top_image = top_image
+
+            if top_image and not image_html:
+                try:
+                    image_html = f'''
+                        <div style="margin-bottom: 30px; box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.5);">
+                            <div style="width: 100%; height: 350px; overflow: hidden; border-radius: 8px 8px 0 0; background-color: #1e293b; display: flex; align-items: center; justify-content: center;">
+                                <img src="{top_image}" style="width: 100%; height: 100%; object-fit: cover; opacity: 0.9;" alt="Curated Intelligence Image" onerror="this.parentElement.style.display='none';">
+                            </div>
+                            <div style="background-color: #0f172a; padding: 10px 15px; border-radius: 0 0 8px 8px; border-top: 1px solid #334155; display: flex; justify-content: space-between; align-items: center;">
+                                <span style="font-size: 0.75rem; color: #475569; text-transform: uppercase; font-weight: bold;">Editorial Curation</span>
+                                <span style="font-size: 0.75rem; color: #64748b;">
+                                    📷 Image Source: <a href="{link}" target="_blank" style="color: #3b82f6; text-decoration: none;">{source_domain}</a>
+                                </span>
+                            </div>
+                        </div>
+                        '''
+                except Exception:
+                    image_html = ''
             if not image_html:
                 image_html = ''
 

@@ -1557,13 +1557,37 @@ checkBackendAndRevealAdmin();
 setInterval(checkBackendAndRevealAdmin, 15000);
 
 function getAdminKey(){
-  // Prefer memory-only sessionAdminKey. Allow one-off use via ?key=... in URL.
+  // Resolution order:
+  // 1) in-memory sessionAdminKey
+  // 2) sessionStorage 'silvius_admin_key' (set by setAdminKey)
+  // 3) cookie 'silvius_admin_key'
+  // 4) URL param 'key'
   try{
-    var k = (window && window.sessionAdminKey) ? String(window.sessionAdminKey || '') : '';
-    if(!k){
-      try{ var urlKey = new URLSearchParams(window.location.search).get('key'); if(urlKey) k = urlKey.trim(); }catch(e){}
+    // 1) memory-only key
+    if(typeof window !== 'undefined' && window.sessionAdminKey){
+      var mem = String(window.sessionAdminKey || '').trim();
+      if(mem) return mem;
     }
-    return (k || '');
+
+    // 2) sessionStorage
+    try{
+      if(typeof sessionStorage !== 'undefined'){
+        var ss = sessionStorage.getItem('silvius_admin_key');
+        if(ss && String(ss).trim()){ window.sessionAdminKey = String(ss).trim(); return window.sessionAdminKey; }
+      }
+    }catch(e){}
+
+    // 3) cookie fallback
+    try{
+      var c = document.cookie || '';
+      var match = c.match(/(?:^|; )silvius_admin_key=([^;]+)/);
+      if(match && match[1]){ var ck = decodeURIComponent(match[1]); if(ck && ck.trim()){ window.sessionAdminKey = ck.trim(); return window.sessionAdminKey; } }
+    }catch(e){}
+
+    // 4) URL param
+    try{ var urlKey = new URLSearchParams(window.location.search).get('key'); if(urlKey) { window.sessionAdminKey = String(urlKey).trim(); return window.sessionAdminKey; } }catch(e){}
+
+    return '';
   }catch(e){ return ''; }
 }
 function hasAdminKey(){ return !!getAdminKey(); }
