@@ -1407,7 +1407,9 @@ def start_trial():
 def unlock_edition():
     token = request.args.get('token')
     if not token:
-        return "Invalid Security Token", 403
+        res = make_response("Invalid Security Token", 403)
+        res.headers['Content-Type'] = 'text/plain; charset=utf-8'
+        return res
 
     try:
         decoded = base64.urlsafe_b64decode(token.encode('utf-8')).decode('utf-8')
@@ -1476,9 +1478,14 @@ def unlock_edition():
 
             # Render the VIP portal template with the article, personalized user name and archive
             return render_template('vip_portal.html', email=email, user_name=user_name, article_id=article_id, article_topic=article_topic, display_date=display_date, article_content=article_content, archive=archive_entries)
-        return "Article secured or not found.", 404
+        res = make_response("Article secured or not found.", 404)
+        res.headers['Content-Type'] = 'text/plain; charset=utf-8'
+        return res
     except Exception as e:
-        return "Token Decryption Failed.", 403
+        logger.warning("unlock_edition token decode failed: %s", str(e))
+        res = make_response("Token Decryption Failed.", 403)
+        res.headers['Content-Type'] = 'text/plain; charset=utf-8'
+        return res
 
 # ========================== STARTUP ==========================
 def init_db():
