@@ -26,15 +26,19 @@ if ($LASTEXITCODE -ne 0) {
     exit $LASTEXITCODE
 }
 
+if (-not $env:ADMIN_API_KEY) {
+    Write-Error "ADMIN_API_KEY must be set in the environment before running the test suite."
+    exit 2
+}
+
+$env:SKIP_INIT_SEED = '1'
+
 Write-Host "Running pre_deploy_test.py"
 & $python .\pre_deploy_test.py
 if ($LASTEXITCODE -ne 0) {
     Write-Error "Pre-deploy check failed."
     exit $LASTEXITCODE
 }
-
-# Ensure ADMIN_API_KEY is set for admin-protected test endpoints
-$env:ADMIN_API_KEY = 'testkey'
 
 Write-Host "Running test_coo.py"
 & $python .\scripts\test_coo.py

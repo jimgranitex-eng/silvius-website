@@ -64,12 +64,13 @@
 
 ## Backend (Python/Flask)
 
-A minimal Flask engine lives in `app.py`. It handles:
+The active Flask engine lives in `app.py`. It handles:
 
-- linking to Square checkout pages (three-tier URLs in `index.html`)
-- processing payment webhooks (`/square-webhook`)
-- generating newsletters via OpenAI (`/generate-daily-newsletter`)
-- feeding dashboard stats (`/api/dashboard-stats`)
+- trial signup and issue delivery (`/start-trial`)
+- VIP unlock flow and archive rendering (`/api/unlock-edition`)
+- admin metrics and tank controls (`/api/admin/*`)
+- RSS aggregation, Flash Briefing fallback, and sanitized newsletter storage
+- delivery logging to `delivery_logs`
 
 ### Running locally
 
@@ -81,26 +82,29 @@ pip install -r requirements.txt
 python app.py
 ```
 
-The server listens on port `5000` by default. Required environment variables for local testing/deploy:
+The server listens on port `5000` by default. Copy `.env.example` to `.env` and set the values needed for your environment.
 
-- `SQUARE_ACCESS_TOKEN` — Square API token
-- `SQUARE_WEBHOOK_SECRET` — required: webhooks are verified and the server will reject unsigned requests
-- `RESEND_API_KEY` — optional, for email delivery
-- `RESEND_FROM_EMAIL` — optional but recommended: verified sender address/domain in Resend (example: `newsletter@silvius.world`)
-- `RESEND_FORCE_ONBOARDING_FROM` — optional temporary test switch (`true`/`1`) to force `onboarding@resend.dev`
-- `OPENAI_API_KEY` / `GROK_API_KEY` — optional, for AI generation
-- `GEMINI_API_KEY` — required for Div 4 writer/auditor generation
-- `YOUTUBE_API_KEY` — optional but recommended for A-403 visual asset forging
+Key environment variables for local testing/deploy:
+
 - `ADMIN_API_KEY` — required for admin endpoints (system fails-closed without this)
+- `DB_PATH` — optional SQLite path override (defaults to `silvius_data.db`)
+- `RESEND_API_KEY` — optional; if omitted, delivery is simulated and logged as `simulated`
+- `GEMINI_KEY` — optional model key for future content extensions
+- `SKIP_INIT_SEED` — set to `1` for CI/smoke tests to skip network-backed boot seeding
+- `REDIS_URL` — optional unless running Celery workers
 
 Recommended local Python runtime: `3.11.x` (some dependencies are unstable on bleeding-edge pre-release Python versions).
 
 Key backend endpoints:
 
-- `POST /start-trial` — start a 3-day trial (JSON: `{ "email": "you@example.com" }`)
-- `POST /square-webhook` — payment webhook (HMAC-SHA256 verified via `SQUARE_WEBHOOK_SECRET`)
+- `POST /start-trial` — create/update a subscriber, reserve an issue, and send the unlock email
+- `GET /api/unlock-edition?token=...` — render the legal gateway / VIP dashboard
 - `GET /api/stats` — returns subscriber count and revenue estimate
-- `GET /api/storefront-preview?topic=...` — returns a storefront preview JSON
+- `GET /api/health` — health probe
+- `GET /api/admin/seed-status` — reservoir status (admin)
+- `POST /api/admin/run-cloud-scout` — refill reservoir for a topic (admin)
+- `POST /api/admin/purge-tank` — delete tank contents (admin)
+- `GET /api/admin/system-status` — admin dashboard KPI snapshot
 - `GET|POST /api/office/theme` — read or set the Editorial Mandate (admin only for POST)
 
 ## Deployment
@@ -112,7 +116,14 @@ When deploying, update `BACKEND_BASE_URL` in the HTML or use environment injecti
 
 ## Dashboard
 
-The admin dashboard is `admin.html`. Keep it private or behind basic auth. It connects to the backend for real‑time agent and revenue stats.
+The admin dashboard is `admin.html`. Keep it private or behind an auth layer. It connects to the backend for real-time tank, delivery, and KPI stats. Legacy admin helper routes are still supported for compatibility with older dashboard actions.
+
+## Safety and architecture notes
+
+- Newsletter HTML is sanitized before being stored in `finished_newsletter`; the raw generated HTML is preserved in `raw_newsletter` for audit/debugging.
+- When scrapers are blocked by paywalls, the app switches to a premium Flash Briefing layout instead of rendering a broken one-line article.
+- Delivery attempts are recorded in `delivery_logs` for simulated, sent, failed, and error outcomes.
+- For heavier workloads, a Celery worker scaffold lives in `celery_app.py` and can seed content or deliver queued issues using Redis.
 
 
 ---

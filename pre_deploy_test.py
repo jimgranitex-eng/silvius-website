@@ -9,6 +9,11 @@ Updated to use the app's sqlite helpers instead of SQLAlchemy engine.
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 os.chdir(BASE_DIR)
+os.environ.setdefault('SKIP_INIT_SEED', '1')
+
+if not os.environ.get('ADMIN_API_KEY'):
+    print("❌ ADMIN_API_KEY is not set. Export a test-only admin key before running pre_deploy_test.py")
+    sys.exit(1)
 
 print("=== SILVIUS EMPIRE PRE-DEPLOY SAFETY CHECK ===")
 
@@ -36,7 +41,6 @@ try:
         print('ERROR: Flask app object not found as `app` in module')
         sys.exit(1)
 
-    os.environ.setdefault('ADMIN_API_KEY', 'empire_master_key_2026')
     client = flask_app.test_client()
     headers = {'X-Admin-Key': os.environ['ADMIN_API_KEY']}
 
@@ -49,7 +53,11 @@ try:
     print(' ->', r.status_code, getattr(r, 'json', r.data.decode('utf-8')[:400]))
 
     print('Calling /api/admin/run-cloud-scout (POST)')
-    r = client.post('/api/admin/run-cloud-scout', headers=headers, json={})
+    r = client.post('/api/admin/run-cloud-scout', headers=headers, json={'topic': 'Smoke Test'})
+    print(' ->', r.status_code, getattr(r, 'json', r.data.decode('utf-8')[:400]))
+
+    print('Calling /api/admin/resend-welcome (POST)')
+    r = client.post('/api/admin/resend-welcome', headers=headers, json={'email': 'smoke@example.com'})
     print(' ->', r.status_code, getattr(r, 'json', r.data.decode('utf-8')[:400]))
 
     # Use the app's helper functions for DB checks (no SQLAlchemy required)

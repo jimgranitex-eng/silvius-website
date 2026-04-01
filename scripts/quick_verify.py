@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 import sys
 import os
+os.environ.setdefault('SKIP_INIT_SEED', '1')
 # Ensure the project root is on sys.path so we import the local app.py
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
 from app import seed_reservoir_if_empty, fetch_one

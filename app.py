@@ -1,5 +1,6 @@
 import os
 import sqlite3
+import binascii
 
 import datetime
 from datetime import datetime as _dt
@@ -18,6 +19,16 @@ from flask import Flask, request, jsonify, make_response, send_from_directory, r
 from flask_cors import CORS
 import logging
 from contextlib import contextmanager
+
+try:
+    import bleach
+except Exception:
+    bleach = None
+
+try:
+    from bleach.css_sanitizer import CSSSanitizer
+except Exception:
+    CSSSanitizer = None
 
 # Configure logging
 LOG_LEVEL = logging.DEBUG if os.environ.get('DEBUG', 'false').lower() in ('1', 'true', 'yes') else logging.INFO
@@ -41,6 +52,37 @@ DIVISION_STATUS = {"6": "active", "2": "active", "9": "active"}
 OFFICE_THEME = 'General Market Radar'
 FACTORY_ENABLED = True
 LAST_UPDATE = {"timestamp": _dt.utcnow().isoformat() + "Z", "sender": "boot", "message": "system start"}
+
+if bleach:
+    ALLOWED_HTML_TAGS = set(bleach.sanitizer.ALLOWED_TAGS).union({
+        'div', 'span', 'p', 'br', 'hr', 'h1', 'h2', 'h3', 'strong', 'em', 'ul', 'ol', 'li', 'img', 'button'
+    })
+    ALLOWED_HTML_ATTRIBUTES = {
+        **bleach.sanitizer.ALLOWED_ATTRIBUTES,
+        '*': ['style', 'class'],
+        'a': ['href', 'target', 'rel', 'style', 'class'],
+        'img': ['src', 'alt', 'style', 'class'],
+        'div': ['style', 'class'],
+        'span': ['style', 'class'],
+        'p': ['style', 'class'],
+        'h1': ['style', 'class'],
+        'h2': ['style', 'class'],
+        'h3': ['style', 'class'],
+        'hr': ['style', 'class'],
+        'button': ['style', 'class'],
+    }
+    ALLOWED_CSS_PROPERTIES = [
+        'align-items', 'background', 'background-color', 'border', 'border-bottom', 'border-left', 'border-radius',
+        'border-top', 'box-shadow', 'color', 'cursor', 'display', 'flex', 'flex-direction', 'font-family', 'font-size',
+        'font-style', 'font-weight', 'gap', 'height', 'justify-content', 'letter-spacing', 'line-height', 'margin',
+        'margin-bottom', 'margin-top', 'max-width', 'min-height', 'object-fit', 'opacity', 'overflow', 'padding',
+        'padding-bottom', 'padding-left', 'text-align', 'text-decoration', 'text-transform', 'transition', 'width'
+    ]
+    NEWSLETTER_CSS_SANITIZER = CSSSanitizer(allowed_css_properties=ALLOWED_CSS_PROPERTIES) if CSSSanitizer else None
+else:
+    ALLOWED_HTML_TAGS = set()
+    ALLOWED_HTML_ATTRIBUTES = {}
+    NEWSLETTER_CSS_SANITIZER = None
 
 # Database helper wrappers
 def get_db():
@@ -81,14 +123,43 @@ def scalar(sql, params=()):
 from functools import wraps
 
 
+def current_admin_api_key() -> str:
+    return os.environ.get('ADMIN_API_KEY', '').strip()
+
+
+def sanitize_newsletter_html(html_fragment: str) -> str:
+    if not html_fragment:
+        return ''
+    if not bleach:
+        return html_fragment
+    return bleach.clean(
+        html_fragment,
+        tags=ALLOWED_HTML_TAGS,
+        attributes=ALLOWED_HTML_ATTRIBUTES,
+        css_sanitizer=NEWSLETTER_CSS_SANITIZER,
+        strip=True,
+    )
+
+
+def extract_archive_title(html_fragment: str) -> str:
+    if not html_fragment:
+        return 'Encrypted Intelligence Briefing'
+    match = re.search(r'<h2[^>]*>(.*?)</h2>', html_fragment, flags=re.IGNORECASE | re.DOTALL)
+    if not match:
+        return 'Encrypted Intelligence Briefing'
+    title = re.sub(r'<[^>]+>', '', match.group(1)).strip()
+    return title[:180] if title else 'Encrypted Intelligence Briefing'
+
+
 def require_admin_key(f):
     @wraps(f)
     def wrapper(*args, **kwargs):
         # Fail-closed: admin endpoints require ADMIN_API_KEY to be set in the environment
-        if not ADMIN_API_KEY:
+        admin_key = current_admin_api_key()
+        if not admin_key:
             return jsonify({"error": "admin endpoints not configured (ADMIN_API_KEY missing)"}), 503
         key = request.headers.get('X-Admin-Key') or request.args.get('admin_key') or request.headers.get('Authorization')
-        if key != ADMIN_API_KEY:
+        if key != admin_key:
             return jsonify({"error": "admin key required"}), 403
         return f(*args, **kwargs)
 
@@ -113,7 +184,9 @@ try:
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             niche_topic TEXT,
             finished_newsletter TEXT,
+            raw_newsletter TEXT,
             is_used INTEGER DEFAULT 0,
+            sanitized_at TEXT,
             created_at TEXT
         )
     ''', commit=True)
@@ -372,7 +445,12 @@ def seed_reservoir_if_empty(topic="General Intelligence"):
         article_batch = generate_article_batch(topic)
 
         for content in article_batch:
-            execute_sql("INSERT INTO content_reservoir (niche_topic, finished_newsletter, is_used, created_at) VALUES (?, ?, 0, ?)", (topic, content, str(datetime.date.today())), commit=True)
+            sanitized_content = sanitize_newsletter_html(content)
+            execute_sql(
+                "INSERT INTO content_reservoir (niche_topic, finished_newsletter, raw_newsletter, is_used, sanitized_at, created_at) VALUES (?, ?, ?, 0, ?, ?)",
+                (topic, sanitized_content, content, datetime.datetime.utcnow().isoformat(), str(datetime.date.today())),
+                commit=True,
+            )
         logger.info("Tank filled with %d premium issues for %s.", len(article_batch), topic)
 
 # ========================== DELIVERY AGENT ==========================
@@ -454,6 +532,13 @@ try:
         execute_sql("ALTER TABLE subscribers ADD COLUMN visitor_id TEXT", commit=True)
     if 'topic_preference' not in existing:
         execute_sql("ALTER TABLE subscribers ADD COLUMN topic_preference TEXT", commit=True)
+
+    cur.execute("PRAGMA table_info(content_reservoir)")
+    content_existing = [r[1] for r in cur.fetchall()]
+    if 'raw_newsletter' not in content_existing:
+        execute_sql("ALTER TABLE content_reservoir ADD COLUMN raw_newsletter TEXT", commit=True)
+    if 'sanitized_at' not in content_existing:
+        execute_sql("ALTER TABLE content_reservoir ADD COLUMN sanitized_at TEXT", commit=True)
 
     # Create landing_analytics table for A/B testing tracking
     execute_sql('''
@@ -709,6 +794,51 @@ def system_status():
     except Exception as e:
         return jsonify({"ok": False, "error": str(e)}), 500
 
+@app.route('/api/admin/seed-status', methods=['GET'])
+@require_admin_key
+def admin_seed_status():
+    unused = scalar("SELECT COUNT(*) FROM content_reservoir WHERE is_used = 0") or 0
+    used = scalar("SELECT COUNT(*) FROM content_reservoir WHERE is_used = 1") or 0
+    latest = fetch_one("SELECT created_at, niche_topic FROM content_reservoir ORDER BY id DESC LIMIT 1")
+    return jsonify({
+        'ok': True,
+        'unused_articles': int(unused),
+        'used_articles': int(used),
+        'latest_created_at': latest[0] if latest else None,
+        'latest_topic': latest[1] if latest else None,
+    }), 200
+
+
+@app.route('/api/admin/run-cloud-scout', methods=['POST'])
+@require_admin_key
+def admin_run_cloud_scout():
+    data = request.get_json(silent=True) or {}
+    topic = data.get('topic', OFFICE_THEME or 'General Market Radar')
+    seed_reservoir_if_empty(topic)
+    unused = scalar("SELECT COUNT(*) FROM content_reservoir WHERE niche_topic = ? AND is_used = 0", (topic,)) or 0
+    mark_last_update("CONTENT", f"Cloud scout filled tank for {topic}")
+    return jsonify({'ok': True, 'message': f'Tank refreshed for {topic}.', 'topic': topic, 'unused_articles': int(unused)}), 200
+
+
+@app.route('/api/admin/pump-water-tower', methods=['GET', 'POST', 'OPTIONS'])
+@require_admin_key
+def admin_pump_water_tower():
+    if request.method == 'OPTIONS':
+        return jsonify({}), 200
+    data = request.get_json(silent=True) or {}
+    topic = data.get('topic', OFFICE_THEME or 'General Market Radar')
+    seed_reservoir_if_empty(topic)
+    return jsonify({'ok': True, 'message': f'Water tower primed for {topic}.', 'topic': topic}), 200
+
+
+@app.route('/api/admin/force-trial-dump', methods=['POST'])
+@require_admin_key
+def admin_force_trial_dump():
+    data = request.get_json(silent=True) or {}
+    target_email = data.get('target_email', 'example@example.com')
+    topic = data.get('topic', OFFICE_THEME or 'General Market Radar')
+    count = max(1, min(10, int(data.get('count', 3))))
+
     sent = 0
     errors = []
     for _ in range(count):
@@ -716,20 +846,49 @@ def system_status():
             seed_reservoir_if_empty(topic)
             row = fetch_one("SELECT id FROM content_reservoir WHERE is_used = 0 AND niche_topic = ? LIMIT 1", (topic,))
             if not row:
+                errors.append('Tank empty')
                 continue
             article_id = row[0]
             execute_sql("UPDATE content_reservoir SET is_used = 1 WHERE id = ?", (article_id,), commit=True)
 
             token = base64.urlsafe_b64encode(f"{target_email}|{article_id}".encode('utf-8')).decode('utf-8')
-            html = f"<p>Issue #{article_id} ready for {topic}.</p><p><a href='https://silvius-website.onrender.com/api/unlock-edition?token={token}&article={article_id}'>Unlock</a></p>"
-            delivery_agent_send(target_email, f"Issue #{article_id} is ready", html)
-            sent += 1
-        except Exception as e:
-            errors.append(str(e))
+            html = f"<p>Issue #{article_id} ready for {topic}.</p><p><a href='https://silvius-website.onrender.com/api/unlock-edition?token={token}&article={article_id}&accepted_terms=true'>Unlock</a></p>"
+            if delivery_agent_send(target_email, f"Issue #{article_id} is ready", html):
+                sent += 1
+            else:
+                errors.append(f'delivery failed for issue {article_id}')
+        except Exception as exc:
+            logger.exception('force trial dump failed')
+            errors.append(str(exc))
 
     mark_last_update("MANUAL_IGNITION", f"Dispatched {sent}/{count} trial dumps")
-
     return jsonify({"status": "success", "requested": count, "dispatched": sent, "errors": errors[:3]}), 200
+
+
+@app.route('/api/admin/resend-welcome', methods=['POST'])
+@require_admin_key
+def admin_resend_welcome():
+    data = request.get_json(silent=True) or {}
+    email = data.get('email')
+    if not email:
+        return jsonify({'error': 'email required'}), 400
+    html = "<p>Welcome to Silvius. Your dashboard access is active.</p>"
+    ok = delivery_agent_send(email, 'Silvius Welcome', html)
+    return jsonify({'ok': bool(ok), 'email': email}), (200 if ok else 502)
+
+
+@app.route('/api/admin/backfill-revenue', methods=['GET', 'POST'])
+@require_admin_key
+def admin_backfill_revenue():
+    paid = scalar("SELECT COUNT(*) FROM subscribers WHERE plan != 'Free Trial'") or 0
+    revenue = float(paid) * 19.99
+    return jsonify({'ok': True, 'paid_subscribers': int(paid), 'estimated_revenue': revenue, 'message': 'Revenue is computed live; no backfill needed.'}), 200
+
+
+@app.route('/api/admin/analytics', methods=['GET'])
+@require_admin_key
+def admin_analytics_alias():
+    return analytics_report()
 
 
 @app.route('/api/admin/debug-config', methods=['GET'])
@@ -842,9 +1001,10 @@ def admin_live_stats():
 def admin_system_status():
     # Support simple header/query key auth to remain compatible with older dashboards
     key = request.args.get('key') or request.headers.get('X-Admin-Key') or request.headers.get('Authorization')
-    if not ADMIN_API_KEY:
+    admin_key = current_admin_api_key()
+    if not admin_key:
         return jsonify({'error': 'admin key not configured'}), 503
-    if key != ADMIN_API_KEY:
+    if key != admin_key:
         return jsonify({'error': 'Unauthorized'}), 401
 
     try:
@@ -1383,16 +1543,16 @@ def unlock_edition():
             return render_template('legal_gateway.html', token=token, article_id=article_id)
 
         execute_sql("UPDATE subscribers SET last_engaged = CURRENT_TIMESTAMP WHERE email = ?", (email,), commit=True)
-        current_article = fetch_one("SELECT finished_newsletter, created_at, niche_topic FROM content_reservoir WHERE id = ?", (article_id,))
+        current_article = fetch_one("SELECT finished_newsletter, raw_newsletter, created_at, niche_topic FROM content_reservoir WHERE id = ?", (article_id,))
 
         if current_article:
-            topic = current_article[2]
-            archive_rows = execute_sql("SELECT id, created_at FROM content_reservoir WHERE niche_topic = ? ORDER BY id DESC LIMIT 5", (topic,))
+            topic = current_article[3]
+            archive_rows = execute_sql("SELECT id, created_at, finished_newsletter, raw_newsletter FROM content_reservoir WHERE niche_topic = ? ORDER BY id DESC LIMIT 5", (topic,))
         else:
             archive_rows = []
 
         if current_article:
-            article_content, raw_date, article_topic = current_article
+            article_content, raw_article_content, raw_date, article_topic = current_article
             # Derive a friendly user name from the email for a personalized greeting
             def _derive_user_name(e):
                 try:
@@ -1422,7 +1582,7 @@ def unlock_edition():
             # Build archive entries (id, formatted date, secure token for direct access)
             archive_entries = []
             for row in archive_rows:
-                a_id, a_date = row
+                a_id, a_date, a_content, a_raw_content = row
                 try:
                     if a_date:
                         a_dt_obj = _dt.strptime(str(a_date)[:10], "%Y-%m-%d")
@@ -1436,18 +1596,30 @@ def unlock_edition():
                     a_token = base64.urlsafe_b64encode(f"{email}|{a_id}".encode('utf-8')).decode('utf-8')
                 except Exception:
                     a_token = ''
-                archive_entries.append({'id': a_id, 'date': d_date, 'token': a_token})
+                archive_entries.append({
+                    'id': a_id,
+                    'created_at': d_date,
+                    'date': d_date,
+                    'token': a_token,
+                    'title': extract_archive_title(a_raw_content or a_content),
+                })
 
             # Render the VIP portal template with the article, personalized user name and archive
             return render_template('vip_portal.html', email=email, user_name=user_name, article_id=article_id, article_topic=article_topic, display_date=display_date, article_content=article_content, archive=archive_entries)
         return "Article secured or not found.", 404
-    except Exception as e:
+    except (binascii.Error, ValueError):
+        return "Token Decryption Failed.", 403
+    except Exception:
+        logger.exception('unlock_edition failed')
         return "Token Decryption Failed.", 403
 
 # ========================== STARTUP ==========================
 def init_db():
     """Initialize runtime state after function definitions are loaded."""
     try:
+        if os.environ.get('SKIP_INIT_SEED', '').lower() in ('1', 'true', 'yes'):
+            logger.info('SKIP_INIT_SEED enabled; skipping initial reservoir seed')
+            return
         seed_reservoir_if_empty()
     except Exception:
         logger.exception("init_db failed")

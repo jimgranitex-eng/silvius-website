@@ -20,6 +20,11 @@ redis_client = redis.from_url(REDIS_URL)
 
 celery_app = Celery("empire_agents", broker=REDIS_URL, backend=REDIS_URL)
 
+
+def _load_app_helpers():
+    from app import seed_reservoir_if_empty, fetch_one, execute_sql, delivery_agent_send
+    return seed_reservoir_if_empty, fetch_one, execute_sql, delivery_agent_send
+
 # Safety defaults (can be overridden by setting Redis keys or env vars)
 DEFAULT_RATE_PER_MIN = int(os.environ.get("AGENT_RATE_PER_MIN", "100"))
 DEFAULT_DAILY_QUOTA = int(os.environ.get("AGENT_DAILY_QUOTA", "0"))  # 0 = unlimited
@@ -168,3 +173,41 @@ def sales_agent_task(self, lead: dict, score: float):
         return {"sent": ok, "status_code": r.status_code, "text": (r.text or '')[:200]}
     except Exception as e:
         return {"sent": False, "error": str(e)}
+
+
+@celery_app.task(bind=True)
+def seed_content_task(self, topic: str = "General Market Radar"):
+    """Populate the content reservoir for a topic using the main app helpers."""
+    try:
+        seed_reservoir_if_empty, fetch_one, _, _ = _load_app_helpers()
+        seed_reservoir_if_empty(topic)
+        row = fetch_one(
+            "SELECT COUNT(*) FROM content_reservoir WHERE niche_topic = ? AND is_used = 0",
+            (topic,),
+        )
+        count = int(row[0]) if row else 0
+        return {"ok": True, "topic": topic, "unused_articles": count}
+    except Exception as exc:
+        raise self.retry(exc=exc, countdown=60, max_retries=2)
+
+
+@celery_app.task(bind=True)
+def deliver_issue_task(self, target_email: str, topic: str = "General Market Radar"):
+    """Send the next available issue to a subscriber using the shared delivery helper."""
+    try:
+        seed_reservoir_if_empty, fetch_one, execute_sql, delivery_agent_send = _load_app_helpers()
+        seed_reservoir_if_empty(topic)
+        row = fetch_one(
+            "SELECT id, finished_newsletter FROM content_reservoir WHERE niche_topic = ? AND is_used = 0 ORDER BY id ASC LIMIT 1",
+            (topic,),
+        )
+        if not row:
+            return {"ok": False, "reason": "tank_empty", "topic": topic}
+
+        article_id = int(row[0])
+        html = row[1] or "<p>Your briefing is ready.</p>"
+        execute_sql("UPDATE content_reservoir SET is_used = 1 WHERE id = ?", (article_id,), commit=True)
+        sent = delivery_agent_send(target_email, f"Silvius Issue #{article_id}", html)
+        return {"ok": bool(sent), "topic": topic, "article_id": article_id, "target_email": target_email}
+    except Exception as exc:
+        raise self.retry(exc=exc, countdown=45, max_retries=2)

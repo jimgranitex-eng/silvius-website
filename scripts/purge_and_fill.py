@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 import sys
 import os
+os.environ.setdefault('SKIP_INIT_SEED', '1')
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
 from app import execute_sql, seed_reservoir_if_empty
 
