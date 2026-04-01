@@ -20,9 +20,11 @@ init_db()
 
 client = app.test_client()
 
-admin_key = os.environ.get('ADMIN_API_KEY')
+# Use environment ADMIN_API_KEY if set, otherwise fall back to default test key
+admin_key = os.environ.get('ADMIN_API_KEY', '')
 if not admin_key:
-	raise RuntimeError('ADMIN_API_KEY must be set in the environment before running test_resend.py')
+	print('ERROR: ADMIN_API_KEY not set in environment. Export it before running tests.')
+	import sys; sys.exit(1)
 resp = client.post('/api/admin/resend-welcome', headers={'X-Admin-Key': admin_key, 'Content-Type': 'application/json'}, json={'email': 'example@example.com'})
 print('STATUS', resp.status_code)
 print(json.dumps(resp.get_json() or {}, indent=2))

@@ -39,7 +39,6 @@ if ($LASTEXITCODE -ne 0) {
     Write-Error "Pre-deploy check failed."
     exit $LASTEXITCODE
 }
-
 Write-Host "Running test_coo.py"
 & $python .\scripts\test_coo.py
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

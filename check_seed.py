@@ -1,4 +1,7 @@
+import logging
 import sqlite3
+
+logging.basicConfig(level=logging.INFO, format='%(levelname)s: %(message)s')
 
 conn = sqlite3.connect('empire_customers.db')
 cur = conn.cursor()
@@ -7,6 +10,6 @@ count = cur.fetchone()[0]
 cur.execute("SELECT id, created_at FROM content_reservoir WHERE niche_topic = ? ORDER BY created_at DESC LIMIT 5", ('Culinary Arts & Recipes',))
 rows = cur.fetchall()
 conn.close()
-print(count)
+logging.info(count)
 for r in rows:
-    print(r)
+    logging.info(repr(r))
