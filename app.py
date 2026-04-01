@@ -84,10 +84,12 @@ from functools import wraps
 def require_admin_key(f):
     @wraps(f)
     def wrapper(*args, **kwargs):
-        if ADMIN_API_KEY:
-            key = request.headers.get('X-Admin-Key') or request.args.get('admin_key') or request.headers.get('Authorization')
-            if key != ADMIN_API_KEY:
-                return jsonify({"error": "admin key required"}), 403
+        # Fail-closed: admin endpoints require ADMIN_API_KEY to be set in the environment
+        if not ADMIN_API_KEY:
+            return jsonify({"error": "admin endpoints not configured (ADMIN_API_KEY missing)"}), 503
+        key = request.headers.get('X-Admin-Key') or request.args.get('admin_key') or request.headers.get('Authorization')
+        if key != ADMIN_API_KEY:
+            return jsonify({"error": "admin key required"}), 403
         return f(*args, **kwargs)
 
     return wrapper
@@ -840,7 +842,9 @@ def admin_live_stats():
 def admin_system_status():
     # Support simple header/query key auth to remain compatible with older dashboards
     key = request.args.get('key') or request.headers.get('X-Admin-Key') or request.headers.get('Authorization')
-    if key != os.environ.get('ADMIN_API_KEY', 'empire_master_key_2026'):
+    if not ADMIN_API_KEY:
+        return jsonify({'error': 'admin key not configured'}), 503
+    if key != ADMIN_API_KEY:
         return jsonify({'error': 'Unauthorized'}), 401
 
     try:
