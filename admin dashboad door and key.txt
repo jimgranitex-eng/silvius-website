@@ -1,3 +1,2 @@
-Admin entrypoint: https://silvius.world/command-center
-Admin auth: provide your current ADMIN_API_KEY via the dashboard prompt or a temporary ?key=<ADMIN_API_KEY> query during testing.
-Never store live admin keys in plaintext files committed to the repository.
+Admin dashboard URL: https://silvius.world/admin
+Set ADMIN_API_KEY as an environment variable in Render (or your deployment host) — never commit the key value here.
