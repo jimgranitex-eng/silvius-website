@@ -249,7 +249,13 @@
   <div class="flex items-center gap-6 text-sm">
     <div class="text-right">
       <p class="text-xs text-slate-400">LIVE REVENUE</p>
-      <p id="live-revenue" class="text-2xl font-bold text-emerald-400">$0.00</p>
+      <p id="live-revenue-display" class="text-2xl font-bold text-emerald-400">$0.00</p>
+      <div class="text-xs text-slate-400 mt-1">
+        Active Subs: <span id="stat-active-subs">0</span>
+        &nbsp;·&nbsp; Paid Subs: <span id="stat-paid-subs">0</span>
+        &nbsp;·&nbsp; Trial Subs: <span id="stat-trial-subs">0</span>
+      </div>
+      <div id="stat-total-revenue" class="text-xs text-slate-400 mt-1">$0.00</div>
     </div>
     <!-- Admin key inline input (hidden by default; shown automatically when backend unreachable) -->
     <div id="admin-key-inline" style="display:none;" class="flex items-center gap-2">
@@ -285,6 +291,7 @@
     <button data-call="switchTab" data-call-arg="pass"       class="tab-btn w-full text-left px-4 py-2.5 rounded-xl text-slate-400 hover:bg-slate-800 transition-all text-sm" data-tab="pass"><i class="fas fa-passport w-5 mr-2 text-amber-300"></i>The Pass (QC)</button>
     <button data-call="switchTab" data-call-arg="factory"    class="tab-btn w-full text-left px-4 py-2.5 rounded-xl text-slate-400 hover:bg-slate-800 transition-all text-sm" data-tab="factory"><i class="fas fa-robot w-5 mr-2 text-purple-400"></i>Agent Factory</button>
     <button data-call="switchTab" data-call-arg="personnel"  class="tab-btn w-full text-left px-4 py-2.5 rounded-xl text-slate-400 hover:bg-slate-800 transition-all text-sm" data-tab="personnel"><i class="fas fa-network-wired w-5 mr-2 text-fuchsia-400"></i>AI Personnel</button>
+    <button data-call="switchTab" data-call-arg="workforce" class="tab-btn w-full text-left px-4 py-2.5 rounded-xl text-slate-400 hover:bg-slate-800 transition-all text-sm" data-tab="workforce"><i class="fas fa-hard-hat w-5 mr-2 text-yellow-400"></i>Workforce</button>
     <button data-call="switchTab" data-call-arg="crm" class="tab-btn w-full text-left px-4 py-2.5 rounded-xl text-slate-400 hover:bg-slate-800 transition-all text-sm" data-tab="crm"><i class="fas fa-calendar-check w-5 mr-2 text-cyan-300"></i>Operator CRM &amp; Scheduling</button>
     <button data-call="switchTab" data-call-arg="audit"      class="tab-btn w-full text-left px-4 py-2.5 rounded-xl text-slate-400 hover:bg-slate-800 transition-all text-sm" data-tab="audit"><i class="fas fa-clipboard-list w-5 mr-2 text-amber-400"></i>Audit Log</button>
     <hr class="border-slate-800 my-2">
@@ -321,11 +328,13 @@
         </button>
 
 
-        <button data-call="forceFillReservoir" class="flex-1 bg-cyan-600 hover:bg-cyan-500 text-white border-cyan-700 py-4 rounded-lg font-bold text-lg transition-all border-b-4 active:border-b-0 active:translate-y-1">
-          <i class="fas fa-layer-group mr-2"></i>Force Fill Reservoir
+        <button data-call="forceFillReservoir" class="flex-1 bg-emerald-600 hover:bg-emerald-500 text-white border-emerald-700 py-4 rounded-lg font-bold text-lg transition-all border-b-4 active:border-b-0 active:translate-y-1" title="Generates 5 New Articles">
+          <i class="fas fa-layer-group mr-2"></i>Force Fill Tank (Generates 5 New Articles)
         </button>
 
-        <button data-call="purgeTank" class="w-full bg-red-600 hover:bg-red-500 text-white font-bold py-2 px-4 rounded transition-colors mt-2">Purge Tank</button>
+        <button data-call="purgeTank" class="w-full bg-red-900/50 hover:bg-red-700 text-red-400 border border-red-700 text-sm font-bold py-2 px-4 rounded shadow ml-2 mt-2" title="Deletes ALL unused articles">
+          Emergency Purge (Deletes ALL Unused Articles)
+        </button>
       </div>
     </div>
 
@@ -450,6 +459,8 @@
       // Expose for dataset-based mapping
       window.forceFillReservoir = forceFillReservoir;
       window.manualIgnition = manualIgnition;
+      // Backwards-compatible alias for purge action
+      window.purgeReservoir = purgeTank;
     </script>
 
     <div class="grid grid-cols-2 md:grid-cols-4 xl:grid-cols-6 gap-4">
@@ -1220,6 +1231,25 @@
       </div>
     </div>
 
+    <!-- WORKFORCE TAB -->
+    <div id="tab-workforce" class="tab-content hidden space-y-6">
+      <div class="glass rounded-2xl p-6">
+        <div class="flex items-center justify-between mb-4">
+          <div>
+            <h2 class="text-xl font-bold"><i class="fas fa-hard-hat text-yellow-400 mr-2"></i>Workforce Panel</h2>
+            <p class="text-xs text-slate-400">Overview of live workforce, roster, and quick actions.</p>
+          </div>
+          <div class="flex gap-2">
+            <button data-call="refreshWorkforce" class="px-3 py-1.5 bg-slate-700 hover:bg-slate-600 rounded-xl text-xs font-semibold"><i class="fas fa-sync-alt mr-1"></i>Refresh</button>
+            <a href="/agent-roster" target="_blank" class="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 rounded-xl text-xs font-semibold">Open Roster</a>
+          </div>
+        </div>
+
+        <div id="workforce-grid" class="grid md:grid-cols-3 gap-4 mb-4"></div>
+        <div id="workforce-empty" class="text-slate-500 text-sm text-center py-6">Workforce data unavailable.</div>
+      </div>
+    </div>
+
     <!-- CRM TAB -->
     <div id="tab-crm" class="tab-content hidden space-y-6">
       <div id="crm-section" class="glass rounded-2xl p-6">
@@ -1662,6 +1692,7 @@ function switchTab(tab){
   if(tab==='factory') refreshAgentStatus();
   if(tab==='marketing') loadMarketingMetrics();
   if(tab==='personnel') loadAgentPersonnel();
+  if(tab==='workforce') loadWorkforce();
   if(tab==='crm'){
     loadCrmData();
     loadScheduleBoard();
@@ -2515,31 +2546,26 @@ async function loadFinance(){
   }catch(e){setDiag('Finance load failed: '+e.message,'bad');}
 }
 
-// Simple stable live revenue updater (prefer real metrics; avoid flashing)
-async function updateLiveRevenue() {
+// Live system status updater (DB-backed via /api/admin/system-status)
+async function updateSystemStatus() {
   try {
-    const resp = await fetch('/api/marketing/metrics');
-    const data = await resp.json().catch(() => ({}));
-    const real = Number(data.total_revenue || 0);
-    setStableLiveRevenue(real);
-  } catch (e) { /* silent */ }
-}
-setInterval(updateLiveRevenue, 8000);
-updateLiveRevenue();
-
-  // Guarded setter to avoid transient/zero/random flashes of the live revenue header.
-  function setStableLiveRevenue(val) {
-    try {
-      if (typeof val !== 'number' || !isFinite(val)) return;
-      const el = document.getElementById('live-revenue'); if(!el) return;
-      const cur = parseFloat(String(el.textContent || '').replace(/[^0-9\.-]+/g, '')) || 0;
-      // Ignore spurious zero updates if we already have a positive value.
-      if (val === 0 && cur > 0) return;
-      // Ignore tiny jitter (less than $0.01)
-      if (Math.abs(val - cur) < 0.01) return;
-      el.textContent = '$' + Number(val).toFixed(2);
-    }catch(e){/* best-effort */}
+    const data = await api('/api/admin/system-status', {}, true);
+    if (!data) return;
+    if (data.status === 'healthy') {
+      const rev = Number(data.revenue || 0);
+      const liveEl = document.getElementById('live-revenue-display'); if (liveEl) liveEl.textContent = '$' + rev.toFixed(2);
+      const paidEl = document.getElementById('stat-paid-subs'); if (paidEl) paidEl.textContent = Number(data.paid_subs || 0);
+      const trialEl = document.getElementById('stat-trial-subs'); if (trialEl) trialEl.textContent = Number(data.trial_subs || 0);
+      const activeEl = document.getElementById('stat-active-subs'); if (activeEl) activeEl.textContent = Number(data.total_subs || 0);
+      const totalRev = document.getElementById('stat-total-revenue'); if (totalRev) totalRev.textContent = '$' + Number(data.revenue || 0).toFixed(2);
+      const tankEl = document.getElementById('tank-status-text'); if (tankEl) tankEl.textContent = `${data.tank_count}/${data.tank_capacity}`;
+    }
+  } catch (err) {
+    console.error('Failed to fetch real system status', err);
   }
+}
+setInterval(function(){ if (hasAdminKey()) updateSystemStatus(); }, 8000);
+updateSystemStatus();
 
 loadCrmData();
 setInterval(function(){ if(hasAdminKey()) loadCrmData(); }, 15000);
@@ -2833,6 +2859,30 @@ async function loadAgentPersonnel(){
   }
 }
 
+async function loadWorkforce(){
+  try{
+    var d = await api('/api/fleet/roster', {}, true);
+    var grid = document.getElementById('workforce-grid');
+    var empty = document.getElementById('workforce-empty');
+    if(!grid) return;
+    if(!d || !d.agents || !d.agents.length){
+      grid.innerHTML = '';
+      if(empty) empty.style.display = 'block';
+      return;
+    }
+    if(empty) empty.style.display = 'none';
+    grid.innerHTML = d.agents.map(function(a){
+      return '<div class="border border-slate-700 rounded-xl p-4 bg-slate-900/70">'
+        +'<div class="flex items-start justify-between mb-2"><div><h4 class="font-bold text-white">'+(a.id||'Agent')+'</h4><p class="text-xs text-slate-500 mt-1">Div '+(a.division||'')+' · '+(a.specialty||'')+'</p></div><span class="text-xs px-2 py-1 rounded-full bg-slate-800 text-fuchsia-300">'+(a.status||'active')+'</span></div>'
+        +'<div class="text-sm text-slate-300">Tasks: '+(a.tasks||0)+' · Sales: $'+(a.conversions||0)+'</div>'
+      +'</div>';
+    }).join('');
+  }catch(e){
+    var empty = document.getElementById('workforce-empty');
+    if(empty) empty.textContent = (e && e.message) ? e.message : 'Unable to load workforce';
+  }
+}
+
 (async function init(){
   document.getElementById('btn-health').addEventListener('click',runHealthCheck);
   document.getElementById('btn-delivery').addEventListener('click',runDeliveryCheck);
@@ -2884,6 +2934,8 @@ try{
   window.clearAdminKeyFromInput = clearAdminKeyFromInput;
   window.setAdminKey = setAdminKey;
   window.refreshProtectedDashboard = refreshProtectedDashboard;
+  window.loadWorkforce = loadWorkforce;
+  window.refreshWorkforce = loadWorkforce;
   window.closeAgentDetail = function(el){ try{ var panel = document.getElementById('agent-detail-panel'); if(panel) panel.classList.add('hidden'); }catch(e){} };
   // Defensive listeners: some environments ignore inline onclick attributes
   var setBtn = document.getElementById('set-admin-btn');

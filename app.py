@@ -351,6 +351,201 @@ def mark_last_update(sender: str, message: str):
     LAST_UPDATE["sender"] = sender
     LAST_UPDATE["message"] = message
 
+
+# ------------------ Developer Handoff Additions ------------------
+# In-memory verification store (safe for small-scale testing; move to Redis in prod)
+verification_codes = {}
+
+# Ensure analytics table and subscriber columns exist (safe, idempotent sqlite migrations)
+try:
+    conn = get_db()
+    cur = conn.cursor()
+    # Ensure subscribers has expected columns
+    cur.execute("PRAGMA table_info(subscribers)")
+    existing = [r[1] for r in cur.fetchall()]
+    if 'verified_at' not in existing:
+        execute_sql("ALTER TABLE subscribers ADD COLUMN verified_at TEXT", commit=True)
+    if 'ab_version' not in existing:
+        execute_sql("ALTER TABLE subscribers ADD COLUMN ab_version TEXT", commit=True)
+    if 'visitor_id' not in existing:
+        execute_sql("ALTER TABLE subscribers ADD COLUMN visitor_id TEXT", commit=True)
+    if 'topic_preference' not in existing:
+        execute_sql("ALTER TABLE subscribers ADD COLUMN topic_preference TEXT", commit=True)
+
+    # Create landing_analytics table for A/B testing tracking
+    execute_sql('''
+        CREATE TABLE IF NOT EXISTS landing_analytics (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            timestamp TEXT DEFAULT (datetime('now')), 
+            visitor_id TEXT,
+            ab_version TEXT,
+            event TEXT,
+            element TEXT,
+            url TEXT,
+            ip_address TEXT
+        )
+    ''', commit=True)
+    execute_sql('CREATE INDEX IF NOT EXISTS idx_analytics_visitor ON landing_analytics(visitor_id)', commit=True)
+    execute_sql('CREATE INDEX IF NOT EXISTS idx_analytics_timestamp ON landing_analytics(timestamp)', commit=True)
+    cur.close()
+    conn.close()
+except Exception:
+    logger.exception('Migration: analytics table or subscriber columns update failed')
+
+
+@app.route('/api/verify/send-code', methods=['POST'])
+def send_verification_code():
+    data = request.get_json(silent=True) or {}
+    email = data.get('email')
+    name = data.get('name', '')
+    if not email:
+        return jsonify({'sent': False, 'error': 'email required'}), 400
+
+    # Generate 6-digit code
+    code = ''.join(random.choices('0123456789', k=6))
+    expires = datetime.datetime.utcnow() + datetime.timedelta(minutes=10)
+    verification_codes[email] = {'code': code, 'expires': expires, 'attempts': 0}
+
+    # Compose simple verification email (uses existing delivery_agent_send)
+    html = f"""
+    <div style="font-family: Arial, sans-serif; font-size: 18px; text-align: center; padding: 30px; background:#0f172a;color:#cbd5e1;">
+      <h2 style="color:#10b981;margin-bottom:6px;">Silvius Verification</h2>
+      <p style="color:#94a3b8;">Hello {name or 'Reader'},</p>
+      <p style="font-size:28px;letter-spacing:6px;font-weight:700;color:#fff;margin:18px 0;">{code}</p>
+      <p style="color:#94a3b8;font-size:13px;">This code expires in 10 minutes.</p>
+    </div>
+    """
+    try:
+        delivery_agent_send(email, f"Your Silvius verification code: {code}", html)
+        # audit
+        try:
+            execute_sql("INSERT INTO agent_audit (timestamp, agent, task, source, output, compliance) VALUES (?, ?, ?, ?, ?, ?)", (
+                datetime.datetime.utcnow().isoformat(), 'verification_system', 'code_sent', email, 'sent', 1
+            ), commit=True)
+        except Exception:
+            pass
+        return jsonify({'sent': True}), 200
+    except Exception as e:
+        return jsonify({'sent': False, 'error': str(e)}), 500
+
+
+@app.route('/api/verify/confirm-code', methods=['POST'])
+def confirm_verification_code():
+    data = request.get_json(silent=True) or {}
+    email = data.get('email')
+    code = data.get('code')
+    if not email or not code:
+        return jsonify({'verified': False, 'error': 'email and code required'}), 400
+
+    stored = verification_codes.get(email)
+    if not stored:
+        return jsonify({'verified': False, 'error': 'Code expired or not found'}), 400
+    if datetime.datetime.utcnow() > stored['expires']:
+        del verification_codes[email]
+        return jsonify({'verified': False, 'error': 'Code expired'}), 400
+    if stored['code'] != str(code).strip():
+        stored['attempts'] = stored.get('attempts', 0) + 1
+        if stored['attempts'] >= 3:
+            del verification_codes[email]
+            return jsonify({'verified': False, 'error': 'Too many attempts'}), 400
+        return jsonify({'verified': False, 'error': 'Invalid code'}), 400
+
+    # Success
+    try:
+        del verification_codes[email]
+    except Exception:
+        pass
+
+    try:
+        # upsert subscriber record and mark verified
+        row = fetch_one("SELECT id FROM subscribers WHERE email = ? LIMIT 1", (email,))
+        now = datetime.datetime.utcnow().isoformat()
+        if not row:
+            try:
+                execute_sql("INSERT INTO subscribers (email, plan, join_date, last_engaged, status, verified_at) VALUES (?, 'Free Trial', ?, CURRENT_TIMESTAMP, 'verified', ?)", (email, now, now), commit=True)
+            except Exception:
+                pass
+        else:
+            execute_sql("UPDATE subscribers SET verified_at = ?, status = 'verified' WHERE email = ?", (now, email), commit=True)
+
+        # audit
+        try:
+            execute_sql("INSERT INTO agent_audit (timestamp, agent, task, source, output, compliance) VALUES (?, ?, ?, ?, ?, ?)", (
+                now, 'verification_system', 'code_confirmed', email, 'verified', 1
+            ), commit=True)
+        except Exception:
+            pass
+
+        return jsonify({'verified': True}), 200
+    except Exception as e:
+        return jsonify({'verified': False, 'error': str(e)}), 500
+
+
+@app.route('/api/analytics/track', methods=['POST'])
+def analytics_track():
+    data = request.get_json(silent=True) or {}
+    visitor = data.get('visitor') or data.get('visitor_id') or ''
+    version = data.get('version') or data.get('ab_version') or ''
+    event = data.get('event') or ''
+    element = data.get('element') or ''
+    url = data.get('url') or ''
+    ip = request.remote_addr or ''
+    try:
+        execute_sql("INSERT INTO landing_analytics (visitor_id, ab_version, event, element, url, ip_address) VALUES (?, ?, ?, ?, ?, ?)", (visitor, version, event, element, url, ip), commit=True)
+        return jsonify({'tracked': True}), 200
+    except Exception as e:
+        return jsonify({'tracked': False, 'error': str(e)}), 500
+
+
+@app.route('/api/analytics/report', methods=['GET'])
+@require_admin_key
+def analytics_report():
+    try:
+        rows = execute_sql("SELECT ab_version, visitor_id, event FROM landing_analytics WHERE timestamp >= datetime('now','-7 days')")
+        stats = {}
+        for r in rows:
+            ver = r[0] or 'control'
+            visitor = r[1]
+            event = r[2]
+            s = stats.setdefault(ver, {'visitors': set(), 'conversions': 0})
+            if visitor:
+                s['visitors'].add(visitor)
+            if event == 'payment_success':
+                s['conversions'] += 1
+
+        out = []
+        for ver, v in stats.items():
+            visitors = len(v['visitors'])
+            conversions = v['conversions']
+            rate = (conversions * 100.0 / visitors) if visitors else 0.0
+            out.append({'version': ver, 'visitors': visitors, 'conversions': conversions, 'conversion_rate': round(rate, 2)})
+        return jsonify(out), 200
+    except Exception as e:
+        return jsonify({'error': str(e)}), 500
+
+
+@app.route('/agent-roster')
+@require_admin_key
+def agent_roster_page():
+    rows = execute_sql("SELECT agent_id, division, specialty, clock_in, clock_out, tasks_count, conversions, status FROM agent_shifts ORDER BY id DESC LIMIT 1000")
+    total_active = scalar("SELECT COUNT(*) FROM agent_shifts WHERE status = 'active'") or 0
+    # Build a simple HTML roster
+    html = ['''<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Agent Roster</title>
+    <link href="https://cdn.jsdelivr.net/npm/tailwindcss@2.2.19/dist/tailwind.min.css" rel="stylesheet"></head><body class="bg-gray-900 text-white">
+    <div class="max-w-6xl mx-auto p-6"><h1 class="text-2xl font-bold mb-4">Agent Roster - Newsletter Empire</h1>
+    <div class="mb-4 text-sm text-gray-400">Total Active: ''' + str(int(total_active)) + '''</div>
+    <div class="overflow-x-auto bg-gray-800 rounded-lg p-4">
+    <table class="w-full text-left text-sm"><thead class="text-gray-300"><tr><th class="p-2">Agent ID</th><th class="p-2">Division</th><th class="p-2">Specialty</th><th class="p-2">Clock In</th><th class="p-2">Last Active</th><th class="p-2">Tasks</th><th class="p-2">Sales</th><th class="p-2">Status</th></tr></thead><tbody class="divide-y divide-gray-700">''']
+    for r in rows:
+        agent_id, div, specialty, clock_in, clock_out, tasks, conversions, status = r
+        clock_in_str = clock_in or 'N/A'
+        last_active_str = clock_out or 'N/A'
+        html.append(f"<tr class='hover:bg-gray-700'><td class='p-2 font-mono text-xs text-blue-300'>{agent_id}</td><td class='p-2'>{div}</td><td class='p-2'>{specialty or ''}</td><td class='p-2 text-gray-400'>{clock_in_str}</td><td class='p-2 text-gray-400'>{last_active_str}</td><td class='p-2'>{int(tasks or 0)}</td><td class='p-2 font-bold text-emerald-400'>${int(conversions or 0)}</td><td class='p-2'>{status or ''}</td></tr>")
+    html.append('</tbody></table></div></div></body></html>')
+    return ''.join(html)
+
+# ------------------ End Developer Handoff Additions ------------------
+
 # ========================== ROUTES ==========================
 @app.route('/')
 def index():
@@ -562,6 +757,59 @@ def admin_live_stats():
     trial = scalar("SELECT COUNT(*) FROM subscribers WHERE plan = 'Free Trial' ") or 0
     paid = scalar("SELECT COUNT(*) FROM subscribers WHERE plan != 'Free Trial' ") or 0
     return jsonify({"active": int(active), "trial": int(trial), "paid": int(paid), "revenue": float(paid) * 9.99}), 200
+
+
+@app.route('/api/admin/system-status', methods=['GET'])
+def admin_system_status():
+    # Support simple header/query key auth to remain compatible with older dashboards
+    key = request.args.get('key') or request.headers.get('X-Admin-Key') or request.headers.get('Authorization')
+    if key != os.environ.get('ADMIN_API_KEY', 'empire_master_key_2026'):
+        return jsonify({'error': 'Unauthorized'}), 401
+
+    try:
+        # Calculate Real Subscribers grouped by plan
+        subs_data = execute_sql("SELECT COALESCE(plan,'') as plan, COUNT(*) as count FROM subscribers GROUP BY plan") or []
+
+        paid_subs = 0
+        trial_subs = 0
+        for row in subs_data:
+            plan = row['plan'] if 'plan' in row.keys() else (row[0] if row else '')
+            cnt = int(row['count']) if 'count' in row.keys() else int(row[1])
+            if 'Trial' in str(plan):
+                trial_subs += cnt
+            else:
+                paid_subs += cnt
+
+        total_subs = paid_subs + trial_subs
+
+        # Calculate Real Revenue ($19.99 per paid sub)
+        real_revenue = float(paid_subs) * 19.99
+
+        # Calculate Tank Status
+        tank_data = execute_sql("SELECT COUNT(*) as c FROM content_reservoir WHERE is_used = 0") or []
+        tank_count = 0
+        if tank_data:
+            first = tank_data[0]
+            if isinstance(first, dict) or hasattr(first, 'keys'):
+                tank_count = int(first['c']) if 'c' in first.keys() else int(first[0])
+            else:
+                try:
+                    tank_count = int(first[0])
+                except Exception:
+                    tank_count = 0
+
+        return jsonify({
+            'status': 'healthy',
+            'revenue': real_revenue,
+            'total_subs': total_subs,
+            'paid_subs': paid_subs,
+            'trial_subs': trial_subs,
+            'tank_count': tank_count,
+            'tank_capacity': 50,
+            'timestamp': datetime.datetime.now().strftime("%m/%d/%Y, %I:%M:%S %p")
+        })
+    except Exception as e:
+        return jsonify({'error': str(e), 'status': 'database_error'}), 500
 
 
 @app.route('/api/admin/last-emails', methods=['GET'])
