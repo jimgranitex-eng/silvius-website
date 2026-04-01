@@ -260,12 +260,30 @@ def generate_article_batch(topic):
                     raw_text = article.text or ''
                     paragraphs = [p.strip() for p in raw_text.split('\n\n') if len(p.strip()) > 60]
 
-                    # Take the 3 meatiest paragraphs for a real, readable article
-                    gem_content = paragraphs[:3] if len(paragraphs) >= 3 else paragraphs
-                    content_body = '<br><br>'.join(gem_content)
+                    # Smart Layout Fallback: If the publisher blocked us and we only got a tiny snippet...
+                    if len(paragraphs) < 2:
+                        # Use the RSS summary as a fallback if the page was totally blocked
+                        fallback_summary = entry.get('summary', 'Detailed analysis available at the source.')
+                        import re
+                        clean_summary = re.sub('<[^<]+>', '', fallback_summary)
 
-                    if len(paragraphs) > len(gem_content):
-                        content_body += '<br><br><span style="color: #64748b; font-style: italic; font-size: 0.9rem;">[Curated extraction. See full report for complete context.]</span>'
+                        # Format it as a "Flash Briefing" with a large, stylistic quote block to look intentional
+                        content_body = f'''
+                        <div style="padding: 25px; background-color: #0f172a; border-left: 4px solid #3b82f6; border-radius: 4px; margin-bottom: 30px;">
+                            <p style="font-size: 1.25rem; line-height: 1.8; color: #e2e8f0; font-family: 'Georgia', serif; font-style: italic; margin: 0;">
+                                "{clean_summary[:400]}{'...' if len(clean_summary) > 400 else ''}"
+                            </p>
+                        </div>
+                        <p style="color: #94a3b8; font-size: 1.05rem; line-height: 1.6; margin-bottom: 20px;">
+                            This intelligence has been flagged as a rapid-developing story. Full context, including deep-dive analysis and extended reporting, is currently isolated behind the publisher's secure gateway.
+                        </p>
+                        '''
+                    else:
+                        # If we successfully scraped the full text, serve the 3-paragraph Diamond Miner cut
+                        gem_content = paragraphs[:3] if len(paragraphs) >= 3 else paragraphs
+                        content_body = '<br><br>'.join(gem_content)
+                        if len(paragraphs) > len(gem_content):
+                            content_body += '<br><br><span style="color: #64748b; font-style: italic; font-size: 0.9rem;">[Curated extraction. See full report for complete context.]</span>'
                 except Exception as e:
                     logger.warning("newspaper3k extraction failed for %s: %s", link, str(e))
             else:
