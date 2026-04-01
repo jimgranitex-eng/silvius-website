@@ -190,6 +190,9 @@ def generate_article_batch(topic):
 
     Always returns a list of 5 HTML fragments to satisfy downstream callers.
     """
+    import re
+    import random
+
     logger.info("⚙️ Engaging Aggregator Engine for: %s", topic)
     topic_lower = (topic or '').lower()
 
@@ -282,7 +285,6 @@ def generate_article_batch(topic):
                     if len(paragraphs) < 2:
                         # Use the RSS summary as a fallback if the page was totally blocked
                         fallback_summary = entry.get('summary', 'Detailed analysis available at the source.')
-                        import re
                         clean_summary = re.sub('<[^<]+>', '', fallback_summary)
 
                         # Format it as a "Flash Briefing" with a large, stylistic quote block to look intentional
