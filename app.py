@@ -191,7 +191,6 @@ def generate_article_batch(topic):
     Always returns a list of 5 HTML fragments to satisfy downstream callers.
     """
     import re
-    import random
 
     logger.info("⚙️ Engaging Aggregator Engine for: %s", topic)
     topic_lower = (topic or '').lower()
@@ -228,112 +227,74 @@ def generate_article_batch(topic):
         try:
             title = entry.get('title', 'Intelligence Update')
             link = entry.get('link', '#')
-            if link == '#':
-                continue
+            if link == '#': continue
 
             published = entry.get('published') or entry.get('updated') or _dt.now().strftime("%B %d, %Y")
 
-            # Default fallback digest from RSS summary
+            # Get the basic summary as an absolute last resort
             raw_summary = entry.get('summary', 'Detailed analysis is available at the source link.')
             clean_summary = re.sub(r'<[^<]+>', '', raw_summary)
             teaser_text = clean_summary[:350] + '...' if len(clean_summary) > 350 else clean_summary
+
             content_body = teaser_text
-
-            # LEGAL COMPLIANCE: Real Image with Strict Press Attribution Block
-            # Prefer the publisher-provided image exposed via Open Graph/newspaper metadata
-            # and attach a compact press citation block beneath it to establish proof-of-evidence.
             image_html = ''
+            top_image = ''
 
-            # Keep newspaper pipeline; apply fair-use truncation only and attach publisher image
-            if use_newspaper and link and link != '#':
+            if use_newspaper:
                 try:
                     article = Article(link)
                     article.download()
                     article.parse()
 
-                    # 1. ROBUST IMAGE ENGINE WITH LEGAL CITATION
-                    # We intentionally prefer curated, faceless B-roll imagery to avoid portrait/copyright risks.
-                    # Build a topic-focused, faceless search query for Unsplash featured images.
-                    random_seed = random.randint(1, 1000000)
-                    safe_topic = (topic_lower or 'general').replace(' ', ',')
-                    search_query = f"{safe_topic},aesthetic,minimal,objects,interior,setting"
-                    unsplash_img = f"https://source.unsplash.com/featured/800x400/?{quote_plus(search_query)}&sig={random_seed}"
-
-                    top_image = unsplash_img
-
-                    image_html = f'''
-                    <div style="margin-bottom: 30px; box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.5);">
-                        <div style="width: 100%; height: 350px; overflow: hidden; border-radius: 8px 8px 0 0; background-color: #1e293b; display: flex; align-items: center; justify-content: center;">
-                            <img src="{top_image}" style="width: 100%; height: 100%; object-fit: cover; opacity: 0.9;" alt="Curated Premium visualization">
+                    # 1) Image source: publisher Open Graph image (when available)
+                    if article.top_image:
+                        top_image = article.top_image
+                        image_html = f'''
+                        <div style="margin-bottom: 30px; box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.5);">
+                            <div style="width: 100%; height: 350px; overflow: hidden; border-radius: 8px 8px 0 0; background-color: #1e293b; display: flex; align-items: center; justify-content: center;">
+                                <img src="{top_image}" style="width: 100%; height: 100%; object-fit: cover; opacity: 0.9;" alt="Curated Intelligence Image" onerror="this.parentElement.style.display='none';">
+                            </div>
+                            <div style="background-color: #0f172a; padding: 10px 15px; border-radius: 0 0 8px 8px; border-top: 1px solid #334155; display: flex; justify-content: space-between; align-items: center;">
+                                <span style="font-size: 0.75rem; color: #475569; text-transform: uppercase; font-weight: bold;">Editorial Curation</span>
+                                <span style="font-size: 0.75rem; color: #64748b;">
+                                    📷 Image Source: <a href="{link}" target="_blank" style="color: #3b82f6; text-decoration: none;">{source_domain}</a>
+                                </span>
+                            </div>
                         </div>
-                        <div style="background-color: #0f172a; padding: 10px 15px; border-radius: 0 0 8px 8px; border-top: 1px solid #334155; display: flex; justify-content: space-between; align-items: center;">
-                            <span style="font-size: 0.75rem; color: #475569; text-transform: uppercase; font-weight: bold;">Editorial Curation</span>
-                            <span style="font-size: 0.75rem; color: #64748b;">
-                                📷 Image Source: <a href="https://unsplash.com/s/photos/{quote_plus(safe_topic)}" target="_blank" style="color: #3b82f6; text-decoration: none;">Unsplash</a>
-                                &nbsp;|&nbsp;
-                                <a href="{link}" target="_blank" style="color: #94a3b8; text-decoration: none;">Source</a>
-                            </span>
-                        </div>
-                    </div>
-                    '''
+                        '''
 
-                    # 2. DIAMOND MINER TEXT EXTRACTION (First 3 substantial paragraphs)
+                    # 2) Aggressive Diamond Miner extraction
                     raw_text = article.text or ''
-                    paragraphs = [p.strip() for p in raw_text.split('\n\n') if len(p.strip()) > 60]
+                    paragraphs = [p.strip() for p in raw_text.split('\n\n') if len(p.strip()) > 80]
 
-                    # Smart Layout Fallback: If the publisher blocked us and we only got a tiny snippet...
-                    if len(paragraphs) < 2:
-                        # Use the RSS summary as a fallback if the page was totally blocked
-                        fallback_summary = entry.get('summary', 'Detailed analysis available at the source.')
-                        clean_summary = re.sub('<[^<]+>', '', fallback_summary)
-
-                        # Format it as a "Flash Briefing" with a large, stylistic quote block to look intentional
+                    if len(paragraphs) >= 2:
+                        gem_content = paragraphs[:4] if len(paragraphs) >= 4 else paragraphs
+                        content_body = '<br><br>'.join(gem_content)
+                        if len(paragraphs) > len(gem_content):
+                            content_body += '<br><br><span style="color: #64748b; font-style: italic; font-size: 0.9rem;">[Digest truncated for brevity. See full report for complete context.]</span>'
+                    else:
                         content_body = f'''
                         <div style="padding: 25px; background-color: #0f172a; border-left: 4px solid #3b82f6; border-radius: 4px; margin-bottom: 30px;">
                             <p style="font-size: 1.25rem; line-height: 1.8; color: #e2e8f0; font-family: 'Georgia', serif; font-style: italic; margin: 0;">
-                                "{clean_summary[:400]}{'...' if len(clean_summary) > 400 else ''}"
+                                "{clean_summary[:500]}{'...' if len(clean_summary) > 500 else ''}"
                             </p>
                         </div>
                         <p style="color: #94a3b8; font-size: 1.05rem; line-height: 1.6; margin-bottom: 20px;">
                             This intelligence has been flagged as a rapid-developing story. Full context, including deep-dive analysis and extended reporting, is currently isolated behind the publisher's secure gateway.
                         </p>
                         '''
-                    else:
-                        # If we successfully scraped the full text, serve the 3-paragraph Diamond Miner cut
-                        gem_content = paragraphs[:3] if len(paragraphs) >= 3 else paragraphs
-                        content_body = '<br><br>'.join(gem_content)
-                        if len(paragraphs) > len(gem_content):
-                            content_body += '<br><br><span style="color: #64748b; font-style: italic; font-size: 0.9rem;">[Curated extraction. See full report for complete context.]</span>'
                 except Exception as e:
                     logger.warning("newspaper3k extraction failed for %s: %s", link, str(e))
-            else:
-                # No newspaper extraction available; use Unsplash faceless placeholder to keep UI intact
-                try:
-                    random_seed = random.randint(1, 1000000)
-                    safe_topic = (topic_lower or 'general').replace(' ', ',')
-                    search_query = f"{safe_topic},aesthetic,minimal,objects,interior,setting"
-                    unsplash_img = f"https://source.unsplash.com/featured/800x400/?{quote_plus(search_query)}&sig={random_seed}"
-                    image_html = f'''
-                    <div style="margin-bottom: 30px; box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.5);">
-                        <div style="width: 100%; height: 350px; overflow: hidden; border-radius: 8px 8px 0 0; background-color: #1e293b; display: flex; align-items: center; justify-content: center;">
-                            <img src="{unsplash_img}" style="width: 100%; height: 100%; object-fit: cover; opacity: 0.9;" alt="Curated Premium visualization">
-                        </div>
-                        <div style="background-color: #0f172a; padding: 10px 15px; border-radius: 0 0 8px 8px; border-top: 1px solid #334155; display: flex; justify-content: space-between; align-items: center;">
-                            <span style="font-size: 0.75rem; color: #475569; text-transform: uppercase; font-weight: bold;">Editorial Curation</span>
-                            <span style="font-size: 0.75rem; color: #64748b;">
-                                📷 Image Source: <a href="https://unsplash.com/s/photos/{quote_plus(safe_topic)}" target="_blank" style="color: #3b82f6; text-decoration: none;">Unsplash</a>
-                            </span>
-                        </div>
-                    </div>
-                    '''
-                except Exception:
-                    image_html = ''
+
+            # Avoid blank image containers if no image was found
+            if not image_html:
+                image_html = ''
 
             html_content = f'''
             <div class="article-section">
                 <div style="background-color: #1e293b; padding: 10px 15px; border-radius: 6px; margin-bottom: 20px; border-left: 3px solid #10b981; display: flex; justify-content: space-between; align-items: center;">
                     <span style="color: #10b981; font-weight: bold; font-size: 0.85rem; text-transform: uppercase;">CURATED BRIEFING: {source_domain}</span>
-                    <span style="color: #64748b; font-size: 0.85rem;">{published[:16]}</span>
+                    <span style="color: #64748b; font-size: 0.85rem;">{str(published)[:16]}</span>
                 </div>
 
                 <h2 style="color: #f8fafc; font-size: 2.2rem; margin-bottom: 20px; font-family: 'Georgia', serif;">{title}</h2>
