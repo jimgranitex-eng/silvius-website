@@ -649,14 +649,12 @@ def index():
     return send_from_directory('.', 'index.html')
 
 @app.route('/command-center')
-@require_admin_key
 def command_center():
     return send_from_directory('templates', 'admin.html')
 
 
 # Public admin UI route for legacy links and redirects (serves the SPA which then performs auth)
 @app.route('/admin')
-@require_admin_key
 def admin_ui():
     return send_from_directory('templates', 'admin.html')
 
