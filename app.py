@@ -1412,8 +1412,20 @@ def unlock_edition():
         return res
 
     try:
-        decoded = base64.urlsafe_b64decode(token.encode('utf-8')).decode('utf-8')
-        email, article_id = decoded.split('|')
+        token_clean = str(token).strip().replace(' ', '+')
+        token_padded = token_clean + ('=' * (-len(token_clean) % 4))
+        decoded = base64.urlsafe_b64decode(token_padded.encode('utf-8')).decode('utf-8')
+        if '|' not in decoded:
+            raise ValueError('missing token delimiter')
+        email, article_id = decoded.split('|', 1)
+        article_id = str(int(str(article_id).strip()))
+    except Exception as e:
+        logger.warning("unlock_edition token decode failed: %s", str(e))
+        res = make_response("Token Decryption Failed.", 403)
+        res.headers['Content-Type'] = 'text/plain; charset=utf-8'
+        return res
+
+    try:
 
         # LEGAL GATEWAY: require explicit acceptance before rendering the VIP portal
         accepted_terms = request.args.get('accepted_terms')
@@ -1482,8 +1494,8 @@ def unlock_edition():
         res.headers['Content-Type'] = 'text/plain; charset=utf-8'
         return res
     except Exception as e:
-        logger.warning("unlock_edition token decode failed: %s", str(e))
-        res = make_response("Token Decryption Failed.", 403)
+        logger.exception("unlock_edition rendering failed")
+        res = make_response("Unable to load edition.", 500)
         res.headers['Content-Type'] = 'text/plain; charset=utf-8'
         return res
 
