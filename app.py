@@ -175,6 +175,13 @@ def generate_article_batch(topic):
     logger.info("⚙️ Engaging Aggregator Engine for: %s", topic)
     topic_lower = (topic or '').lower()
 
+    # Local imports for the function to prevent local variable scoping errors
+    # (ensure modules are bound before any usage in this function)
+    import random
+    import re
+    from urllib.parse import urlparse
+    from datetime import datetime
+
     feed_urls = {
         'food': 'https://www.eater.com/rss/index.xml',
         'kitchen': 'https://www.seriouseats.com/feed',
@@ -264,7 +271,6 @@ def generate_article_batch(topic):
                     if len(paragraphs) < 2:
                         # Use the RSS summary as a fallback if the page was totally blocked
                         fallback_summary = entry.get('summary', 'Detailed analysis available at the source.')
-                        import re
                         clean_summary = re.sub('<[^<]+>', '', fallback_summary)
 
                         # Format it as a "Flash Briefing" with a large, stylistic quote block to look intentional
