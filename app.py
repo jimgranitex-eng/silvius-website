@@ -377,6 +377,15 @@ def seed_reservoir_if_empty(topic="General Intelligence"):
 def delivery_agent_send(target_email, subject, html_content):
     if not RESEND_API_KEY:
         logger.warning("SIMULATED SEND to %s: %s", target_email, subject)
+        try:
+            # Record simulated send in delivery_logs for visibility
+            execute_sql(
+                "INSERT INTO delivery_logs (target_email, subject, status, provider_response, created_at) VALUES (?, ?, ?, ?, ?)",
+                (target_email, subject, 'simulated', 'no-resend-key', datetime.datetime.utcnow().isoformat()),
+                commit=True,
+            )
+        except Exception:
+            logger.exception('Failed to write simulated delivery log')
         return True
     try:
         from_address = "Silvius Intelligence <briefings@silvius.world>"
@@ -386,11 +395,35 @@ def delivery_agent_send(target_email, subject, html_content):
             json={"from": from_address, "to": [target_email], "subject": subject, "html": html_content, "reply_to": "support@silvius.world"}
         )
         if response.status_code == 200:
+            try:
+                execute_sql(
+                    "INSERT INTO delivery_logs (target_email, subject, status, provider_response, created_at) VALUES (?, ?, ?, ?, ?)",
+                    (target_email, subject, 'sent', response.text[:2000], datetime.datetime.utcnow().isoformat()),
+                    commit=True,
+                )
+            except Exception:
+                logger.exception('Failed to write delivery log for sent message')
             return True
         logger.error("Delivery Failed: %s", response.text)
+        try:
+            execute_sql(
+                "INSERT INTO delivery_logs (target_email, subject, status, provider_response, created_at) VALUES (?, ?, ?, ?, ?)",
+                (target_email, subject, 'failed', response.text[:2000], datetime.datetime.utcnow().isoformat()),
+                commit=True,
+            )
+        except Exception:
+            logger.exception('Failed to write delivery log for failed message')
         return False
     except Exception as e:
         logger.exception("System Error during delivery")
+        try:
+            execute_sql(
+                "INSERT INTO delivery_logs (target_email, subject, status, provider_response, created_at) VALUES (?, ?, ?, ?, ?)",
+                (target_email, subject, 'error', str(e)[:2000], datetime.datetime.utcnow().isoformat()),
+                commit=True,
+            )
+        except Exception:
+            logger.exception('Failed to write delivery log for exception')
         return False
 
 
