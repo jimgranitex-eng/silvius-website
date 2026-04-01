@@ -300,7 +300,7 @@ def generate_article_batch(topic):
                 </div>
 
                 <div style="background-color: #0f172a; padding: 15px; border-radius: 4px; font-size: 0.75rem; color: #475569; text-align: justify; line-height: 1.5;">
-                    <strong>FAIR USE & LEGAL DISCLAIMER:</strong> This is a curated digest. Silvius Empire does not claim ownership of the linked content or original trademarks. Headlines and short excerpts are provided under Fair Use for commentary and curation purposes. Images are provided via Unsplash under a royalty-free license. Silvius Empire is not affiliated with {source_domain}.
+                    <strong>FAIR USE & LEGAL DISCLAIMER:</strong> This is a curated digest. Silvius Empire does not claim ownership of the linked content or original trademarks. Headlines and short excerpts are provided under Fair Use for commentary and curation purposes. Images are provided by the publisher (Open Graph) when available. Silvius Empire is not affiliated with {source_domain}.
                 </div>
             </div>
             '''
