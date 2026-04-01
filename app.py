@@ -1357,10 +1357,11 @@ def admin_self_repair():
     return jsonify({"ok": True, "checks": checks, "message": "Self-repair diagnostics completed."}), 200
 
 @app.route('/start-trial', methods=['POST', 'OPTIONS'])
+@app.route('/api/start-trial', methods=['POST', 'OPTIONS'])
 def start_trial():
     if request.method == 'OPTIONS':
         return jsonify({}), 200
-    data = request.get_json() or {}
+    data = request.get_json(silent=True) or {}
     email = data.get('email')
     topic = data.get('topic', 'General Market Radar')
 
@@ -1382,6 +1383,7 @@ def start_trial():
         execute_sql("UPDATE content_reservoir SET is_used = 1 WHERE id = ?", (article_id,), commit=True)
 
         secure_token = base64.urlsafe_b64encode(f"{email}|{article_id}".encode('utf-8')).decode('utf-8')
+        unlock_base = (request.url_root or 'https://silvius.world/').rstrip('/')
 
         final_html = f'''
         <div style="background-color: #0f172a; padding: 50px 20px; text-align: center; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;">
@@ -1392,7 +1394,7 @@ def start_trial():
                 <div style="padding: 40px 30px;">
                     <h2 style="color: #f8fafc; margin-top: 0;">Issue #{article_id} is Ready</h2>
                     <p style="color: #94a3b8; font-size: 16px; line-height: 1.6;">Your latest encrypted intelligence briefing on <strong>{topic}</strong> has been successfully compiled.</p>
-                    <a href="https://silvius-website.onrender.com/api/unlock-edition?token={secure_token}&article={article_id}" style="display: inline-block; background-color: #3b82f6; color: #ffffff; text-decoration: none; padding: 16px 32px; border-radius: 8px; font-weight: bold; font-size: 16px; margin-top: 25px; text-transform: uppercase; letter-spacing: 0.5px;">Unlock My Edition</a>
+                    <a href="{unlock_base}/api/unlock-edition?token={secure_token}&article={article_id}" style="display: inline-block; background-color: #3b82f6; color: #ffffff; text-decoration: none; padding: 16px 32px; border-radius: 8px; font-weight: bold; font-size: 16px; margin-top: 25px; text-transform: uppercase; letter-spacing: 0.5px;">Unlock My Edition</a>
                 </div>
             </div>
         </div>
