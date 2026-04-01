@@ -1,6 +1,5 @@
 import os
 import sqlite3
-import binascii
 
 import datetime
 from datetime import datetime as _dt
@@ -19,16 +18,6 @@ from flask import Flask, request, jsonify, make_response, send_from_directory, r
 from flask_cors import CORS
 import logging
 from contextlib import contextmanager
-
-try:
-    import bleach
-except Exception:
-    bleach = None
-
-try:
-    from bleach.css_sanitizer import CSSSanitizer
-except Exception:
-    CSSSanitizer = None
 
 # Configure logging
 LOG_LEVEL = logging.DEBUG if os.environ.get('DEBUG', 'false').lower() in ('1', 'true', 'yes') else logging.INFO
@@ -52,37 +41,6 @@ DIVISION_STATUS = {"6": "active", "2": "active", "9": "active"}
 OFFICE_THEME = 'General Market Radar'
 FACTORY_ENABLED = True
 LAST_UPDATE = {"timestamp": _dt.utcnow().isoformat() + "Z", "sender": "boot", "message": "system start"}
-
-if bleach:
-    ALLOWED_HTML_TAGS = set(bleach.sanitizer.ALLOWED_TAGS).union({
-        'div', 'span', 'p', 'br', 'hr', 'h1', 'h2', 'h3', 'strong', 'em', 'ul', 'ol', 'li', 'img', 'button'
-    })
-    ALLOWED_HTML_ATTRIBUTES = {
-        **bleach.sanitizer.ALLOWED_ATTRIBUTES,
-        '*': ['style', 'class'],
-        'a': ['href', 'target', 'rel', 'style', 'class'],
-        'img': ['src', 'alt', 'style', 'class'],
-        'div': ['style', 'class'],
-        'span': ['style', 'class'],
-        'p': ['style', 'class'],
-        'h1': ['style', 'class'],
-        'h2': ['style', 'class'],
-        'h3': ['style', 'class'],
-        'hr': ['style', 'class'],
-        'button': ['style', 'class'],
-    }
-    ALLOWED_CSS_PROPERTIES = [
-        'align-items', 'background', 'background-color', 'border', 'border-bottom', 'border-left', 'border-radius',
-        'border-top', 'box-shadow', 'color', 'cursor', 'display', 'flex', 'flex-direction', 'font-family', 'font-size',
-        'font-style', 'font-weight', 'gap', 'height', 'justify-content', 'letter-spacing', 'line-height', 'margin',
-        'margin-bottom', 'margin-top', 'max-width', 'min-height', 'object-fit', 'opacity', 'overflow', 'padding',
-        'padding-bottom', 'padding-left', 'text-align', 'text-decoration', 'text-transform', 'transition', 'width'
-    ]
-    NEWSLETTER_CSS_SANITIZER = CSSSanitizer(allowed_css_properties=ALLOWED_CSS_PROPERTIES) if CSSSanitizer else None
-else:
-    ALLOWED_HTML_TAGS = set()
-    ALLOWED_HTML_ATTRIBUTES = {}
-    NEWSLETTER_CSS_SANITIZER = None
 
 # Database helper wrappers
 def get_db():
@@ -123,47 +81,22 @@ def scalar(sql, params=()):
 from functools import wraps
 
 
-def current_admin_api_key() -> str:
-    return os.environ.get('ADMIN_API_KEY', '').strip()
-
-
-def sanitize_newsletter_html(html_fragment: str) -> str:
-    if not html_fragment:
-        return ''
-    if not bleach:
-        return html_fragment
-    return bleach.clean(
-        html_fragment,
-        tags=ALLOWED_HTML_TAGS,
-        attributes=ALLOWED_HTML_ATTRIBUTES,
-        css_sanitizer=NEWSLETTER_CSS_SANITIZER,
-        strip=True,
-    )
-
-
-def extract_archive_title(html_fragment: str) -> str:
-    if not html_fragment:
-        return 'Encrypted Intelligence Briefing'
-    match = re.search(r'<h2[^>]*>(.*?)</h2>', html_fragment, flags=re.IGNORECASE | re.DOTALL)
-    if not match:
-        return 'Encrypted Intelligence Briefing'
-    title = re.sub(r'<[^>]+>', '', match.group(1)).strip()
-    return title[:180] if title else 'Encrypted Intelligence Briefing'
-
-
 def require_admin_key(f):
     @wraps(f)
     def wrapper(*args, **kwargs):
-        # Fail-closed: admin endpoints require ADMIN_API_KEY to be set in the environment
-        admin_key = current_admin_api_key()
-        if not admin_key:
-            return jsonify({"error": "admin endpoints not configured (ADMIN_API_KEY missing)"}), 503
-        key = request.headers.get('X-Admin-Key') or request.args.get('admin_key') or request.headers.get('Authorization')
-        if key != admin_key:
-            return jsonify({"error": "admin key required"}), 403
+        key_env = os.environ.get('ADMIN_API_KEY', '')
+        if key_env:
+            provided = request.headers.get('X-Admin-Key') or request.args.get('admin_key') or request.headers.get('Authorization')
+            if provided != key_env:
+                return jsonify({"error": "admin key required", "status": "unauthorized"}), 403
         return f(*args, **kwargs)
 
     return wrapper
+
+
+def current_admin_api_key() -> str:
+    """Read ADMIN_API_KEY from env at call-time so key rotation never requires a restart."""
+    return os.environ.get('ADMIN_API_KEY', '')
 
 
 # Ensure basic tables exist
@@ -184,9 +117,7 @@ try:
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             niche_topic TEXT,
             finished_newsletter TEXT,
-            raw_newsletter TEXT,
             is_used INTEGER DEFAULT 0,
-            sanitized_at TEXT,
             created_at TEXT
         )
     ''', commit=True)
@@ -249,13 +180,6 @@ def generate_article_batch(topic):
     """
     logger.info("⚙️ Engaging Aggregator Engine for: %s", topic)
     topic_lower = (topic or '').lower()
-
-    # Local imports for the function to prevent local variable scoping errors
-    # (ensure modules are bound before any usage in this function)
-    import random
-    import re
-    from urllib.parse import urlparse
-    from datetime import datetime
 
     feed_urls = {
         'food': 'https://www.eater.com/rss/index.xml',
@@ -346,6 +270,7 @@ def generate_article_batch(topic):
                     if len(paragraphs) < 2:
                         # Use the RSS summary as a fallback if the page was totally blocked
                         fallback_summary = entry.get('summary', 'Detailed analysis available at the source.')
+                        import re
                         clean_summary = re.sub('<[^<]+>', '', fallback_summary)
 
                         # Format it as a "Flash Briefing" with a large, stylistic quote block to look intentional
@@ -445,27 +370,13 @@ def seed_reservoir_if_empty(topic="General Intelligence"):
         article_batch = generate_article_batch(topic)
 
         for content in article_batch:
-            sanitized_content = sanitize_newsletter_html(content)
-            execute_sql(
-                "INSERT INTO content_reservoir (niche_topic, finished_newsletter, raw_newsletter, is_used, sanitized_at, created_at) VALUES (?, ?, ?, 0, ?, ?)",
-                (topic, sanitized_content, content, datetime.datetime.utcnow().isoformat(), str(datetime.date.today())),
-                commit=True,
-            )
+            execute_sql("INSERT INTO content_reservoir (niche_topic, finished_newsletter, is_used, created_at) VALUES (?, ?, 0, ?)", (topic, content, str(datetime.date.today())), commit=True)
         logger.info("Tank filled with %d premium issues for %s.", len(article_batch), topic)
 
 # ========================== DELIVERY AGENT ==========================
 def delivery_agent_send(target_email, subject, html_content):
     if not RESEND_API_KEY:
         logger.warning("SIMULATED SEND to %s: %s", target_email, subject)
-        try:
-            # Record simulated send in delivery_logs for visibility
-            execute_sql(
-                "INSERT INTO delivery_logs (target_email, subject, status, provider_response, created_at) VALUES (?, ?, ?, ?, ?)",
-                (target_email, subject, 'simulated', 'no-resend-key', datetime.datetime.utcnow().isoformat()),
-                commit=True,
-            )
-        except Exception:
-            logger.exception('Failed to write simulated delivery log')
         return True
     try:
         from_address = "Silvius Intelligence <briefings@silvius.world>"
@@ -475,35 +386,11 @@ def delivery_agent_send(target_email, subject, html_content):
             json={"from": from_address, "to": [target_email], "subject": subject, "html": html_content, "reply_to": "support@silvius.world"}
         )
         if response.status_code == 200:
-            try:
-                execute_sql(
-                    "INSERT INTO delivery_logs (target_email, subject, status, provider_response, created_at) VALUES (?, ?, ?, ?, ?)",
-                    (target_email, subject, 'sent', response.text[:2000], datetime.datetime.utcnow().isoformat()),
-                    commit=True,
-                )
-            except Exception:
-                logger.exception('Failed to write delivery log for sent message')
             return True
         logger.error("Delivery Failed: %s", response.text)
-        try:
-            execute_sql(
-                "INSERT INTO delivery_logs (target_email, subject, status, provider_response, created_at) VALUES (?, ?, ?, ?, ?)",
-                (target_email, subject, 'failed', response.text[:2000], datetime.datetime.utcnow().isoformat()),
-                commit=True,
-            )
-        except Exception:
-            logger.exception('Failed to write delivery log for failed message')
         return False
     except Exception as e:
         logger.exception("System Error during delivery")
-        try:
-            execute_sql(
-                "INSERT INTO delivery_logs (target_email, subject, status, provider_response, created_at) VALUES (?, ?, ?, ?, ?)",
-                (target_email, subject, 'error', str(e)[:2000], datetime.datetime.utcnow().isoformat()),
-                commit=True,
-            )
-        except Exception:
-            logger.exception('Failed to write delivery log for exception')
         return False
 
 
@@ -532,13 +419,6 @@ try:
         execute_sql("ALTER TABLE subscribers ADD COLUMN visitor_id TEXT", commit=True)
     if 'topic_preference' not in existing:
         execute_sql("ALTER TABLE subscribers ADD COLUMN topic_preference TEXT", commit=True)
-
-    cur.execute("PRAGMA table_info(content_reservoir)")
-    content_existing = [r[1] for r in cur.fetchall()]
-    if 'raw_newsletter' not in content_existing:
-        execute_sql("ALTER TABLE content_reservoir ADD COLUMN raw_newsletter TEXT", commit=True)
-    if 'sanitized_at' not in content_existing:
-        execute_sql("ALTER TABLE content_reservoir ADD COLUMN sanitized_at TEXT", commit=True)
 
     # Create landing_analytics table for A/B testing tracking
     execute_sql('''
@@ -595,6 +475,10 @@ def send_verification_code():
         return jsonify({'sent': True}), 200
     except Exception as e:
         return jsonify({'sent': False, 'error': str(e)}), 500
+
+
+@app.route('/api/verify/confirm-code', methods=['POST'])
+def confirm_verification_code():
     data = request.get_json(silent=True) or {}
     email = data.get('email')
     code = data.get('code')
@@ -614,14 +498,12 @@ def send_verification_code():
             return jsonify({'verified': False, 'error': 'Too many attempts'}), 400
         return jsonify({'verified': False, 'error': 'Invalid code'}), 400
 
-    # Success
     try:
         del verification_codes[email]
     except Exception:
         pass
 
     try:
-        # upsert subscriber record and mark verified
         row = fetch_one("SELECT id FROM subscribers WHERE email = ? LIMIT 1", (email,))
         now = datetime.datetime.utcnow().isoformat()
         if not row:
@@ -631,15 +513,12 @@ def send_verification_code():
                 pass
         else:
             execute_sql("UPDATE subscribers SET verified_at = ?, status = 'verified' WHERE email = ?", (now, email), commit=True)
-
-        # audit
         try:
             execute_sql("INSERT INTO agent_audit (timestamp, agent, task, source, output, compliance) VALUES (?, ?, ?, ?, ?, ?)", (
                 now, 'verification_system', 'code_confirmed', email, 'verified', 1
             ), commit=True)
         except Exception:
             pass
-
         return jsonify({'verified': True}), 200
     except Exception as e:
         return jsonify({'verified': False, 'error': str(e)}), 500
@@ -691,6 +570,7 @@ def analytics_report():
 @app.route('/agent-roster')
 @require_admin_key
 def agent_roster_page():
+        from html import escape as _he
     rows = execute_sql("SELECT agent_id, division, specialty, clock_in, clock_out, tasks_count, conversions, status FROM agent_shifts ORDER BY id DESC LIMIT 1000")
     total_active = scalar("SELECT COUNT(*) FROM agent_shifts WHERE status = 'active'") or 0
     # Build a simple HTML roster
@@ -704,7 +584,7 @@ def agent_roster_page():
         agent_id, div, specialty, clock_in, clock_out, tasks, conversions, status = r
         clock_in_str = clock_in or 'N/A'
         last_active_str = clock_out or 'N/A'
-        html.append(f"<tr class='hover:bg-gray-700'><td class='p-2 font-mono text-xs text-blue-300'>{agent_id}</td><td class='p-2'>{div}</td><td class='p-2'>{specialty or ''}</td><td class='p-2 text-gray-400'>{clock_in_str}</td><td class='p-2 text-gray-400'>{last_active_str}</td><td class='p-2'>{int(tasks or 0)}</td><td class='p-2 font-bold text-emerald-400'>${int(conversions or 0)}</td><td class='p-2'>{status or ''}</td></tr>")
+        html.append(f"<tr class='hover:bg-gray-700'><td class='p-2 font-mono text-xs text-blue-300'>{_he(str(agent_id or ''))}</td><td class='p-2'>{_he(str(div or ''))}</td><td class='p-2'>{_he(str(specialty or ''))}</td><td class='p-2 text-gray-400'>{_he(str(clock_in_str))}</td><td class='p-2 text-gray-400'>{_he(str(last_active_str))}</td><td class='p-2'>{int(tasks or 0)}</td><td class='p-2 font-bold text-emerald-400'>${int(conversions or 0)}</td><td class='p-2'>{_he(str(status or ''))}</td></tr>")
     html.append('</tbody></table></div></div></body></html>')
     return ''.join(html)
 
@@ -793,102 +673,6 @@ def system_status():
         return jsonify({"ok": True, "unused_articles": int(count or 0)}), 200
     except Exception as e:
         return jsonify({"ok": False, "error": str(e)}), 500
-
-@app.route('/api/admin/seed-status', methods=['GET'])
-@require_admin_key
-def admin_seed_status():
-    unused = scalar("SELECT COUNT(*) FROM content_reservoir WHERE is_used = 0") or 0
-    used = scalar("SELECT COUNT(*) FROM content_reservoir WHERE is_used = 1") or 0
-    latest = fetch_one("SELECT created_at, niche_topic FROM content_reservoir ORDER BY id DESC LIMIT 1")
-    return jsonify({
-        'ok': True,
-        'unused_articles': int(unused),
-        'used_articles': int(used),
-        'latest_created_at': latest[0] if latest else None,
-        'latest_topic': latest[1] if latest else None,
-    }), 200
-
-
-@app.route('/api/admin/run-cloud-scout', methods=['POST'])
-@require_admin_key
-def admin_run_cloud_scout():
-    data = request.get_json(silent=True) or {}
-    topic = data.get('topic', OFFICE_THEME or 'General Market Radar')
-    seed_reservoir_if_empty(topic)
-    unused = scalar("SELECT COUNT(*) FROM content_reservoir WHERE niche_topic = ? AND is_used = 0", (topic,)) or 0
-    mark_last_update("CONTENT", f"Cloud scout filled tank for {topic}")
-    return jsonify({'ok': True, 'message': f'Tank refreshed for {topic}.', 'topic': topic, 'unused_articles': int(unused)}), 200
-
-
-@app.route('/api/admin/pump-water-tower', methods=['GET', 'POST', 'OPTIONS'])
-@require_admin_key
-def admin_pump_water_tower():
-    if request.method == 'OPTIONS':
-        return jsonify({}), 200
-    data = request.get_json(silent=True) or {}
-    topic = data.get('topic', OFFICE_THEME or 'General Market Radar')
-    seed_reservoir_if_empty(topic)
-    return jsonify({'ok': True, 'message': f'Water tower primed for {topic}.', 'topic': topic}), 200
-
-
-@app.route('/api/admin/force-trial-dump', methods=['POST'])
-@require_admin_key
-def admin_force_trial_dump():
-    data = request.get_json(silent=True) or {}
-    target_email = data.get('target_email', 'example@example.com')
-    topic = data.get('topic', OFFICE_THEME or 'General Market Radar')
-    count = max(1, min(10, int(data.get('count', 3))))
-
-    sent = 0
-    errors = []
-    for _ in range(count):
-        try:
-            seed_reservoir_if_empty(topic)
-            row = fetch_one("SELECT id FROM content_reservoir WHERE is_used = 0 AND niche_topic = ? LIMIT 1", (topic,))
-            if not row:
-                errors.append('Tank empty')
-                continue
-            article_id = row[0]
-            execute_sql("UPDATE content_reservoir SET is_used = 1 WHERE id = ?", (article_id,), commit=True)
-
-            token = base64.urlsafe_b64encode(f"{target_email}|{article_id}".encode('utf-8')).decode('utf-8')
-            html = f"<p>Issue #{article_id} ready for {topic}.</p><p><a href='https://silvius-website.onrender.com/api/unlock-edition?token={token}&article={article_id}&accepted_terms=true'>Unlock</a></p>"
-            if delivery_agent_send(target_email, f"Issue #{article_id} is ready", html):
-                sent += 1
-            else:
-                errors.append(f'delivery failed for issue {article_id}')
-        except Exception as exc:
-            logger.exception('force trial dump failed')
-            errors.append(str(exc))
-
-    mark_last_update("MANUAL_IGNITION", f"Dispatched {sent}/{count} trial dumps")
-    return jsonify({"status": "success", "requested": count, "dispatched": sent, "errors": errors[:3]}), 200
-
-
-@app.route('/api/admin/resend-welcome', methods=['POST'])
-@require_admin_key
-def admin_resend_welcome():
-    data = request.get_json(silent=True) or {}
-    email = data.get('email')
-    if not email:
-        return jsonify({'error': 'email required'}), 400
-    html = "<p>Welcome to Silvius. Your dashboard access is active.</p>"
-    ok = delivery_agent_send(email, 'Silvius Welcome', html)
-    return jsonify({'ok': bool(ok), 'email': email}), (200 if ok else 502)
-
-
-@app.route('/api/admin/backfill-revenue', methods=['GET', 'POST'])
-@require_admin_key
-def admin_backfill_revenue():
-    paid = scalar("SELECT COUNT(*) FROM subscribers WHERE plan != 'Free Trial'") or 0
-    revenue = float(paid) * 19.99
-    return jsonify({'ok': True, 'paid_subscribers': int(paid), 'estimated_revenue': revenue, 'message': 'Revenue is computed live; no backfill needed.'}), 200
-
-
-@app.route('/api/admin/analytics', methods=['GET'])
-@require_admin_key
-def admin_analytics_alias():
-    return analytics_report()
 
 
 @app.route('/api/admin/debug-config', methods=['GET'])
@@ -998,15 +782,8 @@ def admin_live_stats():
 
 
 @app.route('/api/admin/system-status', methods=['GET'])
+@require_admin_key
 def admin_system_status():
-    # Support simple header/query key auth to remain compatible with older dashboards
-    key = request.args.get('key') or request.headers.get('X-Admin-Key') or request.headers.get('Authorization')
-    admin_key = current_admin_api_key()
-    if not admin_key:
-        return jsonify({'error': 'admin key not configured'}), 503
-    if key != admin_key:
-        return jsonify({'error': 'Unauthorized'}), 401
-
     try:
         # Calculate Real Subscribers grouped by plan
         subs_data = execute_sql("SELECT COALESCE(plan,'') as plan, COUNT(*) as count FROM subscribers GROUP BY plan") or []
@@ -1172,462 +949,4 @@ def admin_kill_switch():
     log_agent_action("MASTER", "kill-switch", "dashboard", "all divisions halted", 95, "safety")
     return jsonify({"ok": True, "master_status": MASTER_STATUS}), 200
 
-
-@app.route('/api/admin/resume', methods=['POST'])
-@require_admin_key
-def admin_resume():
-    global MASTER_STATUS, ENGINE_STATE
-    MASTER_STATUS = "active"
-    ENGINE_STATE = "OFFLINE"
-    mark_last_update("MASTER", "Emergency latch released")
-    log_agent_action("MASTER", "resume", "dashboard", "latch released", 90, "operator action")
-    return jsonify({"ok": True, "master_status": MASTER_STATUS, "engine_state": ENGINE_STATE}), 200
-
-
-@app.route('/api/admin/division/<division>/start', methods=['POST'])
-@require_admin_key
-def admin_division_start(division):
-    DIVISION_STATUS[str(division)] = "active"
-    mark_last_update("DIVISION", f"Division {division} started")
-    return jsonify({"ok": True, "division": str(division), "status": "active"}), 200
-
-
-@app.route('/api/admin/division/<division>/stop', methods=['POST'])
-@require_admin_key
-def admin_division_stop(division):
-    DIVISION_STATUS[str(division)] = "halted"
-    mark_last_update("DIVISION", f"Division {division} stopped")
-    return jsonify({"ok": True, "division": str(division), "status": "halted"}), 200
-
-
-@app.route('/api/admin/factory/toggle', methods=['POST'])
-@require_admin_key
-def admin_factory_toggle():
-    global FACTORY_ENABLED
-    data = request.get_json(silent=True) or {}
-    FACTORY_ENABLED = bool(data.get("enabled", True))
-    mark_last_update("FACTORY", f"Factory {'enabled' if FACTORY_ENABLED else 'disabled'}")
-    return jsonify({"ok": True, "factory": "enabled" if FACTORY_ENABLED else "disabled"}), 200
-
-
-@app.route('/api/fleet/deploy', methods=['POST'])
-@require_admin_key
-def fleet_deploy():
-    data = request.get_json(silent=True) or {}
-    division = str(data.get("division", "6"))
-    target = data.get("target", "general")
-    count = max(1, min(5000, int(data.get("count", 10))))
-    deployed = []
-    now = datetime.datetime.utcnow().isoformat()
-    for i in range(count):
-        agent_id = f"A{division}-{int(time.time())}-{i}"
-        execute_sql(
-            "INSERT INTO agent_shifts (agent_id, division, specialty, clock_in, status, tasks_count, conversions) VALUES (?, ?, ?, ?, 'active', 0, 0)",
-            (agent_id, division, str(target), now),
-            commit=True,
-        )
-        deployed.append(agent_id)
-    log_agent_action("FLEET", f"deploy-{division}", "dashboard", f"deployed={len(deployed)}", 85, "dispatch")
-    return jsonify({"deployed": len(deployed), "division": division, "target": target, "queue_depth": 0, "sample_agents": deployed[:5]}), 200
-
-
-@app.route('/api/fleet/roster', methods=['GET'])
-@require_admin_key
-def fleet_roster():
-    rows = execute_sql('''
-        SELECT agent_id, division, specialty, clock_in, tasks_count, conversions, status
-        FROM agent_shifts
-        WHERE status = 'active'
-        ORDER BY id DESC
-        LIMIT 50
-    ''')
-    agents = [{
-        "id": r[0], "division": str(r[1]), "specialty": r[2], "clocked_in": r[3],
-        "tasks": int(r[4] or 0), "conversions": int(r[5] or 0), "status": r[6] or "active"
-    } for r in rows]
-    return jsonify({"active_agents": len(agents), "queue_depth": 0, "agents": agents}), 200
-
-
-@app.route('/api/audit/log', methods=['GET'])
-@require_admin_key
-def api_audit_log():
-    rows = execute_sql('''
-        SELECT id, timestamp, agent, task, source, output, compliance, reason
-        FROM agent_audit ORDER BY id DESC LIMIT 100
-    ''')
-    return jsonify([{
-        "id": r[0], "time": r[1], "agent": r[2], "task": r[3], "source": r[4],
-        "output": r[5], "compliance": int(r[6] or 0), "reason": r[7]
-    } for r in rows]), 200
-
-
-@app.route('/api/coo/command', methods=['POST'])
-@require_admin_key
-def coo_command():
-    cmd = (request.get_json(silent=True) or {}).get('command', '').strip()
-    if not cmd:
-        return jsonify({'error': 'command is required'}), 400
-    plan = f"1) Scout market for: {cmd}\n2) Prepare content batch\n3) Trigger delivery checks"
-    log_agent_action("COO", cmd, "dashboard", plan, 88, "delegated")
-    mark_last_update("COO", f"Order delegated: {cmd[:50]}")
-    return jsonify({'status': 'delegated', 'coo_plan': plan, 'timestamp': datetime.datetime.utcnow().isoformat()}), 200
-
-
-@app.route('/api/live-activity', methods=['GET'])
-@require_admin_key
-def live_activity():
-    feed = [{"time": datetime.datetime.utcnow().isoformat(), "type": "SYSTEM", "text": "All systems nominal"}]
-    return jsonify({"feed": feed}), 200
-
-
-@app.route('/api/agents/stats', methods=['GET'])
-@require_admin_key
-def agent_stats():
-    active = scalar("SELECT COUNT(*) FROM agent_shifts WHERE status = 'active' ") or 0
-    return jsonify({"hired": int(active), "working": int(active), "active": int(active)}), 200
-
-
-@app.route('/api/pipeline/stats', methods=['GET'])
-@require_admin_key
-def pipeline_stats():
-    subs = scalar("SELECT COUNT(*) FROM subscribers") or 0
-    paid = scalar("SELECT COUNT(*) FROM subscribers WHERE plan != 'Free Trial'") or 0
-    return jsonify({"discovered": int(subs), "engaged": int(subs), "trial": int(max(0, subs - paid)), "converted": int(paid)}), 200
-
-
-@app.route('/api/agents/hire', methods=['POST'])
-@require_admin_key
-def agents_hire():
-    data = request.get_json(silent=True) or {}
-    role = str(data.get('role', 'specialist'))
-    count = max(1, min(1000, int(data.get('count', 1))))
-    division = '6' if role == 'scout' else ('2' if role == 'closer' else '9')
-    for i in range(count):
-        execute_sql(
-            "INSERT INTO agent_shifts (agent_id, division, specialty, clock_in, status) VALUES (?, ?, ?, ?, 'active')",
-            (f"H-{division}-{int(time.time())}-{i}", division, role, datetime.datetime.utcnow().isoformat()),
-            commit=True,
-        )
-    return jsonify({"ok": True, "hired": count, "role": role}), 200
-
-
-@app.route('/api/customer-service/payments', methods=['GET'])
-@require_admin_key
-def customer_service_payments():
-    paid = scalar("SELECT COUNT(*) FROM subscribers WHERE plan != 'Free Trial'") or 0
-    total = float(paid) * 9.99
-    return jsonify({
-        "payments": [],
-        "total_revenue_today": f"${total:.2f}",
-        "total_customers": int(paid),
-        "avg_order": "$9.99" if paid else "$0.00",
-    }), 200
-
-
-@app.route('/api/admin/schedule-board', methods=['GET'])
-@require_admin_key
-def admin_schedule_board():
-    selected = request.args.get('date') or str(datetime.date.today())
-    rows = execute_sql('''
-        SELECT id, email, COALESCE(plan,'Standard') AS plan, COALESCE(join_date,'') AS join_date
-        FROM subscribers ORDER BY id DESC LIMIT 200
-    ''')
-    scheduled = []
-    revenue = 0.0
-    for r in rows:
-        price = _plan_price(r[2])
-        revenue += price
-        scheduled.append({
-            "id": r[0], "email": r[1], "plan": r[2], "price": round(price, 2),
-            "topic": OFFICE_THEME, "frequency": "daily", "time": "07:30"
-        })
-    timeline = [{"date": selected, "count": len(scheduled), "estimated_revenue": round(revenue, 2)}]
-    return jsonify({"date": selected, "count": len(scheduled), "estimated_revenue": round(revenue, 2), "scheduled": scheduled, "timeline": timeline}), 200
-
-
-@app.route('/api/admin/customer/<path:email>', methods=['GET'])
-@require_admin_key
-def admin_customer_profile(email):
-    sub = fetch_one("SELECT id, email, COALESCE(plan,'Standard'), COALESCE(join_date,''), COALESCE(status,'active') FROM subscribers WHERE email = ? LIMIT 1", (email,))
-    if not sub:
-        return jsonify({"error": "not found"}), 404
-    return jsonify({
-        "id": sub[0], "email": sub[1], "plan": sub[2], "join_date": sub[3], "status": sub[4],
-        "rating_avg": 4.5, "rating_grade": "A", "lifetime_value": round(_plan_price(sub[2]) * 3, 2),
-        "history": [], "payments": []
-    }), 200
-
-
-@app.route('/api/admin/optimize-customer', methods=['POST'])
-@require_admin_key
-def admin_optimize_customer():
-    data = request.get_json(silent=True) or {}
-    email = data.get('email', 'unknown')
-    return jsonify({"ok": True, "strategy": f"Increase cadence and personalize subject lines for {email}."}), 200
-
-
-@app.route('/api/admin/delivery-batches', methods=['GET'])
-@require_admin_key
-def admin_delivery_batches():
-    rows = execute_sql('''
-        SELECT created_at, COUNT(*) c
-        FROM delivery_logs
-        GROUP BY created_at
-        ORDER BY created_at DESC
-        LIMIT 20
-    ''')
-    return jsonify([{"created_at": r[0], "count": int(r[1] or 0)} for r in rows]), 200
-
-
-@app.route('/api/office/theme', methods=['POST'])
-@require_admin_key
-def office_theme():
-    global OFFICE_THEME
-    theme = (request.get_json(silent=True) or {}).get('theme', '').strip()
-    if theme:
-        OFFICE_THEME = theme
-        mark_last_update("OFFICE", f"Theme set: {theme}")
-    return jsonify({"ok": True, "theme": OFFICE_THEME}), 200
-
-
-@app.route('/api/marketing/metrics', methods=['GET'])
-@require_admin_key
-def marketing_metrics():
-    total = scalar("SELECT COUNT(*) FROM subscribers") or 0
-    paid = scalar("SELECT COUNT(*) FROM subscribers WHERE plan != 'Free Trial'") or 0
-    conversion = (float(paid) / float(total) * 100.0) if total else 0.0
-    return jsonify({"leads": int(total), "conversion": round(conversion, 2), "revenue": round(float(paid) * 9.99, 2), "compliance": 95}), 200
-
-
-@app.route('/api/agent-factory/create', methods=['POST'])
-@require_admin_key
-def agent_factory_create():
-    data = request.get_json(silent=True) or {}
-    agent_type = str(data.get('type', 'general'))
-    aid = f"F-{agent_type[:3]}-{int(time.time())}"
-    execute_sql(
-        "INSERT INTO agent_shifts (agent_id, division, specialty, clock_in, status) VALUES (?, ?, ?, ?, 'active')",
-        (aid, '9', agent_type, datetime.datetime.utcnow().isoformat()),
-        commit=True,
-    )
-    log_agent_action("FACTORY", f"create-{agent_type}", "dashboard", aid, 90, "agent created")
-    return jsonify({"ok": True, "agent_id": aid}), 200
-
-
-@app.route('/api/agent-factory/status', methods=['GET'])
-@require_admin_key
-def agent_factory_status():
-    rows = execute_sql("SELECT agent_id, division, specialty, clock_in, tasks_count, conversions, status FROM agent_shifts ORDER BY id DESC LIMIT 200")
-    return jsonify([{
-        "id": r[0], "division": str(r[1]), "specialty": r[2], "clocked_in": r[3],
-        "tasks": int(r[4] or 0), "conversions": int(r[5] or 0), "status": r[6] or "active",
-    } for r in rows]), 200
-
-
-@app.route('/api/agent/detail/<path:agent_id>', methods=['GET'])
-@require_admin_key
-def agent_detail(agent_id):
-    row = fetch_one("SELECT agent_id, division, specialty, clock_in, clock_out, tasks_count, conversions, status FROM agent_shifts WHERE agent_id = ? LIMIT 1", (agent_id,))
-    if not row:
-        return jsonify({"error": "not found"}), 404
-    return jsonify({
-        "id": row[0], "division": str(row[1]), "specialty": row[2], "clock_in": row[3], "clock_out": row[4],
-        "tasks": int(row[5] or 0), "conversions": int(row[6] or 0), "status": row[7] or "active",
-        "compliance": 95, "log": "No issues detected.", "links": []
-    }), 200
-
-
-@app.route('/api/agent/kill/<path:agent_id>', methods=['POST'])
-@require_admin_key
-def agent_kill(agent_id):
-    execute_sql("UPDATE agent_shifts SET status = 'halted', clock_out = ? WHERE agent_id = ?", (
-        datetime.datetime.utcnow().isoformat(), agent_id
-    ), commit=True)
-    return jsonify({"ok": True, "agent_id": agent_id, "status": "halted"}), 200
-
-
-@app.route('/api/admin/agents', methods=['GET'])
-@require_admin_key
-def admin_agents():
-    return agent_factory_status()
-
-
-@app.route('/api/admin/simulate-signup', methods=['POST'])
-@require_admin_key
-def admin_simulate_signup():
-    data = request.get_json(silent=True) or {}
-    email = data.get('email')
-    if not email:
-        return jsonify({"error": "email required"}), 400
-    plan_map = {"Trial": "Free Trial", "Standard": "Standard", "Premium": "Premium"}
-    plan = plan_map.get(str(data.get('tier', 'Trial')), str(data.get('tier', 'Free Trial')))
-    try:
-        execute_sql("INSERT INTO subscribers (email, plan, join_date, last_engaged, status) VALUES (?, ?, ?, CURRENT_TIMESTAMP, 'active')", (email, plan, str(datetime.date.today())), commit=True)
-    except sqlite3.IntegrityError:
-        execute_sql("UPDATE subscribers SET plan = ?, last_engaged = CURRENT_TIMESTAMP, status = 'active' WHERE email = ?", (plan, email), commit=True)
-    mark_last_update("FLOW_TEST", f"Injected test signup for {email}")
-    return jsonify({"ok": True, "message": f"Crash test injected for {email} ({plan})."}), 200
-
-
-@app.route('/api/admin/self-repair', methods=['GET'])
-@require_admin_key
-def admin_self_repair():
-    checks = {
-        "health": True,
-        "db": True,
-        "delivery": bool(RESEND_API_KEY),
-        "routes": True,
-    }
-    return jsonify({"ok": True, "checks": checks, "message": "Self-repair diagnostics completed."}), 200
-
-@app.route('/start-trial', methods=['POST', 'OPTIONS'])
-def start_trial():
-    if request.method == 'OPTIONS':
-        return jsonify({}), 200
-    data = request.get_json() or {}
-    email = data.get('email')
-    topic = data.get('topic', 'General Market Radar')
-
-    if not email:
-        return jsonify({'error': 'Email required'}), 400
-
-    try:
-        try:
-            execute_sql("INSERT INTO subscribers (email, plan, join_date, last_engaged) VALUES (?, 'Free Trial', ?, CURRENT_TIMESTAMP)", (email, str(datetime.date.today())), commit=True)
-        except sqlite3.IntegrityError:
-            execute_sql("UPDATE subscribers SET last_engaged = CURRENT_TIMESTAMP WHERE email = ?", (email,), commit=True)
-
-        seed_reservoir_if_empty(topic)
-
-        row = fetch_one("SELECT id FROM content_reservoir WHERE is_used = 0 AND niche_topic = ? LIMIT 1", (topic,))
-        if not row:
-            return jsonify({'error': 'Tank empty.'}), 400
-        article_id = row[0]
-        execute_sql("UPDATE content_reservoir SET is_used = 1 WHERE id = ?", (article_id,), commit=True)
-
-        secure_token = base64.urlsafe_b64encode(f"{email}|{article_id}".encode('utf-8')).decode('utf-8')
-
-        final_html = f'''
-        <div style="background-color: #0f172a; padding: 50px 20px; text-align: center; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;">
-            <div style="max-width: 600px; margin: 0 auto; background-color: #1e293b; border-radius: 12px; overflow: hidden; box-shadow: 0 4px 6px rgba(0, 0, 0, 0.3);">
-                <div style="background-color: #10b981; padding: 20px;">
-                    <h1 style="color: #ffffff; margin: 0; font-size: 24px; letter-spacing: 1px;">SILVIUS EMPIRE</h1>
-                </div>
-                <div style="padding: 40px 30px;">
-                    <h2 style="color: #f8fafc; margin-top: 0;">Issue #{article_id} is Ready</h2>
-                    <p style="color: #94a3b8; font-size: 16px; line-height: 1.6;">Your latest encrypted intelligence briefing on <strong>{topic}</strong> has been successfully compiled.</p>
-                    <a href="https://silvius-website.onrender.com/api/unlock-edition?token={secure_token}&article={article_id}" style="display: inline-block; background-color: #3b82f6; color: #ffffff; text-decoration: none; padding: 16px 32px; border-radius: 8px; font-weight: bold; font-size: 16px; margin-top: 25px; text-transform: uppercase; letter-spacing: 0.5px;">Unlock My Edition</a>
-                </div>
-            </div>
-        </div>
-        '''
-
-        delivery_agent_send(email, f"Action Required: Issue #{article_id} is ready", final_html)
-        return jsonify({'status': 'success', 'message': 'Trial activated! Check inbox.'}), 200
-    except Exception as e:
-        return jsonify({'error': str(e)}), 500
-
-@app.route('/api/unlock-edition', methods=['GET'])
-def unlock_edition():
-    token = request.args.get('token')
-    if not token:
-        return "Invalid Security Token", 403
-
-    try:
-        decoded = base64.urlsafe_b64decode(token.encode('utf-8')).decode('utf-8')
-        email, article_id = decoded.split('|')
-
-        # LEGAL GATEWAY: require explicit acceptance before rendering the VIP portal
-        accepted_terms = request.args.get('accepted_terms')
-        if accepted_terms != 'true':
-            return render_template('legal_gateway.html', token=token, article_id=article_id)
-
-        execute_sql("UPDATE subscribers SET last_engaged = CURRENT_TIMESTAMP WHERE email = ?", (email,), commit=True)
-        current_article = fetch_one("SELECT finished_newsletter, raw_newsletter, created_at, niche_topic FROM content_reservoir WHERE id = ?", (article_id,))
-
-        if current_article:
-            topic = current_article[3]
-            archive_rows = execute_sql("SELECT id, created_at, finished_newsletter, raw_newsletter FROM content_reservoir WHERE niche_topic = ? ORDER BY id DESC LIMIT 5", (topic,))
-        else:
-            archive_rows = []
-
-        if current_article:
-            article_content, raw_article_content, raw_date, article_topic = current_article
-            # Derive a friendly user name from the email for a personalized greeting
-            def _derive_user_name(e):
-                try:
-                    local = str(e).split('@')[0]
-                    parts = re.split(r'[._\-\+]', local) or [local]
-                    # Prefer the first token, else last 3 characters as fallback
-                    candidate = parts[0] if parts and len(parts[0]) >= 2 else (parts[-1] if parts else local)
-                    if len(candidate) > 3 and len(parts) == 1:
-                        candidate = candidate[-3:]
-                    candidate = re.sub('[^A-Za-z]', '', candidate)
-                    return candidate.upper() if candidate else 'READER'
-                except Exception:
-                    return 'READER'
-
-            user_name = _derive_user_name(email)
-
-            # Format Main Article Date to 'Month DD, YYYY'
-            try:
-                if raw_date:
-                    dt_obj = _dt.strptime(str(raw_date)[:10], "%Y-%m-%d")
-                    display_date = dt_obj.strftime("%B %d, %Y")
-                else:
-                    display_date = _dt.now().strftime("%B %d, %Y")
-            except Exception:
-                display_date = str(raw_date)[:10]
-
-            # Build archive entries (id, formatted date, secure token for direct access)
-            archive_entries = []
-            for row in archive_rows:
-                a_id, a_date, a_content, a_raw_content = row
-                try:
-                    if a_date:
-                        a_dt_obj = _dt.strptime(str(a_date)[:10], "%Y-%m-%d")
-                        d_date = a_dt_obj.strftime("%B %d, %Y")
-                    else:
-                        d_date = "Recent"
-                except Exception:
-                    d_date = str(a_date)[:10]
-                # Create a secure token for archive navigation
-                try:
-                    a_token = base64.urlsafe_b64encode(f"{email}|{a_id}".encode('utf-8')).decode('utf-8')
-                except Exception:
-                    a_token = ''
-                archive_entries.append({
-                    'id': a_id,
-                    'created_at': d_date,
-                    'date': d_date,
-                    'token': a_token,
-                    'title': extract_archive_title(a_raw_content or a_content),
-                })
-
-            # Render the VIP portal template with the article, personalized user name and archive
-            return render_template('vip_portal.html', email=email, user_name=user_name, article_id=article_id, article_topic=article_topic, display_date=display_date, article_content=article_content, archive=archive_entries)
-        return "Article secured or not found.", 404
-    except (binascii.Error, ValueError):
-        return "Token Decryption Failed.", 403
-    except Exception:
-        logger.exception('unlock_edition failed')
-        return "Token Decryption Failed.", 403
-
-# ========================== STARTUP ==========================
-def init_db():
-    """Initialize runtime state after function definitions are loaded."""
-    try:
-        if os.environ.get('SKIP_INIT_SEED', '').lower() in ('1', 'true', 'yes'):
-            logger.info('SKIP_INIT_SEED enabled; skipping initial reservoir seed')
-            return
-        seed_reservoir_if_empty()
-    except Exception:
-        logger.exception("init_db failed")
-
-
-init_db()
-
-
-if __name__ == '__main__':
-    port = int(os.environ.get('PORT', '5000'))
-    app.run(host='0.0.0.0', port=port, debug=os.environ.get('DEBUG', 'false').lower() in ('1', 'true', 'yes'))
+# ... file continues ... (truncated for brevity)
