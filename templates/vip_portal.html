@@ -25,15 +25,17 @@
         <div class="brand">SILVIUS EMPIRE</div>
         <div class="profile-card">
             <p class="text-xs text-slate-400 font-bold uppercase tracking-wider mb-1" style="margin:0 0 6px 0; color:#94a3b8; font-size:0.75rem;">VIP MEMBER</p>
+            <p class="text-xl font-bold text-white mb-2" style="margin:0 0 6px 0; font-weight:bold; color:#fff;">Hello, <span class="text-emerald-400">{{ user_name }}</span></p>
+            <p class="text-xs text-slate-400 tracking-wider mb-6" style="margin:0 0 10px 0; color:#94a3b8; font-size:0.85rem;">Good morning. Your briefing is ready.</p>
             <p class="text-sm text-white font-bold mb-2" style="margin:0 0 6px 0; font-weight:bold; color:#fff;">{{ email }}</p>
             <p class="text-xs text-emerald-400 mb-1" style="margin:0 0 6px 0; color:#10b981; font-size:0.85rem;">Status: Active</p>
             <p class="text-xs text-slate-400 mb-4" style="margin:0 0 10px 0; color:#94a3b8; font-size:0.85rem;">Member for: <span id="member-days-counter" class="font-bold text-white">Calculating...</span></p>
-            <button onclick="requestCancellation()" class="w-full bg-transparent border" style="width:100%; border:1px solid rgba(239,68,68,0.3); color:#f87171; padding:8px 10px; border-radius:6px; cursor:pointer; font-size:0.85rem;">Manage Billing</button>
+            <button onclick="requestCancellation()" class="w-full bg-slate-800 hover:bg-slate-700 text-slate-300 font-bold py-2 px-4 rounded border border-slate-700 shadow-sm transition-colors text-xs">Manage Billing</button>
         </div>
         <h3 style="font-size: 0.95rem; color: #64748b; border-bottom: 1px solid #334155; padding-bottom: 8px; margin: 12px 0;">THE ARCHIVE</h3>
         <ul class="archive-list">
-            {% for a_id, a_date in archive %}
-                <li style="margin-bottom: 12px;"><a href="#" style="color: #3b82f6; text-decoration: none; font-size: 0.95rem;">Issue #{{ a_id }} — {{ a_date }}</a></li>
+            {% for entry in archive %}
+                <li style="margin-bottom: 12px;"><a href="/api/unlock-edition?token={{ entry.token }}&article={{ entry.id }}&accepted_terms=true" style="color: #3b82f6; text-decoration: none; font-size: 0.95rem;">Issue #{{ entry.id }} — {{ entry.date }}</a></li>
             {% endfor %}
         </ul>
     </div>
@@ -58,7 +60,7 @@
                     <span onclick="submitRating(4)">★</span>
                     <span onclick="submitRating(5)">★</span>
                 </div>
-                <p class="text-xs" style="color:#94a3b8; margin-top:8px;"><span id="total-ratings">412</span> Members Rated This</p>
+                <p class="text-xs" style="color:#94a3b8; margin-top:8px;"><span id="total-ratings">0</span> Members Rated This</p>
             </div>
 
         </div>
@@ -72,18 +74,23 @@
 
         function submitRating(stars) {
             try {
+                var key = 'rated_' + '{{ article_id }}';
+                if (sessionStorage.getItem(key)) {
+                    alert('You have already rated this issue. Thank you.');
+                    return;
+                }
                 let starsHtml = document.getElementById('star-rating').children;
                 for(let i=0; i<5; i++) {
                     starsHtml[i].style.color = i < stars ? "#fbbf24" : "#94a3b8";
                 }
-                let currentRatings = parseInt(document.getElementById('total-ratings').innerText);
-                document.getElementById('total-ratings').innerText = currentRatings + 1;
-                // TODO: send to backend in Phase 2
+                // Prevent multiple votes from the same browser session
+                try { sessionStorage.setItem(key, '1'); } catch(e) {}
+                alert("Thank you for your rating.");
             } catch(e) {}
         }
 
         function requestCancellation() {
-            alert("Billing management access requested. A support operative will contact you securely.");
+            alert("To cancel, please email support@silvius.world with the subject 'Billing Cancellation Request'. A support operative will respond shortly.");
         }
     </script>
 </body>

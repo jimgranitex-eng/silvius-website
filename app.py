@@ -10,7 +10,7 @@ import base64
 import random
 import re
 import feedparser
-from urllib.parse import urlparse
+from urllib.parse import urlparse, quote_plus
 # Note: newspaper3k is an optional, heavier dependency. We import Article lazily
 # inside generate_article_batch to avoid ImportError at module import time when
 # lxml_html_clean or newspaper3k aren't installed on the host.
@@ -231,30 +231,36 @@ def generate_article_batch(topic):
                     article.parse()
 
                     # 1. ROBUST IMAGE ENGINE WITH LEGAL CITATION
-                    top_image = getattr(article, 'top_image', None)
-                    # If the publisher blocks the image, use a sleek dark-mode fallback placeholder
-                    if not top_image or (isinstance(top_image, str) and len(top_image.strip()) < 5):
-                        top_image = "https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?q=80&w=800&auto=format&fit=crop"
+                    # We intentionally prefer curated, faceless B-roll imagery to avoid portrait/copyright risks.
+                    # Build a topic-focused, faceless search query for Unsplash featured images.
+                    random_seed = random.randint(1, 1000000)
+                    safe_topic = (topic_lower or 'general').replace(' ', ',')
+                    search_query = f"{safe_topic},aesthetic,minimal,objects,interior,setting"
+                    unsplash_img = f"https://source.unsplash.com/featured/800x400/?{quote_plus(search_query)}&sig={random_seed}"
+
+                    top_image = unsplash_img
 
                     image_html = f'''
                     <div style="margin-bottom: 30px; box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.5);">
                         <div style="width: 100%; height: 350px; overflow: hidden; border-radius: 8px 8px 0 0; background-color: #1e293b; display: flex; align-items: center; justify-content: center;">
-                            <img src="{top_image}" style="width: 100%; height: 100%; object-fit: cover; opacity: 0.9;" alt="Curated Intelligence Image">
+                            <img src="{top_image}" style="width: 100%; height: 100%; object-fit: cover; opacity: 0.9;" alt="Curated Premium visualization">
                         </div>
                         <div style="background-color: #0f172a; padding: 10px 15px; border-radius: 0 0 8px 8px; border-top: 1px solid #334155; display: flex; justify-content: space-between; align-items: center;">
                             <span style="font-size: 0.75rem; color: #475569; text-transform: uppercase; font-weight: bold;">Editorial Curation</span>
                             <span style="font-size: 0.75rem; color: #64748b;">
-                                📷 Image Source: <a href="{link}" target="_blank" style="color: #3b82f6; text-decoration: none;">{source_domain}</a>
+                                📷 Image Source: <a href="https://unsplash.com/s/photos/{quote_plus(safe_topic)}" target="_blank" style="color: #3b82f6; text-decoration: none;">Unsplash</a>
+                                &nbsp;|&nbsp;
+                                <a href="{link}" target="_blank" style="color: #94a3b8; text-decoration: none;">Source</a>
                             </span>
                         </div>
                     </div>
                     '''
 
-                    # 2. DIAMOND MINER TEXT EXTRACTION (Fair Use "Meat" of the article)
+                    # 2. DIAMOND MINER TEXT EXTRACTION (First 3 substantial paragraphs)
                     raw_text = article.text or ''
                     paragraphs = [p.strip() for p in raw_text.split('\n\n') if len(p.strip()) > 60]
 
-                    # Grab the first 3 substantial paragraphs for a premium reading experience
+                    # Take the 3 meatiest paragraphs for a real, readable article
                     gem_content = paragraphs[:3] if len(paragraphs) >= 3 else paragraphs
                     content_body = '<br><br>'.join(gem_content)
 
@@ -1311,6 +1317,22 @@ def unlock_edition():
 
         if current_article:
             article_content, raw_date, article_topic = current_article
+            # Derive a friendly user name from the email for a personalized greeting
+            def _derive_user_name(e):
+                try:
+                    local = str(e).split('@')[0]
+                    parts = re.split(r'[._\-\+]', local) or [local]
+                    # Prefer the first token, else last 3 characters as fallback
+                    candidate = parts[0] if parts and len(parts[0]) >= 2 else (parts[-1] if parts else local)
+                    if len(candidate) > 3 and len(parts) == 1:
+                        candidate = candidate[-3:]
+                    candidate = re.sub('[^A-Za-z]', '', candidate)
+                    return candidate.upper() if candidate else 'READER'
+                except Exception:
+                    return 'READER'
+
+            user_name = _derive_user_name(email)
+
             # Format Main Article Date to 'Month DD, YYYY'
             try:
                 if raw_date:
@@ -1321,7 +1343,7 @@ def unlock_edition():
             except Exception:
                 display_date = str(raw_date)[:10]
 
-            # Build archive entries (id and formatted date)
+            # Build archive entries (id, formatted date, secure token for direct access)
             archive_entries = []
             for row in archive_rows:
                 a_id, a_date = row
@@ -1333,10 +1355,15 @@ def unlock_edition():
                         d_date = "Recent"
                 except Exception:
                     d_date = str(a_date)[:10]
-                archive_entries.append((a_id, d_date))
+                # Create a secure token for archive navigation
+                try:
+                    a_token = base64.urlsafe_b64encode(f"{email}|{a_id}".encode('utf-8')).decode('utf-8')
+                except Exception:
+                    a_token = ''
+                archive_entries.append({'id': a_id, 'date': d_date, 'token': a_token})
 
-            # Render the VIP portal template with the article and archive
-            return render_template('vip_portal.html', email=email, article_id=article_id, article_topic=article_topic, display_date=display_date, article_content=article_content, archive=archive_entries)
+            # Render the VIP portal template with the article, personalized user name and archive
+            return render_template('vip_portal.html', email=email, user_name=user_name, article_id=article_id, article_topic=article_topic, display_date=display_date, article_content=article_content, archive=archive_entries)
         return "Article secured or not found.", 404
     except Exception as e:
         return "Token Decryption Failed.", 403
