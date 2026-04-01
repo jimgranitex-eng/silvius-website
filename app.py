@@ -269,8 +269,27 @@ def generate_article_batch(topic):
                 except Exception as e:
                     logger.warning("newspaper3k extraction failed for %s: %s", link, str(e))
             else:
-                # No newspaper extraction available; leave image_html empty to avoid unverified image use
-                image_html = ''
+                # No newspaper extraction available; use Unsplash faceless placeholder to keep UI intact
+                try:
+                    random_seed = random.randint(1, 1000000)
+                    safe_topic = (topic_lower or 'general').replace(' ', ',')
+                    search_query = f"{safe_topic},aesthetic,minimal,objects,interior,setting"
+                    unsplash_img = f"https://source.unsplash.com/featured/800x400/?{quote_plus(search_query)}&sig={random_seed}"
+                    image_html = f'''
+                    <div style="margin-bottom: 30px; box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.5);">
+                        <div style="width: 100%; height: 350px; overflow: hidden; border-radius: 8px 8px 0 0; background-color: #1e293b; display: flex; align-items: center; justify-content: center;">
+                            <img src="{unsplash_img}" style="width: 100%; height: 100%; object-fit: cover; opacity: 0.9;" alt="Curated Premium visualization">
+                        </div>
+                        <div style="background-color: #0f172a; padding: 10px 15px; border-radius: 0 0 8px 8px; border-top: 1px solid #334155; display: flex; justify-content: space-between; align-items: center;">
+                            <span style="font-size: 0.75rem; color: #475569; text-transform: uppercase; font-weight: bold;">Editorial Curation</span>
+                            <span style="font-size: 0.75rem; color: #64748b;">
+                                📷 Image Source: <a href="https://unsplash.com/s/photos/{quote_plus(safe_topic)}" target="_blank" style="color: #3b82f6; text-decoration: none;">Unsplash</a>
+                            </span>
+                        </div>
+                    </div>
+                    '''
+                except Exception:
+                    image_html = ''
 
             html_content = f'''
             <div class="article-section">
@@ -432,10 +451,6 @@ def send_verification_code():
         return jsonify({'sent': True}), 200
     except Exception as e:
         return jsonify({'sent': False, 'error': str(e)}), 500
-
-
-@app.route('/api/verify/confirm-code', methods=['POST'])
-def confirm_verification_code():
     data = request.get_json(silent=True) or {}
     email = data.get('email')
     code = data.get('code')

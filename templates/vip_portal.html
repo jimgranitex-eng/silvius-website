@@ -34,8 +34,13 @@
         </div>
         <h3 style="font-size: 0.95rem; color: #64748b; border-bottom: 1px solid #334155; padding-bottom: 8px; margin: 12px 0;">THE ARCHIVE</h3>
         <ul class="archive-list">
-            {% for entry in archive %}
-                <li style="margin-bottom: 12px;"><a href="/api/unlock-edition?token={{ entry.token }}&article={{ entry.id }}&accepted_terms=true" style="color: #3b82f6; text-decoration: none; font-size: 0.95rem;">Issue #{{ entry.id }} — {{ entry.date }}</a></li>
+            {% for issue in archive %}
+                <li style="margin-bottom: 12px;">
+                    <a href="/api/unlock-edition?token={{ issue.token }}&article={{ issue.id }}&accepted_terms=true" class="block text-sm text-slate-400 hover:text-emerald-400 mb-3 transition-colors" style="text-decoration: none;">
+                        <span class="text-xs font-bold uppercase text-slate-500 block mb-1">Issue #{{ issue.id }} &mdash; {{ issue.created_at[:10] }}</span>
+                        <span class="text-slate-300 font-medium line-clamp-2 leading-snug">{{ issue.title if issue.title else 'Encrypted Intelligence Briefing' }}</span>
+                    </a>
+                </li>
             {% endfor %}
         </ul>
     </div>
