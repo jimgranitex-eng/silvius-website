@@ -230,37 +230,36 @@ def generate_article_batch(topic):
                     article.download()
                     article.parse()
 
-                    # LEGAL COMPLIANCE: Fair Use Truncation (First 2 paragraphs only)
-                    raw_text = article.text
-                    paragraphs = [p.strip() for p in raw_text.split('\n\n') if len(p.strip()) > 50]
-
-                    # Take only the first 1 or 2 meaningful paragraphs for the Executive Digest
-                    digest_paragraphs = paragraphs[:2] if len(paragraphs) >= 2 else paragraphs
-                    content_body = '<br><br>'.join(digest_paragraphs)
-
-                    if len(paragraphs) > 2:
-                        content_body += ' <span style="color: #64748b; font-style: italic;">[Digest truncated for brevity...]</span>'
-
-                    # LEGAL COMPLIANCE: Real Image with Strict Press Attribution Block
-                    # We pull the actual image provided by the publisher's Open Graph data, 
-                    # but wrap it in a strict legal citation to prove source and claim Fair Use curation.
+                    # 1. ROBUST IMAGE ENGINE WITH LEGAL CITATION
                     top_image = getattr(article, 'top_image', None)
-                    image_html = ''
+                    # If the publisher blocks the image, use a sleek dark-mode fallback placeholder
+                    if not top_image or (isinstance(top_image, str) and len(top_image.strip()) < 5):
+                        top_image = "https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?q=80&w=800&auto=format&fit=crop"
 
-                    if top_image:
-                        image_html = f'''
-                        <div style="margin-bottom: 30px; box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.5);">
-                            <div style="width: 100%; height: 350px; overflow: hidden; border-radius: 8px 8px 0 0;">
-                                <img src="{top_image}" style="width: 100%; height: 100%; object-fit: cover;" alt="Article Intelligence Image">
-                            </div>
-                            <div style="background-color: #0f172a; padding: 10px 15px; border-radius: 0 0 8px 8px; border-top: 1px solid #334155; display: flex; justify-content: space-between; align-items: center;">
-                                <span style="font-size: 0.75rem; color: #475569; text-transform: uppercase; font-weight: bold;">Editorial Curation</span>
-                                <span style="font-size: 0.75rem; color: #64748b;">
-                                    📷 Image Source: <a href="{link}" target="_blank" style="color: #3b82f6; text-decoration: none;">{source_domain}</a>
-                                </span>
-                            </div>
+                    image_html = f'''
+                    <div style="margin-bottom: 30px; box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.5);">
+                        <div style="width: 100%; height: 350px; overflow: hidden; border-radius: 8px 8px 0 0; background-color: #1e293b; display: flex; align-items: center; justify-content: center;">
+                            <img src="{top_image}" style="width: 100%; height: 100%; object-fit: cover; opacity: 0.9;" alt="Curated Intelligence Image">
                         </div>
-                        '''
+                        <div style="background-color: #0f172a; padding: 10px 15px; border-radius: 0 0 8px 8px; border-top: 1px solid #334155; display: flex; justify-content: space-between; align-items: center;">
+                            <span style="font-size: 0.75rem; color: #475569; text-transform: uppercase; font-weight: bold;">Editorial Curation</span>
+                            <span style="font-size: 0.75rem; color: #64748b;">
+                                📷 Image Source: <a href="{link}" target="_blank" style="color: #3b82f6; text-decoration: none;">{source_domain}</a>
+                            </span>
+                        </div>
+                    </div>
+                    '''
+
+                    # 2. DIAMOND MINER TEXT EXTRACTION (Fair Use "Meat" of the article)
+                    raw_text = article.text or ''
+                    paragraphs = [p.strip() for p in raw_text.split('\n\n') if len(p.strip()) > 60]
+
+                    # Grab the first 3 substantial paragraphs for a premium reading experience
+                    gem_content = paragraphs[:3] if len(paragraphs) >= 3 else paragraphs
+                    content_body = '<br><br>'.join(gem_content)
+
+                    if len(paragraphs) > len(gem_content):
+                        content_body += '<br><br><span style="color: #64748b; font-style: italic; font-size: 0.9rem;">[Curated extraction. See full report for complete context.]</span>'
                 except Exception as e:
                     logger.warning("newspaper3k extraction failed for %s: %s", link, str(e))
             else:
