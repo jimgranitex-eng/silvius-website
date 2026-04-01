@@ -404,57 +404,6 @@
         };
       })();
 
-      // Secure Force Fill Reservoir (standard action)
-      async function forceFillReservoir() {
-        if(!window.sessionAdminKey) { showToast('Enter admin key via ?key=... or Set Admin Key', 'error'); return; }
-        requireConfirmation('Force Fill Reservoir', 'This will trigger reservoir refill actions. Proceed?', () => {
-          secureExecute((window.getBackendBase?window.getBackendBase():'') + '/api/admin/run-cloud-scout', 'POST', {});
-        });
-      }
-
-      // Generic helper to call admin endpoints with the in-memory admin key and JSON body.
-      async function secureExecute(url, method='POST', bodyObj={}){
-        try{
-          const base = (typeof getBackendBase === 'function' ? getBackendBase() : (typeof BACKEND_URL !== 'undefined' && BACKEND_URL ? BACKEND_URL : '')) || '';
-          const full = url.startsWith('http') ? url : (base + url);
-          const headers = {'Content-Type':'application/json'};
-          const key = getInlineAdminKey() || window.sessionAdminKey || (new URLSearchParams(window.location.search).get('key'));
-          if(key) headers['X-Admin-Key'] = key;
-          const res = await fetch(full, {method: method||'POST', headers: headers, body: (method==='GET' || !bodyObj) ? null : JSON.stringify(bodyObj)});
-          let data = {};
-          try{ data = await res.json(); }catch(e){ data = {ok: res.ok}; }
-          if(res.ok){ showToast(data.message || 'OK', 'success'); } else { showToast(data.error || ('Request failed: ' + res.status), 'error'); }
-          return data;
-        }catch(e){ showToast('Network Error', 'error'); return {error: e.message}; }
-      }
-
-      // Purge Tank handler wired to the Purge Tank button via dataset mapping
-      function purgeTank(){
-        if(!window.sessionAdminKey) { showToast('Set Admin Key first', 'error'); return; }
-        requireConfirmation('PURGE TANK', 'This deletes all generated articles. Proceed?', () => {
-          secureExecute((window.getBackendBase?window.getBackendBase():'') + '/api/admin/purge-tank', 'POST', {}).then(()=>{
-            // Refresh seed status after purge
-            setTimeout(()=>{ try{ fetch((window.getBackendBase?window.getBackendBase():'') + '/api/admin/seed-status', {headers: {'X-Admin-Key': getInlineAdminKey() || window.sessionAdminKey}}).then(()=>{}).catch(()=>{}); }catch(e){} }, 300);
-          });
-        });
-      }
-
-      // Manual Ignition (destructive) uses confirmation modal and a fixed test recipient by default
-      function manualIgnition() {
-        if(!window.sessionAdminKey) { showToast('Enter admin key via ?key=... or Set Admin Key', 'error'); return; }
-        requireConfirmation('Manual Ignition', 'This will dispatch 3 trial emails immediately. Proceed?', () => {
-          requireInput('Manual Ignition — Target Email', 'recipient@example.com').then(function(emailVal){
-            if(!emailVal){ showToast('Cancelled — no email entered', 'warning'); return; }
-            secureExecute((window.getBackendBase?window.getBackendBase():'') + '/api/admin/force-trial-dump', 'POST', { target_email: emailVal });
-          });
-        });
-      }
-
-      // Expose for dataset-based mapping
-      window.forceFillReservoir = forceFillReservoir;
-      window.manualIgnition = manualIgnition;
-      // Backwards-compatible alias for purge action
-      window.purgeReservoir = purgeTank;
     </script>
 
     <div class="grid grid-cols-2 md:grid-cols-4 xl:grid-cols-6 gap-4">
@@ -1751,55 +1700,6 @@ async function setAdminKey(){
   }catch(e){setDiag('Admin key verification failed: '+e.message,'bad');}
 }
 
-async function deleteSubscriber(id, email, soft){
-  if(!email && !id) return;
-  var useSoft = (soft !== false);
-  if(!confirm('Remove subscriber '+(email||('#'+id))+' from active dashboard list?')) return;
-  try{
-    // If we have a numeric id, prefer the new DELETE endpoint for immediacy.
-    if(id && Number(id) > 0){
-      const res = await fetch((typeof getBackendBase === 'function' ? getBackendBase() : (typeof BACKEND_URL !== 'undefined' && BACKEND_URL ? BACKEND_URL : '')) + '/api/subscribers/' + Number(id), { method: 'DELETE', headers: adminHeaders() });
-      if(!res.ok){
-        const data = await res.json().catch(()=>({}));
-        throw new Error(data.error || ('HTTP '+res.status));
-      }
-    } else {
-      // Fallback: preserve existing server-side delete-by-email behavior
-      var payload = { soft: useSoft };
-      if(email) payload.email = String(email);
-      await api('/api/admin/subscriber/delete', {
-        method:'POST',
-        body: JSON.stringify(payload)
-      }, true);
-    }
-
-    // Instant UI removal: remove any element that has the matching data-sub-id or data-sub-email
-    try{
-      if(id){
-        const el = document.querySelector('[data-sub-id="'+Number(id)+'"]');
-        if(el) el.remove();
-      }
-      if(email){
-        const el2 = document.querySelector('[data-sub-email="'+(String(email).replace(/\"/g,'&quot;'))+'"]');
-        if(el2) el2.remove();
-      }
-    }catch(e){/* ignore UI removal failures */}
-
-    setDiag('Subscriber removed: '+(email||('#'+id)),'ok');
-    await Promise.all([loadSubscribers(), loadCrmData(), loadScheduleBoard()]);
-  }catch(e){
-    setDiag('Remove failed: '+e.message,'bad');
-  }
-}
-
-async function loadCrmOperators(){
-  return loadCrmData();
-}
-
-async function loadCrmData(){
-  return loadSubscribers();
-}
-
 // Polling control for The Pass (QA feed). Starts/stops when visiting the Pass tab.
 var passInterval = null;
 function ensurePassPolling(active){
@@ -3071,7 +2971,6 @@ window.runRepairRobot = async function(){
       mo.observe(document.documentElement || document.body, { childList: true, subtree: true });
     }catch(e){}
   })();
-</script>
 </script>
 <!-- Toast container and secure confirmation modal -->
 <div id="toast-container" class="fixed bottom-6 right-6 space-y-2 z-[2000]"></div>
