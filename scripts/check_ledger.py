@@ -1,6 +1,6 @@
 """
 Simple helper to inspect revenue_ledger and subscribers lifetime_value without requiring sqlite3 CLI.
-Run: python .\scripts\check_ledger.py
+Run: python .\\scripts\\check_ledger.py
 """
 import os
 import sqlite3
