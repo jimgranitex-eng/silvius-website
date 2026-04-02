@@ -39,32 +39,26 @@ class AppTests(unittest.TestCase):
         os.environ.pop('ALLOW_SIMULATE_DELIVERY', None)
         os.environ.pop('ALLOW_SIMULATE_SIGNUP', None)
 
-    def test_flash_briefing_fallback_when_article_is_short(self):
-        fake_feed = SimpleNamespace(entries=[{
-            'title': 'Paywalled fashion story',
-            'link': 'https://example.com/story',
-            'published': 'Tue, 31 Mar 2026',
-            'summary': '<p>Short premium summary from RSS that should become a flash briefing.</p>',
-        }])
-
-        class FakeArticle:
-            def __init__(self, link):
-                self.link = link
-                self.text = 'Tiny blocked summary.'
-
-            def download(self):
-                return None
-
-            def parse(self):
-                return None
+    def test_executive_news_desk_batch_is_rss_driven_and_distinct(self):
+        fake_entries = []
+        for i in range(7):
+            fake_entries.append({
+                'title': f'Fashion Story {i + 1}',
+                'link': f'https://example.com/story-{i + 1}',
+                'published': 'Tue, 31 Mar 2026',
+                'summary': f'<p>RSS summary for story {i + 1} with enough detail to build a useful executive digest card.</p>',
+            })
+        fake_feed = SimpleNamespace(entries=fake_entries)
 
         with mock.patch.object(self.app_module.feedparser, 'parse', return_value=fake_feed):
-            with mock.patch.dict(sys.modules, {'newspaper': types.SimpleNamespace(Article=FakeArticle)}):
-                articles = self.app_module.generate_article_batch('Fashion')
+            articles = self.app_module.generate_article_batch('Fashion')
 
-        html = articles[0]
-        self.assertIn('rapid-developing story', html)
-        self.assertIn('Short premium summary from RSS', html)
+        self.assertEqual(len(articles), 5)
+        self.assertGreater(len(set(articles)), 1)
+        self.assertIn('Executive Digest:', articles[0])
+        self.assertIn('Rapid Sector Briefings', articles[0])
+        self.assertIn('Fashion Story 1', articles[0])
+        self.assertIn('Fashion Story 6', articles[0])
 
     def test_sanitize_newsletter_html_removes_script_tags(self):
         dirty = '<div style="color:#fff">Safe<script>alert(1)</script></div>'

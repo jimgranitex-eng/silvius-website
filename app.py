@@ -200,183 +200,119 @@ try:
 except Exception:
     logger.exception("DB init failed")
 
-# ========================== RSS/Full-text AGGREGATOR ENGINE ==========================
+# ========================== EXECUTIVE NEWS DESK AGGREGATOR ==========================
 def generate_article_batch(topic):
     """
-    Aggregator that builds a single, multi-story Premium Digest.
-    STRICT CLOSED-LOOP: No explicit source names in UI, no outbound links in content body.
+    Highly reliable 'Executive News Desk' Aggregator.
+    Bypasses deep-scraping entirely to avoid paywall blocks.
+    Relies on volume and beautiful formatting of RSS summaries.
     """
-    logger.info("⚙️ Engaging Closed-Loop Deep Digest for: %s", topic)
-    topic_lower = (topic or '').lower()
+    logger.info("⚙️ Engaging Executive News Desk Aggregator for: %s", topic)
+    topic_lower = (topic or '').lower().strip()
 
     feed_urls = {
         'food': 'https://www.eater.com/rss/index.xml',
-        'kitchen': 'https://www.seriouseats.com/feed',
+        'lifestyle': 'https://www.theverge.com/rss/index.xml',
+        'verge': 'https://www.theverge.com/rss/index.xml',
         'fashion': 'https://www.vogue.com/feed/rss',
         'real estate': 'https://www.inman.com/feed/',
         'tech': 'https://techcrunch.com/feed/',
+        'general': 'https://news.ycombinator.com/rss',
     }
 
-    target_feed = 'https://news.ycombinator.com/rss'
+    target_feed = feed_urls.get('general')
     for key, url in feed_urls.items():
         if key in topic_lower:
             target_feed = url
             break
 
     feed = feedparser.parse(target_feed)
-    use_newspaper = True
-    try:
-        from newspaper import Article
-    except Exception as e:
-        use_newspaper = False
-        logger.debug("newspaper3k not available: %s", str(e))
-
     entries = getattr(feed, 'entries', []) or []
+
     if not entries:
-        return [f"<h2>Standby</h2><p>Monitoring intelligence feeds for updates.</p>"] * 5
+        safe_topic = (topic or 'General Intelligence')
+        return [f"<h2>Standby</h2><p>Monitoring feeds for {safe_topic}.</p>"] * 5
 
-    master_html = ""
+    import re
+    import html as _html
 
-    # --- LEAD STORY (Index 0) ---
-    lead_entry = entries[0]
-    title = lead_entry.get('title', 'Intelligence Update')
-    lead_link = lead_entry.get('link', '#')  # Saved ONLY for the hidden footer citation
-    published = lead_entry.get('published') or lead_entry.get('updated') or _dt.now().strftime("%B %d, %Y")
+    def _clean_summary(entry):
+        raw_summary = entry.get('summary') or entry.get('description') or 'Detailed analysis available at source.'
+        text = re.sub(r'<[^<]+>', '', str(raw_summary))
+        text = re.sub(r'\s+', ' ', text).strip()
+        return text or 'Detailed analysis available at source.'
 
-    import re, html as _html
-    raw_summary = lead_entry.get('summary', '')
-    clean_summary = re.sub(r'<[^<]+>', '', raw_summary)
-    summary_fallback = _html.escape(clean_summary.strip() or 'Premium briefing pending.')
+    def _build_issue(lead_index):
+        lead = entries[lead_index % len(entries)]
+        title = _html.escape(str(lead.get('title', 'Intelligence Update')))
+        lead_link = lead.get('link', '#')
+        published = lead.get('published') or lead.get('updated') or _dt.now().strftime("%B %d, %Y")
 
-    top_image = ''
-    content_body = (summary_fallback[:400] + '...') if len(summary_fallback) > 400 else summary_fallback
+        clean_summary = _clean_summary(lead)
+        lead_teaser = clean_summary[:600] + '...' if len(clean_summary) > 600 else clean_summary
+        lead_teaser = _html.escape(lead_teaser)
 
-    def build_flash_briefing(summary_text):
-        return (
-            '<div style="background: linear-gradient(135deg, #0f172a, #1e293b); border: 1px solid #334155; '
-            'border-left: 4px solid #f59e0b; border-radius: 10px; padding: 18px;">'
-            '<div style="color: #fbbf24; font-size: 0.8rem; font-weight: bold; text-transform: uppercase; '
-            'letter-spacing: 0.08em; margin-bottom: 8px;">Flash Briefing</div>'
-            '<p style="margin: 0; color: #e2e8f0;">This is a rapid-developing story. '
-            + summary_text +
-            '</p></div>'
-        )
-
-    if use_newspaper and lead_link != '#':
-        try:
-            article = Article(lead_link)
-            article.download()
-            article.parse()
-            top_image = getattr(article, 'top_image', '') or ''
-
-            raw_text = getattr(article, 'text', '') or ''
-            paragraphs = [p.strip() for p in raw_text.split('\n\n') if len(p.strip()) > 20]
-
-            if len(paragraphs) >= 2:
-                max_length, best_index, window_size = 0, 0, min(4, len(paragraphs))
-                for i in range(len(paragraphs) - window_size + 1):
-                    cluster_length = sum(len(p) for p in paragraphs[i:i + window_size])
-                    if cluster_length > max_length:
-                        max_length, best_index = cluster_length, i
-
-                gem_content = paragraphs[best_index: best_index + window_size]
-                content_body = '<br><br>'.join(gem_content)
-
-                if best_index > 0:
-                    content_body = f'<span style="color: #64748b; font-style: italic; font-size: 0.9rem;">[Extracted from core briefing...]</span><br><br>{content_body}'
-                if (best_index + window_size) < len(paragraphs):
-                    content_body += '<br><br><span style="color: #64748b; font-style: italic; font-size: 0.9rem;">[Analysis truncated. See source citation for complete context.]</span>'
-            else:
-                content_body = build_flash_briefing(summary_fallback)
-        except Exception as e:
-            logger.warning("Lead story extraction failed: %s", str(e))
-            content_body = build_flash_briefing(summary_fallback)
-    elif len(clean_summary.strip()) < 180:
-        content_body = build_flash_briefing(summary_fallback)
-
-    # Bulletproof Fallback Image (Dark Abstract Gradient)
-    if not top_image or len(str(top_image)) < 5:
         top_image = "https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?q=80&w=800&auto=format&fit=crop"
 
-    # Build the Lead Story HTML (no outbound link)
-    master_html += f'''
+        html_parts = [f'''
     <div class="article-section mb-12">
         <div style="background-color: #1e293b; padding: 10px 15px; border-radius: 6px; margin-bottom: 20px; border-left: 3px solid #10b981; display: flex; justify-content: space-between; align-items: center;">
             <span style="color: #10b981; font-weight: bold; font-size: 0.85rem; text-transform: uppercase;">LEAD INTELLIGENCE</span>
             <span style="color: #64748b; font-size: 0.85rem;">{str(published)[:16]}</span>
         </div>
-        <h2 style="color: #f8fafc; font-size: 2.2rem; margin-bottom: 20px; font-family: 'Georgia', serif; line-height: 1.2;">{_html.escape(title)}</h2>
+        <h2 style="color: #f8fafc; font-size: 2.2rem; margin-bottom: 20px; font-family: 'Georgia', serif; line-height: 1.2;">{title}</h2>
 
         <div style="margin-bottom: 30px; box-shadow: 0 10px 15px -3px rgba(0,0,0,0.7); border: 1px solid #334155; border-radius: 8px; overflow: hidden;">
             <div style="width: 100%; height: 400px; background-color: #1e293b; position: relative;">
-                <img src="{top_image}" onerror="this.src='https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?q=80&w=800&auto=format&fit=crop'" style="width: 100%; height: 100%; object-fit: cover; filter: contrast(1.1) brightness(0.9);" alt="Lead Intelligence">
+                <img src="{top_image}" style="width: 100%; height: 100%; object-fit: cover; filter: contrast(1.1) brightness(0.9);" alt="Lead Intelligence">
+                <div style="position: absolute; top:0; left:0; width:100%; height:100%; background: radial-gradient(circle, rgba(0,0,0,0) 60%, rgba(15,23,42,0.6) 100%); pointer-events:none;"></div>
             </div>
             <div style="background-color: #0f172a; padding: 12px 18px; border-top: 1px solid #334155; display: flex; justify-content: space-between; align-items: center;">
-                <span style="font-size: 0.75rem; color: #475569; text-transform: uppercase; font-weight: bold;">Editorial Curation</span>
-                <span style="font-size: 0.75rem; color: #64748b; font-family: monospace;">Source: Sector Intelligence Feed</span>
+                <span style="font-size: 0.75rem; color: #475569; text-transform: uppercase; font-weight: bold;">Sector Curation</span>
             </div>
         </div>
 
         <div style="font-size: 1.15rem; line-height: 1.8; color: #cbd5e1; font-family: 'Georgia', serif; margin-bottom: 40px;">
-            {content_body}
+            <p style="font-style: italic; color: #94a3b8; border-left: 4px solid #334155; padding-left: 15px; margin-bottom: 20px;">Executive Digest:</p>
+            <p>{lead_teaser}</p>
         </div>
     </div>
-    '''
+    ''']
 
-    # --- INDUSTRY QUICK HITS (Indices 1 to 3) ---
-    if len(entries) > 1:
-        master_html += '''
+        briefing_indices = []
+        for offset in range(1, min(len(entries), 6)):
+            idx = (lead_index + offset) % len(entries)
+            if idx != lead_index and idx not in briefing_indices:
+                briefing_indices.append(idx)
+
+        if briefing_indices:
+            html_parts.append('''
         <div style="border-top: 2px solid #334155; padding-top: 30px; margin-bottom: 30px;">
-            <h3 style="color: #f8fafc; font-size: 1.5rem; margin-bottom: 25px; font-family: 'Inter', sans-serif; text-transform: uppercase; letter-spacing: 1px;">Industry Quick Hits</h3>
-        '''
-        for entry in entries[1:4]:
-            st_title = entry.get('title', '')
-            st_raw = entry.get('summary', '')
-            st_clean = re.sub(r'<[^<]+>', '', st_raw)
+            <h3 style="color: #f8fafc; font-size: 1.5rem; margin-bottom: 25px; font-family: 'Inter', sans-serif; text-transform: uppercase; letter-spacing: 1px;">Rapid Sector Briefings</h3>
+        ''')
+            for idx in briefing_indices:
+                entry = entries[idx]
+                st_title = _html.escape(str(entry.get('title', 'Intelligence Update')))
+                st_clean = _clean_summary(entry)
+                st_teaser = st_clean[:250] + '...' if len(st_clean) > 250 else st_clean
+                st_teaser = _html.escape(st_teaser)
+                html_parts.append(f'''
+                <div style="margin-bottom: 25px; padding: 20px; background-color: #1e293b; border-radius: 8px; border-left: 4px solid #3b82f6;">
+                    <h4 style="color: #f8fafc; font-size: 1.3rem; margin-top: 0; margin-bottom: 10px; font-family: 'Georgia', serif;">{st_title}</h4>
+                    <p style="color: #94a3b8; font-size: 1rem; line-height: 1.6; margin-bottom: 0;">{st_teaser}</p>
+                </div>
+                ''')
+            html_parts.append("</div>")
 
-            # If newspaper is available, try to get a slightly longer extraction for the quick hit
-            st_link = entry.get('link', '#')
-            if use_newspaper and st_link != '#':
-                try:
-                    qh_article = Article(st_link)
-                    qh_article.download()
-                    qh_article.parse()
-                    qh_text = qh_article.text or ''
-                    qh_paras = [p.strip() for p in qh_text.split('\n\n') if len(p.strip()) > 40]
-                    if len(qh_paras) > 0:
-                        st_clean = qh_paras[0]
-                except:
-                    pass
+        safe_lead = _html.escape(str(lead_link or ''), quote=True)
+        html_parts.append(f"<div id='__silvius_hidden_source' style='display:none' data-src=\"{safe_lead}\"></div>")
+        return ''.join(html_parts)
 
-            st_teaser = st_clean[:350] + '...' if len(st_clean) > 350 else st_clean
-
-            master_html += f'''
-            <div style="margin-bottom: 25px; padding: 20px; background-color: #1e293b; border-radius: 8px; border-left: 4px solid #3b82f6;">
-                <h4 style="color: #f8fafc; font-size: 1.3rem; margin-top: 0; margin-bottom: 10px; font-family: 'Georgia', serif;">{_html.escape(st_title)}</h4>
-                <p style="color: #94a3b8; font-size: 1rem; line-height: 1.6; margin-bottom: 0;">{st_teaser}</p>
-            </div>
-            '''
-        master_html += "</div>"
-
-    # --- THE MARKET PULSE (Index 4+) ---
-    if len(entries) > 4:
-        master_html += '''
-        <div style="border-top: 2px solid #334155; padding-top: 30px; margin-bottom: 40px;">
-            <h3 style="color: #f8fafc; font-size: 1.5rem; margin-bottom: 20px; font-family: 'Inter', sans-serif; text-transform: uppercase; letter-spacing: 1px;">The Market Pulse</h3>
-            <ul style="list-style-type: none; padding-left: 0;">
-        '''
-        for entry in entries[4:8]:
-            mp_title = entry.get('title', '')
-            if mp_title:
-                master_html += f'<li style="margin-bottom: 12px; padding-left: 20px; position: relative; color: #cbd5e1; font-size: 1.05rem;\"><span style="position: absolute; left: 0; color: #10b981;">&bull;</span> {_html.escape(mp_title)}</li>'
-        master_html += "</ul></div>"
-        
-    # --- HIDDEN LEGAL FOOTER INJECTION ---
-    # store obfuscated lead source URL in a hidden element for legal footer use
-    safe_lead = _html.escape(str(lead_link or ''), quote=True)
-    master_html += f"<div id='__silvius_hidden_source' style='display:none' data-src=\"{safe_lead}\"></div>"
-    
-    return [master_html] * 5
+    batch_size = min(5, max(1, len(entries)))
+    batch = [_build_issue(i) for i in range(batch_size)]
+    while len(batch) < 5:
+        batch.append(batch[-1])
+    return batch
 
 def seed_reservoir_if_empty(topic="General Intelligence"):
     count = scalar("SELECT COUNT(*) FROM content_reservoir WHERE niche_topic = ? AND is_used = 0", (topic,)) or 0
