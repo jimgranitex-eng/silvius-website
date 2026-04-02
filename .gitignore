@@ -50,3 +50,4 @@ empire_customers.db
 # Ensure virtualenvs are ignored
 .venv/
 venv/
+# Ignore backup and untracked backup folders\nbackups/\n.git_untracked_backup_20260314/\n*.db.bak
