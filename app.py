@@ -259,7 +259,7 @@ def generate_article_batch(topic):
     import re
     import html as _html
     import random
-    from urllib.parse import quote_plus
+    import base64
 
     use_newspaper = True
     try:
@@ -362,20 +362,82 @@ def generate_article_batch(topic):
     except Exception:
         logger.debug("Recent-title freshness prioritization skipped", exc_info=True)
 
+    def _svg_data_uri(seed, width, height, variant='hero'):
+        """Generate a local SVG data URI so briefing visuals never depend on remote image hosts."""
+        rng = random.Random(f"{topic_lower}|{seed}|{variant}")
+        palettes = [
+            ('#020617', '#0f172a', '#1e293b', '#10b981'),
+            ('#09090b', '#18181b', '#27272a', '#3b82f6'),
+            ('#111827', '#1f2937', '#374151', '#8b5cf6'),
+            ('#172033', '#1d2840', '#293548', '#f59e0b'),
+        ]
+        base_color, mid_color, shade_color, accent_color = rng.choice(palettes)
+        grad_id = f"grad_{variant}_{seed}_{rng.randint(100, 999)}"
+        grid_color = 'rgba(255,255,255,0.10)' if variant == 'hero' else 'rgba(255,255,255,0.08)'
+        label = _html.escape((topic or 'General Intelligence').upper()[:28])
+
+        shapes = []
+        for _ in range(4 if variant == 'hero' else 3):
+            cx = rng.randint(8, 92)
+            cy = rng.randint(8, 92)
+            radius = rng.randint(14, 34) if variant == 'hero' else rng.randint(18, 28)
+            opacity = rng.uniform(0.10, 0.24)
+            color = rng.choice((mid_color, shade_color, accent_color))
+            shapes.append(f'<circle cx="{cx}%" cy="{cy}%" r="{radius}%" fill="{color}" opacity="{opacity:.3f}" />')
+
+        for _ in range(3 if variant == 'hero' else 2):
+            x = rng.randint(-5, 70)
+            y = rng.randint(-5, 70)
+            rect_w = rng.randint(24, 52)
+            rect_h = rng.randint(18, 46)
+            opacity = rng.uniform(0.08, 0.18)
+            color = rng.choice((mid_color, shade_color, accent_color))
+            shapes.append(
+                f'<rect x="{x}%" y="{y}%" width="{rect_w}%" height="{rect_h}%" fill="{color}" opacity="{opacity:.3f}" rx="10" />'
+            )
+
+        for _ in range(2 if variant == 'hero' else 1):
+            x1 = rng.randint(0, width)
+            y1 = rng.randint(0, height)
+            x2 = rng.randint(0, width)
+            y2 = rng.randint(0, height)
+            stroke_width = rng.randint(1, 3)
+            shapes.append(
+                f'<line x1="{x1}" y1="{y1}" x2="{x2}" y2="{y2}" stroke="{accent_color}" stroke-opacity="0.20" stroke-width="{stroke_width}" />'
+            )
+
+        overlay_text = ''
+        if variant == 'hero':
+            overlay_text = (
+                f'<text x="{width - 16}" y="{height - 14}" text-anchor="end" '
+                f'font-family="monospace" font-size="12" letter-spacing="2" fill="rgba(255,255,255,0.55)">{label}</text>'
+            )
+
+        svg = f'''<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" viewBox="0 0 {width} {height}" role="img" aria-label="Silvius mood art">
+  <defs>
+    <linearGradient id="{grad_id}" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="{base_color}" />
+      <stop offset="55%" stop-color="{mid_color}" />
+      <stop offset="100%" stop-color="{shade_color}" />
+    </linearGradient>
+    <pattern id="grid_{grad_id}" width="24" height="24" patternUnits="userSpaceOnUse">
+      <path d="M 24 0 L 0 0 0 24" fill="none" stroke="{grid_color}" stroke-width="1" />
+    </pattern>
+  </defs>
+  <rect width="100%" height="100%" fill="url(#{grad_id})" />
+  <rect width="100%" height="100%" fill="url(#grid_{grad_id})" />
+  <rect width="100%" height="100%" fill="rgba(15,23,42,0.10)" />
+  {''.join(shapes)}
+  {overlay_text}
+</svg>'''
+        encoded = base64.b64encode(svg.encode('utf-8')).decode('ascii')
+        return f"data:image/svg+xml;base64,{encoded}"
+
     def _mood_image(seed):
-        """Bulletproof aesthetic fallback using a reliable gradient/photo service."""
-        return f"https://picsum.photos/seed/{seed}/800/400?grayscale&blur=2"
+        return _svg_data_uri(seed, 800, 400, 'hero')
 
     def _thumb_image(seed):
-        return f"https://picsum.photos/seed/{seed}/160/160?grayscale&blur=1"
-
-    def _usable_image_url(url):
-        lowered = str(url or '').strip().lower()
-        if not lowered:
-            return False
-        bad_tokens = ('favicon', 'logo', 'icon', 'avatar', 'sprite', 'apple-touch', 'badge')
-        bad_exts = ('.svg', '.ico')
-        return not any(token in lowered for token in bad_tokens) and not any(ext in lowered for ext in bad_exts)
+        return _svg_data_uri(seed, 160, 160, 'thumb')
 
     def _render_lead(paragraphs):
         if not paragraphs:
@@ -397,12 +459,12 @@ def generate_article_batch(topic):
         published = lead.get('published') or lead.get('updated') or _dt.now().strftime("%B %d, %Y")
         lead_paragraphs, lead_top_image = _extract_story_paragraphs(lead, max_paragraphs=3, min_len=70, fallback_chars=1000)
         topic_label = _html.escape(str(topic or 'General Intelligence').upper())
-        top_image = lead_top_image if _usable_image_url(lead_top_image) else _mood_image(lead_index + 1)
+        top_image = _mood_image(lead_index + 1)
 
         document = [f'''
     <div class="briefing-document" style="max-width: 800px; margin: 0 auto;">
         <div style="width: 100%; height: 300px; border-radius: 4px; overflow: hidden; margin-bottom: 40px; border: 1px solid #334155; position: relative; background-color: #0f172a;">
-            <img src="{top_image}" onerror="this.src='https://picsum.photos/seed/placeholder/800/400?grayscale&blur=2'" style="width: 100%; height: 100%; object-fit: cover; filter: grayscale(30%) contrast(1.2) brightness(0.7);" alt="Intelligence Mood">
+            <img src="{top_image}" style="width: 100%; height: 100%; object-fit: cover; filter: grayscale(18%) contrast(1.08) brightness(0.86);" alt="Intelligence Mood">
             <div style="position: absolute; bottom: 10px; right: 15px; font-family: monospace; font-size: 0.65rem; color: rgba(255,255,255,0.4); letter-spacing: 2px;">SILVIUS // {topic_label}</div>
         </div>
 
@@ -428,14 +490,14 @@ def generate_article_batch(topic):
                 entry = entries[idx]
                 st_title = _html.escape(_normalize_text(entry.get('title', 'Intelligence Update')) or 'Intelligence Update')
                 st_paragraphs, st_top_image = _extract_story_paragraphs(entry, max_paragraphs=2, min_len=60, fallback_chars=400)
-                thumb_img = st_top_image if _usable_image_url(st_top_image) else _thumb_image((lead_index * 10) + pos)
+                thumb_img = _thumb_image((lead_index * 10) + pos)
                 body_html = ''.join(
                     f'<p style="font-size: 1.05rem; color: #94a3b8; margin: 0 0 12px 0; line-height: 1.6; text-align: justify;">{_html.escape(_scrub_junk_text(para))}</p>'
                     for para in st_paragraphs
                 )
                 document.append(f'''
                     <div style="margin-bottom: 40px; clear: both; min-height: 100px; overflow: hidden;">
-                        <img src="{thumb_img}" class="briefing-thumb" data-briefing-role="thumb" onerror="this.src='https://picsum.photos/seed/placeholder/200/200?grayscale&blur=1'" style="width: 80px; height: 80px; object-fit: cover; border-radius: 6px; float: left; margin-right: 20px; border: 1px solid #334155; filter: grayscale(20%) contrast(1.1);" alt="Briefing Detail">
+                        <img src="{thumb_img}" class="briefing-thumb" data-briefing-role="thumb" style="width: 80px; height: 80px; object-fit: cover; border-radius: 6px; float: left; margin-right: 20px; border: 1px solid #334155; filter: grayscale(8%) contrast(1.04);" alt="Briefing Detail">
                         <h4 style="font-size: 1.3rem; font-weight: bold; color: #f8fafc; margin-top: -4px; margin-bottom: 10px; line-height: 1.3;">{st_title}</h4>
                         <div style="font-size: 1.05rem; color: #94a3b8; margin: 0; line-height: 1.6; text-align: justify;">{body_html}</div>
                         <div style="clear: both;"></div>
