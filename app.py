@@ -279,10 +279,21 @@ def generate_article_batch(topic):
         text = re.sub(r'\s+', ' ', text).strip(" \t\r\n-")
         return text
 
+    def _scrub_junk_text(text, fallback='Full intelligence briefing and technical breakdown isolated at primary source due to active firewall parameters.'):
+        cleaned = _normalize_text(text)
+        junk_values = {
+            'comments', 'comment', 'read more', 'view comments', 'discussion', 'login to comment'
+        }
+        if not cleaned:
+            return fallback
+        lowered = cleaned.lower().strip(' .!?:;…')
+        if len(lowered) < 15 or lowered in junk_values:
+            return fallback
+        return cleaned
+
     def _clean_summary(entry):
         raw_summary = entry.get('summary') or entry.get('description') or 'Intelligence compiled.'
-        clean = _normalize_text(raw_summary)
-        return clean or 'Intelligence compiled.'
+        return _scrub_junk_text(raw_summary)
 
     def _normalized_title(entry):
         return _normalize_text(entry.get('title', '')).lower()
@@ -305,8 +316,9 @@ def generate_article_batch(topic):
                 raw_text = raw_text.replace('\r\n', '\n').replace('\r', '\n')
                 for chunk in re.split(r'\n{2,}', raw_text):
                     clean_chunk = _normalize_text(chunk)
-                    if len(clean_chunk) >= min_len:
-                        paras.append(clean_chunk)
+                    scrubbed_chunk = _scrub_junk_text(clean_chunk, '') if clean_chunk else ''
+                    if scrubbed_chunk and len(scrubbed_chunk) >= min_len:
+                        paras.append(scrubbed_chunk)
                 top_image = getattr(article, 'top_image', '') or ''
                 if paras:
                     _article_cache[story_link] = {'paras': paras[:max_paragraphs], 'top_image': top_image}
@@ -357,6 +369,14 @@ def generate_article_batch(topic):
     def _thumb_image(seed):
         return f"https://picsum.photos/seed/{seed}/160/160?grayscale&blur=1"
 
+    def _usable_image_url(url):
+        lowered = str(url or '').strip().lower()
+        if not lowered:
+            return False
+        bad_tokens = ('favicon', 'logo', 'icon', 'avatar', 'sprite', 'apple-touch', 'badge')
+        bad_exts = ('.svg', '.ico')
+        return not any(token in lowered for token in bad_tokens) and not any(ext in lowered for ext in bad_exts)
+
     def _render_lead(paragraphs):
         if not paragraphs:
             paragraphs = ['Intelligence compiled.']
@@ -377,7 +397,7 @@ def generate_article_batch(topic):
         published = lead.get('published') or lead.get('updated') or _dt.now().strftime("%B %d, %Y")
         lead_paragraphs, lead_top_image = _extract_story_paragraphs(lead, max_paragraphs=3, min_len=70, fallback_chars=1000)
         topic_label = _html.escape(str(topic or 'General Intelligence').upper())
-        top_image = lead_top_image if lead_top_image else _mood_image(lead_index + 1)
+        top_image = lead_top_image if _usable_image_url(lead_top_image) else _mood_image(lead_index + 1)
 
         document = [f'''
     <div class="briefing-document" style="max-width: 800px; margin: 0 auto;">
@@ -408,14 +428,14 @@ def generate_article_batch(topic):
                 entry = entries[idx]
                 st_title = _html.escape(_normalize_text(entry.get('title', 'Intelligence Update')) or 'Intelligence Update')
                 st_paragraphs, st_top_image = _extract_story_paragraphs(entry, max_paragraphs=2, min_len=60, fallback_chars=400)
-                thumb_img = st_top_image if st_top_image else _thumb_image((lead_index * 10) + pos)
+                thumb_img = st_top_image if _usable_image_url(st_top_image) else _thumb_image((lead_index * 10) + pos)
                 body_html = ''.join(
-                    f'<p style="font-size: 1.05rem; color: #94a3b8; margin: 0 0 12px 0; line-height: 1.6; text-align: justify;">{_html.escape(para)}</p>'
+                    f'<p style="font-size: 1.05rem; color: #94a3b8; margin: 0 0 12px 0; line-height: 1.6; text-align: justify;">{_html.escape(_scrub_junk_text(para))}</p>'
                     for para in st_paragraphs
                 )
                 document.append(f'''
-                    <div style="margin-bottom: 40px; clear: both; min-height: 100px;">
-                        <img src="{thumb_img}" onerror="this.src='https://picsum.photos/seed/placeholder/200/200?grayscale&blur=1'" style="width: 80px; height: 80px; object-fit: cover; border-radius: 6px; float: left; margin-right: 20px; border: 1px solid #334155; filter: grayscale(20%) contrast(1.1);" alt="Briefing Detail">
+                    <div style="margin-bottom: 40px; clear: both; min-height: 100px; overflow: hidden;">
+                        <img src="{thumb_img}" class="briefing-thumb" data-briefing-role="thumb" onerror="this.src='https://picsum.photos/seed/placeholder/200/200?grayscale&blur=1'" style="width: 80px; height: 80px; object-fit: cover; border-radius: 6px; float: left; margin-right: 20px; border: 1px solid #334155; filter: grayscale(20%) contrast(1.1);" alt="Briefing Detail">
                         <h4 style="font-size: 1.3rem; font-weight: bold; color: #f8fafc; margin-top: -4px; margin-bottom: 10px; line-height: 1.3;">{st_title}</h4>
                         <div style="font-size: 1.05rem; color: #94a3b8; margin: 0; line-height: 1.6; text-align: justify;">{body_html}</div>
                         <div style="clear: both;"></div>
