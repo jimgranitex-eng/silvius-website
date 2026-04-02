@@ -252,7 +252,14 @@
                 const imgs = root.querySelectorAll('img');
                 imgs.forEach(function(img) {
                     const parent = img.parentElement;
-                    if (!parent || parent.classList.contains('intelligence-image-frame')) return;
+                    const imgStyle = String(img.getAttribute('style') || '').toLowerCase();
+                    const alreadyThumbnail = img.dataset.briefingRole === 'thumb'
+                        || img.classList.contains('briefing-thumb')
+                        || img.alt === 'Briefing Detail'
+                        || imgStyle.includes('width: 80px')
+                        || imgStyle.includes('height: 80px')
+                        || imgStyle.includes('float: left');
+                    if (!parent || parent.classList.contains('intelligence-image-frame') || alreadyThumbnail) return;
 
                     const sourceHref = (function() {
                         const inAnchor = img.closest('a[href]');
