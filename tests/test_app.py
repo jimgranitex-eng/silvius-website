@@ -29,12 +29,15 @@ class AppTests(unittest.TestCase):
         cls.temp_dir.cleanup()
 
     def setUp(self):
-        for table in ('subscribers', 'content_reservoir', 'delivery_logs', 'landing_analytics'):
+        for table in ('subscribers', 'content_reservoir', 'delivery_logs', 'landing_analytics', 'agent_audit', 'agent_shifts'):
             try:
                 self.app_module.execute_sql(f'DELETE FROM {table}', commit=True)
             except Exception:
                 pass
         os.environ['ADMIN_API_KEY'] = 'ci-admin-key'
+        os.environ.pop('RESEND_API_KEY', None)
+        os.environ.pop('ALLOW_SIMULATE_DELIVERY', None)
+        os.environ.pop('ALLOW_SIMULATE_SIGNUP', None)
 
     def test_flash_briefing_fallback_when_article_is_short(self):
         fake_feed = SimpleNamespace(entries=[{
@@ -106,16 +109,104 @@ class AppTests(unittest.TestCase):
         self.assertEqual(response.status_code, 503)
         self.assertIn('ADMIN_API_KEY', response.get_data(as_text=True))
 
-    def test_simulated_delivery_is_logged(self):
+    def test_delivery_is_blocked_without_resend_key(self):
+        ok = self.app_module.delivery_agent_send('demo@example.com', 'Subject line', '<p>Hello</p>')
+        row = self.app_module.fetch_one(
+            "SELECT target_email, subject, status FROM delivery_logs ORDER BY id DESC LIMIT 1"
+        )
+        self.assertFalse(ok)
+        self.assertIsNotNone(row)
+        self.assertEqual(row[0], 'demo@example.com')
+        self.assertEqual(row[1], 'Subject line')
+        self.assertEqual(row[2], 'failed')
+
+    def test_simulated_delivery_requires_explicit_opt_in(self):
+        os.environ['ALLOW_SIMULATE_DELIVERY'] = '1'
         ok = self.app_module.delivery_agent_send('demo@example.com', 'Subject line', '<p>Hello</p>')
         row = self.app_module.fetch_one(
             "SELECT target_email, subject, status FROM delivery_logs ORDER BY id DESC LIMIT 1"
         )
         self.assertTrue(ok)
         self.assertIsNotNone(row)
-        self.assertEqual(row[0], 'demo@example.com')
-        self.assertEqual(row[1], 'Subject line')
         self.assertEqual(row[2], 'simulated')
+
+    def test_dashboard_button_endpoints_smoke(self):
+        headers = {'X-Admin-Key': 'ci-admin-key'}
+        self.app_module.execute_sql(
+            "INSERT INTO subscribers (email, plan, join_date, status) VALUES (?, ?, ?, ?)",
+            ('smoke@example.com', 'Premium', '2026-04-02', 'active'),
+            commit=True,
+        )
+        self.app_module.execute_sql(
+            "INSERT INTO agent_shifts (agent_id, division, specialty, clock_in, status, tasks_count, conversions) VALUES (?, ?, ?, ?, ?, ?, ?)",
+            ('AG-TEST-1', '6', 'scout', '2026-04-02T00:00:00', 'active', 3, 2),
+            commit=True,
+        )
+
+        public_paths = ['/admin', '/command-center', '/api/health']
+        for path in public_paths:
+            with self.subTest(path=path):
+                response = self.client.get(path)
+                self.assertEqual(response.status_code, 200, response.get_data(as_text=True))
+
+        protected_gets = [
+            '/agent-roster?key=ci-admin-key',
+            '/agent-profile?id=AG-TEST-1&key=ci-admin-key',
+            '/api/admin/system-status',
+            '/api/admin/delivery-status',
+            '/api/admin/run-diagnostics',
+            '/api/admin/executive-audit',
+            '/api/admin/stats',
+            '/api/admin/engine/status',
+            '/api/admin/seed-status',
+            '/api/admin/tank-telemetry',
+            '/api/admin/last-update',
+            '/api/admin/live-stats',
+            '/api/admin/last-emails?n=5',
+            '/api/admin/live-feed',
+            '/api/admin/subscribers?limit=10',
+            '/api/admin/subscribers/today',
+            '/api/fleet/roster',
+            '/api/audit/log',
+            '/api/live-activity',
+            '/api/agents/stats',
+            '/api/pipeline/stats',
+            '/api/customer-service/payments',
+            '/api/admin/schedule-board',
+            '/api/admin/delivery-batches',
+            '/api/admin/agents',
+            '/api/admin/self-repair',
+        ]
+        for path in protected_gets:
+            with self.subTest(path=path):
+                response = self.client.get(path, headers=headers)
+                self.assertEqual(response.status_code, 200, response.get_data(as_text=True))
+
+        live_activity = self.client.get('/api/live-activity', headers=headers).get_json()
+        self.assertIn('activities', live_activity)
+        self.assertIsInstance(live_activity['activities'], list)
+
+        with mock.patch.object(self.app_module, 'generate_article_batch', return_value=['<h2>Smoke</h2><p>ok</p>'] * 5):
+            response = self.client.post('/api/admin/force-fill-reservoir', json={'topic': 'Smoke'}, headers=headers)
+            self.assertEqual(response.status_code, 200, response.get_data(as_text=True))
+            self.assertEqual(response.get_json().get('inserted'), 5)
+
+            response = self.client.post('/api/cron/trigger', json={'topic': 'Smoke'}, headers=headers)
+            self.assertEqual(response.status_code, 200, response.get_data(as_text=True))
+
+        protected_posts = [
+            ('/api/admin/purge-tank', {}),
+            ('/api/admin/engine/toggle', {}),
+            ('/api/admin/factory/toggle', {'enabled': True}),
+            ('/api/coo/command', {'command': 'Audit the queue'}),
+            ('/api/agents/hire', {'role': 'scout', 'count': 1}),
+            ('/api/office/theme', {'theme': 'Smoke Theme'}),
+            ('/api/office/test-fire', {'emails': ['qa@example.com'], 'subject': 'Smoke', 'content': 'Check'})
+        ]
+        for path, payload in protected_posts:
+            with self.subTest(path=path):
+                response = self.client.post(path, json=payload, headers=headers)
+                self.assertEqual(response.status_code, 200, response.get_data(as_text=True))
 
 
 if __name__ == '__main__':

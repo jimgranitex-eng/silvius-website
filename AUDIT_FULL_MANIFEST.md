@@ -118,9 +118,113 @@ Files created/edited during the audit
 
 ---
 
-If you want, I will now:
-- (A) Archive remaining clearly-unused files into `archive/unreferenced/` (I will list them first and get your confirmation), or
-- (B) Proceed with the suggested unit tests and smoke test to verify `generate_article_batch` and delivery flow, or
-- (C) Run additional checks (binary file integrity, compute hashes for duplicates, open PR with cleanup changes).
+## Update — 2026-04-02 live verification and remediation
 
-Pick the next step and I'll take it.
+### Verified live execution graph
+- **Production/web entrypoint:** `Procfile` → `waitress-serve ... app:app` → **real backend = `app.py`**
+- **Public landing page:** `/` → `index.html`
+- **Real admin dashboard:** `/admin` and `/command-center` → `templates/admin.html`
+- **Static assets:** `/assets/<path>` → `assets/`
+- **Optional worker path:** `celery_app.py` is **not** the default web runtime; it is only used if a Redis/Celery worker is started separately.
+- **Legacy app copy:** `origin_app.py` is **not** the live web entrypoint.
+
+### Canonical vs duplicate / legacy surfaces
+| Area | Canonical / real file | Duplicate / legacy / note | Status |
+|---|---|---|---|
+| Backend app | `app.py` | `origin_app.py` | `app.py` is live; `origin_app.py` is legacy |
+| Admin UI | `templates/admin.html` | root `admin.html` | `templates/admin.html` is the file actually served by Flask |
+| Public site | `index.html` | multiple `sales-*.html`, `sample-*.html` pages | `index.html` is the live storefront; others are campaign/static variants |
+| Static JS/CSS | `assets/` | backup/archive copies | `assets/` is canonical |
+| Operational scripts | `scripts/` | `archive/simulators/`, `backups/` | runtime helpers only; archive/backups are not live |
+
+### Deep-scan totals (fresh)
+- Files scanned: **131**
+- Duplicate-content groups: **0**
+- Orphan candidates: **33**
+- Secret-pattern hits (heuristic): **178**
+- Python syntax errors: **0**
+
+### Dashboard / button wiring audit — verified
+The following dashboard-backed paths were checked through automated smoke tests and/or live HTTP requests:
+
+| UI / button area | Backend path | Result |
+|---|---|---|
+| Admin page load | `/admin` | ✅ 200 |
+| Health check | `/api/health` | ✅ 200 |
+| System status cards | `/api/admin/system-status` | ✅ 200 |
+| Delivery diagnostics | `/api/admin/delivery-status` | ✅ 200 |
+| DB diagnostics | `/api/admin/run-diagnostics` | ✅ 200 |
+| Executive audit | `/api/admin/executive-audit` | ✅ 200 |
+| Tank / telemetry | `/api/admin/seed-status`, `/api/admin/tank-telemetry` | ✅ 200 |
+| Live feed / audit log | `/api/live-activity`, `/api/audit/log`, `/api/admin/live-feed` | ✅ 200 |
+| Workforce / roster | `/api/fleet/roster`, `/agent-roster?key=...` | ✅ 200 |
+| Agent personnel | `/api/admin/agents`, `/agent-profile?id=...&key=...` | ✅ 200 |
+| CRM / subscribers | `/api/admin/subscribers*`, `/api/admin/customer/<email>` | ✅ route family available |
+| Factory / hiring / theme / COO | `/api/agents/hire`, `/api/admin/factory/toggle`, `/api/office/theme`, `/api/coo/command` | ✅ 200 |
+| Tank actions | `/api/admin/force-fill-reservoir`, `/api/admin/purge-tank`, `/api/cron/trigger` | ✅ tested |
+| Repair bot | `/api/admin/self-repair` | ✅ 200 |
+
+### Broken connections found and fixed
+1. **Admin auth was not truly fail-closed**
+   - Problem: if `ADMIN_API_KEY` was blank, protected routes could still open.
+   - Fix: admin guard now returns **503** when the key is not configured and accepts the dashboard’s `?key=` query parameter for roster/profile pages.
+
+2. **Live activity panel was wired to the wrong payload shape**
+   - Problem: the dashboard expected `activities`, but the backend returned only `feed`.
+   - Fix: backend now returns **both** `activities` and `feed` in the shape the UI expects.
+
+3. **Pipeline stats panel was underfed**
+   - Problem: UI expected `converted_today`, `revenue_month`, and `conversion_rate`; backend only returned minimal counters.
+   - Fix: backend now returns the full metric set used by the dashboard.
+
+4. **AI Personnel tab payload mismatch**
+   - Problem: the dashboard expected `{ agents, org_metrics, scout_brief }`, but `/api/admin/agents` returned a raw list.
+   - Fix: backend now returns the structured object expected by the UI.
+
+5. **Repair Bot modal lacked summary/details**
+   - Problem: modal expected a report body, but backend returned only a short message.
+   - Fix: `/api/admin/self-repair` now returns `summary`, `details`, and `checks`.
+
+6. **Agent profile page was missing**
+   - Problem: the dashboard could open a roster window, but the profile view target route did not exist.
+   - Fix: added `/agent-profile` and verified it responds with agent detail HTML.
+
+7. **Newsletter sanitization support was incomplete**
+   - Problem: `sanitize_newsletter_html()` was missing and reservoir schema support for sanitized/raw content was incomplete.
+   - Fix: restored sanitization helper and ensured the reservoir schema/inserts support `raw_newsletter` and `sanitized_at`.
+
+8. **Short paywalled lead stories degraded to weak one-liners**
+   - Problem: lead extraction could fall back to a thin RSS snippet.
+   - Fix: short/blocked stories now fall back to a stronger **Flash Briefing** block while preserving the full multi-paragraph extraction fix for good articles.
+
+### Verification evidence
+- `python -m py_compile app.py tests\test_app.py` → **passed** (no output)
+- `python -m unittest discover -s tests -v` → **7 tests run, OK**
+- Live HTTP checks against local server on `127.0.0.1:5051`:
+  - `/admin` → **200**
+  - `/api/health` → **200**
+  - `/api/admin/system-status` → **200**
+  - `/api/admin/delivery-status` → **200**
+  - `/api/live-activity` → **200**
+  - `/api/admin/self-repair` → **200**
+  - `/agent-roster?key=ci-admin-key` → **200**
+
+### Management checklist
+- [x] Identify the live app entrypoint and true dashboard file
+- [x] Re-scan the repository and regenerate manifest data
+- [x] Map admin dashboard actions to their backend routes
+- [x] Verify core dashboard routes with automated smoke tests
+- [x] Fix broken API response shapes and missing routes
+- [x] Restore fail-closed admin/delivery behavior
+- [ ] Review the 178 heuristic secret hits manually
+- [ ] Decide whether to archive root `admin.html` and the static campaign pages
+- [ ] Extend the existing CI workflow with secret scanning / leak detection
+
+### Suggested next management actions
+1. **Keep `app.py` + `templates/admin.html` as the canonical runtime pair.**
+2. **Treat `origin_app.py`, root `admin.html`, and the campaign HTML files as legacy/static assets** unless you still actively publish them.
+3. **Review the 33 orphan candidates** and archive any confirmed unused pages into `archive/unreferenced/`.
+4. **Extend the existing CI workflow** (which already runs compile, unit, and smoke checks) with:
+   - a secret-pattern scan / leak scan
+   - an explicit conflict-marker gate
+   - optional enforcement for the dashboard smoke subset
