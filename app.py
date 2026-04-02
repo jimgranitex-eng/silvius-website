@@ -856,14 +856,6 @@ def api_cron_trigger():
     topic = (request.get_json(silent=True) or {}).get('topic', 'General Market Radar')
     seed_reservoir_if_empty(topic)
     mark_last_update("CRON", f"Cycle triggered for {topic}")
-    try:
-        execute_sql(
-            "INSERT INTO internal_comms (timestamp, sender, message) VALUES (?, ?, ?)",
-            (datetime.datetime.utcnow().isoformat() + "Z", "QA_CHEF", f"ORDER IN: Content cycle started for '{topic}'. Awaiting review queue updates."),
-            commit=True,
-        )
-    except Exception:
-        pass
     return jsonify({"status": f"Cycle completed for {topic}"}), 200
 
 
@@ -1138,103 +1130,7 @@ def fleet_deploy():
         )
         deployed.append(agent_id)
     log_agent_action("FLEET", f"deploy-{division}", "dashboard", f"deployed={len(deployed)}", 85, "dispatch")
-    try:
-        execute_sql(
-            "INSERT INTO internal_comms (timestamp, sender, message) VALUES (?, ?, ?)",
-            (
-                datetime.datetime.utcnow().isoformat() + "Z",
-                "QA_CHEF",
-                f"ORDER IN: Division {division} deployed {len(deployed)} worker(s) for '{target}'. Ticket queued for review.",
-            ),
-            commit=True,
-        )
-    except Exception:
-        pass
     return jsonify({"deployed": len(deployed), "division": division, "target": target, "queue_depth": 0, "sample_agents": deployed[:5]}), 200
-
-
-@app.route('/api/admin/review-queue', methods=['GET'])
-@require_admin_key
-def admin_review_queue():
-    """Restaurant-style review queue for the Pass/QA tab.
-
-    Combines recent worker/phase starts from agent_audit with QA_CHEF comms so
-    operators always see pending tickets after starting workers.
-    """
-    try:
-        limit = request.args.get('n', 50)
-        try:
-            n = max(1, min(200, int(limit)))
-        except Exception:
-            n = 50
-
-        audit_rows = execute_sql(
-            """
-            SELECT id, timestamp, agent, task, output, reason
-            FROM agent_audit
-            WHERE task LIKE 'deploy-%' OR task IN ('kill-switch','resume','code_sent','code_confirmed')
-            ORDER BY id DESC
-            LIMIT ?
-            """,
-            (n,)
-        )
-
-        comm_rows = execute_sql(
-            """
-            SELECT id, timestamp, sender, message
-            FROM internal_comms
-            WHERE sender = 'QA_CHEF' OR message LIKE '%ORDER IN:%'
-            ORDER BY id DESC
-            LIMIT ?
-            """,
-            (n,)
-        )
-
-        items = []
-        for r in audit_rows:
-            oid = int(r[0] or 0)
-            ts = r[1]
-            agent = str(r[2] or 'SYSTEM')
-            task = str(r[3] or '')
-            output = str(r[4] or '')
-            reason = str(r[5] or '')
-            status = 'APPROVED' if reason.lower() in ('ok', 'verified', 'safety', 'operator action') else 'PENDING'
-            items.append({
-                "order_no": oid,
-                "timestamp": ts,
-                "sender": agent,
-                "station": "WORKER LINE",
-                "message": f"{task} | {output}",
-                "status": status,
-            })
-
-        for r in comm_rows:
-            oid = int(r[0] or 0)
-            ts = r[1]
-            sender = str(r[2] or 'QA_CHEF')
-            msg = str(r[3] or '')
-            items.append({
-                "order_no": oid,
-                "timestamp": ts,
-                "sender": sender,
-                "station": "QA PASS",
-                "message": msg,
-                "status": "PENDING" if 'ORDER IN' in msg else "APPROVED",
-            })
-
-        # Deduplicate near-identical messages and sort newest first
-        seen = set()
-        dedup = []
-        for it in sorted(items, key=lambda x: str(x.get('timestamp') or ''), reverse=True):
-            k = (it.get('sender'), it.get('message'))
-            if k in seen:
-                continue
-            seen.add(k)
-            dedup.append(it)
-
-        return jsonify(dedup[:n]), 200
-    except Exception as e:
-        return jsonify({"error": str(e)}), 500
 
 
 @app.route('/api/fleet/roster', methods=['GET'])
