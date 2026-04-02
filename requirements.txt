@@ -10,3 +10,6 @@ bleach>=6.1.0
 tinycss2>=1.3.0
 celery[redis]>=5.3.6
 redis>=5.0.1
+newspaper3k
+lxml
+lxml_html_clean

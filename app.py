@@ -203,8 +203,8 @@ except Exception:
 def generate_article_batch(topic):
     """
     'First-Class Concierge' Aggregator.
-    Builds a premium, single-page briefing document using RSS summaries only,
-    while preferring fresh headlines that were not already used recently.
+    Builds a premium, single-page briefing document with optional deep extraction
+    for richer primary and secondary stories, while still falling back safely to RSS.
     """
     logger.info("⚙️ Engaging First-Class Concierge for: %s", topic)
     topic_lower = (topic or '').lower().strip()
@@ -235,14 +235,62 @@ def generate_article_batch(topic):
     import re
     import html as _html
 
+    use_newspaper = True
+    try:
+        from newspaper import Article
+    except Exception as e:
+        use_newspaper = False
+        Article = None
+        logger.debug("newspaper3k not available for deep extraction: %s", str(e))
+
+    def _normalize_text(value):
+        text = _html.unescape(str(value or ''))
+        text = re.sub(r'<[^<]+>', ' ', text)
+        text = text.replace('[&#8230;]', '…').replace('[…]', '…')
+        text = re.sub(r'\s+', ' ', text).strip(" \t\r\n-")
+        return text
+
     def _clean_summary(entry):
         raw_summary = entry.get('summary') or entry.get('description') or 'Intelligence compiled.'
-        clean = re.sub(r'<[^<]+>', '', str(raw_summary))
-        clean = re.sub(r'\s+', ' ', clean).strip()
+        clean = _normalize_text(raw_summary)
         return clean or 'Intelligence compiled.'
 
     def _normalized_title(entry):
-        return re.sub(r'\s+', ' ', str(entry.get('title', '') or '').strip()).lower()
+        return _normalize_text(entry.get('title', '')).lower()
+
+    def _extract_story_paragraphs(entry, max_paragraphs=2, min_len=50, fallback_chars=450):
+        story_link = entry.get('link', '#')
+        if use_newspaper and Article and story_link and story_link != '#':
+            try:
+                article = Article(story_link)
+                article.download()
+                article.parse()
+                raw_text = _html.unescape(str(getattr(article, 'text', '') or ''))
+                raw_text = raw_text.replace('\r\n', '\n').replace('\r', '\n')
+                paras = []
+                for chunk in re.split(r'\n{2,}', raw_text):
+                    clean_chunk = _normalize_text(chunk)
+                    if len(clean_chunk) >= min_len:
+                        paras.append(clean_chunk)
+                if paras:
+                    return paras[:max_paragraphs]
+            except Exception:
+                logger.debug("Deep extraction failed for %s", story_link, exc_info=True)
+
+        summary = _clean_summary(entry)
+        if len(summary) > fallback_chars:
+            summary = summary[:fallback_chars].rstrip() + '…'
+        sentences = [s.strip() for s in re.split(r'(?<=[.!?])\s+', summary) if s.strip()]
+        chunks = []
+        bucket = []
+        for sentence in sentences:
+            bucket.append(sentence)
+            if len(' '.join(bucket)) >= 180:
+                chunks.append(' '.join(bucket))
+                bucket = []
+        if bucket:
+            chunks.append(' '.join(bucket))
+        return (chunks or [summary])[:max_paragraphs]
 
     # Prefer headlines we have not already stored recently to reduce the “same stories” feeling.
     try:
@@ -254,7 +302,7 @@ def generate_article_batch(topic):
             html_fragment = row['finished_newsletter'] if hasattr(row, 'keys') else row[0]
             match = re.search(r'<h2[^>]*>(.*?)</h2>', str(html_fragment or ''), flags=re.I | re.S)
             if match and match.group(1).strip():
-                recent_titles.add(re.sub(r'<[^>]+>', '', match.group(1)).strip().lower())
+                recent_titles.add(_normalize_text(match.group(1)).lower())
         unseen_entries = [entry for entry in entries if _normalized_title(entry) not in recent_titles]
         seen_entries = [entry for entry in entries if _normalized_title(entry) in recent_titles]
         if unseen_entries:
@@ -267,17 +315,30 @@ def generate_article_batch(topic):
         mood_keywords = f"{safe_topic},luxury,macro,dark,abstract,texture"
         return f"https://images.unsplash.com/featured/800x400/?{quote_plus(mood_keywords)}&sig={seed}"
 
+    def _thumb_image(seed):
+        safe_topic = (topic_lower or 'general').replace(' ', ',')
+        mood_keywords = f"{safe_topic},abstract,texture,architectural,dark"
+        return f"https://images.unsplash.com/featured/160x160/?{quote_plus(mood_keywords)}&sig={seed}"
+
+    def _render_lead(paragraphs):
+        if not paragraphs:
+            paragraphs = ['Intelligence compiled.']
+        first = paragraphs[0]
+        first_char = _html.escape(first[:1].upper()) if first else 'I'
+        remainder = _html.escape(first[1:]) if len(first) > 1 else ''
+        html_parts = [
+            f'<p style="margin-bottom: 24px; text-align: justify;"><span style="float: left; font-size: 3.5rem; line-height: 0.8; padding-top: 4px; padding-right: 8px; color: #10b981; font-weight: bold;">{first_char}</span>{remainder}</p>'
+        ]
+        for para in paragraphs[1:]:
+            html_parts.append(f'<p style="margin-bottom: 20px; text-align: justify;">{_html.escape(para)}</p>')
+        return ''.join(html_parts)
+
     def _build_document(lead_index):
         lead = entries[lead_index % len(entries)]
-        title = _html.escape(str(lead.get('title', 'Primary Dispatch')))
+        title = _html.escape(_normalize_text(lead.get('title', 'Primary Dispatch')) or 'Primary Dispatch')
         lead_link = lead.get('link', '#')
         published = lead.get('published') or lead.get('updated') or _dt.now().strftime("%B %d, %Y")
-        lead_text = _clean_summary(lead)
-        if len(lead_text) > 800:
-            lead_text = lead_text[:800].rstrip() + '...'
-
-        drop_cap = _html.escape(lead_text[:1].upper()) if lead_text else 'I'
-        lead_tail = _html.escape(lead_text[1:]) if len(lead_text) > 1 else ''
+        lead_paragraphs = _extract_story_paragraphs(lead, max_paragraphs=3, min_len=70, fallback_chars=1000)
         topic_label = _html.escape(str(topic or 'General Intelligence').upper())
         top_image = _mood_image(lead_index + 1)
 
@@ -290,10 +351,8 @@ def generate_article_batch(topic):
 
         <div style="font-family: 'Georgia', serif; color: #e2e8f0; line-height: 1.8; font-size: 1.15rem;">
             <div style="font-family: 'Inter', sans-serif; text-transform: uppercase; letter-spacing: 3px; color: #10b981; font-size: 0.78rem; margin-bottom: 12px;">Primary Dispatch // {str(published)[:16]}</div>
-            <h2 style="font-size: 2rem; font-weight: normal; margin-bottom: 20px; color: #f8fafc; border-bottom: 1px solid #334155; padding-bottom: 15px;">{title}</h2>
-            <p style="margin-bottom: 40px; text-align: justify;">
-                <span style="float: left; font-size: 3.5rem; line-height: 0.8; padding-top: 4px; padding-right: 8px; color: #10b981; font-weight: bold;">{drop_cap}</span>{lead_tail}
-            </p>
+            <h2 style="font-size: 2.2rem; font-weight: normal; margin-bottom: 20px; color: #f8fafc; border-bottom: 1px solid #334155; padding-bottom: 15px;">{title}</h2>
+            {_render_lead(lead_paragraphs)}
     ''']
 
         secondary_indices = []
@@ -305,20 +364,24 @@ def generate_article_batch(topic):
         if secondary_indices:
             document.append('''
             <div style="margin-top: 50px; margin-bottom: 40px;">
-                <h3 style="font-family: 'Inter', sans-serif; font-size: 0.85rem; text-transform: uppercase; letter-spacing: 3px; color: #10b981; margin-bottom: 25px;">Secondary Dossier</h3>
+                <h3 style="font-family: 'Inter', sans-serif; font-size: 0.85rem; text-transform: uppercase; letter-spacing: 3px; color: #10b981; margin-bottom: 30px;">Secondary Dossier</h3>
                 <div style="border-left: 2px solid #334155; padding-left: 20px;">
             ''')
-            for idx in secondary_indices:
+            for pos, idx in enumerate(secondary_indices, start=1):
                 entry = entries[idx]
-                st_title = _html.escape(str(entry.get('title', 'Intelligence Update')))
-                st_teaser = _clean_summary(entry)
-                if len(st_teaser) > 250:
-                    st_teaser = st_teaser[:250].rstrip() + '...'
-                st_teaser = _html.escape(st_teaser)
+                st_title = _html.escape(_normalize_text(entry.get('title', 'Intelligence Update')) or 'Intelligence Update')
+                st_paragraphs = _extract_story_paragraphs(entry, max_paragraphs=2, min_len=60, fallback_chars=400)
+                thumb_img = _thumb_image((lead_index * 10) + pos)
+                body_html = ''.join(
+                    f'<p style="font-size: 1.05rem; color: #94a3b8; margin: 0 0 12px 0; line-height: 1.6; text-align: justify;">{_html.escape(para)}</p>'
+                    for para in st_paragraphs
+                )
                 document.append(f'''
-                    <div style="margin-bottom: 30px;">
-                        <h4 style="font-size: 1.2rem; font-weight: bold; color: #f8fafc; margin-bottom: 8px;">{st_title}</h4>
-                        <p style="font-size: 1rem; color: #94a3b8; margin: 0;">{st_teaser}</p>
+                    <div style="margin-bottom: 40px; clear: both; min-height: 100px;">
+                        <img src="{thumb_img}" onerror="this.src='https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?q=80&w=200&auto=format&fit=crop'" style="width: 80px; height: 80px; object-fit: cover; border-radius: 6px; float: left; margin-right: 20px; border: 1px solid #334155; filter: grayscale(20%) contrast(1.1);" alt="Briefing Detail">
+                        <h4 style="font-size: 1.3rem; font-weight: bold; color: #f8fafc; margin-top: -4px; margin-bottom: 10px; line-height: 1.3;">{st_title}</h4>
+                        <div style="font-size: 1.05rem; color: #94a3b8; margin: 0; line-height: 1.6; text-align: justify;">{body_html}</div>
+                        <div style="clear: both;"></div>
                     </div>
                 ''')
             document.append("</div></div>")

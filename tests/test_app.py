@@ -43,22 +43,43 @@ class AppTests(unittest.TestCase):
         fake_entries = []
         for i in range(7):
             fake_entries.append({
-                'title': f'Fashion Story {i + 1}',
+                'title': f'Fashion Story {i + 1} &#8230;',
                 'link': f'https://example.com/story-{i + 1}',
                 'published': 'Tue, 31 Mar 2026',
-                'summary': f'<p>RSS summary for story {i + 1} with enough detail to build a useful executive digest card.</p>',
+                'summary': f'<p>RSS summary for story {i + 1} &#8230; with enough detail to build a useful executive digest card.</p>',
             })
         fake_feed = SimpleNamespace(entries=fake_entries)
 
+        class FakeArticle:
+            def __init__(self, link):
+                self.link = link
+                self.text = (
+                    'Deep extraction paragraph one for the concierge document. ' * 4
+                    + '\n\n'
+                    + 'Deep extraction paragraph two for the secondary dossier. ' * 4
+                    + '\n\n'
+                    + 'Deep extraction paragraph three for the primary dispatch. ' * 4
+                )
+
+            def download(self):
+                return None
+
+            def parse(self):
+                return None
+
         with mock.patch.object(self.app_module.feedparser, 'parse', return_value=fake_feed):
-            articles = self.app_module.generate_article_batch('Fashion')
+            with mock.patch.dict(sys.modules, {'newspaper': types.SimpleNamespace(Article=FakeArticle)}):
+                articles = self.app_module.generate_article_batch('Fashion')
 
         self.assertEqual(len(articles), 5)
         self.assertGreater(len(set(articles)), 1)
         self.assertIn('briefing-document', articles[0])
         self.assertIn('Secondary Dossier', articles[0])
-        self.assertIn('Fashion Story 1', articles[0])
-        self.assertIn('Fashion Story 6', articles[0])
+        self.assertIn('Briefing Detail', articles[0])
+        self.assertIn('Fashion Story 1 …', articles[0])
+        self.assertIn('Fashion Story 6 …', articles[0])
+        self.assertIn('Deep extraction paragraph one for the concierge document.', articles[0])
+        self.assertNotIn('&#8230;', articles[0])
 
     def test_sanitize_newsletter_html_removes_script_tags(self):
         dirty = '<div style="color:#fff">Safe<script>alert(1)</script></div>'
