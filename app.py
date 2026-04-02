@@ -903,7 +903,20 @@ def admin_stats_alias():
         paid_subs = scalar("SELECT COUNT(*) FROM subscribers WHERE COALESCE(plan, '') NOT IN ('', 'Free Trial')") or 0
         trial_subs = scalar("SELECT COUNT(*) FROM subscribers WHERE COALESCE(plan, '') = 'Free Trial'") or 0
         today_signups = scalar("SELECT COUNT(*) FROM subscribers WHERE join_date = ?", (str(datetime.date.today()),)) or 0
-        revenue = float(paid_subs) * 9.99
+        revenue = scalar(
+            """
+            SELECT COALESCE(SUM(
+                CASE
+                    WHEN LOWER(COALESCE(plan,'')) LIKE '%premium%' THEN 19.99
+                    WHEN LOWER(COALESCE(plan,'')) LIKE '%standard%' THEN 9.99
+                    WHEN LOWER(COALESCE(plan,'')) LIKE '%starter%' THEN 4.99
+                    WHEN LOWER(COALESCE(plan,'')) LIKE '%trial%' OR LOWER(COALESCE(plan,'')) LIKE '%free%' THEN 0.0
+                    ELSE 9.99
+                END
+            ), 0.0)
+            FROM subscribers
+            """
+        ) or 0.0
         unused = scalar("SELECT COUNT(*) FROM content_reservoir WHERE is_used = 0") or 0
         return jsonify({
             "status": "Operational",
@@ -1042,8 +1055,21 @@ def admin_system_status():
 
         total_subs = paid_subs + trial_subs
 
-        # Calculate Real Revenue ($19.99 per paid sub)
-        real_revenue = float(paid_subs) * 19.99
+        # Calculate plan-based revenue consistent with /api/admin/stats
+        real_revenue = scalar(
+            """
+            SELECT COALESCE(SUM(
+                CASE
+                    WHEN LOWER(COALESCE(plan,'')) LIKE '%premium%' THEN 19.99
+                    WHEN LOWER(COALESCE(plan,'')) LIKE '%standard%' THEN 9.99
+                    WHEN LOWER(COALESCE(plan,'')) LIKE '%starter%' THEN 4.99
+                    WHEN LOWER(COALESCE(plan,'')) LIKE '%trial%' OR LOWER(COALESCE(plan,'')) LIKE '%free%' THEN 0.0
+                    ELSE 9.99
+                END
+            ), 0.0)
+            FROM subscribers
+            """
+        ) or 0.0
 
         # Calculate Tank Status
         tank_data = execute_sql("SELECT COUNT(*) as c FROM content_reservoir WHERE is_used = 0") or []

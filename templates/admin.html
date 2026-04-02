@@ -1639,7 +1639,11 @@ async function api(path, opts, needsAdmin){
 function showAdminKeyInput(){
   var box = document.getElementById('admin-key-inline');
   if(!box) return;
-  box.style.display = box.style.display === 'none' ? 'flex' : 'none';
+  var visible = box.style.display === 'flex';
+  if(!box.style.display){
+    try{ visible = window.getComputedStyle(box).display !== 'none'; }catch(e){}
+  }
+  box.style.display = visible ? 'none' : 'flex';
 }
 
 function saveAdminKeyFromInput(){
@@ -2034,8 +2038,7 @@ async function runExecutiveAudit(){
     if(execGradeEl) execGradeEl.textContent=grade;
     var hqEl = document.getElementById('hq-status');
     if(hqEl) hqEl.textContent=j.executive_summary||'';
-    // Prefer ledger-backed revenue for the live header when available
-    setStableLiveRevenue(((score/10)*9.99));
+    // Keep live revenue stable: only source from ledger-backed stats (not audit score).
     try{
       var s = await api('/api/admin/stats',{},true);
       var ledgerRev = Number(s.revenue || s.lifetime_revenue || 0);
@@ -2227,6 +2230,29 @@ async function fetchLiveActivity(){
     // silent; radio feed should not crash dashboard
   }
 }
+
+function bindAdminKeyControls(){
+  try{
+    var setBtn = document.getElementById('set-admin-btn');
+    if(setBtn && !setBtn.dataset.boundAdminSet){
+      setBtn.addEventListener('click', function(ev){ ev.preventDefault(); showAdminKeyInput(); });
+      setBtn.dataset.boundAdminSet = '1';
+    }
+    var saveBtn = document.querySelector('#admin-key-inline button[data-call="saveAdminKeyFromInput"]');
+    if(saveBtn && !saveBtn.dataset.boundAdminSave){
+      saveBtn.addEventListener('click', function(ev){ ev.preventDefault(); saveAdminKeyFromInput(); });
+      saveBtn.dataset.boundAdminSave = '1';
+    }
+    var clearBtn = document.querySelector('#admin-key-inline button[data-call="clearAdminKeyFromInput"]');
+    if(clearBtn && !clearBtn.dataset.boundAdminClear){
+      clearBtn.addEventListener('click', function(ev){ ev.preventDefault(); clearAdminKeyFromInput(); });
+      clearBtn.dataset.boundAdminClear = '1';
+    }
+  }catch(e){}
+}
+
+document.addEventListener('DOMContentLoaded', bindAdminKeyControls);
+bindAdminKeyControls();
 
 function toggleLiveFeed(){
   var btn = document.getElementById('feed-toggle');
