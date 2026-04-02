@@ -210,10 +210,30 @@ def generate_article_batch(topic):
             for c in chunks:
                 t = re.sub(r'<[^>]+>', ' ', c)
                 t = re.sub(r'\s+', ' ', t).strip()
-                if len(t) >= 80:
+                if len(t) >= 30:
                     out.append(t)
                 if len(out) >= 8:
                     break
+            if len(out) < 2:
+                m = re.search(r'"articleBody"\s*:\s*"([\s\S]*?)"', html, flags=re.I)
+                if m:
+                    body = m.group(1)
+                    body = body.encode('utf-8').decode('unicode_escape', errors='ignore')
+                    body = re.sub(r'\\[nrt]', ' ', body)
+                    body = re.sub(r'<[^>]+>', ' ', body)
+                    body = re.sub(r'\s+', ' ', body).strip()
+                    if len(body) > 120:
+                        sentences = [s.strip() for s in re.split(r'(?<=[\.!\?])\s+', body) if len(s.strip()) > 20]
+                        grouped = []
+                        bucket = []
+                        for sentence in sentences:
+                            bucket.append(sentence)
+                            if len(bucket) >= 2:
+                                grouped.append(' '.join(bucket))
+                                bucket = []
+                        if bucket:
+                            grouped.append(' '.join(bucket))
+                        out.extend([g for g in grouped if len(g) >= 30][:8])
             return out
         except Exception:
             return []
@@ -287,37 +307,88 @@ def generate_article_batch(topic):
                         </div>
                         '''
 
-                    # 2) Aggressive Diamond Miner extraction
-                    raw_text = article.text or ''
-                    paragraphs = [p.strip() for p in raw_text.split('\n\n') if len(p.strip()) > 80]
+                    # 2. THE TEXT FIX: Advanced 'Smart Block' Extraction
+                    raw_text = (article.text or '').replace('\r\n', '\n')
+
+                    # Loosen the filter to keep punchy, journalistic paragraphs (ignore just tiny captions)
+                    paragraphs = [p.strip() for p in re.split(r'\n\s*\n', raw_text) if len(p.strip()) > 30]
+                    if len(paragraphs) < 2:
+                        paragraphs = [p.strip() for p in re.split(r'\n+', raw_text) if len(p.strip()) > 30]
+                    if len(paragraphs) < 2 and len(raw_text.strip()) > 250:
+                        sentences = [s.strip() for s in re.split(r'(?<=[\.!\?])\s+', raw_text) if len(s.strip()) > 20]
+                        regrouped = []
+                        chunk = []
+                        for sentence in sentences:
+                            chunk.append(sentence)
+                            if len(chunk) >= 2:
+                                regrouped.append(' '.join(chunk))
+                                chunk = []
+                        if chunk:
+                            regrouped.append(' '.join(chunk))
+                        paragraphs = [p for p in regrouped if len(p) > 30]
+
+                    if len(paragraphs) == 1 and len(paragraphs[0]) > 250:
+                        sentences = [s.strip() for s in re.split(r'(?<=[\.!\?])\s+', paragraphs[0]) if len(s.strip()) > 20]
+                        paragraphs = [p for p in sentences if len(p) > 30]
 
                     if len(paragraphs) >= 2:
-                        gem_content = paragraphs[:6] if len(paragraphs) >= 6 else paragraphs
-                        content_body = ''.join([
-                            f"<p style='margin: 0 0 1.05rem 0; line-height: 1.85;'>{p}</p>" for p in gem_content
-                        ])
+                        # The Algorithm: Find the "Meat" of the article.
+                        # We scan for the cluster of 4 consecutive paragraphs that has the highest total word count.
+                        # This naturally skips light intros and jumps to the core substance.
+                        max_length = 0
+                        best_index = 0
+                        window_size = min(4, len(paragraphs))
+
+                        for i in range(len(paragraphs) - window_size + 1):
+                            cluster_length = sum(len(p) for p in paragraphs[i:i + window_size])
+                            if cluster_length > max_length:
+                                max_length = cluster_length
+                                best_index = i
+
+                        gem_content = paragraphs[best_index: best_index + window_size]
+
+                        # Format beautifully
+                        content_body = '<br><br>'.join(gem_content)
+
+                        # Add context if we skipped the beginning or end
+                        if best_index > 0:
+                            content_body = f'<span style="color: #64748b; font-style: italic; font-size: 0.9rem;">[Extracted from core briefing...]</span><br><br>{content_body}'
+
+                        if (best_index + window_size) < len(paragraphs):
+                            content_body += '<br><br><span style="color: #64748b; font-style: italic; font-size: 0.9rem;">[Analysis truncated for brevity. See full report for extended context.]</span>'
                     else:
                         fallback_paras = _extract_fallback_paragraphs(link)
-                        if len(fallback_paras) >= 3:
-                            content_body = ''.join([
-                                f"<p style='margin: 0 0 1.05rem 0; line-height: 1.85;'>{p}</p>" for p in fallback_paras[:6]
-                            ])
+                        if len(fallback_paras) == 1 and len(fallback_paras[0]) > 250:
+                            sentences = [s.strip() for s in re.split(r'(?<=[\.!\?])\s+', fallback_paras[0]) if len(s.strip()) > 20]
+                            fallback_paras = [p for p in sentences if len(p) > 30]
+
+                        if len(fallback_paras) >= 2:
+                            max_length = 0
+                            best_index = 0
+                            window_size = min(4, len(fallback_paras))
+
+                            for i in range(len(fallback_paras) - window_size + 1):
+                                cluster_length = sum(len(p) for p in fallback_paras[i:i + window_size])
+                                if cluster_length > max_length:
+                                    max_length = cluster_length
+                                    best_index = i
+
+                            gem_content = fallback_paras[best_index: best_index + window_size]
+                            content_body = '<br><br>'.join(gem_content)
+                            if best_index > 0:
+                                content_body = f'<span style="color: #64748b; font-style: italic; font-size: 0.9rem;">[Extracted from core briefing...]</span><br><br>{content_body}'
+                            if (best_index + window_size) < len(fallback_paras):
+                                content_body += '<br><br><span style="color: #64748b; font-style: italic; font-size: 0.9rem;">[Analysis truncated for brevity. See full report for extended context.]</span>'
                         else:
-                            parts = re.split(r'(?<=[\.!\?])\s+', clean_summary)
-                            p1 = ' '.join(parts[:2]).strip() or clean_summary[:220]
-                            p2 = ' '.join(parts[2:5]).strip() or clean_summary[220:480]
-                            p3 = ' '.join(parts[5:8]).strip() or clean_summary[480:760]
+                            # If the article is genuinely empty or hard-paywalled, format the summary beautifully
                             content_body = f'''
                         <div style="padding: 25px; background-color: #0f172a; border-left: 4px solid #3b82f6; border-radius: 4px; margin-bottom: 30px;">
                             <p style="font-size: 1.25rem; line-height: 1.8; color: #e2e8f0; font-family: 'Georgia', serif; font-style: italic; margin: 0;">
-                                "{clean_summary[:500]}{'...' if len(clean_summary) > 500 else ''}"
+                                "{clean_summary[:600]}{'...' if len(clean_summary) > 600 else ''}"
                             </p>
                         </div>
-                        <p style="color: #cbd5e1; font-size: 1.08rem; line-height: 1.8; margin-bottom: 16px;">{p1}</p>
-                        <p style="color: #cbd5e1; font-size: 1.08rem; line-height: 1.8; margin-bottom: 16px;">{p2}</p>
-                        <p style="color: #cbd5e1; font-size: 1.08rem; line-height: 1.8; margin-bottom: 20px;">{p3}</p>
-                        <p style="color: #94a3b8; font-size: 1.02rem; line-height: 1.7; margin-bottom: 20px;">
-                            Silvius curates and expands the key context directly inside this briefing for member readability.
+                        <p style="color: #94a3b8; font-size: 1.05rem; line-height: 1.6; margin-bottom: 20px;">
+                            This intelligence has been flagged as a rapid-developing story. Full context, including deep-dive analysis and extended reporting, is currently isolated behind the publisher's secure gateway.
                         </p>
                         '''
                 except Exception as e:
