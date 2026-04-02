@@ -65,8 +65,8 @@
     <div class="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-10">
         <div id="dynamic-storefront" class="bg-gray-800/90 border border-blue-500/40 rounded-2xl p-6 shadow-xl">
             <p class="text-[11px] uppercase tracking-widest text-blue-300 mb-2">Storefront Window</p>
-            <h3 id="storefront-headline" class="text-2xl font-bold text-white mb-2">Loading live positioning...</h3>
-            <p id="storefront-subheadline" class="text-sm text-gray-300">Your tailored preview is being prepared by the Empire.</p>
+            <h3 id="storefront-headline" class="text-2xl font-bold text-white mb-2">Your unfair edge starts here.</h3>
+            <p id="storefront-subheadline" class="text-sm text-gray-300">Fresh positioning updates appear here as soon as the briefing desk responds.</p>
             <button type="button" id="storefront-cta" class="mt-4 bg-blue-600 hover:bg-blue-500 text-white px-4 py-2 rounded-lg font-bold text-sm transition-all">Start My 3-Day Trial</button>
         </div>
 
@@ -80,7 +80,7 @@
     <div class="max-w-md mx-auto mb-12 bg-gradient-to-r from-blue-600 to-indigo-600 p-1 rounded-2xl shadow-2xl">
     <div id="trial-container" class="bg-gray-800 p-6 rounded-2xl text-center">
         <span class="bg-blue-500 text-white text-[10px] font-bold px-2 py-1 rounded-full uppercase">Promotion</span>
-        <h3 class="text-xl font-bold mt-2" id="front-door-headline">Loading today's edition...</h3>
+        <h3 class="text-xl font-bold mt-2" id="front-door-headline">Try the Empire for FREE</h3>
         
         <div id="trial-form-content">
             <p class="text-sm text-gray-400 my-3">Full access for 3 days. No credit card required.</p>
@@ -298,12 +298,16 @@
                     msg.innerText = payload.message || 'Trial activated! Check your inbox.';
                 }
             } catch (err) {
-                const errorMessage = err && err.message ? err.message : 'Server unavailable';
+                const rawError = err && err.message ? err.message : 'Server unavailable';
+                const friendlyError = /no such table|database|sqlite|sql/i.test(rawError)
+                    ? 'the briefing desk is warming up — please try again in a moment.'
+                    : rawError;
                 if (msg) {
                     msg.className = 'text-xs mt-3 text-red-400';
-                    msg.innerText = 'System busy: ' + errorMessage;
+                    msg.innerText = 'System busy: ' + friendlyError;
                 }
-                if (typeof showToast === 'function') showToast('System busy: ' + errorMessage, 'error'); else console.error('System busy: ' + errorMessage);
+                if (typeof showToast === 'function') showToast('System busy: ' + friendlyError, 'error');
+                console.error('Trial activation failed:', rawError);
             }
         }
 
@@ -320,7 +324,15 @@
                 if (headline && data.headline) headline.innerText = data.headline;
                 if (subheadline && data.subheadline) subheadline.innerText = data.subheadline || data.preview || '';
                 if (cta && data.cta) cta.innerText = data.cta;
-            } catch (e) { console.log('Storefront offline.'); }
+            } catch (e) {
+                const headline = document.getElementById('storefront-headline');
+                const subheadline = document.getElementById('storefront-subheadline');
+                const cta = document.getElementById('storefront-cta');
+                if (headline) headline.innerText = 'Your unfair edge starts here.';
+                if (subheadline) subheadline.innerText = 'Live positioning will appear here as soon as the backend is awake.';
+                if (cta) cta.innerText = 'Start My 3-Day Trial';
+                console.log('Storefront offline.');
+            }
         }
 
         async function loadSocialProof() {

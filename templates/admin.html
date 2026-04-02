@@ -785,7 +785,7 @@
           <button id="btn-audit-run" class="px-4 py-2.5 rounded-xl bg-indigo-700 hover:bg-indigo-600 text-sm font-semibold transition-all"><i class="fas fa-chart-line mr-1"></i>Full Audit</button>
           <button id="btn-send"      class="px-4 py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-600 text-sm font-semibold transition-all"><i class="fas fa-paper-plane mr-1"></i>Send Test</button>
         </div>
-        <div id="diag-result" class="p-3 rounded-lg bg-slate-900/80 text-sm text-slate-300 min-h-8">Set Admin Key first.</div>
+        <div id="diag-result" class="p-3 rounded-lg bg-slate-900/80 text-sm text-slate-300 min-h-8">View-only mode is active until an admin key is entered.</div>
       </div>
 
       <div class="grid grid-cols-2 md:grid-cols-4 gap-4 text-sm">
@@ -1388,11 +1388,21 @@
       var key = getAdminKey();
       var headers = {};
       if(key) headers['X-Admin-Key'] = key;
-      const res = await fetch(getBackendBase() + '/api/admin/tank-telemetry', { method: 'GET', headers: headers, credentials: 'same-origin' });
+      var endpoint = key ? '/api/admin/tank-telemetry' : '/api/system-status';
+      const res = await fetch(getBackendBase() + endpoint, { method: 'GET', headers: headers, credentials: 'same-origin' });
       const j = await res.json().catch(()=>null);
-      if(!j || !res.ok){ document.getElementById('tank-count').textContent = 'error'; return; }
+      if(!j || !res.ok){
+        document.getElementById('tank-count').textContent = '—';
+        document.getElementById('tank-updated').textContent = '(view-only)';
+        return;
+      }
       // Header: show unused inventory vs dynamic ceiling for quick glance
-      document.getElementById('tank-count').textContent = (j.unused_inventory||0) + '/' + (j.dynamic_ceiling||0);
+      if(key){
+        document.getElementById('tank-count').textContent = (j.unused_inventory||0) + '/' + (j.dynamic_ceiling||0);
+      } else {
+        document.getElementById('tank-count').textContent = String(j.unused_articles || 0);
+        document.getElementById('tank-updated').textContent = '(public view)';
+      }
       // Fetch last admin/system comms to provide a real timestamp and short description
       try{
         const last = await fetch((typeof getBackendBase === 'function' ? getBackendBase() : '') + '/api/admin/last-update', { headers: headers, credentials: 'same-origin' });

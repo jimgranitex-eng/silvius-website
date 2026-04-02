@@ -40,6 +40,14 @@ else:
     # No CORS origins specified — keep same-origin only.
     pass
 
+# Configuration and globals
+DB_PATH = os.environ.get('DB_PATH', 'silvius_data.db')
+MASTER_STATUS = 'active'
+ENGINE_STATE = 'ONLINE'
+DIVISION_STATUS = {"6": "active", "2": "active", "9": "active"}
+OFFICE_THEME = 'General Market Radar'
+FACTORY_ENABLED = True
+LAST_UPDATE = {"timestamp": _dt.utcnow().isoformat() + "Z", "sender": "boot", "message": "system start"}
 
 # Lightweight admin decorator: if ADMIN_API_KEY is set in env, require it via X-Admin-Key header or ?admin_key
 # If no admin key configured, allow through (useful for local dev and CI testing).
@@ -60,24 +68,28 @@ def require_admin_key(f):
     return _wrapped
 
 
+def current_admin_api_key() -> str:
+    return (os.environ.get('ADMIN_API_KEY') or os.environ.get('ADMIN_KEY') or '').strip()
+
+
+def current_resend_api_key() -> str:
+    return (os.environ.get('RESEND_API_KEY') or '').strip()
+
+
 # --- Lightweight DB helpers (minimal, file-backed SQLite) ---
-_DB_CONN = None
-_DB_PATH = os.environ.get('SILVIUS_DB_PATH') or os.environ.get('DB_PATH') or os.path.join(os.getcwd(), 'silvius.db')
+_DB_PATH = os.environ.get('SILVIUS_DB_PATH') or os.environ.get('DB_PATH') or DB_PATH or os.path.join(os.getcwd(), 'silvius_data.db')
 
 def get_db():
-    """Return a shared sqlite3 connection for simple scripts/tests."""
-    global _DB_CONN
-    if _DB_CONN is None:
-        # Ensure parent dir exists
-        db_dir = os.path.dirname(_DB_PATH)
-        try:
-            if db_dir:
-                os.makedirs(db_dir, exist_ok=True)
-        except Exception:
-            pass
-        _DB_CONN = sqlite3.connect(_DB_PATH, check_same_thread=False)
-        _DB_CONN.row_factory = sqlite3.Row
-    return _DB_CONN
+    """Return a fresh sqlite3 connection so requests never reuse a closed handle."""
+    db_dir = os.path.dirname(_DB_PATH)
+    try:
+        if db_dir:
+            os.makedirs(db_dir, exist_ok=True)
+    except Exception:
+        pass
+    conn = sqlite3.connect(_DB_PATH, check_same_thread=False)
+    conn.row_factory = sqlite3.Row
+    return conn
 
 
 def execute_sql(sql, params=(), commit=False):
@@ -90,12 +102,15 @@ def execute_sql(sql, params=(), commit=False):
             conn.commit()
         sql_low = str(sql).lstrip().lower()
         if sql_low.startswith('select') or sql_low.startswith('pragma'):
-            rows = cur.fetchall()
-            return rows
+            return cur.fetchall()
         return []
     finally:
         try:
             cur.close()
+        except Exception:
+            pass
+        try:
+            conn.close()
         except Exception:
             pass
 
@@ -115,8 +130,8 @@ def scalar(sql, params=()):
         return None
 
 
-# Create minimal required tables for tests and runtime if they don't exist yet.
-try:
+def ensure_basic_tables():
+    """Create the minimum SQLite tables needed for landing, signup, and dashboard flows."""
     execute_sql('''
         CREATE TABLE IF NOT EXISTS subscribers (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -131,8 +146,71 @@ try:
             topic_preference TEXT
         )
     ''', commit=True)
+
+    execute_sql('''
+        CREATE TABLE IF NOT EXISTS content_reservoir (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            niche_topic TEXT,
+            finished_newsletter TEXT,
+            raw_newsletter TEXT,
+            sanitized_at TEXT,
+            is_used INTEGER DEFAULT 0,
+            created_at TEXT
+        )
+    ''', commit=True)
+
+    execute_sql('''
+        CREATE TABLE IF NOT EXISTS delivery_logs (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            target_email TEXT,
+            subject TEXT,
+            status TEXT,
+            provider_response TEXT,
+            created_at TEXT
+        )
+    ''', commit=True)
+
+    execute_sql('''
+        CREATE TABLE IF NOT EXISTS agent_audit (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            timestamp TEXT,
+            agent TEXT,
+            task TEXT,
+            source TEXT,
+            output TEXT,
+            compliance INTEGER,
+            reason TEXT
+        )
+    ''', commit=True)
+
+    execute_sql('''
+        CREATE TABLE IF NOT EXISTS agent_shifts (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            agent_id TEXT,
+            division TEXT,
+            specialty TEXT,
+            clock_in TEXT,
+            clock_out TEXT,
+            tasks_count INTEGER DEFAULT 0,
+            conversions INTEGER DEFAULT 0,
+            status TEXT DEFAULT 'active'
+        )
+    ''', commit=True)
+
+    execute_sql('''
+        CREATE TABLE IF NOT EXISTS internal_comms (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            timestamp TEXT,
+            sender TEXT,
+            message TEXT
+        )
+    ''', commit=True)
+
+
+try:
+    ensure_basic_tables()
 except Exception:
-    logger.debug('Failed to ensure subscribers table exists', exc_info=True)
+    logger.debug('Failed to ensure core tables exist', exc_info=True)
 
 def generate_article_batch(topic):
     """
@@ -346,6 +424,7 @@ def generate_article_batch(topic):
     
 
 def seed_reservoir_if_empty(topic="General Intelligence"):
+    ensure_basic_tables()
     count = scalar("SELECT COUNT(*) FROM content_reservoir WHERE niche_topic = ? AND is_used = 0", (topic,)) or 0
 
     if count < 1:
@@ -816,9 +895,34 @@ def silvius_debug_js():
     res.headers['Content-Type'] = 'application/javascript'
     return res
 
+@app.route('/api/storefront-preview', methods=['GET'])
+def storefront_preview():
+    try:
+        ensure_basic_tables()
+        topic = (request.args.get('topic') or 'AI Intelligence').strip() or 'AI Intelligence'
+        total_subs = int(scalar("SELECT COUNT(*) FROM subscribers") or 0)
+        audience_tier = "early operators" if total_subs < 50 else "growth-focused readers"
+        return jsonify({
+            "topic": topic.title(),
+            "headline": "Your unfair edge starts before breakfast.",
+            "subheadline": f"Built for {audience_tier}. The next briefing is tailored for {topic.lower()}.",
+            "preview": f"Today in {topic}: practical signals, clean takeaways, and one move worth watching before the crowd catches up.",
+            "cta": "Start My 3-Day Trial",
+        }), 200
+    except Exception:
+        return jsonify({
+            "topic": "AI Intelligence",
+            "headline": "Your unfair edge starts here.",
+            "subheadline": "Fresh positioning is loading for your next briefing.",
+            "preview": "A concise market brief is being prepared now.",
+            "cta": "Start My 3-Day Trial",
+        }), 200
+
+
 @app.route('/api/stats', methods=['GET'])
 def get_stats():
     try:
+        ensure_basic_tables()
         total_subs = scalar("SELECT COUNT(*) FROM subscribers") or 0
         unused = scalar("SELECT COUNT(*) FROM content_reservoir WHERE is_used = 0") or 0
         return jsonify({"subscribers": int(total_subs), "revenue": float(total_subs) * 9.99, "status": "Operational", "unused_articles": int(unused)}), 200
@@ -1553,10 +1657,23 @@ def admin_seed_status():
         return jsonify({"status": "error", "error": str(e)}), 500
 
 
-@app.route('/api/office/theme', methods=['POST'])
-@require_admin_key
+@app.route('/api/office/theme', methods=['GET', 'POST'])
 def office_theme():
     global OFFICE_THEME
+    if request.method == 'GET':
+        return jsonify({"ok": True, "theme": OFFICE_THEME}), 200
+
+    key_env = current_admin_api_key()
+    if key_env:
+        provided = (
+            request.headers.get('X-Admin-Key')
+            or request.args.get('admin_key')
+            or request.args.get('key')
+            or ''
+        )
+        if provided != key_env:
+            return jsonify({"error": "admin key required", "status": "unauthorized"}), 403
+
     theme = (request.get_json(silent=True) or {}).get('theme', '').strip()
     if theme:
         OFFICE_THEME = theme
@@ -1721,6 +1838,7 @@ def admin_self_repair():
 def start_trial():
     if request.method == 'OPTIONS':
         return jsonify({}), 200
+    ensure_basic_tables()
     data = request.get_json(silent=True) or {}
     email = data.get('email')
     topic = data.get('topic', 'General Market Radar')
