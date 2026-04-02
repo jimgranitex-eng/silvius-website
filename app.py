@@ -185,60 +185,11 @@ except Exception:
 
 # ========================== RSS/Full-text AGGREGATOR ENGINE ==========================
 def generate_article_batch(topic):
-    """Aggregator that prefers full-text extraction (newspaper3k) but gracefully
-    falls back to RSS summaries when the environment lacks the optional deps.
-
-    Always returns a list of 5 HTML fragments to satisfy downstream callers.
     """
-    import re
-
-    def _extract_fallback_paragraphs(url: str, timeout: int = 7):
-        """Best-effort paragraph extraction when newspaper3k is unavailable.
-        Returns list of medium-length cleaned paragraphs.
-        """
-        try:
-            resp = requests.get(url, timeout=timeout, headers={'User-Agent': 'Silvius-Agent/1.0'})
-            if not resp or resp.status_code != 200 or not resp.text:
-                return []
-            html = resp.text
-            # strip script/style blocks
-            html = re.sub(r'<script[\s\S]*?</script>', ' ', html, flags=re.I)
-            html = re.sub(r'<style[\s\S]*?</style>', ' ', html, flags=re.I)
-            # collect paragraph-like blocks
-            chunks = re.findall(r'<p[^>]*>([\s\S]*?)</p>', html, flags=re.I)
-            out = []
-            for c in chunks:
-                t = re.sub(r'<[^>]+>', ' ', c)
-                t = re.sub(r'\s+', ' ', t).strip()
-                if len(t) >= 30:
-                    out.append(t)
-                if len(out) >= 8:
-                    break
-            if len(out) < 2:
-                m = re.search(r'"articleBody"\s*:\s*"([\s\S]*?)"', html, flags=re.I)
-                if m:
-                    body = m.group(1)
-                    body = body.encode('utf-8').decode('unicode_escape', errors='ignore')
-                    body = re.sub(r'\\[nrt]', ' ', body)
-                    body = re.sub(r'<[^>]+>', ' ', body)
-                    body = re.sub(r'\s+', ' ', body).strip()
-                    if len(body) > 120:
-                        sentences = [s.strip() for s in re.split(r'(?<=[\.!\?])\s+', body) if len(s.strip()) > 20]
-                        grouped = []
-                        bucket = []
-                        for sentence in sentences:
-                            bucket.append(sentence)
-                            if len(bucket) >= 2:
-                                grouped.append(' '.join(bucket))
-                                bucket = []
-                        if bucket:
-                            grouped.append(' '.join(bucket))
-                        out.extend([g for g in grouped if len(g) >= 30][:8])
-            return out
-        except Exception:
-            return []
-
-    logger.info("⚙️ Engaging Aggregator Engine for: %s", topic)
+    Aggregator that builds a single, massive, multi-story Premium Digest
+    by combining the top articles from the feed.
+    """
+    logger.info("⚙️ Engaging Deep Digest Aggregator for: %s", topic)
     topic_lower = (topic or '').lower()
 
     feed_urls = {
@@ -258,217 +209,128 @@ def generate_article_batch(topic):
     feed = feedparser.parse(target_feed)
     source_domain = urlparse(target_feed).netloc.replace('www.', '')
 
-    # Try to import newspaper's Article lazily; if it fails we operate in lightweight mode
     use_newspaper = True
     try:
-        from newspaper import Article  # type: ignore
+        from newspaper import Article
     except Exception as e:
         use_newspaper = False
-        logger.debug("newspaper3k not available, falling back to RSS summaries: %s", str(e))
+        logger.debug("newspaper3k not available: %s", str(e))
 
-    articles = []
     entries = getattr(feed, 'entries', []) or []
+    if not entries:
+        return [f"<h2>Standby</h2><p>Monitoring {source_domain} for updates.</p>"] * 5
 
-    for entry in entries[:5]:
+    # We will build ONE massive HTML string containing multiple stories
+    master_html = ""
+
+    # --- LEAD STORY (Index 0) ---
+    lead_entry = entries[0]
+    title = lead_entry.get('title', 'Intelligence Update')
+    link = lead_entry.get('link', '#')
+    published = lead_entry.get('published') or lead_entry.get('updated') or _dt.now().strftime("%B %d, %Y")
+
+    import re
+    raw_summary = lead_entry.get('summary', '')
+    clean_summary = re.sub(r'<[^<]+>', '', raw_summary)
+
+    top_image = ''
+    content_body = clean_summary[:400] + '...'
+
+    if use_newspaper and link != '#':
         try:
-            title = entry.get('title', 'Intelligence Update')
-            link = entry.get('link', '#')
-            if link == '#': continue
+            article = Article(link)
+            article.download()
+            article.parse()
+            if article.top_image:
+                top_image = article.top_image
 
-            published = entry.get('published') or entry.get('updated') or _dt.now().strftime("%B %d, %Y")
+            raw_text = article.text or ''
+            paragraphs = [p.strip() for p in raw_text.split('\n\n') if len(p.strip()) > 30]
+            if len(paragraphs) >= 2:
+                max_length, best_index, window_size = 0, 0, min(4, len(paragraphs))
+                for i in range(len(paragraphs) - window_size + 1):
+                    cluster_length = sum(len(p) for p in paragraphs[i:i + window_size])
+                    if cluster_length > max_length:
+                        max_length, best_index = cluster_length, i
+                content_body = '<br><br>'.join(paragraphs[best_index: best_index + window_size])
+        except Exception as e:
+            logger.warning("Lead story extraction failed: %s", str(e))
 
-            # Get the basic summary as an absolute last resort
-            raw_summary = entry.get('summary', 'Detailed analysis is available at the source link.')
-            clean_summary = re.sub(r'<[^<]+>', '', raw_summary)
-            teaser_text = clean_summary[:700] + '...' if len(clean_summary) > 700 else clean_summary
+    # If no publisher image, use Unsplash B-roll
+    if not top_image:
+        safe_topic = (topic_lower or 'general').replace(' ', ',')
+        top_image = f"https://source.unsplash.com/featured/800x400/?{quote_plus(safe_topic)},aesthetic&sig={random.randint(1, 1000)}"
 
-            content_body = teaser_text
-            image_html = ''
-            top_image = ''
+    # Build the Lead Story HTML
+    master_html += f'''
+    <div class="article-section mb-12">
+        <div style="background-color: #1e293b; padding: 10px 15px; border-radius: 6px; margin-bottom: 20px; border-left: 3px solid #10b981; display: flex; justify-content: space-between; align-items: center;">
+            <span style="color: #10b981; font-weight: bold; font-size: 0.85rem; text-transform: uppercase;">LEAD INTELLIGENCE</span>
+            <span style="color: #64748b; font-size: 0.85rem;">{str(published)[:16]}</span>
+        </div>
+        <h2 style="color: #f8fafc; font-size: 2.2rem; margin-bottom: 20px; font-family: 'Georgia', serif; line-height: 1.2;">{title}</h2>
 
-            if use_newspaper:
-                try:
-                    article = Article(link)
-                    article.download()
-                    article.parse()
+        <div style="margin-bottom: 30px; box-shadow: 0 10px 15px -3px rgba(0,0,0,0.7); border: 1px solid #334155; border-radius: 8px; overflow: hidden;">
+            <div style="width: 100%; height: 400px; background-color: #1e293b; position: relative;">
+                <img src="{top_image}" style="width: 100%; height: 100%; object-fit: cover; filter: contrast(1.1) brightness(0.9);" alt="Lead Story">
+                <div style="position: absolute; top:0; left:0; width:100%; height:100%; background: radial-gradient(circle, rgba(0,0,0,0) 60%, rgba(15,23,42,0.6) 100%); pointer-events:none;"></div>
+            </div>
+            <div style="background-color: #0f172a; padding: 12px 18px; border-top: 1px solid #334155; display: flex; justify-content: space-between; align-items: center;">
+                <span style="font-size: 0.75rem; color: #475569; text-transform: uppercase; font-weight: bold;">Editorial Curation</span>
+                <span style="font-size: 0.75rem; color: #64748b; font-family: monospace;">Source: {source_domain}</span>
+            </div>
+        </div>
 
-                    # 1) Image source: publisher Open Graph image (when available)
-                    if article.top_image:
-                        top_image = article.top_image
-                        image_html = f'''
-                        <div style="margin-bottom: 30px; box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.5);">
-                            <div style="width: 100%; height: 350px; overflow: hidden; border-radius: 8px 8px 0 0; background-color: #1e293b; display: flex; align-items: center; justify-content: center;">
-                                <img src="{top_image}" style="width: 100%; height: 100%; object-fit: cover; opacity: 0.9;" alt="Curated Intelligence Image" onerror="this.parentElement.style.display='none';">
-                            </div>
-                            <div style="background-color: #0f172a; padding: 10px 15px; border-radius: 0 0 8px 8px; border-top: 1px solid #334155; display: flex; justify-content: space-between; align-items: center;">
-                                <span style="font-size: 0.75rem; color: #475569; text-transform: uppercase; font-weight: bold;">Editorial Curation</span>
-                                <span style="font-size: 0.75rem; color: #64748b;">📷 Image Source: {source_domain}</span>
-                            </div>
-                        </div>
-                        '''
+        <div style="font-size: 1.15rem; line-height: 1.8; color: #cbd5e1; font-family: 'Georgia', serif; margin-bottom: 20px;">
+            {content_body}
+        </div>
+        <div style="text-align: right; margin-bottom: 40px;">
+            <a href="{link}" target="_blank" style="color: #3b82f6; font-size: 0.9rem; text-decoration: none; font-weight: bold;">Read Full Report &rarr;</a>
+        </div>
+    </div>
+    '''
 
-                    # 2. THE TEXT FIX: Advanced 'Smart Block' Extraction
-                    raw_text = (article.text or '').replace('\r\n', '\n')
+    # --- INDUSTRY QUICK HITS (Indices 1 to 3) ---
+    if len(entries) > 1:
+        master_html += '''
+        <div style="border-top: 2px solid #334155; padding-top: 30px; margin-bottom: 30px;">
+            <h3 style="color: #f8fafc; font-size: 1.5rem; margin-bottom: 25px; font-family: 'Inter', sans-serif; text-transform: uppercase; letter-spacing: 1px;">Industry Quick Hits</h3>
+        '''
+        for entry in entries[1:4]:
+            st_title = entry.get('title', '')
+            st_link = entry.get('link', '#')
+            if st_link == '#':
+                continue
 
-                    # Loosen the filter to keep punchy, journalistic paragraphs (ignore just tiny captions)
-                    paragraphs = [p.strip() for p in re.split(r'\n\s*\n', raw_text) if len(p.strip()) > 30]
-                    if len(paragraphs) < 2:
-                        paragraphs = [p.strip() for p in re.split(r'\n+', raw_text) if len(p.strip()) > 30]
-                    if len(paragraphs) < 2 and len(raw_text.strip()) > 250:
-                        sentences = [s.strip() for s in re.split(r'(?<=[\.!\?])\s+', raw_text) if len(s.strip()) > 20]
-                        regrouped = []
-                        chunk = []
-                        for sentence in sentences:
-                            chunk.append(sentence)
-                            if len(chunk) >= 2:
-                                regrouped.append(' '.join(chunk))
-                                chunk = []
-                        if chunk:
-                            regrouped.append(' '.join(chunk))
-                        paragraphs = [p for p in regrouped if len(p) > 30]
+            st_raw = entry.get('summary', '')
+            st_clean = re.sub(r'<[^<]+>', '', st_raw)
+            st_teaser = st_clean[:200] + '...' if len(st_clean) > 200 else st_clean
 
-                    if len(paragraphs) == 1 and len(paragraphs[0]) > 250:
-                        sentences = [s.strip() for s in re.split(r'(?<=[\.!\?])\s+', paragraphs[0]) if len(s.strip()) > 20]
-                        paragraphs = [p for p in sentences if len(p) > 30]
-
-                    if len(paragraphs) >= 2:
-                        # The Algorithm: Find the "Meat" of the article.
-                        # We scan for the cluster of 4 consecutive paragraphs that has the highest total word count.
-                        # This naturally skips light intros and jumps to the core substance.
-                        max_length = 0
-                        best_index = 0
-                        window_size = min(4, len(paragraphs))
-
-                        for i in range(len(paragraphs) - window_size + 1):
-                            cluster_length = sum(len(p) for p in paragraphs[i:i + window_size])
-                            if cluster_length > max_length:
-                                max_length = cluster_length
-                                best_index = i
-
-                        gem_content = paragraphs[best_index: best_index + window_size]
-
-                        # Format beautifully
-                        content_body = '<br><br>'.join(gem_content)
-
-                        # Add context if we skipped the beginning or end
-                        if best_index > 0:
-                            content_body = f'<span style="color: #64748b; font-style: italic; font-size: 0.9rem;">[Extracted from core briefing...]</span><br><br>{content_body}'
-
-                        if (best_index + window_size) < len(paragraphs):
-                            content_body += '<br><br><span style="color: #64748b; font-style: italic; font-size: 0.9rem;">[Analysis truncated for brevity. See full report for extended context.]</span>'
-                    else:
-                        fallback_paras = _extract_fallback_paragraphs(link)
-                        if len(fallback_paras) == 1 and len(fallback_paras[0]) > 250:
-                            sentences = [s.strip() for s in re.split(r'(?<=[\.!\?])\s+', fallback_paras[0]) if len(s.strip()) > 20]
-                            fallback_paras = [p for p in sentences if len(p) > 30]
-
-                        if len(fallback_paras) >= 2:
-                            max_length = 0
-                            best_index = 0
-                            window_size = min(4, len(fallback_paras))
-
-                            for i in range(len(fallback_paras) - window_size + 1):
-                                cluster_length = sum(len(p) for p in fallback_paras[i:i + window_size])
-                                if cluster_length > max_length:
-                                    max_length = cluster_length
-                                    best_index = i
-
-                            gem_content = fallback_paras[best_index: best_index + window_size]
-                            content_body = '<br><br>'.join(gem_content)
-                            if best_index > 0:
-                                content_body = f'<span style="color: #64748b; font-style: italic; font-size: 0.9rem;">[Extracted from core briefing...]</span><br><br>{content_body}'
-                            if (best_index + window_size) < len(fallback_paras):
-                                content_body += '<br><br><span style="color: #64748b; font-style: italic; font-size: 0.9rem;">[Analysis truncated for brevity. See full report for extended context.]</span>'
-                        else:
-                            # If the article is genuinely empty or hard-paywalled, format the summary beautifully
-                            content_body = f'''
-                        <div style="padding: 25px; background-color: #0f172a; border-left: 4px solid #3b82f6; border-radius: 4px; margin-bottom: 30px;">
-                            <p style="font-size: 1.25rem; line-height: 1.8; color: #e2e8f0; font-family: 'Georgia', serif; font-style: italic; margin: 0;">
-                                "{clean_summary[:600]}{'...' if len(clean_summary) > 600 else ''}"
-                            </p>
-                        </div>
-                        <p style="color: #94a3b8; font-size: 1.05rem; line-height: 1.6; margin-bottom: 20px;">
-                            This intelligence has been flagged as a rapid-developing story. Full context, including deep-dive analysis and extended reporting, is currently isolated behind the publisher's secure gateway.
-                        </p>
-                        '''
-                except Exception as e:
-                    logger.warning("newspaper3k extraction failed for %s: %s", link, str(e))
-
-            # Avoid blank image containers if no image was found
-            # If no image found via newspaper, attempt a lightweight OG:image fetch from the publisher
-            if not top_image:
-                try:
-                    # Try a short GET to pull meta tags and extract og:image / twitter:image
-                    resp = requests.get(link, timeout=5, headers={'User-Agent': 'Silvius-Agent/1.0'})
-                    if resp and resp.status_code == 200 and resp.text:
-                        m = re.search(r'<meta[^>]+property=["\']og:image["\'][^>]*content=["\']([^"\']+)["\']', resp.text, re.I)
-                        if not m:
-                            m = re.search(r'<meta[^>]+name=["\']twitter:image["\'][^>]*content=["\']([^"\']+)["\']', resp.text, re.I)
-                        if m:
-                            top_image = m.group(1)
-                except Exception:
-                    top_image = top_image
-
-            if top_image and not image_html:
-                try:
-                    image_html = f'''
-                        <div style="margin-bottom: 30px; box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.5);">
-                            <div style="width: 100%; height: 350px; overflow: hidden; border-radius: 8px 8px 0 0; background-color: #1e293b; display: flex; align-items: center; justify-content: center;">
-                                <img src="{top_image}" style="width: 100%; height: 100%; object-fit: cover; opacity: 0.9;" alt="Curated Intelligence Image" onerror="this.parentElement.style.display='none';">
-                            </div>
-                            <div style="background-color: #0f172a; padding: 10px 15px; border-radius: 0 0 8px 8px; border-top: 1px solid #334155; display: flex; justify-content: space-between; align-items: center;">
-                                <span style="font-size: 0.75rem; color: #475569; text-transform: uppercase; font-weight: bold;">Editorial Curation</span>
-                                <span style="font-size: 0.75rem; color: #64748b;">📷 Image Source: {source_domain}</span>
-                            </div>
-                        </div>
-                        '''
-                except Exception:
-                    image_html = ''
-            if not image_html:
-                image_html = ''
-
-            html_content = f'''
-            <div class="article-section">
-                <div style="background-color: #1e293b; padding: 10px 15px; border-radius: 6px; margin-bottom: 20px; border-left: 3px solid #10b981; display: flex; justify-content: space-between; align-items: center;">
-                    <span style="color: #10b981; font-weight: bold; font-size: 0.85rem; text-transform: uppercase;">CURATED BRIEFING: {source_domain}</span>
-                    <span style="color: #64748b; font-size: 0.85rem;">{str(published)[:16]}</span>
-                </div>
-
-                <h2 style="color: #f8fafc; font-size: 2.2rem; margin-bottom: 20px; font-family: 'Georgia', serif;">{title}</h2>
-
-                {image_html}
-
-                <div style="font-size: 1.15rem; line-height: 1.8; color: #cbd5e1; font-family: 'Georgia', serif; margin-bottom: 30px;">
-                    <p style="font-style: italic; color: #94a3b8; border-left: 4px solid #334155; padding-left: 15px; margin-bottom: 20px;">Executive Digest:</p>
-                    {content_body}
-                </div>
-
-                <hr style="border-color: #334155; margin-bottom: 20px;">
-
-                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 30px;">
-                    <div style="font-size: 0.85rem; color: #64748b;">
-                        <p style="margin: 0;">Curated via public feeds.</p>
-                    </div>
-                    <div class="interactive-tools" style="display: flex; gap: 15px;">
-                        <button onclick="window.print()" style="background: none; border: 1px solid #475569; color: #94a3b8; padding: 5px 10px; border-radius: 4px; cursor: pointer;">🖨️ Print Digest</button>
-                        <a href="mailto:?subject=Silvius Intelligence: {title}&body=I thought you might find this briefing interesting: {link}" style="background: none; border: 1px solid #475569; color: #94a3b8; padding: 5px 10px; border-radius: 4px; text-decoration: none; cursor: pointer;">✉️ Email Digest</a>
-                    </div>
-                </div>
-
-                <div style="background-color: #0f172a; padding: 15px; border-radius: 4px; font-size: 0.75rem; color: #475569; text-align: justify; line-height: 1.5;">
-                    <strong>FAIR USE & LEGAL DISCLAIMER:</strong> This is a curated digest. Silvius Empire does not claim ownership of the linked content or original trademarks. Headlines and short excerpts are provided under Fair Use for commentary and curation purposes. Images are provided by the publisher (Open Graph) when available. Silvius Empire is not affiliated with {source_domain}.
-                </div>
+            master_html += f'''
+            <div style="margin-bottom: 25px; padding: 20px; background-color: #1e293b; border-radius: 8px; border-left: 4px solid #3b82f6;">
+                <h4 style="color: #f8fafc; font-size: 1.3rem; margin-top: 0; margin-bottom: 10px; font-family: 'Georgia', serif;">{st_title}</h4>
+                <p style="color: #94a3b8; font-size: 1rem; line-height: 1.6; margin-bottom: 15px;">{st_teaser}</p>
+                <a href="{st_link}" target="_blank" style="color: #3b82f6; font-size: 0.85rem; text-decoration: none; font-weight: bold; text-transform: uppercase;">Source Briefing &rarr;</a>
             </div>
             '''
-            articles.append(html_content)
-        except Exception as e:
-            logger.warning("Failed to parse individual article: %s", str(e))
-            continue
+        master_html += "</div>"
 
-    while len(articles) < 5:
-        articles.append(f"<h2>Standby</h2><p>Monitoring {source_domain} for updates.</p>")
+    # --- THE MARKET PULSE (Index 4+) ---
+    if len(entries) > 4:
+        master_html += '''
+        <div style="border-top: 2px solid #334155; padding-top: 30px; margin-bottom: 40px;">
+            <h3 style="color: #f8fafc; font-size: 1.5rem; margin-bottom: 20px; font-family: 'Inter', sans-serif; text-transform: uppercase; letter-spacing: 1px;">The Market Pulse</h3>
+            <ul style="list-style-type: none; padding-left: 0;">
+        '''
+        for entry in entries[4:8]:
+            mp_title = entry.get('title', '')
+            mp_link = entry.get('link', '#')
+            if mp_link != '#':
+                master_html += f'<li style="margin-bottom: 12px; padding-left: 20px; position: relative;"><span style="position: absolute; left: 0; color: #10b981;">&bull;</span> <a href="{mp_link}" target="_blank" style="color: #cbd5e1; font-size: 1.05rem; text-decoration: none; transition: color 0.2s;" onmouseover="this.style.color=\'#3b82f6\'" onmouseout="this.style.color=\'#cbd5e1\'">{mp_title}</a></li>'
+        master_html += "</ul></div>"
 
-    return articles
+    # Return 5 copies of the MASTER issue to satisfy downstream code expectations
+    return [master_html] * 5
 
 def seed_reservoir_if_empty(topic="General Intelligence"):
     count = scalar("SELECT COUNT(*) FROM content_reservoir WHERE niche_topic = ? AND is_used = 0", (topic,)) or 0
