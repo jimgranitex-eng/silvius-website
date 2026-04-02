@@ -1625,6 +1625,36 @@ def unlock_edition():
         return render_template('legal_gateway.html', token=token, article_id=article_id_param)
 
     try:
+
+        def _extract_issue_meta(html_fragment):
+            """Extract title/source/source_url from stored newsletter HTML."""
+            html_str = str(html_fragment or '')
+            title = None
+            source_domain = None
+            source_url = None
+            try:
+                mt = re.search(r'<h2[^>]*>(.*?)</h2>', html_str, flags=re.I | re.S)
+                if mt:
+                    title = re.sub(r'<[^>]+>', '', mt.group(1)).strip()
+            except Exception:
+                title = None
+            try:
+                ms = re.search(r'CURATED BRIEFING:\s*([^<\s]+)', html_str, flags=re.I)
+                if ms:
+                    source_domain = ms.group(1).strip().lower()
+            except Exception:
+                source_domain = None
+            try:
+                ml = re.search(r'body=[^"\']*?(https?://[^"\'&<\s]+)', html_str, flags=re.I)
+                if ml:
+                    source_url = ml.group(1).strip()
+            except Exception:
+                source_url = None
+            return {
+                'title': title or 'Curated Intelligence Briefing',
+                'source_domain': source_domain or '',
+                'source_url': source_url or '',
+            }
         token_clean = str(token).strip().replace(' ', '+')
         token_padded = token_clean + ('=' * (-len(token_clean) % 4))
         decoded = base64.urlsafe_b64decode(token_padded.encode('utf-8')).decode('utf-8')
@@ -1649,14 +1679,34 @@ def unlock_edition():
         execute_sql("UPDATE subscribers SET last_engaged = CURRENT_TIMESTAMP WHERE email = ?", (email,), commit=True)
         current_article = fetch_one("SELECT finished_newsletter, created_at, niche_topic FROM content_reservoir WHERE id = ?", (article_id,))
 
+        # Subscriber-specific archive window (published issues since signup)
+        sub_row = fetch_one("SELECT join_date FROM subscribers WHERE email = ? LIMIT 1", (email,))
+        join_date = str(sub_row[0])[:10] if sub_row and sub_row[0] else str(datetime.date.today())
+        try:
+            join_dt = _dt.strptime(join_date, "%Y-%m-%d").date()
+        except Exception:
+            join_dt = datetime.date.today()
+        days_active = max(1, (datetime.date.today() - join_dt).days + 1)
+
         if current_article:
             topic = current_article[2]
-            archive_rows = execute_sql("SELECT id, created_at FROM content_reservoir WHERE niche_topic = ? ORDER BY id DESC LIMIT 5", (topic,))
+            archive_rows = execute_sql(
+                """
+                SELECT id, created_at, finished_newsletter
+                FROM content_reservoir
+                WHERE niche_topic = ?
+                  AND date(COALESCE(created_at, date('now'))) >= date(?)
+                ORDER BY id DESC
+                LIMIT ?
+                """,
+                (topic, join_date, min(days_active, 120)),
+            )
         else:
             archive_rows = []
 
         if current_article:
             article_content, raw_date, article_topic = current_article
+            current_meta = _extract_issue_meta(article_content)
             # Derive a friendly user name from the email for a personalized greeting
             def _derive_user_name(e):
                 try:
@@ -1686,7 +1736,7 @@ def unlock_edition():
             # Build archive entries (id, formatted date, secure token for direct access)
             archive_entries = []
             for row in archive_rows:
-                a_id, a_date = row
+                a_id, a_date, a_html = row
                 try:
                     if a_date:
                         a_dt_obj = _dt.strptime(str(a_date)[:10], "%Y-%m-%d")
@@ -1700,7 +1750,14 @@ def unlock_edition():
                     a_token = base64.urlsafe_b64encode(f"{email}|{a_id}".encode('utf-8')).decode('utf-8')
                 except Exception:
                     a_token = ''
-                archive_entries.append({'id': a_id, 'date': d_date, 'token': a_token})
+                meta = _extract_issue_meta(a_html)
+                archive_entries.append({
+                    'id': a_id,
+                    'date': d_date,
+                    'token': a_token,
+                    'title': meta.get('title') or f'Issue #{a_id}',
+                    'source_domain': meta.get('source_domain') or '',
+                })
 
             # Remove prominent outbound CTA button from curated body; legal citation remains in page footer.
             try:
@@ -1726,6 +1783,9 @@ def unlock_edition():
                 article_content=article_content,
                 archive=archive_entries,
                 tonio_location="Clearwater Intelligence Hub",
+                source_domain=current_meta.get('source_domain') or '',
+                source_url=current_meta.get('source_url') or '',
+                member_days=days_active,
             )
         res = make_response("Article secured or not found.", 404)
         res.headers['Content-Type'] = 'text/plain; charset=utf-8'
