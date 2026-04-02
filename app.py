@@ -1836,30 +1836,65 @@ def unlock_edition():
         execute_sql("UPDATE subscribers SET last_engaged = CURRENT_TIMESTAMP WHERE email = ?", (email,), commit=True)
         current_article = fetch_one("SELECT finished_newsletter, created_at, niche_topic FROM content_reservoir WHERE id = ?", (article_id,))
 
-        # Subscriber-specific archive window (published issues since signup)
-        sub_row = fetch_one("SELECT join_date FROM subscribers WHERE email = ? LIMIT 1", (email,))
-        join_date = str(sub_row[0])[:10] if sub_row and sub_row[0] else str(datetime.date.today())
+        # Bulletproof archive generation: only published issues, only since the member joined,
+        # and robust title extraction that works even when the <h2> contains inline CSS.
         try:
-            join_dt = _dt.strptime(join_date, "%Y-%m-%d").date()
-        except Exception:
-            join_dt = datetime.date.today()
-        days_active = max(1, (datetime.date.today() - join_dt).days + 1)
+            user_row = fetch_one("SELECT join_date FROM subscribers WHERE email = ?", (email,))
+            join_date_str = user_row[0] if user_row and user_row[0] else '2020-01-01'
 
-        if current_article:
-            topic = current_article[2]
-            archive_rows = execute_sql(
-                """
-                SELECT id, created_at, finished_newsletter
-                FROM content_reservoir
-                WHERE niche_topic = ?
-                  AND date(COALESCE(created_at, date('now'))) >= date(?)
-                ORDER BY id DESC
-                LIMIT ?
-                """,
-                (topic, join_date, min(days_active, 120)),
-            )
-        else:
-            archive_rows = []
+            raw_archive = execute_sql(
+                "SELECT id, created_at, finished_newsletter FROM content_reservoir WHERE is_used = 1 ORDER BY id DESC LIMIT 100"
+            ) or []
+
+            def _safe_parse_dt(value, fallback=None):
+                if value is None:
+                    return fallback
+                try:
+                    clean_value = str(value).strip().replace('Z', '')
+                    if '.' in clean_value:
+                        clean_value = clean_value.split('.', 1)[0]
+                    return _dt.fromisoformat(clean_value)
+                except Exception:
+                    try:
+                        return _dt.strptime(str(value)[:10], "%Y-%m-%d")
+                    except Exception:
+                        return fallback
+
+            user_join_dt = _safe_parse_dt(join_date_str, _dt.min)
+            join_dt = user_join_dt.date() if user_join_dt != _dt.min else datetime.date.today()
+            days_active = max(1, (datetime.date.today() - join_dt).days + 1)
+
+            archive_data = []
+            for row in raw_archive:
+                issue_id = row['id'] if hasattr(row, 'keys') else row[0]
+                created_str = row['created_at'] if hasattr(row, 'keys') else row[1]
+                html_content = row['finished_newsletter'] if hasattr(row, 'keys') else (row[2] or '')
+
+                issue_dt = _safe_parse_dt(created_str, None)
+                if issue_dt is not None and user_join_dt != _dt.min and issue_dt.date() < user_join_dt.date():
+                    continue
+
+                meta = _extract_issue_meta(html_content)
+                issue_title = meta.get('title') or f"Encrypted Intelligence Briefing #{issue_id}"
+
+                try:
+                    a_token = base64.urlsafe_b64encode(f"{email}|{issue_id}".encode('utf-8')).decode('utf-8')
+                except Exception:
+                    a_token = ''
+
+                archive_data.append({
+                    'id': issue_id,
+                    'created_at': created_str,
+                    'date': issue_dt.strftime("%B %d, %Y") if issue_dt else (str(created_str)[:10] if created_str else 'Recent'),
+                    'token': a_token,
+                    'title': issue_title,
+                    'source_domain': meta.get('source_domain') or '',
+                })
+
+        except Exception as e:
+            logger.error(f"Archive generation failed: {e}")
+            archive_data = []
+            days_active = 1
 
         if current_article:
             article_content, raw_date, article_topic = current_article
@@ -1890,32 +1925,6 @@ def unlock_edition():
             except Exception:
                 display_date = str(raw_date)[:10]
 
-            # Build archive entries (id, formatted date, secure token for direct access)
-            archive_entries = []
-            for row in archive_rows:
-                a_id, a_date, a_html = row
-                try:
-                    if a_date:
-                        a_dt_obj = _dt.strptime(str(a_date)[:10], "%Y-%m-%d")
-                        d_date = a_dt_obj.strftime("%B %d, %Y")
-                    else:
-                        d_date = "Recent"
-                except Exception:
-                    d_date = str(a_date)[:10]
-                # Create a secure token for archive navigation
-                try:
-                    a_token = base64.urlsafe_b64encode(f"{email}|{a_id}".encode('utf-8')).decode('utf-8')
-                except Exception:
-                    a_token = ''
-                meta = _extract_issue_meta(a_html)
-                archive_entries.append({
-                    'id': a_id,
-                    'date': d_date,
-                    'token': a_token,
-                    'title': meta.get('title') or f'Issue #{a_id}',
-                    'source_domain': meta.get('source_domain') or '',
-                })
-
             # Remove prominent outbound CTA button from curated body; legal citation remains in page footer.
             try:
                 article_content = re.sub(
@@ -1938,7 +1947,7 @@ def unlock_edition():
                 display_date=display_date,
                 current_date=_dt.now().strftime("%B %d, %Y"),
                 article_content=article_content,
-                archive=archive_entries,
+                archive=archive_data,
                 tonio_location="Clearwater Intelligence Hub",
                 source_domain=current_meta.get('source_domain') or '',
                 source_url=current_meta.get('source_url') or '',

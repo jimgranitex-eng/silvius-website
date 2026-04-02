@@ -83,12 +83,12 @@ class AppTests(unittest.TestCase):
         clean_one = self.app_module.sanitize_newsletter_html(article_one)
         clean_two = self.app_module.sanitize_newsletter_html(article_two)
         self.app_module.execute_sql(
-            "INSERT INTO content_reservoir (niche_topic, finished_newsletter, raw_newsletter, is_used, sanitized_at, created_at) VALUES (?, ?, ?, 0, ?, ?)",
+            "INSERT INTO content_reservoir (niche_topic, finished_newsletter, raw_newsletter, is_used, sanitized_at, created_at) VALUES (?, ?, ?, 1, ?, ?)",
             ('Fashion', clean_one, article_one, '2026-03-31T00:00:00', '2026-03-31'),
             commit=True,
         )
         self.app_module.execute_sql(
-            "INSERT INTO content_reservoir (niche_topic, finished_newsletter, raw_newsletter, is_used, sanitized_at, created_at) VALUES (?, ?, ?, 0, ?, ?)",
+            "INSERT INTO content_reservoir (niche_topic, finished_newsletter, raw_newsletter, is_used, sanitized_at, created_at) VALUES (?, ?, ?, 1, ?, ?)",
             ('Fashion', clean_two, article_two, '2026-03-31T00:00:01', '2026-03-31'),
             commit=True,
         )
@@ -102,6 +102,44 @@ class AppTests(unittest.TestCase):
         self.assertIn('ALICE', body)
         self.assertIn('First Archive Title', body)
         self.assertIn('Second Archive Title', body)
+
+    def test_unlock_archive_filters_by_join_date_and_used_issues(self):
+        self.app_module.execute_sql(
+            "INSERT INTO subscribers (email, plan, join_date, status) VALUES (?, ?, ?, ?)",
+            ('archive.user@example.com', 'Premium', '2026-04-01T09:30:00Z', 'active'),
+            commit=True,
+        )
+
+        old_html = '<h2 style="color:#f8fafc;font-size:2.2rem;">Too Old Title</h2><p>Old issue.</p>'
+        current_html = '<h2 style="color:#f8fafc;font-size:2.2rem;">Styled Current Title</h2><p>Current issue.</p>'
+        hidden_html = '<h2 style="color:#f8fafc;font-size:2.2rem;">Unused Hidden Title</h2><p>Not published.</p>'
+
+        self.app_module.execute_sql(
+            "INSERT INTO content_reservoir (niche_topic, finished_newsletter, raw_newsletter, is_used, sanitized_at, created_at) VALUES (?, ?, ?, 1, ?, ?)",
+            ('Fashion', self.app_module.sanitize_newsletter_html(old_html), old_html, '2026-03-30T08:00:00', '2026-03-30T08:00:00Z'),
+            commit=True,
+        )
+        self.app_module.execute_sql(
+            "INSERT INTO content_reservoir (niche_topic, finished_newsletter, raw_newsletter, is_used, sanitized_at, created_at) VALUES (?, ?, ?, 1, ?, ?)",
+            ('Fashion', self.app_module.sanitize_newsletter_html(current_html), current_html, '2026-04-02T08:00:00', '2026-04-02T08:00:00Z'),
+            commit=True,
+        )
+        self.app_module.execute_sql(
+            "INSERT INTO content_reservoir (niche_topic, finished_newsletter, raw_newsletter, is_used, sanitized_at, created_at) VALUES (?, ?, ?, 0, ?, ?)",
+            ('Fashion', self.app_module.sanitize_newsletter_html(hidden_html), hidden_html, '2026-04-02T09:00:00', '2026-04-02T09:00:00Z'),
+            commit=True,
+        )
+
+        row = self.app_module.fetch_one("SELECT id FROM content_reservoir WHERE finished_newsletter LIKE '%Styled Current Title%' LIMIT 1")
+        token = base64.urlsafe_b64encode(f"archive.user@example.com|{row[0]}".encode('utf-8')).decode('utf-8')
+
+        response = self.client.get(f'/api/unlock-edition?token={token}&accepted_terms=true')
+        body = response.get_data(as_text=True)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn('Styled Current Title', body)
+        self.assertNotIn('Too Old Title', body)
+        self.assertNotIn('Unused Hidden Title', body)
 
     def test_admin_routes_fail_closed_without_admin_key(self):
         os.environ['ADMIN_API_KEY'] = ''
