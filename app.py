@@ -361,23 +361,77 @@ def seed_reservoir_if_empty(topic="General Intelligence"):
         logger.info("Tank filled with %d premium issues for %s.", len(article_batch), topic)
 
 # ========================== DELIVERY AGENT ==========================
+# DELIVERY AGENT
 def delivery_agent_send(target_email, subject, html_content):
+    """Send an email via Resend.
+
+    Default behaviour is FAIL-CLOSED: if `RESEND_API_KEY` is not configured,
+    the delivery will be blocked and recorded. To explicitly allow simulated
+    sends you must set `ALLOW_SIMULATE_DELIVERY=1` in the environment — this is
+    intentionally opt-in and should not be used in production.
+    """
+    allow_sim = os.environ.get('ALLOW_SIMULATE_DELIVERY', '').strip() == '1'
+
     if not RESEND_API_KEY:
-        logger.warning("SIMULATED SEND to %s: %s", target_email, subject)
-        return True
+        if allow_sim:
+            logger.warning("SIMULATED SEND (explicitly allowed) to %s: %s", target_email, subject)
+            try:
+                execute_sql(
+                    "INSERT INTO delivery_logs (target_email, subject, status, provider_response, created_at) VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP)",
+                    (target_email, subject, 'simulated', 'no_resend_key'),
+                    commit=True,
+                )
+            except Exception:
+                logger.debug("Failed to write simulated delivery log", exc_info=True)
+            return True
+
+        # Fail-closed: record the blocked attempt and return False
+        logger.error("Delivery blocked: RESEND_API_KEY not configured. Target=%s Subject=%s", target_email, subject)
+        try:
+            execute_sql(
+                "INSERT INTO delivery_logs (target_email, subject, status, provider_response, created_at) VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP)",
+                (target_email, subject, 'failed', 'resend_key_missing'),
+                commit=True,
+            )
+        except Exception:
+            logger.debug("Failed to write delivery log for blocked send", exc_info=True)
+        return False
+
     try:
-        from_address = "Silvius Intelligence <briefings@silvius.world>"
+        from_address = os.environ.get('SENDER_EMAIL', 'Silvius Intelligence <briefings@silvius.world>')
         response = requests.post(
             "https://api.resend.com/emails",
             headers={"Authorization": f"Bearer {RESEND_API_KEY}", "Content-Type": "application/json"},
-            json={"from": from_address, "to": [target_email], "subject": subject, "html": html_content, "reply_to": "support@silvius.world"}
+            json={"from": from_address, "to": [target_email], "subject": subject, "html": html_content, "reply_to": "support@silvius.world"},
+            timeout=20,
         )
-        if response.status_code == 200:
+
+        provider_resp = (response.text or '')[:2000]
+        ok = response.status_code in (200, 201)
+        try:
+            execute_sql(
+                "INSERT INTO delivery_logs (target_email, subject, status, provider_response, created_at) VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP)",
+                (target_email, subject, 'sent' if ok else 'failed', provider_resp),
+                commit=True,
+            )
+        except Exception:
+            logger.debug("Failed to write provider delivery log", exc_info=True)
+
+        if ok:
             return True
-        logger.error("Delivery Failed: %s", response.text)
+
+        logger.error("Delivery Failed (provider): %s", provider_resp)
         return False
     except Exception as e:
         logger.exception("System Error during delivery")
+        try:
+            execute_sql(
+                "INSERT INTO delivery_logs (target_email, subject, status, provider_response, created_at) VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP)",
+                (target_email, subject, 'error', str(e)[:2000]),
+                commit=True,
+            )
+        except Exception:
+            logger.debug("Failed to write delivery exception log", exc_info=True)
         return False
 
 
@@ -1414,6 +1468,11 @@ def admin_agents():
 @app.route('/api/admin/simulate-signup', methods=['POST'])
 @require_admin_key
 def admin_simulate_signup():
+    # Simulation of signups is disabled by default. To enable (only for
+    # controlled testing), set ALLOW_SIMULATE_SIGNUP=1 in the environment.
+    if os.environ.get('ALLOW_SIMULATE_SIGNUP', '').strip() != '1':
+        return jsonify({"error": "simulate-signup disabled"}), 403
+
     data = request.get_json(silent=True) or {}
     email = data.get('email')
     if not email:

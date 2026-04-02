@@ -3,7 +3,8 @@ Render deploy and local test instructions
 1. Ensure `.env` / host secrets include at minimum:
 - `ADMIN_API_KEY` (required; admin routes fail closed if missing)
 - `DB_PATH` or a production DB equivalent
-- `RESEND_API_KEY` (optional; sends are simulated without it)
+- `RESEND_API_KEY` (required for live sends). If omitted, delivery is blocked by default.
+  To explicitly allow simulated sends for local testing set `ALLOW_SIMULATE_DELIVERY=1` (not recommended in production).
 - `REDIS_URL` (required only for Celery workers)
 - `SKIP_INIT_SEED=0` in production unless you intentionally want to skip boot seeding
 

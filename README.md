@@ -88,7 +88,8 @@ Key environment variables for local testing/deploy:
 
 - `ADMIN_API_KEY` — required for admin endpoints (system fails-closed without this)
 - `DB_PATH` — optional SQLite path override (defaults to `silvius_data.db`)
-- `RESEND_API_KEY` — optional; if omitted, delivery is simulated and logged as `simulated`
+-- `RESEND_API_KEY` — required for live delivery. If omitted, delivery will be blocked by default.
+  To explicitly allow simulated sends for local testing set `ALLOW_SIMULATE_DELIVERY=1` (not recommended in production).
 - `GEMINI_KEY` — optional model key for future content extensions
 - `SKIP_INIT_SEED` — set to `1` for CI/smoke tests to skip network-backed boot seeding
 - `REDIS_URL` — optional unless running Celery workers

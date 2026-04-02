@@ -5,7 +5,8 @@ Development setup (Windows)
 2) Copy `.env.example` to `.env` and set at least:
 - `ADMIN_API_KEY`
 - `DB_PATH` (optional; defaults to `silvius_data.db`)
-- `RESEND_API_KEY` (optional for simulated local sends)
+- `RESEND_API_KEY` (required for live sends). If omitted, delivery is blocked by default.
+	To explicitly allow simulated sends for local testing set `ALLOW_SIMULATE_DELIVERY=1` (not recommended in production).
 - `REDIS_URL` (optional unless running Celery workers)
 
 3) From project root run (PowerShell):

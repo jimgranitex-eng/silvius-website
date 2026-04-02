@@ -1430,45 +1430,11 @@
   }
 
   async function runCrashTestInjection(){
-    var resultEl = document.getElementById('flowtest-result');
-    try{
-      var email = (document.getElementById('flowtest-email') || {}).value || '';
-      var tier = (document.getElementById('flowtest-tier') || {}).value || 'Trial';
-      var theme = (document.getElementById('flowtest-theme') || {}).value || 'Classic Paper';
-      var key = getAdminKey();
-
-      if(!key){
-        if(resultEl) resultEl.textContent = 'Admin key required. Click "Set Admin Key" first.';
-        alert('Admin key required. Click "Set Admin Key" first.');
-        return;
-      }
-
-      if(resultEl) resultEl.textContent = 'Injecting crash test dummy...';
-      const res = await fetch(getBackendBase() + '/api/admin/simulate-signup', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'X-Admin-Key': key
-        },
-        credentials: 'same-origin',
-        body: JSON.stringify({ email: email, tier: tier, theme: theme })
-      });
-
-      const j = await res.json().catch(function(){ return null; });
-      if(!res.ok || !j){
-        var errMsg = (j && j.message) ? j.message : 'Injection failed.';
-        if(resultEl) resultEl.textContent = errMsg;
-        alert(errMsg);
-        return;
-      }
-
-      if(resultEl) resultEl.textContent = j.message || 'Crash test dummy injected successfully.';
-      alert(j.message || 'Crash test dummy injected successfully.');
-    }catch(e){
-      var msg = 'Injection failed: ' + (e && e.message ? e.message : 'unknown error');
-      if(resultEl) resultEl.textContent = msg;
-      alert(msg);
-    }
+    // Simulation features have been disabled by default as part of the
+    // repository-wide hardening policy. To enable testing you must explicitly
+    // set ALLOW_SIMULATE_SIGNUP=1 on the server (NOT recommended in production).
+    alert('Simulation features are disabled. Contact the system administrator to enable test flows.');
+    return;
   }
 
   async function refreshLiveStats(){

@@ -3,7 +3,8 @@ Deployment checklist
 1. Ensure environment variables are set on the host (Render / VPS / Docker):
    - `ADMIN_API_KEY` (strong secret; required)
    - `DB_PATH` or production DB connection setting
-   - `RESEND_API_KEY` (optional; local/dev can simulate delivery)
+    - `RESEND_API_KEY` (required for live delivery). If omitted, delivery is blocked by default.
+       To explicitly allow simulated sends for local testing set `ALLOW_SIMULATE_DELIVERY=1` (not recommended in production).
    - `REDIS_URL` (required only for Celery workers)
    - `GEMINI_KEY` or other model keys if you enable model-backed generation
    - `SKIP_INIT_SEED=0` for normal production boot behavior
