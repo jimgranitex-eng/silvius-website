@@ -796,7 +796,43 @@ def admin_executive_audit():
 @app.route('/api/admin/stats', methods=['GET'])
 @require_admin_key
 def admin_stats_alias():
-    return get_stats()
+    try:
+        total_subs = scalar("SELECT COUNT(*) FROM subscribers") or 0
+        paid_subs = scalar("SELECT COUNT(*) FROM subscribers WHERE COALESCE(plan, '') NOT IN ('', 'Free Trial')") or 0
+        trial_subs = scalar("SELECT COUNT(*) FROM subscribers WHERE COALESCE(plan, '') = 'Free Trial'") or 0
+        today_signups = scalar("SELECT COUNT(*) FROM subscribers WHERE join_date = ?", (str(datetime.date.today()),)) or 0
+        revenue = float(paid_subs) * 9.99
+        unused = scalar("SELECT COUNT(*) FROM content_reservoir WHERE is_used = 0") or 0
+        return jsonify({
+            "status": "Operational",
+            "subscribers": int(total_subs),
+            "active_subscribers": int(total_subs),
+            "paid_subscribers": int(paid_subs),
+            "trial_subscribers": int(trial_subs),
+            "today_signups": int(today_signups),
+            "revenue": float(revenue),
+            "unused_articles": int(unused),
+        }), 200
+    except Exception as e:
+        return jsonify({"error": str(e)}), 500
+
+
+@app.route('/api/admin/delivery-status', methods=['GET'])
+@require_admin_key
+def admin_delivery_status():
+    """Lightweight delivery diagnostics expected by the admin dashboard."""
+    try:
+        resend_configured = bool(os.environ.get('RESEND_API_KEY', '').strip())
+        recent_logs = scalar("SELECT COUNT(*) FROM delivery_logs WHERE created_at >= datetime('now', '-24 hours')") or 0
+        return jsonify({
+            "ok": resend_configured,
+            "provider": "resend",
+            "configured": resend_configured,
+            "recent_24h": int(recent_logs),
+            "mode": "live" if resend_configured else "simulated",
+        }), 200
+    except Exception as e:
+        return jsonify({"ok": False, "error": str(e)}), 500
 
 
 @app.route('/api/admin/engine/status', methods=['GET'])

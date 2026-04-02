@@ -1642,13 +1642,31 @@ function saveAdminKeyFromInput(){
     return;
   }
   try{ window.sessionAdminKey = val; }catch(e){}
-  setDiag('Admin key saved (memory-only).', 'ok');
-  refreshProtectedDashboard();
+  try{ sessionStorage.setItem('silvius_admin_key', val); }catch(e){}
+  try{ document.cookie = 'silvius_admin_key=' + encodeURIComponent(val) + '; path=/'; }catch(e){}
+  try{ inp.value = ''; }catch(e){}
+  setDiag('Admin key saved. Verifying access…', 'ok');
+  (async function(){
+    try{
+      await api('/api/admin/debug-config', {}, true);
+      setDiag('Admin key accepted by server. Dashboard unlocked.', 'ok');
+      var box = document.getElementById('admin-key-inline');
+      if(box) box.style.display = 'none';
+      await refreshProtectedDashboard();
+    }catch(err){
+      try{ window.sessionAdminKey = null; }catch(e){}
+      try{ sessionStorage.removeItem('silvius_admin_key'); }catch(e){}
+      try{ document.cookie = 'silvius_admin_key=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT'; }catch(e){}
+      setDiag('Admin key rejected by server: ' + ((err && err.message) ? err.message : 'Unauthorized'), 'bad');
+    }
+  })();
 }
 
 function clearAdminKeyFromInput(){
   try{ window.sessionAdminKey = null; }catch(e){}
-  setDiag('Admin key cleared (memory-only).', 'ok');
+  try{ sessionStorage.removeItem('silvius_admin_key'); }catch(e){}
+  try{ document.cookie = 'silvius_admin_key=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT'; }catch(e){}
+  setDiag('Admin key cleared.', 'ok');
   updateEngineUI('LOCKED');
 }
 
@@ -1966,8 +1984,10 @@ async function runExecutiveAudit(){
     var j=await api('/api/admin/executive-audit',{},true);
     var grade=j.system_grade||'--';
     var score=j.score||0;
-    document.getElementById('executive-grade').textContent=grade;
-    document.getElementById('hq-status').textContent=j.executive_summary||'';
+    var execGradeEl = document.getElementById('executive-grade');
+    if(execGradeEl) execGradeEl.textContent=grade;
+    var hqEl = document.getElementById('hq-status');
+    if(hqEl) hqEl.textContent=j.executive_summary||'';
     // Prefer ledger-backed revenue for the live header when available
     setStableLiveRevenue(((score/10)*9.99));
     try{
@@ -1999,16 +2019,39 @@ async function runSendCheck(){
 async function updateMetrics(){
   try{
     var j=await api('/api/admin/stats',{},true);
-    document.getElementById('metric-subs').textContent=Number(j.active_subscribers||0).toLocaleString();
-    document.getElementById('metric-trial').textContent=Number(j.leads||0).toLocaleString();
-    document.getElementById('metric-paid').textContent=Number(j.paid_subscribers||0).toLocaleString();
-    document.getElementById('metric-today').textContent=Number(j.today_signups||0).toLocaleString();
-    var total=Number(j.active_subscribers||0),paid=Number(j.paid_subscribers||0);
-    document.getElementById('metric-conversion').textContent=total>0?'Cvr: '+(paid*100/total).toFixed(1)+'%':'Cvr: --';
+    var active = Number(j.active_subscribers || j.subscribers || 0);
+    var trial = Number(j.trial_subscribers || 0);
+    var paid = Number(j.paid_subscribers || 0);
+    var today = Number(j.today_signups || 0);
+    var total = active;
+
+    var elActive = document.getElementById('stat-active');
+    if(elActive) elActive.textContent = active.toLocaleString();
+    var elTrial = document.getElementById('stat-trial');
+    if(elTrial) elTrial.textContent = trial.toLocaleString();
+    var elPaid = document.getElementById('stat-paid');
+    if(elPaid) elPaid.textContent = paid.toLocaleString();
+    var elToday = document.getElementById('metric-today');
+    if(elToday) elToday.textContent = today.toLocaleString();
+
+    var convText = total>0 ? (paid*100/total).toFixed(1)+'%' : '--';
+    var elConv = document.getElementById('metric-conversion');
+    if(elConv) elConv.textContent = convText;
+
+    var hActive = document.getElementById('stat-active-subs');
+    if(hActive) hActive.textContent = String(active);
+    var hPaid = document.getElementById('stat-paid-subs');
+    if(hPaid) hPaid.textContent = String(paid);
+    var hTrial = document.getElementById('stat-trial-subs');
+    if(hTrial) hTrial.textContent = String(trial);
+
     // Prefer authoritative revenue value returned from the API (revenue ledger), fall back to estimate
     var revenue = Number(j.revenue || (j.totals && j.totals.revenue_total) || 0);
     if(!revenue){ revenue = Number((paid * 9.99) || 0); }
-    document.getElementById('metric-revenue').textContent='Rev: $'+revenue.toFixed(0);
+    var elRevenue = document.getElementById('stat-revenue');
+    if(elRevenue) elRevenue.textContent='$'+revenue.toFixed(2);
+    var elRevenueHdr = document.getElementById('stat-total-revenue');
+    if(elRevenueHdr) elRevenueHdr.textContent='$'+revenue.toFixed(2);
     setStableLiveRevenue(Number(revenue));
   }catch(e){}
 }
