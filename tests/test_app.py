@@ -39,7 +39,7 @@ class AppTests(unittest.TestCase):
         os.environ.pop('ALLOW_SIMULATE_DELIVERY', None)
         os.environ.pop('ALLOW_SIMULATE_SIGNUP', None)
 
-    def test_executive_news_desk_batch_is_rss_driven_and_distinct(self):
+    def test_first_class_concierge_batch_is_rss_driven_and_distinct(self):
         fake_entries = []
         for i in range(7):
             fake_entries.append({
@@ -55,8 +55,8 @@ class AppTests(unittest.TestCase):
 
         self.assertEqual(len(articles), 5)
         self.assertGreater(len(set(articles)), 1)
-        self.assertIn('Executive Digest:', articles[0])
-        self.assertIn('Rapid Sector Briefings', articles[0])
+        self.assertIn('briefing-document', articles[0])
+        self.assertIn('Secondary Dossier', articles[0])
         self.assertIn('Fashion Story 1', articles[0])
         self.assertIn('Fashion Story 6', articles[0])
 

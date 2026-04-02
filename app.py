@@ -11,9 +11,8 @@ import random
 import re
 import feedparser
 from urllib.parse import urlparse, quote_plus
-# Note: newspaper3k is an optional, heavier dependency. We import Article lazily
-# inside generate_article_batch to avoid ImportError at module import time when
-# lxml_html_clean or newspaper3k aren't installed on the host.
+# Content generation is RSS-first and avoids deep-page scraping to stay reliable
+# against modern publisher anti-bot and paywall systems.
 from flask import Flask, request, jsonify, make_response, send_from_directory, redirect, render_template
 from flask_cors import CORS
 import logging
@@ -200,14 +199,14 @@ try:
 except Exception:
     logger.exception("DB init failed")
 
-# ========================== EXECUTIVE NEWS DESK AGGREGATOR ==========================
+# ========================== FIRST-CLASS CONCIERGE AGGREGATOR ==========================
 def generate_article_batch(topic):
     """
-    Highly reliable 'Executive News Desk' Aggregator.
-    Bypasses deep-scraping entirely to avoid paywall blocks.
-    Relies on volume and beautiful formatting of RSS summaries.
+    'First-Class Concierge' Aggregator.
+    Builds a premium, single-page briefing document using RSS summaries only,
+    while preferring fresh headlines that were not already used recently.
     """
-    logger.info("⚙️ Engaging Executive News Desk Aggregator for: %s", topic)
+    logger.info("⚙️ Engaging First-Class Concierge for: %s", topic)
     topic_lower = (topic or '').lower().strip()
 
     feed_urls = {
@@ -227,89 +226,110 @@ def generate_article_batch(topic):
             break
 
     feed = feedparser.parse(target_feed)
-    entries = getattr(feed, 'entries', []) or []
+    entries = list(getattr(feed, 'entries', []) or [])
 
     if not entries:
-        safe_topic = (topic or 'General Intelligence')
-        return [f"<h2>Standby</h2><p>Monitoring feeds for {safe_topic}.</p>"] * 5
+        safe_topic = str(topic or 'General Intelligence')
+        return [f"<p style='color: #94a3b8; font-family: Georgia, serif;'><i>Awaiting intelligence feeds for {safe_topic}...</i></p>"] * 5
 
     import re
     import html as _html
 
     def _clean_summary(entry):
-        raw_summary = entry.get('summary') or entry.get('description') or 'Detailed analysis available at source.'
-        text = re.sub(r'<[^<]+>', '', str(raw_summary))
-        text = re.sub(r'\s+', ' ', text).strip()
-        return text or 'Detailed analysis available at source.'
+        raw_summary = entry.get('summary') or entry.get('description') or 'Intelligence compiled.'
+        clean = re.sub(r'<[^<]+>', '', str(raw_summary))
+        clean = re.sub(r'\s+', ' ', clean).strip()
+        return clean or 'Intelligence compiled.'
 
-    def _build_issue(lead_index):
+    def _normalized_title(entry):
+        return re.sub(r'\s+', ' ', str(entry.get('title', '') or '').strip()).lower()
+
+    # Prefer headlines we have not already stored recently to reduce the “same stories” feeling.
+    try:
+        recent_rows = execute_sql(
+            "SELECT finished_newsletter FROM content_reservoir WHERE created_at >= datetime('now', '-2 days') ORDER BY id DESC LIMIT 200"
+        ) or []
+        recent_titles = set()
+        for row in recent_rows:
+            html_fragment = row['finished_newsletter'] if hasattr(row, 'keys') else row[0]
+            match = re.search(r'<h2[^>]*>(.*?)</h2>', str(html_fragment or ''), flags=re.I | re.S)
+            if match and match.group(1).strip():
+                recent_titles.add(re.sub(r'<[^>]+>', '', match.group(1)).strip().lower())
+        unseen_entries = [entry for entry in entries if _normalized_title(entry) not in recent_titles]
+        seen_entries = [entry for entry in entries if _normalized_title(entry) in recent_titles]
+        if unseen_entries:
+            entries = unseen_entries + seen_entries
+    except Exception:
+        logger.debug("Recent-title freshness prioritization skipped", exc_info=True)
+
+    def _mood_image(seed):
+        safe_topic = (topic_lower or 'general').replace(' ', ',')
+        mood_keywords = f"{safe_topic},luxury,macro,dark,abstract,texture"
+        return f"https://images.unsplash.com/featured/800x400/?{quote_plus(mood_keywords)}&sig={seed}"
+
+    def _build_document(lead_index):
         lead = entries[lead_index % len(entries)]
-        title = _html.escape(str(lead.get('title', 'Intelligence Update')))
+        title = _html.escape(str(lead.get('title', 'Primary Dispatch')))
         lead_link = lead.get('link', '#')
         published = lead.get('published') or lead.get('updated') or _dt.now().strftime("%B %d, %Y")
+        lead_text = _clean_summary(lead)
+        if len(lead_text) > 800:
+            lead_text = lead_text[:800].rstrip() + '...'
 
-        clean_summary = _clean_summary(lead)
-        lead_teaser = clean_summary[:600] + '...' if len(clean_summary) > 600 else clean_summary
-        lead_teaser = _html.escape(lead_teaser)
+        drop_cap = _html.escape(lead_text[:1].upper()) if lead_text else 'I'
+        lead_tail = _html.escape(lead_text[1:]) if len(lead_text) > 1 else ''
+        topic_label = _html.escape(str(topic or 'General Intelligence').upper())
+        top_image = _mood_image(lead_index + 1)
 
-        top_image = "https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?q=80&w=800&auto=format&fit=crop"
-
-        html_parts = [f'''
-    <div class="article-section mb-12">
-        <div style="background-color: #1e293b; padding: 10px 15px; border-radius: 6px; margin-bottom: 20px; border-left: 3px solid #10b981; display: flex; justify-content: space-between; align-items: center;">
-            <span style="color: #10b981; font-weight: bold; font-size: 0.85rem; text-transform: uppercase;">LEAD INTELLIGENCE</span>
-            <span style="color: #64748b; font-size: 0.85rem;">{str(published)[:16]}</span>
-        </div>
-        <h2 style="color: #f8fafc; font-size: 2.2rem; margin-bottom: 20px; font-family: 'Georgia', serif; line-height: 1.2;">{title}</h2>
-
-        <div style="margin-bottom: 30px; box-shadow: 0 10px 15px -3px rgba(0,0,0,0.7); border: 1px solid #334155; border-radius: 8px; overflow: hidden;">
-            <div style="width: 100%; height: 400px; background-color: #1e293b; position: relative;">
-                <img src="{top_image}" style="width: 100%; height: 100%; object-fit: cover; filter: contrast(1.1) brightness(0.9);" alt="Lead Intelligence">
-                <div style="position: absolute; top:0; left:0; width:100%; height:100%; background: radial-gradient(circle, rgba(0,0,0,0) 60%, rgba(15,23,42,0.6) 100%); pointer-events:none;"></div>
-            </div>
-            <div style="background-color: #0f172a; padding: 12px 18px; border-top: 1px solid #334155; display: flex; justify-content: space-between; align-items: center;">
-                <span style="font-size: 0.75rem; color: #475569; text-transform: uppercase; font-weight: bold;">Sector Curation</span>
-            </div>
+        document = [f'''
+    <div class="briefing-document" style="max-width: 800px; margin: 0 auto;">
+        <div style="width: 100%; height: 300px; border-radius: 4px; overflow: hidden; margin-bottom: 40px; border: 1px solid #334155; position: relative; background-color: #0f172a;">
+            <img src="{top_image}" onerror="this.src='https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?q=80&w=800&auto=format&fit=crop'" style="width: 100%; height: 100%; object-fit: cover; filter: grayscale(30%) contrast(1.2) brightness(0.7);" alt="Intelligence Mood">
+            <div style="position: absolute; bottom: 10px; right: 15px; font-family: monospace; font-size: 0.65rem; color: rgba(255,255,255,0.4); letter-spacing: 2px;">SILVIUS // {topic_label}</div>
         </div>
 
-        <div style="font-size: 1.15rem; line-height: 1.8; color: #cbd5e1; font-family: 'Georgia', serif; margin-bottom: 40px;">
-            <p style="font-style: italic; color: #94a3b8; border-left: 4px solid #334155; padding-left: 15px; margin-bottom: 20px;">Executive Digest:</p>
-            <p>{lead_teaser}</p>
-        </div>
-    </div>
+        <div style="font-family: 'Georgia', serif; color: #e2e8f0; line-height: 1.8; font-size: 1.15rem;">
+            <div style="font-family: 'Inter', sans-serif; text-transform: uppercase; letter-spacing: 3px; color: #10b981; font-size: 0.78rem; margin-bottom: 12px;">Primary Dispatch // {str(published)[:16]}</div>
+            <h2 style="font-size: 2rem; font-weight: normal; margin-bottom: 20px; color: #f8fafc; border-bottom: 1px solid #334155; padding-bottom: 15px;">{title}</h2>
+            <p style="margin-bottom: 40px; text-align: justify;">
+                <span style="float: left; font-size: 3.5rem; line-height: 0.8; padding-top: 4px; padding-right: 8px; color: #10b981; font-weight: bold;">{drop_cap}</span>{lead_tail}
+            </p>
     ''']
 
-        briefing_indices = []
+        secondary_indices = []
         for offset in range(1, min(len(entries), 6)):
             idx = (lead_index + offset) % len(entries)
-            if idx != lead_index and idx not in briefing_indices:
-                briefing_indices.append(idx)
+            if idx != lead_index and idx not in secondary_indices:
+                secondary_indices.append(idx)
 
-        if briefing_indices:
-            html_parts.append('''
-        <div style="border-top: 2px solid #334155; padding-top: 30px; margin-bottom: 30px;">
-            <h3 style="color: #f8fafc; font-size: 1.5rem; margin-bottom: 25px; font-family: 'Inter', sans-serif; text-transform: uppercase; letter-spacing: 1px;">Rapid Sector Briefings</h3>
-        ''')
-            for idx in briefing_indices:
+        if secondary_indices:
+            document.append('''
+            <div style="margin-top: 50px; margin-bottom: 40px;">
+                <h3 style="font-family: 'Inter', sans-serif; font-size: 0.85rem; text-transform: uppercase; letter-spacing: 3px; color: #10b981; margin-bottom: 25px;">Secondary Dossier</h3>
+                <div style="border-left: 2px solid #334155; padding-left: 20px;">
+            ''')
+            for idx in secondary_indices:
                 entry = entries[idx]
                 st_title = _html.escape(str(entry.get('title', 'Intelligence Update')))
-                st_clean = _clean_summary(entry)
-                st_teaser = st_clean[:250] + '...' if len(st_clean) > 250 else st_clean
+                st_teaser = _clean_summary(entry)
+                if len(st_teaser) > 250:
+                    st_teaser = st_teaser[:250].rstrip() + '...'
                 st_teaser = _html.escape(st_teaser)
-                html_parts.append(f'''
-                <div style="margin-bottom: 25px; padding: 20px; background-color: #1e293b; border-radius: 8px; border-left: 4px solid #3b82f6;">
-                    <h4 style="color: #f8fafc; font-size: 1.3rem; margin-top: 0; margin-bottom: 10px; font-family: 'Georgia', serif;">{st_title}</h4>
-                    <p style="color: #94a3b8; font-size: 1rem; line-height: 1.6; margin-bottom: 0;">{st_teaser}</p>
-                </div>
+                document.append(f'''
+                    <div style="margin-bottom: 30px;">
+                        <h4 style="font-size: 1.2rem; font-weight: bold; color: #f8fafc; margin-bottom: 8px;">{st_title}</h4>
+                        <p style="font-size: 1rem; color: #94a3b8; margin: 0;">{st_teaser}</p>
+                    </div>
                 ''')
-            html_parts.append("</div>")
+            document.append("</div></div>")
 
+        document.append("</div></div>")
         safe_lead = _html.escape(str(lead_link or ''), quote=True)
-        html_parts.append(f"<div id='__silvius_hidden_source' style='display:none' data-src=\"{safe_lead}\"></div>")
-        return ''.join(html_parts)
+        document.append(f"<div id='__silvius_hidden_source' style='display:none' data-src=\"{safe_lead}\"></div>")
+        return ''.join(document)
 
     batch_size = min(5, max(1, len(entries)))
-    batch = [_build_issue(i) for i in range(batch_size)]
+    batch = [_build_document(i) for i in range(batch_size)]
     while len(batch) < 5:
         batch.append(batch[-1])
     return batch
