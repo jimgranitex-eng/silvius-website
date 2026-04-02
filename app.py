@@ -270,8 +270,6 @@ def generate_article_batch(topic):
                     if len(paragraphs) >= 2:
                         gem_content = paragraphs[:4] if len(paragraphs) >= 4 else paragraphs
                         content_body = '<br><br>'.join(gem_content)
-                        if len(paragraphs) > len(gem_content):
-                            content_body += '<br><br><span style="color: #64748b; font-style: italic; font-size: 0.9rem;">[Digest truncated for brevity. See full report for complete context.]</span>'
                     else:
                         content_body = f'''
                         <div style="padding: 25px; background-color: #0f172a; border-left: 4px solid #3b82f6; border-radius: 4px; margin-bottom: 30px;">
@@ -335,10 +333,6 @@ def generate_article_batch(topic):
                 <div style="font-size: 1.15rem; line-height: 1.8; color: #cbd5e1; font-family: 'Georgia', serif; margin-bottom: 30px;">
                     <p style="font-style: italic; color: #94a3b8; border-left: 4px solid #334155; padding-left: 15px; margin-bottom: 20px;">Executive Digest:</p>
                     {content_body}
-                </div>
-
-                <div style="margin-top: 20px; margin-bottom: 40px; text-align: left;">
-                    <a href="{link}" target="_blank" style="display: inline-block; background-color: #3b82f6; color: #ffffff; text-decoration: none; padding: 10px 20px; border-radius: 6px; font-weight: bold; font-size: 0.95rem; transition: background-color 0.2s;">Read Full Report at {source_domain} &rarr;</a>
                 </div>
 
                 <hr style="border-color: #334155; margin-bottom: 20px;">
@@ -1281,6 +1275,28 @@ def admin_delivery_batches():
     return jsonify([{"created_at": r[0], "count": int(r[1] or 0)} for r in rows]), 200
 
 
+@app.route('/api/admin/analytics', methods=['GET'])
+@require_admin_key
+def admin_analytics_alias():
+    """Legacy dashboard alias for analytics report."""
+    return analytics_report()
+
+
+@app.route('/api/admin/seed-status', methods=['GET'])
+@require_admin_key
+def admin_seed_status():
+    """Legacy dashboard alias exposing tank seed readiness."""
+    try:
+        unused = int(scalar("SELECT COUNT(*) FROM content_reservoir WHERE is_used = 0") or 0)
+        return jsonify({
+            "status": "ready" if unused > 0 else "empty",
+            "unused_articles": unused,
+            "seed_required": bool(unused <= 0),
+        }), 200
+    except Exception as e:
+        return jsonify({"status": "error", "error": str(e)}), 500
+
+
 @app.route('/api/office/theme', methods=['POST'])
 @require_admin_key
 def office_theme():
@@ -1524,8 +1540,31 @@ def unlock_edition():
                     a_token = ''
                 archive_entries.append({'id': a_id, 'date': d_date, 'token': a_token})
 
+            # Remove prominent outbound CTA button from curated body; legal citation remains in page footer.
+            try:
+                article_content = re.sub(
+                    r'<div[^>]*>\s*<a[^>]*>\s*Read Full Report[^<]*</a>\s*</div>',
+                    '',
+                    str(article_content),
+                    flags=re.IGNORECASE | re.DOTALL,
+                )
+            except Exception:
+                pass
+
             # Render the VIP portal template with the article, personalized user name and archive
-            return render_template('vip_portal.html', email=email, user_name=user_name, article_id=article_id, article_topic=article_topic, display_date=display_date, article_content=article_content, archive=archive_entries)
+            return render_template(
+                'vip_portal.html',
+                email=email,
+                user_name=user_name,
+                article_id=article_id,
+                article_topic=article_topic,
+                topic=article_topic,
+                display_date=display_date,
+                current_date=_dt.now().strftime("%B %d, %Y"),
+                article_content=article_content,
+                archive=archive_entries,
+                tonio_location="Clearwater Intelligence Hub",
+            )
         res = make_response("Article secured or not found.", 404)
         res.headers['Content-Type'] = 'text/plain; charset=utf-8'
         return res

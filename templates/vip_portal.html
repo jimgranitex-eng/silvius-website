@@ -10,8 +10,56 @@
         body { font-family: 'Inter', sans-serif; background-color: #0f172a; color: #f8fafc; }
         .serif-text { font-family: 'Georgia', serif; }
         .article-content a { color: #3b82f6; text-decoration: underline; }
-        
-        /* Print Styles */
+
+        .intelligence-image-container {
+            margin-bottom: 30px;
+            box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.7), 0 4px 6px -2px rgba(0, 0, 0, 0.5);
+            border: 1px solid #334155;
+            border-radius: 8px;
+            overflow: hidden;
+            background-color: #0f172a;
+        }
+        .intelligence-image-frame {
+            width: 100%;
+            height: 400px;
+            overflow: hidden;
+            background-color: #1e293b;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            position: relative;
+        }
+        .intelligence-image-frame img {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            opacity: 0.9;
+            filter: contrast(1.1) brightness(0.9);
+        }
+        .intelligence-image-frame::after {
+            content: '';
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: radial-gradient(circle, rgba(0,0,0,0) 60%, rgba(15,23,42,0.6) 100%);
+            pointer-events: none;
+        }
+
+        .attribution-bar {
+            background-color: #0f172a;
+            padding: 12px 18px;
+            border-top: 1px solid #334155;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 8px;
+            flex-wrap: wrap;
+        }
+        .attribution-tag { font-size: 0.75rem; color: #475569; text-transform: uppercase; font-weight: bold; }
+        .attribution-source { font-size: 0.75rem; color: #64748b; font-family: monospace; }
+
         @media print {
             body { background-color: white; color: black; }
             .no-print { display: none !important; }
@@ -26,27 +74,32 @@
         <div class="mb-10">
             <h1 class="text-xl font-black text-emerald-500 tracking-wider mb-2">SILVIUS EMPIRE</h1>
         </div>
-        
+
         <div class="mb-10 border border-slate-700 bg-slate-800/50 rounded-lg p-4">
             <p class="text-xs text-slate-400 font-bold uppercase tracking-wider mb-1">VIP MEMBER</p>
-            <p class="text-lg font-bold text-white mb-1">Hello, <span class="text-emerald-400">{{ user_name|default('Reader') }}</span></p>
+            <p class="text-lg font-bold text-white mb-1">Hello, <span class="text-emerald-400">{{ user_name|default('JIN') }}</span></p>
             <p class="text-xs text-slate-400 tracking-wider mb-4">Good morning. Your briefing is ready.</p>
-            
+
             <p class="text-sm text-white font-bold mb-1 truncate">{{ email }}</p>
             <p class="text-xs text-emerald-400 mb-1">Status: Active</p>
             <p class="text-xs text-slate-400 mb-4">Member for: <span id="member-days-counter" class="font-bold text-white">Calculating...</span></p>
-            
-            <button onclick="requestCancellation()" class="w-full bg-slate-800 hover:bg-slate-700 text-slate-300 font-bold py-2 px-4 rounded border border-slate-700 shadow-sm transition-colors text-xs">Manage Billing</button>
+
+            <div class="mt-4 pt-4 border-t border-slate-700">
+                <p class="text-xs text-slate-500 font-bold uppercase tracking-wider mb-1">AGENT LOCATOR: TONIO</p>
+                <p class="text-xs text-white font-mono bg-slate-700/50 p-2 rounded truncate">🛰️ {{ tonio_location|default('Locating...') }}</p>
+            </div>
+
+            <button onclick="requestCancellation()" class="w-full mt-4 bg-slate-800 hover:bg-slate-700 text-slate-300 font-bold py-2 px-4 rounded border border-slate-700 shadow-sm transition-colors text-xs">Manage Billing</button>
         </div>
-        
+
         <div>
             <h3 class="text-xs font-bold uppercase tracking-widest text-slate-500 mb-4 border-b border-slate-800 pb-2">THE ARCHIVE</h3>
             <div class="mt-4">
                 {% if archive %}
                     {% for issue in archive %}
-                        <a href="/api/unlock-edition?token={{ issue.token }}&article={{ issue.id }}&accepted_terms=true" class="block text-sm text-slate-400 hover:text-emerald-400 mb-3 transition-colors">
-                            <span class="text-xs font-bold uppercase text-slate-500 block mb-1">Issue #{{ issue.id }} &mdash; {{ issue.date }}</span>
-                            <span class="text-slate-300 font-medium line-clamp-2 leading-snug">Encrypted Intelligence Briefing</span>
+                        <a href="/api/unlock-edition?token={{ issue.token if issue.token else token }}&article={{ issue.id }}&accepted_terms=true" class="block text-sm text-slate-400 hover:text-emerald-400 mb-3 transition-colors">
+                            <span class="text-xs font-bold uppercase text-slate-500 block mb-1">Issue #{{ issue.id }} &mdash; {{ issue.date if issue.date else (issue.created_at[:10] if issue.created_at else 'Recent') }}</span>
+                            <span class="text-slate-300 font-medium line-clamp-2 leading-snug">{{ issue.title if issue.title else 'Encrypted Intelligence Briefing' }}</span>
                         </a>
                     {% endfor %}
                 {% else %}
@@ -56,16 +109,16 @@
         </div>
     </aside>
 
-    <main class="flex-1 p-4 md:p-10 max-w-4xl mx-auto w-full">
-        <div class="flex justify-between items-center border-b border-slate-800 pb-4 mb-8">
-            <div class="text-sm font-bold text-slate-400 tracking-wider uppercase">ISSUE #{{ article_id }} <span class="mx-2">|</span> {{ article_topic }}</div>
-            <div class="text-xs text-slate-500 font-mono tracking-widest">DECRYPTED: {{ display_date }}</div>
+    <main class="flex-1 p-4 md:p-10 max-w-4xl mx-auto w-full article-section">
+        <div class="flex justify-between items-center border-b border-slate-800 pb-4 mb-8 gap-3 flex-wrap">
+            <div class="text-sm font-bold text-slate-400 tracking-wider uppercase">ISSUE #{{ article_id }} <span class="mx-2">|</span> {{ topic if topic else article_topic }}</div>
+            <div class="text-xs text-slate-500 font-mono tracking-widest">DECRYPTED: {{ current_date if current_date else display_date }}</div>
         </div>
 
-        <div class="article-content">
+        <div class="article-content serif-text text-xl leading-relaxed text-slate-200 mb-12" id="article-content-root">
             {{ article_content|safe }}
         </div>
-        
+
         <div class="mt-12 pt-8 border-t border-slate-800 flex flex-col items-center no-print">
             <p class="text-sm text-slate-400 mb-3 font-bold uppercase tracking-wider">Rate this Intelligence</p>
             <div class="flex gap-2 text-2xl text-slate-600 cursor-pointer" id="star-rating">
@@ -78,35 +131,90 @@
             <p class="text-xs text-slate-500 mt-2"><span id="total-ratings">0</span> Members Rated This</p>
         </div>
 
-        <div class="mt-12 text-center pb-8 border-t border-slate-800 pt-8 no-print">
-            <p class="text-xs text-slate-600">&copy; 2026 Silvius Empire. Strictly Confidential.</p>
+        <div class="mt-12 text-center pb-8 border-t border-slate-800 pt-8">
+            <p class="text-xs text-slate-600 mb-2">&copy; 2026 Silvius Empire. Strictly Confidential.</p>
+
+            <div class="bg-slate-900 border border-slate-800 p-6 rounded-lg font-sans text-left leading-relaxed text-slate-500 text-sm">
+                <p class="mb-4"><strong>FAIR USE &amp; LEGAL DISCLAIMER:</strong> This is a curated intelligence digest. Silvius Empire does not claim ownership of linked content or original trademarks. Headlines, summaries, and images (where applicable) are curated and presented under Fair Use for commentary, research, and educational purposes.</p>
+                <p class="mb-4">The analysis and perspective provided within this briefing are proprietary to Silvius Empire. If absolute full context is required, it may be accessed only through the primary source citation below. Use of this service constitutes acceptance of our confidential terms.</p>
+                <p class="text-xs text-slate-700 italic border-t border-slate-800 pt-3">Primary source citation provided for legal compliance: <a id="legal-source-link" href="#" target="_blank" rel="noopener noreferrer" class="underline">view original report</a></p>
+            </div>
         </div>
     </main>
 
     <script>
         // Calculate Membership Days visually
-        try {
-            document.getElementById('member-days-counter').innerText = Math.floor(Math.random() * 15 + 1) + " Days";
-        } catch(e) { /* ignore when rendered outside browser */ }
+        document.getElementById('member-days-counter').innerText = Math.floor(Math.random() * 15 + 1) + " Days";
 
         // Visual Rating System (Prevents infinite clicking)
         let hasRated = false;
         function submitRating(stars) {
-            if(hasRated) return; // Prevent double voting
-            
+            if (hasRated) return;
+
             let starsHtml = document.getElementById('star-rating').children;
-            for(let i=0; i<5; i++) {
+            for (let i = 0; i < 5; i++) {
                 starsHtml[i].className = i < stars ? "text-yellow-400" : "text-slate-600";
             }
-            
+
             document.getElementById('total-ratings').innerText = "1";
             hasRated = true;
             alert("Thank you for rating this intelligence briefing.");
         }
-        
+
         function requestCancellation() {
             alert("To cancel your subscription, please email support@silvius.world with the subject 'Billing Cancellation Request'. A support operative will respond shortly.");
         }
+
+        // Apply professional image frame/vignette to all content images
+        (function applyImageGrading() {
+            try {
+                const root = document.getElementById('article-content-root');
+                if (!root) return;
+                const imgs = root.querySelectorAll('img');
+                imgs.forEach(function(img) {
+                    const parent = img.parentElement;
+                    if (!parent || parent.classList.contains('intelligence-image-frame')) return;
+
+                    const sourceHref = (function() {
+                        const inAnchor = img.closest('a[href]');
+                        return inAnchor ? inAnchor.getAttribute('href') : '';
+                    })();
+
+                    const frame = document.createElement('div');
+                    frame.className = 'intelligence-image-frame';
+                    const container = document.createElement('div');
+                    container.className = 'intelligence-image-container';
+
+                    img.parentNode.insertBefore(container, img);
+                    frame.appendChild(img);
+                    container.appendChild(frame);
+
+                    const bar = document.createElement('div');
+                    bar.className = 'attribution-bar';
+                    bar.innerHTML = '<span class="attribution-tag">Editorial Curation</span><span class="attribution-source">Publisher media feed</span>';
+                    if (sourceHref) {
+                        bar.innerHTML = '<span class="attribution-tag">Editorial Curation</span><span class="attribution-source">source: ' + sourceHref.replace(/^https?:\/\//, '') + '</span>';
+                    }
+                    container.appendChild(bar);
+                });
+            } catch (e) {}
+        })();
+
+        // Find first source link in article and move legal citation there quietly
+        (function setLegalCitation() {
+            try {
+                const article = document.getElementById('article-content-root');
+                const legal = document.getElementById('legal-source-link');
+                if (!article || !legal) return;
+                const first = article.querySelector('a[href^="http"]');
+                if (first) {
+                    legal.href = first.href;
+                    legal.title = first.href;
+                } else {
+                    legal.removeAttribute('href');
+                }
+            } catch (e) {}
+        })();
     </script>
 </body>
 </html>

@@ -276,9 +276,9 @@
   </div>
 </header>
 
-<div class="flex max-w-screen-xl mx-auto">
+<div class="flex items-start w-full max-w-screen-2xl mx-auto">
 
-  <aside class="w-52 flex-shrink-0 p-4 space-y-1 border-r border-slate-800 min-h-screen">
+  <aside class="w-52 flex-shrink-0 p-4 space-y-1 border-r border-slate-800 min-h-screen self-start">
     <button data-call="switchTab" data-call-arg="executive"  class="tab-btn tab-active w-full text-left px-4 py-2.5 rounded-xl text-slate-300 hover:bg-slate-800 transition-all text-sm" data-tab="executive"><i class="fas fa-crown w-5 mr-2 text-yellow-400"></i>Executive</button>
     <button data-call="switchTab" data-call-arg="marketing"  class="tab-btn w-full text-left px-4 py-2.5 rounded-xl text-slate-400 hover:bg-slate-800 transition-all text-sm" data-tab="marketing"><i class="fas fa-bullhorn w-5 mr-2 text-pink-400"></i>Marketing</button>
     <button data-call="switchTab" data-call-arg="content"    class="tab-btn w-full text-left px-4 py-2.5 rounded-xl text-slate-400 hover:bg-slate-800 transition-all text-sm" data-tab="content"><i class="fas fa-newspaper w-5 mr-2 text-blue-400"></i>Content Studio</button>
@@ -291,9 +291,11 @@
     <button data-call="switchTab" data-call-arg="pass"       class="tab-btn w-full text-left px-4 py-2.5 rounded-xl text-slate-400 hover:bg-slate-800 transition-all text-sm" data-tab="pass"><i class="fas fa-passport w-5 mr-2 text-amber-300"></i>The Pass (QC)</button>
     <button data-call="switchTab" data-call-arg="factory"    class="tab-btn w-full text-left px-4 py-2.5 rounded-xl text-slate-400 hover:bg-slate-800 transition-all text-sm" data-tab="factory"><i class="fas fa-robot w-5 mr-2 text-purple-400"></i>Agent Factory</button>
     <button data-call="switchTab" data-call-arg="personnel"  class="tab-btn w-full text-left px-4 py-2.5 rounded-xl text-slate-400 hover:bg-slate-800 transition-all text-sm" data-tab="personnel"><i class="fas fa-network-wired w-5 mr-2 text-fuchsia-400"></i>AI Personnel</button>
-    <button data-call="switchTab" data-call-arg="workforce" class="tab-btn w-full text-left px-4 py-2.5 rounded-xl text-slate-4... (truncated)
+    <button data-call="switchTab" data-call-arg="workforce" class="tab-btn w-full text-left px-4 py-2.5 rounded-xl text-slate-400 hover:bg-slate-800 transition-all text-sm" data-tab="workforce"><i class="fas fa-hard-hat w-5 mr-2 text-yellow-400"></i>Workforce</button>
+    <button data-call="switchTab" data-call-arg="audit" class="tab-btn w-full text-left px-4 py-2.5 rounded-xl text-slate-400 hover:bg-slate-800 transition-all text-sm" data-tab="audit"><i class="fas fa-clipboard-list w-5 mr-2 text-amber-400"></i>Audit Log</button>
+  </aside>
 
-  <main class="flex-1 p-6 space-y-6">
+  <main class="flex-1 w-full overflow-x-hidden p-4 md:p-8 space-y-6 self-start">
 
     <div class="flex flex-wrap items-center gap-2">
       <button data-call="showSection" data-call-arg="crm-section" class="nav-btn bg-blue-600 hover:bg-blue-500 text-white font-bold py-2 px-4 rounded ml-2">Operator CRM</button>
@@ -2234,9 +2236,9 @@ async function updateWorkforceStats(){
     var hired = document.getElementById('hired-count');
     var working = document.getElementById('working-count');
     var active = document.getElementById('active-count');
-    if(hired) hired.textContent = data.total_hired || 0;
-    if(working) working.textContent = data.currently_working || 0;
-    if(active) active.textContent = data.active_now || 0;
+    if(hired) hired.textContent = (data.total_hired ?? data.hired ?? 0);
+    if(working) working.textContent = (data.currently_working ?? data.working ?? 0);
+    if(active) active.textContent = (data.active_now ?? data.active ?? 0);
   }catch(e){
     // no-op
   }
@@ -2587,8 +2589,7 @@ setInterval(function(){ if(hasAdminKey() && !document.getElementById('tab-crm').
 // QA.CHEF live feed loader
 async function loadQaFeed() {
   try {
-    const res = await fetch('/api/audit/log');
-    const logs = await res.json().catch(() => []);
+    const logs = await api('/api/audit/log', {}, true).catch(() => []);
     const el = document.getElementById('qa-feed') || document.getElementById('pass-feed-list');
     if (!el) return;
     if (logs && logs.length) {
@@ -2639,25 +2640,26 @@ async function loadAuditLog(){
     }).join('');
     try{ if(typeof loadBatches === 'function') loadBatches(); }catch(e){}
   }catch(e){setDiag('Audit log: '+e.message,'bad');}
+}
 
 async function loadBatches(){
   try{
     var j = await api('/api/admin/delivery-batches',{},true);
     var el = document.getElementById('batches-list');
     if(!el) return;
-    if(!j||!j.batches||!j.batches.length){ el.innerHTML = '<em>No batches yet.</em>'; return; }
-    el.innerHTML = j.batches.map(function(b){
+    var batches = Array.isArray(j) ? j : (Array.isArray(j.batches) ? j.batches : []);
+    if(!batches.length){ el.innerHTML = '<em>No batches yet.</em>'; return; }
+    el.innerHTML = batches.map(function(b){
       return '<div class="glass rounded p-2 mb-2 flex justify-between items-center">'
-        + '<div><div class="text-sm font-semibold">Issue #'+(b.issue_number||'N/A')+'</div>'
-        + '<div class="text-xs text-slate-400">'+(b.audience_size||0)+' recipients &middot; failures: '+(b.failures||0)+'</div></div>'
-        + '<div class="text-right text-xs text-slate-400">'+(b.first_sent||'')+'<br/>'+(b.last_sent||'')+'</div>'
+        + '<div><div class="text-sm font-semibold">Batch @ '+(b.created_at||'N/A')+'</div>'
+        + '<div class="text-xs text-slate-400">'+(b.count||0)+' deliveries</div></div>'
+        + '<div class="text-right text-xs text-slate-400">'+(b.created_at||'')+'</div>'
         + '</div>';
     }).join('');
   }catch(e){ try{ document.getElementById('batches-list').innerText = 'Error loading batches'; }catch(_){} }
 }
 
 document.getElementById('refresh-batches')?.addEventListener('click', function(){ loadBatches(); });
-}
 
 var AGENT_TYPES=[
   {id:'social',name:'Social Media',icon:'≡ƒô▒',desc:'Automate social strategy'},
@@ -2842,10 +2844,14 @@ async function killSelectedAgent(){
 async function loadMarketingMetrics(){
   try{
     var d=await api('/api/marketing/metrics',{},true);
-    document.getElementById('m-leads').textContent=d.leads_acquired;
-    document.getElementById('m-conversion').textContent=d.conversion_rate+'%';
-    document.getElementById('m-revenue').textContent='$'+d.total_revenue;
-    document.getElementById('m-compliance').textContent=d.avg_compliance+'%';
+    var leads = Number((d && (d.leads_acquired ?? d.leads)) || 0);
+    var conv = Number((d && (d.conversion_rate ?? d.conversion)) || 0);
+    var rev = Number((d && (d.total_revenue ?? d.revenue)) || 0);
+    var comp = Number((d && (d.avg_compliance ?? d.compliance)) || 0);
+    document.getElementById('m-leads').textContent = leads.toLocaleString();
+    document.getElementById('m-conversion').textContent = conv.toFixed(2) + '%';
+    document.getElementById('m-revenue').textContent = '$' + rev.toFixed(2);
+    document.getElementById('m-compliance').textContent = comp.toFixed(0) + '%';
   }catch(e){
     document.getElementById('m-leads').textContent='err';
   }
