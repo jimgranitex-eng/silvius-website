@@ -1801,13 +1801,17 @@ async function loadPassQaFeed(){
   var list = document.getElementById('pass-feed-list');
   if(list) list.innerHTML = '<div class="text-slate-500 text-sm">Loading QA telemetry...</div>';
   try{
-    var data = await api('/api/admin/last-emails?n=100', {}, true);
-    var rows = (data||[]).filter(function(item){
-      var sender = String(item.sender||'');
-      var message = String(item.message||'');
-      return sender.indexOf('QA_CHEF') >= 0 || message.indexOf('QA_CHEF') >= 0;
-    });
-    renderPassQaFeed(rows);
+    var rows = await api('/api/admin/review-queue?n=100', {}, true);
+    rows = Array.isArray(rows) ? rows : [];
+    renderPassQaFeed(rows.map(function(item){
+      var station = item.station ? ('[' + item.station + '] ') : '';
+      var status = item.status ? ('(' + item.status + ') ') : '';
+      return {
+        timestamp: item.timestamp || '',
+        sender: item.sender || 'QA_CHEF',
+        message: '#' + String(item.order_no || '--') + ' ' + status + station + String(item.message || '')
+      };
+    }));
   }catch(e){
     renderPassQaFeed([]);
     if(list) list.innerHTML = '<div class="text-red-400 text-sm">'+passEscapeHtml(e.message||e)+'</div>';
@@ -2569,21 +2573,7 @@ setInterval(function(){ if(hasAdminKey() && !document.getElementById('tab-crm').
 
 // QA.CHEF live feed loader
 async function loadQaFeed() {
-  try {
-    const res = await fetch('/api/audit/log');
-    const logs = await res.json().catch(() => []);
-    const el = document.getElementById('qa-feed') || document.getElementById('pass-feed-list');
-    if (!el) return;
-    if (logs && logs.length) {
-      el.innerHTML = logs.map(l => `<div class="py-1">${(l.time||'').slice(0,19)} — ${(l.message||l.task||l.output||'')}</div>`).join('');
-      const count = document.getElementById('pass-feed-count'); if (count) count.textContent = logs.length + ' events';
-      const empty = document.getElementById('pass-feed-empty'); if (empty) empty.classList.add('hidden');
-    } else {
-      el.innerHTML = 'No QA events yet. Run a cycle to generate QA telemetry.';
-      const count = document.getElementById('pass-feed-count'); if (count) count.textContent = '0 events';
-      const empty = document.getElementById('pass-feed-empty'); if (empty) empty.classList.remove('hidden');
-    }
-  } catch (e) { /* silent */ }
+  try { await loadPassQaFeed(); } catch (e) { /* silent */ }
 }
 loadQaFeed();
 setInterval(loadQaFeed, 10000);
