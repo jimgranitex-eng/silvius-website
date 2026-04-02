@@ -100,9 +100,7 @@
                         <a href="/api/unlock-edition?token={{ issue.token if issue.token else token }}&article={{ issue.id }}&accepted_terms=true" class="block text-sm text-slate-400 hover:text-emerald-400 mb-3 transition-colors">
                             <span class="text-xs font-bold uppercase text-slate-500 block mb-1">Issue #{{ issue.id }} &mdash; {{ issue.date if issue.date else (issue.created_at[:10] if issue.created_at else 'Recent') }}</span>
                             <span class="text-slate-300 font-medium line-clamp-2 leading-snug">{{ issue.title if issue.title else ('Issue #' ~ issue.id) }}</span>
-                            {% if issue.source_domain %}
-                            <span class="text-[11px] text-slate-500 block mt-1">Source: {{ issue.source_domain }}</span>
-                            {% endif %}
+                            <span class="text-[11px] text-slate-500 block mt-1">Source: Sector Intelligence</span>
                         </a>
                     {% endfor %}
                 {% else %}
@@ -140,7 +138,7 @@
             <div class="bg-slate-900 border border-slate-800 p-6 rounded-lg font-sans text-left leading-relaxed text-slate-500 text-sm">
                 <p class="mb-4"><strong>FAIR USE &amp; LEGAL DISCLAIMER:</strong> This is a curated intelligence digest. Silvius Empire does not claim ownership of linked content or original trademarks. Headlines, summaries, and images (where applicable) are curated and presented under Fair Use for commentary, research, and educational purposes.</p>
                 <p class="mb-4">The analysis and perspective provided within this briefing are proprietary to Silvius Empire. If absolute full context is required, it may be accessed only through the primary source citation below. Use of this service constitutes acceptance of our confidential terms.</p>
-                <p class="text-xs text-slate-700 italic border-t border-slate-800 pt-3">Primary source citation provided for legal compliance: <a id="legal-source-link" href="{{ source_url if source_url else '#' }}" target="_blank" rel="noopener noreferrer" class="underline">view original report</a>{% if source_domain %} <span class="text-slate-600">({{ source_domain }})</span>{% endif %}</p>
+                <p id="legal-citation-footer" class="text-xs text-slate-700 italic border-t border-slate-800 pt-3">Primary source citation provided for legal compliance: <a href="#" target="_blank" id="obfuscated-source-link" class="underline hover:text-slate-500 transition-colors">[view original report]</a></p>
             </div>
         </div>
     </main>
@@ -200,32 +198,27 @@
 
                     const bar = document.createElement('div');
                     bar.className = 'attribution-bar';
-                    bar.innerHTML = '<span class="attribution-tag">Editorial Curation</span><span class="attribution-source">Publisher media feed</span>';
-                    if (sourceHref) {
-                        bar.innerHTML = '<span class="attribution-tag">Editorial Curation</span><span class="attribution-source">source: ' + sourceHref.replace(/^https?:\/\//, '') + '</span>';
-                    }
+                    // Always display anonymized source label — keep the UI closed-loop
+                    bar.innerHTML = '<span class="attribution-tag">Editorial Curation</span><span class="attribution-source">Sector Intelligence Feed</span>';
                     container.appendChild(bar);
                 });
             } catch (e) {}
         })();
 
-        // Find first source link in article and move legal citation there quietly
-        (function setLegalCitation() {
+        // LEGAL FOOTER: attach obfuscated source link from hidden element in article content
+        document.addEventListener('DOMContentLoaded', function() {
             try {
-                const article = document.getElementById('article-content-root');
-                const legal = document.getElementById('legal-source-link');
-                if (!article || !legal) return;
-                const first = article.querySelector('a[href^="http"]');
-                if (first) {
-                    legal.href = first.href;
-                    legal.title = first.href;
-                } else {
-                    if (!legal.getAttribute('href') || legal.getAttribute('href') === '#') {
-                        legal.removeAttribute('href');
-                    }
+                const hidden = document.getElementById('__silvius_hidden_source');
+                const obf = document.getElementById('obfuscated-source-link');
+                const legalFooter = document.getElementById('legal-citation-footer');
+                if (hidden && obf && hidden.dataset && hidden.dataset.src && hidden.dataset.src !== '#') {
+                    obf.href = hidden.dataset.src;
+                    obf.setAttribute('rel', 'noopener noreferrer');
+                } else if (legalFooter) {
+                    legalFooter.style.display = 'none';
                 }
-            } catch (e) {}
-        })();
+            } catch (e) { /* ignore */ }
+        });
     </script>
 </body>
 </html>
