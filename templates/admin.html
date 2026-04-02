@@ -1609,6 +1609,13 @@ function setDiag(msg, level){
   else console.log(text);
 }
 
+function setStableLiveRevenue(value){
+  var n = Number(value || 0);
+  if(!isFinite(n)) n = 0;
+  var el = document.getElementById('live-revenue-display');
+  if(el) el.textContent = '$' + n.toFixed(2);
+}
+
 async function api(path, opts, needsAdmin){
   var options = Object.assign({method:'GET'}, opts || {});
   var headers = Object.assign({}, needsAdmin ? adminHeaders() : {'Content-Type':'application/json'}, options.headers || {});
@@ -1952,6 +1959,22 @@ async function forceFillReservoir(){
   }
 }
 
+async function purgeTank(){
+  if(!hasAdminKey()){
+    setDiag('Set Admin Key before purging the tank.','bad');
+    return;
+  }
+  if(!confirm('Emergency purge will delete ALL reservoir issues. Continue?')) return;
+  try{
+    var j = await api('/api/admin/purge-tank',{method:'POST'},true);
+    setDiag((j && j.message) ? j.message : 'Tank purged successfully.','ok');
+    try{ await refreshTankStatus(); }catch(e){}
+    try{ await runExecutiveAudit(); }catch(e){}
+  }catch(e){
+    setDiag('Emergency purge failed: '+e.message,'bad');
+  }
+}
+
 async function refreshProtectedDashboard(){
   if(!hasAdminKey()){
     updateEngineUI('LOCKED');
@@ -1985,7 +2008,11 @@ async function runDeliveryCheck(){
     var j=await api('/api/admin/delivery-status',{},true);
     document.getElementById('delivery-status').textContent=j.ok?'CONFIGURED':'UNCONFIGURED';
     document.getElementById('delivery-status').className='font-bold '+(j.ok?'text-emerald-400':'text-amber-400');
-    setDiag('Delivery: '+JSON.stringify(j),j.ok?'ok':'bad');
+    var mode = String(j.mode || (j.configured ? 'live' : 'simulated'));
+    var provider = String(j.provider || 'resend');
+    var recent = Number(j.recent_24h || 0);
+    var msg = 'Delivery '+(j.ok ? 'ready' : 'not configured')+' | mode='+mode+' | provider='+provider+' | last24h='+recent;
+    setDiag(msg,j.ok?'ok':'bad');
   }catch(e){setDiag('Delivery check failed: '+e.message,'bad');}
 }
 

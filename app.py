@@ -192,6 +192,32 @@ def generate_article_batch(topic):
     """
     import re
 
+    def _extract_fallback_paragraphs(url: str, timeout: int = 7):
+        """Best-effort paragraph extraction when newspaper3k is unavailable.
+        Returns list of medium-length cleaned paragraphs.
+        """
+        try:
+            resp = requests.get(url, timeout=timeout, headers={'User-Agent': 'Silvius-Agent/1.0'})
+            if not resp or resp.status_code != 200 or not resp.text:
+                return []
+            html = resp.text
+            # strip script/style blocks
+            html = re.sub(r'<script[\s\S]*?</script>', ' ', html, flags=re.I)
+            html = re.sub(r'<style[\s\S]*?</style>', ' ', html, flags=re.I)
+            # collect paragraph-like blocks
+            chunks = re.findall(r'<p[^>]*>([\s\S]*?)</p>', html, flags=re.I)
+            out = []
+            for c in chunks:
+                t = re.sub(r'<[^>]+>', ' ', c)
+                t = re.sub(r'\s+', ' ', t).strip()
+                if len(t) >= 80:
+                    out.append(t)
+                if len(out) >= 8:
+                    break
+            return out
+        except Exception:
+            return []
+
     logger.info("⚙️ Engaging Aggregator Engine for: %s", topic)
     topic_lower = (topic or '').lower()
 
@@ -234,7 +260,7 @@ def generate_article_batch(topic):
             # Get the basic summary as an absolute last resort
             raw_summary = entry.get('summary', 'Detailed analysis is available at the source link.')
             clean_summary = re.sub(r'<[^<]+>', '', raw_summary)
-            teaser_text = clean_summary[:350] + '...' if len(clean_summary) > 350 else clean_summary
+            teaser_text = clean_summary[:700] + '...' if len(clean_summary) > 700 else clean_summary
 
             content_body = teaser_text
             image_html = ''
@@ -256,9 +282,7 @@ def generate_article_batch(topic):
                             </div>
                             <div style="background-color: #0f172a; padding: 10px 15px; border-radius: 0 0 8px 8px; border-top: 1px solid #334155; display: flex; justify-content: space-between; align-items: center;">
                                 <span style="font-size: 0.75rem; color: #475569; text-transform: uppercase; font-weight: bold;">Editorial Curation</span>
-                                <span style="font-size: 0.75rem; color: #64748b;">
-                                    📷 Image Source: <a href="{link}" target="_blank" style="color: #3b82f6; text-decoration: none;">{source_domain}</a>
-                                </span>
+                                <span style="font-size: 0.75rem; color: #64748b;">📷 Image Source: {source_domain}</span>
                             </div>
                         </div>
                         '''
@@ -268,17 +292,32 @@ def generate_article_batch(topic):
                     paragraphs = [p.strip() for p in raw_text.split('\n\n') if len(p.strip()) > 80]
 
                     if len(paragraphs) >= 2:
-                        gem_content = paragraphs[:4] if len(paragraphs) >= 4 else paragraphs
-                        content_body = '<br><br>'.join(gem_content)
+                        gem_content = paragraphs[:6] if len(paragraphs) >= 6 else paragraphs
+                        content_body = ''.join([
+                            f"<p style='margin: 0 0 1.05rem 0; line-height: 1.85;'>{p}</p>" for p in gem_content
+                        ])
                     else:
-                        content_body = f'''
+                        fallback_paras = _extract_fallback_paragraphs(link)
+                        if len(fallback_paras) >= 3:
+                            content_body = ''.join([
+                                f"<p style='margin: 0 0 1.05rem 0; line-height: 1.85;'>{p}</p>" for p in fallback_paras[:6]
+                            ])
+                        else:
+                            parts = re.split(r'(?<=[\.!\?])\s+', clean_summary)
+                            p1 = ' '.join(parts[:2]).strip() or clean_summary[:220]
+                            p2 = ' '.join(parts[2:5]).strip() or clean_summary[220:480]
+                            p3 = ' '.join(parts[5:8]).strip() or clean_summary[480:760]
+                            content_body = f'''
                         <div style="padding: 25px; background-color: #0f172a; border-left: 4px solid #3b82f6; border-radius: 4px; margin-bottom: 30px;">
                             <p style="font-size: 1.25rem; line-height: 1.8; color: #e2e8f0; font-family: 'Georgia', serif; font-style: italic; margin: 0;">
                                 "{clean_summary[:500]}{'...' if len(clean_summary) > 500 else ''}"
                             </p>
                         </div>
-                        <p style="color: #94a3b8; font-size: 1.05rem; line-height: 1.6; margin-bottom: 20px;">
-                            This intelligence has been flagged as a rapid-developing story. Full context, including deep-dive analysis and extended reporting, is currently isolated behind the publisher's secure gateway.
+                        <p style="color: #cbd5e1; font-size: 1.08rem; line-height: 1.8; margin-bottom: 16px;">{p1}</p>
+                        <p style="color: #cbd5e1; font-size: 1.08rem; line-height: 1.8; margin-bottom: 16px;">{p2}</p>
+                        <p style="color: #cbd5e1; font-size: 1.08rem; line-height: 1.8; margin-bottom: 20px;">{p3}</p>
+                        <p style="color: #94a3b8; font-size: 1.02rem; line-height: 1.7; margin-bottom: 20px;">
+                            Silvius curates and expands the key context directly inside this briefing for member readability.
                         </p>
                         '''
                 except Exception as e:
@@ -308,9 +347,7 @@ def generate_article_batch(topic):
                             </div>
                             <div style="background-color: #0f172a; padding: 10px 15px; border-radius: 0 0 8px 8px; border-top: 1px solid #334155; display: flex; justify-content: space-between; align-items: center;">
                                 <span style="font-size: 0.75rem; color: #475569; text-transform: uppercase; font-weight: bold;">Editorial Curation</span>
-                                <span style="font-size: 0.75rem; color: #64748b;">
-                                    📷 Image Source: <a href="{link}" target="_blank" style="color: #3b82f6; text-decoration: none;">{source_domain}</a>
-                                </span>
+                                <span style="font-size: 0.75rem; color: #64748b;">📷 Image Source: {source_domain}</span>
                             </div>
                         </div>
                         '''
@@ -851,6 +888,34 @@ def api_cron_trigger():
     seed_reservoir_if_empty(topic)
     mark_last_update("CRON", f"Cycle triggered for {topic}")
     return jsonify({"status": f"Cycle completed for {topic}"}), 200
+
+
+@app.route('/api/admin/force-fill-reservoir', methods=['POST'])
+@require_admin_key
+def admin_force_fill_reservoir():
+    """Force-add a fresh batch to the reservoir regardless of current inventory."""
+    try:
+        data = request.get_json(silent=True) or {}
+        topic = str(data.get('topic', OFFICE_THEME or 'General Market Radar')).strip() or 'General Market Radar'
+        batch = generate_article_batch(topic)
+        inserted = 0
+        for content in (batch or []):
+            execute_sql(
+                "INSERT INTO content_reservoir (niche_topic, finished_newsletter, is_used, created_at) VALUES (?, ?, 0, ?)",
+                (topic, content, str(datetime.date.today())),
+                commit=True,
+            )
+            inserted += 1
+        mark_last_update("ADMIN", f"Force-filled tank: +{inserted} issues for {topic}")
+        return jsonify({
+            "status": "success",
+            "message": f"Force fill complete: {inserted} new issues added for {topic}.",
+            "inserted": inserted,
+            "topic": topic,
+        }), 200
+    except Exception as e:
+        logger.exception("force fill reservoir failed")
+        return jsonify({"status": "error", "error": str(e)}), 500
 
 
 @app.route('/api/admin/tank-telemetry', methods=['GET'])
