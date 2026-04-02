@@ -1671,16 +1671,33 @@ function clearAdminKeyFromInput(){
 }
 
 function switchTab(tab){
+  // 1) Hide every tab panel (both class-based and inline style fallback)
   document.querySelectorAll('.tab-content').forEach(function(el){
     el.classList.add('hidden');
+    el.style.display = 'none';
   });
-  var panel = document.getElementById('tab-' + tab);
-  if(panel) panel.classList.remove('hidden');
 
+  // 2) Normalize all sidebar tab button states
   document.querySelectorAll('.tab-btn').forEach(function(btn){
-    var active = btn.dataset.tab === tab;
-    btn.classList.toggle('tab-active', active);
+    btn.classList.remove('tab-active');
+    btn.classList.remove('bg-slate-800');
+    btn.classList.add('text-slate-400');
   });
+
+  // 3) Show selected panel. Support both id conventions: tab-foo and foo-tab
+  var panel = document.getElementById('tab-' + tab) || document.getElementById(tab + '-tab');
+  if(panel){
+    panel.classList.remove('hidden');
+    panel.style.display = 'block';
+  }
+
+  // 4) Highlight active button
+  var activeBtn = document.querySelector('.tab-btn[data-tab="' + tab + '"]');
+  if(activeBtn){
+    activeBtn.classList.add('tab-active');
+    activeBtn.classList.add('bg-slate-800');
+    activeBtn.classList.remove('text-slate-400');
+  }
 
   if(!hasAdminKey()){
     if(tab!=='executive') setDiag('Set Admin Key to unlock protected dashboard actions.','bad');

@@ -1434,10 +1434,17 @@ def start_trial():
 @app.route('/api/unlock-edition', methods=['GET'])
 def unlock_edition():
     token = request.args.get('token')
+    article_id_param = request.args.get('article')
+    accepted_terms = request.args.get('accepted_terms')
+
     if not token:
-        res = make_response("Invalid Security Token", 403)
+        res = make_response("Invalid request: Missing token", 400)
         res.headers['Content-Type'] = 'text/plain; charset=utf-8'
         return res
+
+    # LEGAL GATEWAY INTERCEPTION: send user through terms first
+    if accepted_terms != 'true':
+        return render_template('legal_gateway.html', token=token, article_id=article_id_param)
 
     try:
         token_clean = str(token).strip().replace(' ', '+')
@@ -1445,20 +1452,21 @@ def unlock_edition():
         decoded = base64.urlsafe_b64decode(token_padded.encode('utf-8')).decode('utf-8')
         if '|' not in decoded:
             raise ValueError('missing token delimiter')
-        email, article_id = decoded.split('|', 1)
-        article_id = str(int(str(article_id).strip()))
+        email, token_article_id = decoded.split('|', 1)
+        token_article_id = str(int(str(token_article_id).strip()))
+
+        # Prefer explicit article id when provided and valid; otherwise trust token article id.
+        if article_id_param is not None and str(article_id_param).strip() != '':
+            article_id = str(int(str(article_id_param).strip()))
+        else:
+            article_id = token_article_id
     except Exception as e:
         logger.warning("unlock_edition token decode failed: %s", str(e))
-        res = make_response("Token Decryption Failed.", 403)
+        res = make_response("Token Decryption Failed. Please request a new link.", 400)
         res.headers['Content-Type'] = 'text/plain; charset=utf-8'
         return res
 
     try:
-
-        # LEGAL GATEWAY: require explicit acceptance before rendering the VIP portal
-        accepted_terms = request.args.get('accepted_terms')
-        if accepted_terms != 'true':
-            return render_template('legal_gateway.html', token=token, article_id=article_id)
 
         execute_sql("UPDATE subscribers SET last_engaged = CURRENT_TIMESTAMP WHERE email = ?", (email,), commit=True)
         current_article = fetch_one("SELECT finished_newsletter, created_at, niche_topic FROM content_reservoir WHERE id = ?", (article_id,))
