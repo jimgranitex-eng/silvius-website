@@ -1,21 +1,30 @@
 # Python
 __pycache__/
 *.pyc
+*.pyo
+*.pyd
 .venv/
 venv/
 env/
 ENV/
+
+# Environment files
+.env
 /.env
+
+# Databases
 *.sqlite3
 *.db
+*.db.bak
+empire_customers.db
 
 # Node
 node_modules/
 package-lock.json
+npm-debug.log
 
-# VSCode extensions and user folders (avoid adding local global extensions)
-.vscode/extensions/
-.vscode/*
+# VSCode / IDE
+.vscode/
 
 # OS files
 .DS_Store
@@ -23,31 +32,10 @@ Thumbs.db
 
 # Logs
 logs/
+*.log
 
-# Ignore backup and temporary files
+# Backup and temp artifacts
 *.swp
 *.tmp
-# Python
-venv/
-__pycache__/
-*.pyc
-*.pyo
-*.pyd
-.env
-
-# SQLite database file
-empire_customers.db
-
-# Node/Tailwind artifacts
-node_modules/
-package-lock.json
-npm-debug.log
-
-# IDE files
-.vscode/
-empire_customers.db
-
-# Ensure virtualenvs are ignored
-.venv/
-venv/
-# Ignore backup and untracked backup folders\nbackups/\n.git_untracked_backup_20260314/\n*.db.bak
+backups/
+.git_untracked_backup_20260314/
