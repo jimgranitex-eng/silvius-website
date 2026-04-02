@@ -238,21 +238,26 @@ def generate_article_batch(topic):
             article = Article(lead_link)
             article.download()
             article.parse()
-            if article.top_image:
-                top_image = article.top_image
-
+            if article.top_image: top_image = article.top_image
+            
             raw_text = article.text or ''
-            paragraphs = [p.strip() for p in raw_text.split('\n\n') if len(p.strip()) > 30]
+            # Use a very generous filter to keep almost all text (>20 chars)
+            paragraphs = [p.strip() for p in raw_text.split('\n\n') if len(p.strip()) > 20]
+            
             if len(paragraphs) >= 2:
+                # Find the thickest cluster of 4 paragraphs
                 max_length, best_index, window_size = 0, 0, min(4, len(paragraphs))
                 for i in range(len(paragraphs) - window_size + 1):
-                    cluster_length = sum(len(p) for p in paragraphs[i:i + window_size])
+                    cluster_length = sum(len(p) for p in paragraphs[i:i+window_size])
                     if cluster_length > max_length:
                         max_length, best_index = cluster_length, i
-
-                gem_content = paragraphs[best_index: best_index + window_size]
+                
+                gem_content = paragraphs[best_index : best_index + window_size]
+                
+                # CRITICAL FIX: Overwrite the short RSS summary with the thick extracted text
                 content_body = '<br><br>'.join(gem_content)
-
+                
+                # Add context markers
                 if best_index > 0:
                     content_body = f'<span style="color: #64748b; font-style: italic; font-size: 0.9rem;">[Extracted from core briefing...]</span><br><br>{content_body}'
                 if (best_index + window_size) < len(paragraphs):
