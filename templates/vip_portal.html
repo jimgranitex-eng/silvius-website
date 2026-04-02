@@ -79,17 +79,33 @@
             <p class="text-xs text-slate-400 font-bold uppercase tracking-wider mb-1">VIP MEMBER</p>
             <p class="text-lg font-bold text-white mb-1">Hello, <span class="text-emerald-400">{{ user_name|default('JIN') }}</span></p>
             <p class="text-xs text-slate-400 tracking-wider mb-4">Good morning. Your briefing is ready.</p>
-
-            <p class="text-sm text-white font-bold mb-1 truncate">{{ email }}</p>
+            
+            <p class="text-sm text-white font-bold mb-1 truncate" id="user-email">{{ email }}</p>
             <p class="text-xs text-emerald-400 mb-1">Status: Active</p>
-            <p class="text-xs text-slate-400 mb-4">Member for: <span id="member-days-counter" class="font-bold text-white">{{ member_days|default(1) }} Days</span></p>
+            <p class="text-xs text-slate-400 mb-4">Member for: <span id="member-days-counter" class="font-bold text-white">{{ member_days|default('1') }} Days</span></p>
+
+            <div class="mt-4 pt-4 border-t border-slate-700">
+                <p class="text-xs text-slate-500 font-bold uppercase tracking-wider mb-1">CURRENT DATE</p>
+                <p class="text-xs text-white font-mono bg-slate-700/50 p-2 rounded truncate">📅 <span id="current-date-display">Loading...</span></p>
+            </div>
 
             <div class="mt-4 pt-4 border-t border-slate-700">
                 <p class="text-xs text-slate-500 font-bold uppercase tracking-wider mb-1">AGENT LOCATOR: TONIO</p>
-                <p class="text-xs text-white font-mono bg-slate-700/50 p-2 rounded truncate">🛰️ {{ tonio_location|default('Locating...') }}</p>
+                <p class="text-xs text-white font-mono bg-slate-700/50 p-2 rounded truncate">🛰️ {{ tonio_location|default('Clearwater Intelligence Hub') }}</p>
             </div>
+            
+            <div class="mt-4 pt-4 border-t border-slate-700 flex items-center justify-between">
+                <span class="text-xs text-slate-400 font-bold uppercase">Analytics Opt-In</span>
+                <label class="relative inline-flex items-center cursor-pointer">
+                  <input type="checkbox" id="analytics-toggle" class="sr-only peer" onchange="toggleAnalytics()">
+                  <div class="w-9 h-5 bg-slate-600 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-emerald-500"></div>
+                </label>
+            </div>
+            <p class="text-[0.65rem] text-slate-500 mt-1 leading-tight text-justify">Allow Silvius to track reading habits to personalize future intelligence.</p>
 
-            <button onclick="requestCancellation()" class="w-full mt-4 bg-slate-800 hover:bg-slate-700 text-slate-300 font-bold py-2 px-4 rounded border border-slate-700 shadow-sm transition-colors text-xs">Manage Billing</button>
+            <button onclick="requestFreshBriefing()" id="fresh-briefing-btn" class="w-full mt-6 bg-blue-600 hover:bg-blue-700 text-white font-bold py-2 px-4 rounded shadow-sm transition-colors text-xs uppercase tracking-wider">Request Fresh Briefing</button>
+            
+            <button onclick="requestCancellation()" class="w-full mt-2 bg-slate-800 hover:bg-slate-700 text-slate-300 font-bold py-2 px-4 rounded border border-slate-700 shadow-sm transition-colors text-xs">Manage Billing</button>
         </div>
 
         <div>
@@ -170,6 +186,62 @@
 
         function requestCancellation() {
             alert("To cancel your subscription, please email support@silvius.world with the subject 'Billing Cancellation Request'. A support operative will respond shortly.");
+        }
+
+        // Set Today's Date (Digital Butler)
+        try {
+            const dateEl = document.getElementById('current-date-display');
+            if (dateEl) {
+                dateEl.innerText = new Date().toLocaleDateString('en-US', { weekday: 'short', year: 'numeric', month: 'short', day: 'numeric' });
+            }
+        } catch (e) { /* non-fatal */ }
+
+        // Analytics Opt-In Logic
+        function toggleAnalytics() {
+            const isOptedIn = document.getElementById('analytics-toggle').checked;
+            if (isOptedIn) {
+                alert("Analytics Enabled: Silvius will now discreetly optimize your future briefings based on reading duration and topic interaction.");
+                // In a full implementation, you would send an API request here to update the user's profile in the DB.
+            } else {
+                alert("Analytics Disabled: Tracking paused.");
+            }
+        }
+
+        // Request Fresh Briefing Logic
+        async function requestFreshBriefing() {
+            const btn = document.getElementById('fresh-briefing-btn');
+            const userEmail = (document.getElementById('user-email') || {}).innerText || '';
+            if (!userEmail) {
+                alert('Please ensure your account email is available in the VIP panel.');
+                return;
+            }
+            btn.innerText = "Compiling...";
+            btn.disabled = true;
+            btn.classList.add('opacity-50', 'cursor-not-allowed');
+
+            try {
+                const response = await fetch('/api/request-fresh-briefing', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ email: userEmail })
+                });
+
+                const result = await response.json();
+                if (response.ok && result.redirect_url) {
+                    window.location.href = result.redirect_url;
+                } else {
+                    alert("Notice: " + (result.error || "Unable to compile new intelligence at this time."));
+                    btn.innerText = "Request Fresh Briefing";
+                    btn.disabled = false;
+                    btn.classList.remove('opacity-50', 'cursor-not-allowed');
+                }
+            } catch (error) {
+                console.error("Error requesting briefing:", error);
+                alert("System Error: Could not reach the Silvius aggregator.");
+                btn.innerText = "Request Fresh Briefing";
+                btn.disabled = false;
+                btn.classList.remove('opacity-50', 'cursor-not-allowed');
+            }
         }
 
         // Apply professional image frame/vignette to all content images

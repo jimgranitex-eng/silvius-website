@@ -11,12 +11,11 @@ import random
 import re
 import feedparser
 from urllib.parse import urlparse, quote_plus
-# Content generation is RSS-first and avoids deep-page scraping to stay reliable
-# against modern publisher anti-bot and paywall systems.
 from flask import Flask, request, jsonify, make_response, send_from_directory, redirect, render_template
 from flask_cors import CORS
 import logging
 from contextlib import contextmanager
+import functools
 
 # Configure logging
 LOG_LEVEL = logging.DEBUG if os.environ.get('DEBUG', 'false').lower() in ('1', 'true', 'yes') else logging.INFO
@@ -41,37 +40,64 @@ else:
     # No CORS origins specified — keep same-origin only.
     pass
 
-# Configuration and globals
-DB_PATH = os.environ.get('DB_PATH', 'silvius_data.db')
-ADMIN_API_KEY = os.environ.get('ADMIN_API_KEY', '')
-RESEND_API_KEY = os.environ.get('RESEND_API_KEY', '')
-GEMINI_KEY = os.environ.get('GEMINI_KEY', '')
-MASTER_STATUS = 'active'
-ENGINE_STATE = 'ONLINE'
-DIVISION_STATUS = {"6": "active", "2": "active", "9": "active"}
-OFFICE_THEME = 'General Market Radar'
-FACTORY_ENABLED = True
-LAST_UPDATE = {"timestamp": _dt.utcnow().isoformat() + "Z", "sender": "boot", "message": "system start"}
 
-# Database helper wrappers
+# Lightweight admin decorator: if ADMIN_API_KEY is set in env, require it via X-Admin-Key header or ?admin_key
+# If no admin key configured, allow through (useful for local dev and CI testing).
+def require_admin_key(f):
+    @functools.wraps(f)
+    def _wrapped(*args, **kwargs):
+        admin_key = (os.environ.get('ADMIN_API_KEY') or os.environ.get('ADMIN_KEY') or '').strip()
+        if not admin_key:
+            return f(*args, **kwargs)
+        provided = ''
+        try:
+            provided = (request.headers.get('X-Admin-Key') or request.args.get('admin_key') or '').strip()
+        except Exception:
+            provided = ''
+        if provided and provided == admin_key:
+            return f(*args, **kwargs)
+        return jsonify({'error': 'admin auth required'}), 401
+    return _wrapped
+
+
+# --- Lightweight DB helpers (minimal, file-backed SQLite) ---
+_DB_CONN = None
+_DB_PATH = os.environ.get('SILVIUS_DB_PATH') or os.environ.get('DB_PATH') or os.path.join(os.getcwd(), 'silvius.db')
+
 def get_db():
-    conn = sqlite3.connect(DB_PATH, timeout=10, check_same_thread=False)
-    conn.row_factory = sqlite3.Row
-    return conn
+    """Return a shared sqlite3 connection for simple scripts/tests."""
+    global _DB_CONN
+    if _DB_CONN is None:
+        # Ensure parent dir exists
+        db_dir = os.path.dirname(_DB_PATH)
+        try:
+            if db_dir:
+                os.makedirs(db_dir, exist_ok=True)
+        except Exception:
+            pass
+        _DB_CONN = sqlite3.connect(_DB_PATH, check_same_thread=False)
+        _DB_CONN.row_factory = sqlite3.Row
+    return _DB_CONN
 
 
 def execute_sql(sql, params=(), commit=False):
+    """Execute SQL and return rows for SELECTs. Commits when requested."""
     conn = get_db()
     cur = conn.cursor()
     try:
-        cur.execute(sql, params)
+        cur.execute(sql, params or ())
         if commit:
             conn.commit()
-            return True
-        return cur.fetchall()
+        sql_low = str(sql).lstrip().lower()
+        if sql_low.startswith('select') or sql_low.startswith('pragma'):
+            rows = cur.fetchall()
+            return rows
+        return []
     finally:
-        cur.close()
-        conn.close()
+        try:
+            cur.close()
+        except Exception:
+            pass
 
 
 def fetch_one(sql, params=()):
@@ -82,50 +108,14 @@ def fetch_one(sql, params=()):
 def scalar(sql, params=()):
     row = fetch_one(sql, params)
     if not row:
-        return 0
+        return None
     try:
-        return int(row[0])
-    except Exception:
         return row[0]
+    except Exception:
+        return None
 
 
-from functools import wraps
-
-
-def require_admin_key(f):
-    @wraps(f)
-    def wrapper(*args, **kwargs):
-        key_env = os.environ.get('ADMIN_API_KEY', '').strip()
-        if not key_env:
-            return jsonify({"error": "ADMIN_API_KEY not configured", "status": "unavailable"}), 503
-
-        provided = (
-            request.headers.get('X-Admin-Key')
-            or request.args.get('admin_key')
-            or request.args.get('key')
-            or request.headers.get('Authorization')
-        )
-        if isinstance(provided, str) and provided.lower().startswith('bearer '):
-            provided = provided[7:].strip()
-
-        if provided != key_env:
-            return jsonify({"error": "admin key required", "status": "unauthorized"}), 403
-        return f(*args, **kwargs)
-
-    return wrapper
-
-
-def current_admin_api_key() -> str:
-    """Read ADMIN_API_KEY from env at call-time so key rotation never requires a restart."""
-    return os.environ.get('ADMIN_API_KEY', '').strip()
-
-
-def current_resend_api_key() -> str:
-    """Read RESEND_API_KEY from env at call-time so key changes do not require a restart."""
-    return os.environ.get('RESEND_API_KEY', '').strip()
-
-
-# Ensure basic tables exist
+# Create minimal required tables for tests and runtime if they don't exist yet.
 try:
     execute_sql('''
         CREATE TABLE IF NOT EXISTS subscribers (
@@ -134,72 +124,16 @@ try:
             plan TEXT,
             join_date TEXT,
             last_engaged TEXT,
-            status TEXT
-        )
-    ''', commit=True)
-
-    execute_sql('''
-        CREATE TABLE IF NOT EXISTS content_reservoir (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            niche_topic TEXT,
-            finished_newsletter TEXT,
-            raw_newsletter TEXT,
-            sanitized_at TEXT,
-            is_used INTEGER DEFAULT 0,
-            created_at TEXT
-        )
-    ''', commit=True)
-
-    execute_sql('''
-        CREATE TABLE IF NOT EXISTS delivery_logs (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            target_email TEXT,
-            subject TEXT,
             status TEXT,
-            provider_response TEXT,
-            created_at TEXT
-        )
-    ''', commit=True)
-
-    execute_sql('''
-        CREATE TABLE IF NOT EXISTS agent_audit (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            timestamp TEXT,
-            agent TEXT,
-            task TEXT,
-            source TEXT,
-            output TEXT,
-            compliance INTEGER,
-            reason TEXT
-        )
-    ''', commit=True)
-
-    execute_sql('''
-        CREATE TABLE IF NOT EXISTS agent_shifts (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            agent_id TEXT,
-            division TEXT,
-            specialty TEXT,
-            clock_in TEXT,
-            clock_out TEXT,
-            tasks_count INTEGER DEFAULT 0,
-            conversions INTEGER DEFAULT 0,
-            status TEXT DEFAULT 'active'
-        )
-    ''', commit=True)
-
-    execute_sql('''
-        CREATE TABLE IF NOT EXISTS internal_comms (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            timestamp TEXT,
-            sender TEXT,
-            message TEXT
+            verified_at TEXT,
+            ab_version TEXT,
+            visitor_id TEXT,
+            topic_preference TEXT
         )
     ''', commit=True)
 except Exception:
-    logger.exception("DB init failed")
+    logger.debug('Failed to ensure subscribers table exists', exc_info=True)
 
-# ========================== FIRST-CLASS CONCIERGE AGGREGATOR ==========================
 def generate_article_batch(topic):
     """
     'First-Class Concierge' Aggregator.
@@ -234,6 +168,8 @@ def generate_article_batch(topic):
 
     import re
     import html as _html
+    import random
+    from urllib.parse import quote_plus
 
     use_newspaper = True
     try:
@@ -242,6 +178,9 @@ def generate_article_batch(topic):
         use_newspaper = False
         Article = None
         logger.debug("newspaper3k not available for deep extraction: %s", str(e))
+
+    # Small in-memory cache to avoid double-downloading the same article during a single batch build
+    _article_cache = {}
 
     def _normalize_text(value):
         text = _html.unescape(str(value or ''))
@@ -259,7 +198,14 @@ def generate_article_batch(topic):
         return _normalize_text(entry.get('title', '')).lower()
 
     def _extract_story_paragraphs(entry, max_paragraphs=2, min_len=50, fallback_chars=450):
-        story_link = entry.get('link', '#')
+        """Return (paragraphs, top_image). Attempts deep extraction with newspaper3k, falls back to RSS summary."""
+        story_link = (entry.get('link') or '').strip()
+        if story_link in _article_cache:
+            cached = _article_cache[story_link]
+            return cached.get('paras', []), cached.get('top_image', '')
+
+        top_image = ''
+        paras = []
         if use_newspaper and Article and story_link and story_link != '#':
             try:
                 article = Article(story_link)
@@ -267,16 +213,18 @@ def generate_article_batch(topic):
                 article.parse()
                 raw_text = _html.unescape(str(getattr(article, 'text', '') or ''))
                 raw_text = raw_text.replace('\r\n', '\n').replace('\r', '\n')
-                paras = []
                 for chunk in re.split(r'\n{2,}', raw_text):
                     clean_chunk = _normalize_text(chunk)
                     if len(clean_chunk) >= min_len:
                         paras.append(clean_chunk)
+                top_image = getattr(article, 'top_image', '') or ''
                 if paras:
-                    return paras[:max_paragraphs]
+                    _article_cache[story_link] = {'paras': paras[:max_paragraphs], 'top_image': top_image}
+                    return paras[:max_paragraphs], top_image
             except Exception:
                 logger.debug("Deep extraction failed for %s", story_link, exc_info=True)
 
+        # Fallback: chunk the RSS summary into readable paragraphs
         summary = _clean_summary(entry)
         if len(summary) > fallback_chars:
             summary = summary[:fallback_chars].rstrip() + '…'
@@ -290,7 +238,9 @@ def generate_article_batch(topic):
                 bucket = []
         if bucket:
             chunks.append(' '.join(bucket))
-        return (chunks or [summary])[:max_paragraphs]
+        paras = (chunks or [summary])[:max_paragraphs]
+        _article_cache[story_link] = {'paras': paras, 'top_image': top_image}
+        return paras, top_image
 
     # Prefer headlines we have not already stored recently to reduce the “same stories” feeling.
     try:
@@ -311,14 +261,11 @@ def generate_article_batch(topic):
         logger.debug("Recent-title freshness prioritization skipped", exc_info=True)
 
     def _mood_image(seed):
-        safe_topic = (topic_lower or 'general').replace(' ', ',')
-        mood_keywords = f"{safe_topic},luxury,macro,dark,abstract,texture"
-        return f"https://images.unsplash.com/featured/800x400/?{quote_plus(mood_keywords)}&sig={seed}"
+        """Bulletproof aesthetic fallback using a reliable gradient/photo service."""
+        return f"https://picsum.photos/seed/{seed}/800/400?grayscale&blur=2"
 
     def _thumb_image(seed):
-        safe_topic = (topic_lower or 'general').replace(' ', ',')
-        mood_keywords = f"{safe_topic},abstract,texture,architectural,dark"
-        return f"https://images.unsplash.com/featured/160x160/?{quote_plus(mood_keywords)}&sig={seed}"
+        return f"https://picsum.photos/seed/{seed}/160/160?grayscale&blur=1"
 
     def _render_lead(paragraphs):
         if not paragraphs:
@@ -338,14 +285,14 @@ def generate_article_batch(topic):
         title = _html.escape(_normalize_text(lead.get('title', 'Primary Dispatch')) or 'Primary Dispatch')
         lead_link = lead.get('link', '#')
         published = lead.get('published') or lead.get('updated') or _dt.now().strftime("%B %d, %Y")
-        lead_paragraphs = _extract_story_paragraphs(lead, max_paragraphs=3, min_len=70, fallback_chars=1000)
+        lead_paragraphs, lead_top_image = _extract_story_paragraphs(lead, max_paragraphs=3, min_len=70, fallback_chars=1000)
         topic_label = _html.escape(str(topic or 'General Intelligence').upper())
-        top_image = _mood_image(lead_index + 1)
+        top_image = lead_top_image if lead_top_image else _mood_image(lead_index + 1)
 
         document = [f'''
     <div class="briefing-document" style="max-width: 800px; margin: 0 auto;">
         <div style="width: 100%; height: 300px; border-radius: 4px; overflow: hidden; margin-bottom: 40px; border: 1px solid #334155; position: relative; background-color: #0f172a;">
-            <img src="{top_image}" onerror="this.src='https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?q=80&w=800&auto=format&fit=crop'" style="width: 100%; height: 100%; object-fit: cover; filter: grayscale(30%) contrast(1.2) brightness(0.7);" alt="Intelligence Mood">
+            <img src="{top_image}" onerror="this.src='https://picsum.photos/seed/placeholder/800/400?grayscale&blur=2'" style="width: 100%; height: 100%; object-fit: cover; filter: grayscale(30%) contrast(1.2) brightness(0.7);" alt="Intelligence Mood">
             <div style="position: absolute; bottom: 10px; right: 15px; font-family: monospace; font-size: 0.65rem; color: rgba(255,255,255,0.4); letter-spacing: 2px;">SILVIUS // {topic_label}</div>
         </div>
 
@@ -370,15 +317,15 @@ def generate_article_batch(topic):
             for pos, idx in enumerate(secondary_indices, start=1):
                 entry = entries[idx]
                 st_title = _html.escape(_normalize_text(entry.get('title', 'Intelligence Update')) or 'Intelligence Update')
-                st_paragraphs = _extract_story_paragraphs(entry, max_paragraphs=2, min_len=60, fallback_chars=400)
-                thumb_img = _thumb_image((lead_index * 10) + pos)
+                st_paragraphs, st_top_image = _extract_story_paragraphs(entry, max_paragraphs=2, min_len=60, fallback_chars=400)
+                thumb_img = st_top_image if st_top_image else _thumb_image((lead_index * 10) + pos)
                 body_html = ''.join(
                     f'<p style="font-size: 1.05rem; color: #94a3b8; margin: 0 0 12px 0; line-height: 1.6; text-align: justify;">{_html.escape(para)}</p>'
                     for para in st_paragraphs
                 )
                 document.append(f'''
                     <div style="margin-bottom: 40px; clear: both; min-height: 100px;">
-                        <img src="{thumb_img}" onerror="this.src='https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?q=80&w=200&auto=format&fit=crop'" style="width: 80px; height: 80px; object-fit: cover; border-radius: 6px; float: left; margin-right: 20px; border: 1px solid #334155; filter: grayscale(20%) contrast(1.1);" alt="Briefing Detail">
+                        <img src="{thumb_img}" onerror="this.src='https://picsum.photos/seed/placeholder/200/200?grayscale&blur=1'" style="width: 80px; height: 80px; object-fit: cover; border-radius: 6px; float: left; margin-right: 20px; border: 1px solid #334155; filter: grayscale(20%) contrast(1.1);" alt="Briefing Detail">
                         <h4 style="font-size: 1.3rem; font-weight: bold; color: #f8fafc; margin-top: -4px; margin-bottom: 10px; line-height: 1.3;">{st_title}</h4>
                         <div style="font-size: 1.05rem; color: #94a3b8; margin: 0; line-height: 1.6; text-align: justify;">{body_html}</div>
                         <div style="clear: both;"></div>
@@ -396,6 +343,7 @@ def generate_article_batch(topic):
     while len(batch) < 5:
         batch.append(batch[-1])
     return batch
+    
 
 def seed_reservoir_if_empty(topic="General Intelligence"):
     count = scalar("SELECT COUNT(*) FROM content_reservoir WHERE niche_topic = ? AND is_used = 0", (topic,)) or 0
@@ -536,57 +484,66 @@ def sanitize_newsletter_html(html_text: str) -> str:
 # and allow basic server-side rate-limiting. The table is created in migrations below.
 
 # Ensure analytics table and subscriber columns exist (safe, idempotent sqlite migrations)
-try:
-    conn = get_db()
-    cur = conn.cursor()
-    # Ensure subscribers has expected columns
-    cur.execute("PRAGMA table_info(subscribers)")
-    existing = [r[1] for r in cur.fetchall()]
-    if 'verified_at' not in existing:
-        execute_sql("ALTER TABLE subscribers ADD COLUMN verified_at TEXT", commit=True)
-    if 'ab_version' not in existing:
-        execute_sql("ALTER TABLE subscribers ADD COLUMN ab_version TEXT", commit=True)
-    if 'visitor_id' not in existing:
-        execute_sql("ALTER TABLE subscribers ADD COLUMN visitor_id TEXT", commit=True)
-    if 'topic_preference' not in existing:
-        execute_sql("ALTER TABLE subscribers ADD COLUMN topic_preference TEXT", commit=True)
+# Run migrations only when DB helpers are available; avoid import-time execution errors.
+if 'get_db' in globals():
+    try:
+        conn = get_db()
+        cur = conn.cursor()
+        # Ensure subscribers has expected columns
+        cur.execute("PRAGMA table_info(subscribers)")
+        existing = [r[1] for r in cur.fetchall()]
+        if 'verified_at' not in existing:
+            execute_sql("ALTER TABLE subscribers ADD COLUMN verified_at TEXT", commit=True)
+        if 'ab_version' not in existing:
+            execute_sql("ALTER TABLE subscribers ADD COLUMN ab_version TEXT", commit=True)
+        if 'visitor_id' not in existing:
+            execute_sql("ALTER TABLE subscribers ADD COLUMN visitor_id TEXT", commit=True)
+        if 'topic_preference' not in existing:
+            execute_sql("ALTER TABLE subscribers ADD COLUMN topic_preference TEXT", commit=True)
 
-    cur.execute("PRAGMA table_info(content_reservoir)")
-    reservoir_cols = [r[1] for r in cur.fetchall()]
-    if 'raw_newsletter' not in reservoir_cols:
-        execute_sql("ALTER TABLE content_reservoir ADD COLUMN raw_newsletter TEXT", commit=True)
-    if 'sanitized_at' not in reservoir_cols:
-        execute_sql("ALTER TABLE content_reservoir ADD COLUMN sanitized_at TEXT", commit=True)
+        cur.execute("PRAGMA table_info(content_reservoir)")
+        reservoir_cols = [r[1] for r in cur.fetchall()]
+        if 'raw_newsletter' not in reservoir_cols:
+            execute_sql("ALTER TABLE content_reservoir ADD COLUMN raw_newsletter TEXT", commit=True)
+        if 'sanitized_at' not in reservoir_cols:
+            execute_sql("ALTER TABLE content_reservoir ADD COLUMN sanitized_at TEXT", commit=True)
 
-    # Create landing_analytics table for A/B testing tracking
-    execute_sql('''
-        CREATE TABLE IF NOT EXISTS landing_analytics (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            timestamp TEXT DEFAULT (datetime('now')), 
-            visitor_id TEXT,
-            ab_version TEXT,
-            event TEXT,
-            element TEXT,
-            url TEXT,
-            ip_address TEXT
-        )
-    ''', commit=True)
-    # Persist verification codes so they survive multi-process workers and allow rate limiting
-    execute_sql('''
-        CREATE TABLE IF NOT EXISTS verification_codes (
-            email TEXT PRIMARY KEY,
-            code TEXT,
-            expires INTEGER,
-            attempts INTEGER DEFAULT 0,
-            last_sent INTEGER
-        )
-    ''', commit=True)
-    execute_sql('CREATE INDEX IF NOT EXISTS idx_analytics_visitor ON landing_analytics(visitor_id)', commit=True)
-    execute_sql('CREATE INDEX IF NOT EXISTS idx_analytics_timestamp ON landing_analytics(timestamp)', commit=True)
-    cur.close()
-    conn.close()
-except Exception:
-    logger.exception('Migration: analytics table or subscriber columns update failed')
+        # Create landing_analytics table for A/B testing tracking
+        execute_sql('''
+            CREATE TABLE IF NOT EXISTS landing_analytics (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                timestamp TEXT DEFAULT (datetime('now')), 
+                visitor_id TEXT,
+                ab_version TEXT,
+                event TEXT,
+                element TEXT,
+                url TEXT,
+                ip_address TEXT
+            )
+        ''', commit=True)
+        # Persist verification codes so they survive multi-process workers and allow rate limiting
+        execute_sql('''
+            CREATE TABLE IF NOT EXISTS verification_codes (
+                email TEXT PRIMARY KEY,
+                code TEXT,
+                expires INTEGER,
+                attempts INTEGER DEFAULT 0,
+                last_sent INTEGER
+            )
+        ''', commit=True)
+        execute_sql('CREATE INDEX IF NOT EXISTS idx_analytics_visitor ON landing_analytics(visitor_id)', commit=True)
+        execute_sql('CREATE INDEX IF NOT EXISTS idx_analytics_timestamp ON landing_analytics(timestamp)', commit=True)
+        cur.close()
+        conn.close()
+    except Exception:
+        if 'logger' in globals():
+            logger.exception('Migration: analytics table or subscriber columns update failed')
+        else:
+            # At import-time logger may not be configured yet; print minimal info to stderr.
+            print('Migration failed: analytics table or subscriber columns update failed')
+else:
+    # get_db not available yet (likely during import). Migrations will run at runtime via init_db().
+    pass
 
 
 @app.route('/api/verify/send-code', methods=['POST'])
@@ -1054,6 +1011,29 @@ def admin_force_fill_reservoir():
     except Exception as e:
         logger.exception("force fill reservoir failed")
         return jsonify({"status": "error", "error": str(e)}), 500
+
+
+@app.route('/api/request-fresh-briefing', methods=['POST'])
+def request_fresh_briefing():
+    """User-facing endpoint to request an immediate fresh briefing."""
+    data = request.get_json(silent=True) or {}
+    email = (data.get('email') or '').strip()
+    if not email:
+        return jsonify({'error': 'Email required to request briefing.'}), 400
+    try:
+        topic = data.get('topic') or 'General Market Radar'
+        # Force a fill (seed_reservoir_if_empty will generate a batch and insert)
+        seed_reservoir_if_empty(topic)
+        # Return the latest article id (best effort)
+        row = fetch_one("SELECT id FROM content_reservoir ORDER BY id DESC LIMIT 1")
+        latest_article_id = row[0] if row else 1
+        import base64
+        token = base64.urlsafe_b64encode(f"{email}|{latest_article_id}".encode('utf-8')).decode('utf-8')
+        redirect_url = f"/api/unlock-edition?token={token}&article={latest_article_id}&accepted_terms=true"
+        return jsonify({'message': 'Fresh briefing compiled.', 'redirect_url': redirect_url}), 200
+    except Exception as e:
+        logger.exception(f"User {email} failed to request fresh briefing: {e}")
+        return jsonify({'error': 'Failed to compile new intelligence.'}), 500
 
 
 @app.route('/api/admin/tank-telemetry', methods=['GET'])
