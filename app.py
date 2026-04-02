@@ -40,26 +40,35 @@ else:
     # No CORS origins specified — keep same-origin only.
     pass
 
-# Configuration and globals
+# Configuration and runtime defaults
 DB_PATH = os.environ.get('DB_PATH', 'silvius_data.db')
 MASTER_STATUS = 'active'
 ENGINE_STATE = 'ONLINE'
 DIVISION_STATUS = {"6": "active", "2": "active", "9": "active"}
 OFFICE_THEME = 'General Market Radar'
 FACTORY_ENABLED = True
-LAST_UPDATE = {"timestamp": _dt.utcnow().isoformat() + "Z", "sender": "boot", "message": "system start"}
+LAST_UPDATE = {
+    "timestamp": datetime.datetime.now(datetime.UTC).isoformat(),
+    "sender": "boot",
+    "message": "system start",
+}
 
 # Lightweight admin decorator: if ADMIN_API_KEY is set in env, require it via X-Admin-Key header or ?admin_key
 # If no admin key configured, allow through (useful for local dev and CI testing).
 def require_admin_key(f):
     @functools.wraps(f)
     def _wrapped(*args, **kwargs):
-        admin_key = (os.environ.get('ADMIN_API_KEY') or os.environ.get('ADMIN_KEY') or '').strip()
+        admin_key = current_admin_api_key()
         if not admin_key:
             return f(*args, **kwargs)
         provided = ''
         try:
-            provided = (request.headers.get('X-Admin-Key') or request.args.get('admin_key') or '').strip()
+            provided = (
+                request.headers.get('X-Admin-Key')
+                or request.args.get('admin_key')
+                or request.args.get('key')
+                or ''
+            ).strip()
         except Exception:
             provided = ''
         if provided and provided == admin_key:
@@ -69,10 +78,12 @@ def require_admin_key(f):
 
 
 def current_admin_api_key() -> str:
+    """Read ADMIN_API_KEY from env at call-time so key rotation never requires a restart."""
     return (os.environ.get('ADMIN_API_KEY') or os.environ.get('ADMIN_KEY') or '').strip()
 
 
 def current_resend_api_key() -> str:
+    """Read RESEND_API_KEY from env at call-time so key changes do not require a restart."""
     return (os.environ.get('RESEND_API_KEY') or '').strip()
 
 
@@ -80,7 +91,7 @@ def current_resend_api_key() -> str:
 _DB_PATH = os.environ.get('SILVIUS_DB_PATH') or os.environ.get('DB_PATH') or DB_PATH or os.path.join(os.getcwd(), 'silvius_data.db')
 
 def get_db():
-    """Return a fresh sqlite3 connection so requests never reuse a closed handle."""
+    """Return a fresh sqlite3 connection so requests do not reuse a closed handle."""
     db_dir = os.path.dirname(_DB_PATH)
     try:
         if db_dir:
@@ -207,6 +218,7 @@ def ensure_basic_tables():
     ''', commit=True)
 
 
+# Ensure basic tables exist
 try:
     ensure_basic_tables()
 except Exception:
