@@ -233,16 +233,20 @@ def generate_article_batch(topic):
     logger.info("⚙️ Engaging First-Class Concierge for: %s", topic)
     topic_lower = (topic or '').lower().strip()
 
+    # --- HIGH-AUTHENTICITY FEED ROUTING ---
     feed_urls = {
-        'food': 'https://www.eater.com/rss/index.xml',
-        'lifestyle': 'https://www.theverge.com/rss/index.xml',
-        'verge': 'https://www.theverge.com/rss/index.xml',
+        'food': 'https://www.seriouseats.com/feed',
+        'travel': 'https://www.cntraveler.com/feed/rss',
+        'lifestyle': 'https://www.apartmenttherapy.com/rss',
+        'productivity': 'https://lifehacker.com/feed/rss',
         'fashion': 'https://www.vogue.com/feed/rss',
         'real estate': 'https://www.inman.com/feed/',
         'tech': 'https://techcrunch.com/feed/',
-        'general': 'https://news.ycombinator.com/rss',
+        'finance': 'https://www.cnbc.com/id/10000664/device/rss/rss.html',
+        'general': 'https://feeds.a.dj.com/optin/rss/WSJcom/US/WorldNews',
     }
 
+    # Default to premium world news if the topic does not match exactly.
     target_feed = feed_urls.get('general')
     for key, url in feed_urls.items():
         if key in topic_lower:
@@ -260,6 +264,8 @@ def generate_article_batch(topic):
     import html as _html
     import random
     import base64
+
+    source_label = re.sub(r'^https?://(www\.)?', '', target_feed).split('/')[0]
 
     use_newspaper = True
     try:
@@ -297,6 +303,23 @@ def generate_article_batch(topic):
 
     def _normalized_title(entry):
         return _normalize_text(entry.get('title', '')).lower()
+
+    def _topic_context_blurb():
+        context_map = {
+            'food': 'Recipe-led coverage with cooking techniques, ingredients, and kitchen intelligence that reads like a real consumer food magazine.',
+            'travel': 'Destination briefings, hotels, flights, and practical planning notes designed for real-world travel decisions.',
+            'lifestyle': 'Home, wellness, and everyday living ideas with consumer-friendly takeaways and service-minded context.',
+            'productivity': 'Workflow tactics, time-saving systems, apps, and personal operating advice you can use immediately.',
+            'fashion': 'Luxury style movement, runway signals, retail watchlists, and seasonal fashion context.',
+            'real estate': 'Housing market movement, property signals, and buyer-seller guidance with grounded context.',
+            'tech': 'Product launches, startup moves, platform shifts, and practical digital trends with clear business context.',
+            'finance': 'Markets, business headlines, and money signals translated into plain-English perspective.',
+            'general': 'A premium cross-section of world affairs, business, and culture with broader editorial context.'
+        }
+        for key, message in context_map.items():
+            if key in topic_lower:
+                return message
+        return context_map['general']
 
     def _extract_story_paragraphs(entry, max_paragraphs=2, min_len=50, fallback_chars=450):
         """Return (paragraphs, top_image). Attempts deep extraction with newspaper3k, falls back to RSS summary."""
@@ -469,6 +492,10 @@ def generate_article_batch(topic):
         </div>
 
         <div style="font-family: 'Georgia', serif; color: #e2e8f0; line-height: 1.8; font-size: 1.15rem;">
+            <div style="margin-bottom: 18px; padding: 14px 16px; border: 1px solid #243041; background: rgba(15, 23, 42, 0.62); border-radius: 8px;">
+                <div style="font-family: 'Inter', sans-serif; text-transform: uppercase; letter-spacing: 2px; color: #10b981; font-size: 0.72rem; margin-bottom: 6px;">Briefing Focus // {source_label}</div>
+                <div style="font-size: 0.98rem; color: #cbd5e1; line-height: 1.6;">{_html.escape(_topic_context_blurb())}</div>
+            </div>
             <div style="font-family: 'Inter', sans-serif; text-transform: uppercase; letter-spacing: 3px; color: #10b981; font-size: 0.78rem; margin-bottom: 12px;">Primary Dispatch // {str(published)[:16]}</div>
             <h2 style="font-size: 2.2rem; font-weight: normal; margin-bottom: 20px; color: #f8fafc; border-bottom: 1px solid #334155; padding-bottom: 15px;">{title}</h2>
             {_render_lead(lead_paragraphs)}
