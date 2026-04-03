@@ -224,7 +224,7 @@ try:
 except Exception:
     logger.debug('Failed to ensure core tables exist', exc_info=True)
 
-def generate_article_batch(topic):
+def generate_article_batch(topic, depth='medium'):
     """
     'First-Class Concierge' Aggregator.
     Builds a premium, single-page briefing document with optional deep extraction
@@ -232,6 +232,32 @@ def generate_article_batch(topic):
     """
     logger.info("⚙️ Engaging First-Class Concierge for: %s", topic)
     topic_lower = (topic or '').lower().strip()
+    # Depth controls extraction verbosity: short | medium | long
+    depth = (depth or 'medium').lower()
+    if depth == 'short':
+        primary_max_paragraphs = 2
+        primary_min_len = 50
+        primary_fallback_chars = 450
+        secondary_count = 3
+        secondary_para_max = 1
+        sec_min_len = 80
+        sec_fallback_chars = 300
+    elif depth == 'long':
+        primary_max_paragraphs = 6
+        primary_min_len = 40
+        primary_fallback_chars = 2000
+        secondary_count = 6
+        secondary_para_max = 3
+        sec_min_len = 40
+        sec_fallback_chars = 800
+    else:  # medium (default)
+        primary_max_paragraphs = 3
+        primary_min_len = 70
+        primary_fallback_chars = 1000
+        secondary_count = 4
+        secondary_para_max = 2
+        sec_min_len = 60
+        sec_fallback_chars = 400
 
     # --- HIGH-AUTHENTICITY FEED ROUTING ---
     feed_urls = {
@@ -475,14 +501,32 @@ def generate_article_batch(topic):
             html_parts.append(f'<p style="margin-bottom: 20px; text-align: justify;">{_html.escape(para)}</p>')
         return ''.join(html_parts)
 
+    def _one_liner(paragraph):
+        try:
+            if not paragraph:
+                return ''
+            first = str(paragraph or '').strip()
+            s = re.split(r'(?<=[.!?])\s+', first)
+            candidate = s[0] if s else first
+            candidate = candidate.strip()
+            if len(candidate) > 200:
+                candidate = candidate[:197].rstrip() + '…'
+            return candidate
+        except Exception:
+            return ''
+
+
     def _build_document(lead_index):
         lead = entries[lead_index % len(entries)]
         title = _html.escape(_normalize_text(lead.get('title', 'Primary Dispatch')) or 'Primary Dispatch')
         lead_link = lead.get('link', '#')
         published = lead.get('published') or lead.get('updated') or _dt.now().strftime("%B %d, %Y")
-        lead_paragraphs, lead_top_image = _extract_story_paragraphs(lead, max_paragraphs=3, min_len=70, fallback_chars=1000)
+        # Extract primary article paragraphs according to depth settings
+        lead_paragraphs, lead_top_image = _extract_story_paragraphs(lead, max_paragraphs=primary_max_paragraphs, min_len=primary_min_len, fallback_chars=primary_fallback_chars)
         topic_label = _html.escape(str(topic or 'General Intelligence').upper())
         top_image = _mood_image(lead_index + 1)
+        safe_lead = _html.escape(str(lead_link or ''), quote=True)
+        why_line = _one_liner((lead_paragraphs[0] if lead_paragraphs else ''))
 
         document = [f'''
     <div class="briefing-document" style="max-width: 800px; margin: 0 auto;">
@@ -495,14 +539,17 @@ def generate_article_batch(topic):
             <div style="margin-bottom: 18px; padding: 14px 16px; border: 1px solid #243041; background: rgba(15, 23, 42, 0.62); border-radius: 8px;">
                 <div style="font-family: 'Inter', sans-serif; text-transform: uppercase; letter-spacing: 2px; color: #10b981; font-size: 0.72rem; margin-bottom: 6px;">Briefing Focus // {source_label}</div>
                 <div style="font-size: 0.98rem; color: #cbd5e1; line-height: 1.6;">{_html.escape(_topic_context_blurb())}</div>
+                {('<div style="margin-top:8px;color:#9ca3af;font-style:italic;font-size:0.95rem;">Why this matters — ' + _html.escape(why_line) + '</div>') if why_line else ''}
             </div>
             <div style="font-family: 'Inter', sans-serif; text-transform: uppercase; letter-spacing: 3px; color: #10b981; font-size: 0.78rem; margin-bottom: 12px;">Primary Dispatch // {str(published)[:16]}</div>
             <h2 style="font-size: 2.2rem; font-weight: normal; margin-bottom: 20px; color: #f8fafc; border-bottom: 1px solid #334155; padding-bottom: 15px;">{title}</h2>
             {_render_lead(lead_paragraphs)}
+            {f'<div style="margin-top:10px;margin-bottom:18px;"><a href="{safe_lead}" target="_blank" rel="noopener noreferrer" style="color:#3b82f6;text-decoration:none;font-weight:600;">Read original source</a></div>' if lead_link and lead_link != '#' else ''}
     ''']
 
         secondary_indices = []
-        for offset in range(1, min(len(entries), 6)):
+        # Select a compact set of secondary stories according to depth
+        for offset in range(1, min(len(entries), 1 + secondary_count)):
             idx = (lead_index + offset) % len(entries)
             if idx != lead_index and idx not in secondary_indices:
                 secondary_indices.append(idx)
@@ -516,7 +563,7 @@ def generate_article_batch(topic):
             for pos, idx in enumerate(secondary_indices, start=1):
                 entry = entries[idx]
                 st_title = _html.escape(_normalize_text(entry.get('title', 'Intelligence Update')) or 'Intelligence Update')
-                st_paragraphs, st_top_image = _extract_story_paragraphs(entry, max_paragraphs=2, min_len=60, fallback_chars=400)
+                st_paragraphs, st_top_image = _extract_story_paragraphs(entry, max_paragraphs=secondary_para_max, min_len=sec_min_len, fallback_chars=sec_fallback_chars)
                 thumb_img = _thumb_image((lead_index * 10) + pos)
                 body_html = ''.join(
                     f'<p style="font-size: 1.05rem; color: #94a3b8; margin: 0 0 12px 0; line-height: 1.6; text-align: justify;">{_html.escape(_scrub_junk_text(para))}</p>'
