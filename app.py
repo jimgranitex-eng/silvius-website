@@ -669,12 +669,25 @@ def _insert_reservoir_batch(topic, count=5, mark_used=False):
 
 @app.route('/api/health')
 def api_health():
+    """Compatibility-friendly health probe.
+
+    Many legacy front-end builds expect boolean `ok`, `version`, and `db` keys
+    in addition to the newer fields. Return a minimal, backward-compatible
+    payload so the admin UI can render properly without requiring front-end
+    changes.
+    """
     ensure_basic_tables()
+    counts = _system_counts()
+    version = os.environ.get('APP_VERSION') or os.environ.get('SILVIUS_VERSION') or '1.0.5-Alpha'
+    db_name = os.path.basename(_DB_PATH) if _DB_PATH else 'unknown'
     return jsonify({
+        'ok': True,
         'status': 'ok',
+        'version': version,
+        'db': db_name,
         'engine_state': ENGINE_STATE,
         'factory_enabled': FACTORY_ENABLED,
-        'counts': _system_counts(),
+        'counts': counts,
     }), 200
 
 
@@ -833,17 +846,56 @@ def delivery_status():
     summary = {}
     for row in rows:
         summary[row['status'] if hasattr(row, 'keys') else row[0]] = row['count'] if hasattr(row, 'keys') else row[1]
-    return jsonify({'summary': summary, 'recent': _recent_delivery_rows(10)}), 200
+
+    configured = bool(current_resend_api_key())
+    allow_sim = os.environ.get('ALLOW_SIMULATE_DELIVERY', '').strip() == '1' or os.environ.get('SIMULATE_DELIVERY', '').strip() == '1'
+    ok = configured or allow_sim
+    mode = 'live' if configured else ('simulated' if allow_sim else 'none')
+    provider = 'resend' if (configured or allow_sim) else None
+    try:
+        recent_24h = int(scalar("SELECT COUNT(*) FROM delivery_logs WHERE created_at >= datetime('now','-1 day')") or 0)
+    except Exception:
+        recent_24h = 0
+
+    return jsonify({
+        'ok': bool(ok),
+        'configured': bool(configured),
+        'mode': mode,
+        'provider': provider,
+        'recent_24h': recent_24h,
+        'summary': summary,
+        'recent': _recent_delivery_rows(10),
+    }), 200
 
 
 @app.route('/api/admin/run-diagnostics')
 @require_admin_key
 def run_diagnostics():
+    counts = _system_counts()
+    db_ok = True
+    try:
+        # quick read to confirm DB responsiveness
+        _ = scalar('SELECT 1')
+    except Exception:
+        db_ok = False
+
+    configured = bool(current_resend_api_key())
+    components = {
+        'network': {
+            'ok': bool(configured),
+            'status_code': 200 if configured else 503,
+            'error': None if configured else 'resend_key_missing',
+        }
+    }
+
     return jsonify({
         'ok': True,
         'engine_state': ENGINE_STATE,
         'factory_enabled': FACTORY_ENABLED,
-        'counts': _system_counts(),
+        'counts': counts,
+        'db_ok': bool(db_ok),
+        'subscribers_count': int(counts.get('subscribers', 0)),
+        'components': components,
     }), 200
 
 
@@ -870,6 +922,26 @@ def admin_stats():
 @require_admin_key
 def admin_last_update():
     return jsonify(LAST_UPDATE), 200
+
+
+@app.route('/api/admin/debug-config')
+@require_admin_key
+def admin_debug_config():
+    """Lightweight debug/config probe used by the admin UI to validate an
+    X-Admin-Key and surface minimal runtime configuration without exposing
+    sensitive details.
+    """
+    version = os.environ.get('APP_VERSION') or os.environ.get('SILVIUS_VERSION') or '1.0.5-Alpha'
+    db_name = os.path.basename(_DB_PATH) if _DB_PATH else None
+    simulate_allowed = os.environ.get('ALLOW_SIMULATE_DELIVERY', '').strip() == '1' or os.environ.get('SIMULATE_DELIVERY', '').strip() == '1'
+    return jsonify({
+        'ok': True,
+        'admin_key_configured': bool(current_admin_api_key()),
+        'version': version,
+        'db': db_name,
+        'simulate_delivery_allowed': bool(simulate_allowed),
+        'delivery_provider_configured': bool(current_resend_api_key()),
+    }), 200
 
 
 @app.route('/api/admin/last-emails')
