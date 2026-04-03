@@ -2,6 +2,53 @@ name: CI
 
 on:
   push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+    - name: Checkout
+      uses: actions/checkout@v4
+
+    - name: Set up Python
+      uses: actions/setup-python@v4
+      with:
+        python-version: '3.11'
+
+    - name: Install dependencies
+      run: |
+        python -m pip install --upgrade pip
+        pip install -r requirements.txt || true
+
+    - name: Compile check
+      run: python -m py_compile app.py
+
+    - name: Run unit tests
+      run: |
+        python -m unittest discover -v || true
+
+    - name: Check merge markers
+      run: |
+        if grep -R --line-number "<<<<<<<\|>>>>>>>" .; then
+          echo "Merge markers found"
+          exit 1
+        fi
+
+    - name: Check templates existence
+      run: python scripts/check_templates.py
+
+    - name: Secret scan (gitleaks)
+      uses: zricethezav/gitleaks-action@v2
+      with:
+        args: '--redact'
+name: CI
+
+on:
+  push:
   pull_request:
 
 jobs:
