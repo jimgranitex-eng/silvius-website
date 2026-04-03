@@ -11,7 +11,7 @@ import random
 import re
 import feedparser
 from urllib.parse import urlparse, quote_plus
-from flask import Flask, request, jsonify, make_response, send_from_directory, redirect, render_template
+from flask import Flask, request, jsonify, make_response, send_from_directory, redirect, render_template, session
 from flask_cors import CORS
 import logging
 from contextlib import contextmanager
@@ -26,6 +26,8 @@ logger = logging.getLogger('silvius')
 logger.setLevel(LOG_LEVEL)
 
 app = Flask(__name__)
+# Session secret for admin login cookie (use a real secret in production)
+app.secret_key = os.environ.get('ADMIN_COOKIE_SECRET') or os.environ.get('APP_SECRET') or 'dev-silvius-secret'
 # Configure CORS: by default do NOT enable wide-open CORS. Set CORS_ORIGINS env to a comma-separated
 # list of allowed origins to enable cross-origin requests for API paths.
 cors_env = os.environ.get('CORS_ORIGINS', '').strip()
@@ -65,6 +67,13 @@ def require_admin_key(f):
         except Exception:
             pass
 
+        # Allow session-based admin authentication (set via /api/admin/login)
+        try:
+            if session.get('admin'):
+                return f(*args, **kwargs)
+        except Exception:
+            pass
+
         admin_key = current_admin_api_key()
         if not admin_key:
             return jsonify({'error': 'ADMIN_API_KEY not configured'}), 503
@@ -80,8 +89,17 @@ def require_admin_key(f):
         except Exception:
             provided = ''
 
+        # Header/query param check
         if provided and provided == admin_key:
             return f(*args, **kwargs)
+
+        # Finally, allow session cookie if present
+        try:
+            if session.get('admin'):
+                return f(*args, **kwargs)
+        except Exception:
+            pass
+
         return jsonify({'error': 'admin auth required'}), 401
     return _wrapped
 
@@ -913,9 +931,69 @@ def executive_audit():
 @app.route('/api/admin/live-stats')
 @require_admin_key
 def admin_stats():
+    # Provide a richer, backward-compatible stats payload that the
+    # admin dashboard expects. Keep values conservative and fail-safe
+    # (do not fabricate revenue numbers).
     counts = _system_counts()
-    counts['theme'] = OFFICE_THEME
-    return jsonify(counts), 200
+    theme = OFFICE_THEME
+
+    # Compute revenue safely: prefer ledger if present, otherwise fall
+    # back to subscriber lifetime_value sums. Any DB errors result in
+    # reporting zero and marking revenue as estimated/unknown.
+    revenue_total = 0.0
+    revenue_estimated = True
+    try:
+        row = scalar('SELECT COALESCE(SUM(amount), 0) FROM revenue_ledger')
+        if row is not None:
+            # scalar() returns numeric value or None
+            revenue_total = float(row)
+            revenue_estimated = False if revenue_total > 0 else True
+    except Exception:
+        try:
+            row2 = scalar('SELECT COALESCE(SUM(lifetime_value), 0) FROM subscribers')
+            if row2 is not None:
+                revenue_total = float(row2)
+                revenue_estimated = True
+        except Exception:
+            revenue_total = 0.0
+            revenue_estimated = True
+
+    # Basic subscriber breakdown (best-effort, non-blocking)
+    try:
+        active = int(scalar("SELECT COUNT(*) FROM subscribers WHERE COALESCE(status, '') = 'active'") or counts.get('subscribers', 0))
+    except Exception:
+        active = int(counts.get('subscribers', 0))
+
+    try:
+        trial = int(scalar("SELECT COUNT(*) FROM subscribers WHERE COALESCE(status, '') = 'trial'") or 0)
+    except Exception:
+        trial = 0
+
+    try:
+        paid = int(scalar("SELECT COUNT(*) FROM subscribers WHERE COALESCE(status, '') = 'paid'") or 0)
+    except Exception:
+        paid = 0
+
+    try:
+        today = int(scalar("SELECT COUNT(*) FROM subscribers WHERE substr(COALESCE(join_date, ''), 1, 10) = ?", (str(datetime.date.today()),)) or 0)
+    except Exception:
+        today = 0
+
+    payload = {
+        'subscribers': int(counts.get('subscribers', 0)),
+        'active': active,
+        'trial': trial,
+        'paid': paid,
+        'today': today,
+        'reservoir_unused': int(counts.get('reservoir_unused', 0)),
+        'delivery_logs': int(counts.get('delivery_logs', 0)),
+        'theme': theme,
+        'revenue': round(float(revenue_total or 0.0), 2),
+        'revenue_estimated': bool(revenue_estimated),
+        'conversion_rate': 0.0,
+    }
+
+    return jsonify(payload), 200
 
 
 @app.route('/api/admin/last-update')
@@ -942,6 +1020,80 @@ def admin_debug_config():
         'simulate_delivery_allowed': bool(simulate_allowed),
         'delivery_provider_configured': bool(current_resend_api_key()),
     }), 200
+
+
+@app.route('/api/admin/login', methods=['POST'])
+def admin_login():
+    """Set a short-lived HttpOnly session when a correct admin key is POSTed.
+
+    This enables front-end login flows that prefer cookie-based auth
+    (the require_admin_key decorator accepts the session).
+    """
+    payload = request.get_json(silent=True) or {}
+    key = (payload.get('key') or payload.get('admin_key') or '').strip()
+    if not key:
+        return jsonify({'error': 'key required'}), 400
+    if key != current_admin_api_key():
+        return jsonify({'error': 'invalid key'}), 401
+    try:
+        session['admin'] = True
+        return jsonify({'ok': True}), 200
+    except Exception:
+        return jsonify({'error': 'failed to establish session'}), 500
+
+
+@app.route('/api/admin/logout', methods=['POST'])
+def admin_logout():
+    try:
+        session.pop('admin', None)
+    except Exception:
+        pass
+    return jsonify({'ok': True}), 200
+
+
+@app.route('/api/admin/manager-status', methods=['GET'])
+@require_admin_key
+def admin_manager_status():
+    # Provide a lightweight manager status compatible with older front-ends.
+    try:
+        return jsonify({
+            'master_status': MASTER_STATUS,
+            'engine_state': ENGINE_STATE,
+            'factory_enabled': FACTORY_ENABLED,
+            'office_theme': OFFICE_THEME,
+            'last_update': LAST_UPDATE,
+        }), 200
+    except Exception:
+        return jsonify({'error': 'internal error'}), 500
+
+
+# Development helper: echo endpoint to verify requests reach the app and to
+# confirm admin header presence without revealing secrets. Intentionally
+# unprotected so it can be used for smoke-checks from external hosts/devtools.
+@app.route('/__silvius_echo', methods=['GET', 'POST', 'OPTIONS'])
+def silvius_echo():
+    try:
+        if request.method == 'OPTIONS':
+            return make_response('', 200)
+    except Exception:
+        pass
+
+    provided = ''
+    try:
+        provided = (request.headers.get('X-Admin-Key') or request.args.get('admin_key') or request.args.get('key') or '')
+    except Exception:
+        provided = ''
+
+    # Do not echo the admin key value back; only indicate presence.
+    admin_key_present = bool(provided)
+    payload = {
+        'ok': True,
+        'method': request.method,
+        'admin_key_present': admin_key_present,
+        'args': dict(request.args or {}),
+        'json': request.get_json(silent=True) or None,
+    }
+    return jsonify(payload), 200
 
 
 @app.route('/api/admin/last-emails')
@@ -1040,6 +1192,11 @@ def self_repair():
 def force_fill_reservoir():
     payload = request.get_json(silent=True) or {}
     topic = (payload.get('topic') or 'General Intelligence').strip()
+    try:
+        # Lightweight audit entry so operator actions are visible in the live feed
+        log_internal_comms('API', f'force_fill_reservoir invoked topic={topic} admin_key_present={bool(request.headers.get("X-Admin-Key"))}')
+    except Exception:
+        pass
     inserted = _insert_reservoir_batch(topic, count=5, mark_used=False)
     return jsonify({'ok': True, 'topic': topic, 'inserted': inserted}), 200
 
@@ -1050,6 +1207,10 @@ def pump_water_tower():
     payload = request.get_json(silent=True) or {}
     topic = (payload.get('topic') or request.args.get('topic') or 'General Intelligence').strip()
     count = payload.get('count') or request.args.get('count') or 5
+    try:
+        log_internal_comms('API', f'pump_water_tower invoked topic={topic} count={count} admin_key_present={bool(request.headers.get("X-Admin-Key"))}')
+    except Exception:
+        pass
     inserted = _insert_reservoir_batch(topic, count=count, mark_used=False)
     return jsonify({'ok': True, 'topic': topic, 'inserted': inserted}), 200
 
@@ -1060,7 +1221,11 @@ def run_cloud_scout():
     payload = request.get_json(silent=True) or {}
     topic = (payload.get('topic') or 'General Intelligence').strip()
     note = f'Cloud scout completed sweep for {topic}'
-    log_internal_comms('SCOUT', note)
+    # Already audit-logged, but add a lightweight API entry for visibility
+    try:
+        log_internal_comms('SCOUT', note)
+    except Exception:
+        pass
     record_agent_audit(task=f'scout:{topic}', source='api', output=note, agent='SCOUT')
     return jsonify({'ok': True, 'topic': topic, 'message': note}), 200
 
@@ -1070,6 +1235,10 @@ def run_cloud_scout():
 def resend_welcome():
     payload = request.get_json(silent=True) or {}
     email = (payload.get('email') or '').strip().lower()
+    try:
+        log_internal_comms('API', f'resend_welcome invoked email_present={bool(email)} admin_key_present={bool(request.headers.get("X-Admin-Key"))}')
+    except Exception:
+        pass
     if not email:
         return jsonify({'error': 'email required'}), 400
     ok = delivery_agent_send(email, 'Welcome to Silvius', '<p>Your access is active.</p>')

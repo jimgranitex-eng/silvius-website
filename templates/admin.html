@@ -1630,33 +1630,59 @@ function saveAdminKeyFromInput(){
     setDiag('Enter an admin key first.', 'bad');
     return;
   }
-  try{ window.sessionAdminKey = val; }catch(e){}
-  try{ sessionStorage.setItem('silvius_admin_key', val); }catch(e){}
-  try{ document.cookie = 'silvius_admin_key=' + encodeURIComponent(val) + '; path=/'; }catch(e){}
   try{ inp.value = ''; }catch(e){}
   setDiag('Admin key saved. Verifying access…', 'ok');
   (async function(){
     try{
-      await api('/api/admin/debug-config', {}, true);
-      setDiag('Admin key accepted by server. Dashboard unlocked.', 'ok');
-      var box = document.getElementById('admin-key-inline');
-      if(box) box.style.display = 'none';
-      await refreshProtectedDashboard();
+      // Try server-side login first (establishes HttpOnly session cookie)
+      try{
+        await api('/api/admin/login', { method: 'POST', body: JSON.stringify({ key: val }), headers: { 'Content-Type': 'application/json' } }, false);
+        // Login succeeded server-side; persist client-side reference as well
+        try{ window.sessionAdminKey = val; }catch(e){}
+        try{ sessionStorage.setItem('silvius_admin_key', val); }catch(e){}
+        try{ document.cookie = 'silvius_admin_key=' + encodeURIComponent(val) + '; path=/'; }catch(e){}
+        setDiag('Admin session established (cookie). Dashboard unlocked.', 'ok');
+        var box = document.getElementById('admin-key-inline'); if(box) box.style.display = 'none';
+        await refreshProtectedDashboard();
+        return;
+      }catch(loginErr){
+        // If login endpoint failed, fall back to header-based verification
+        try{
+          // store the key locally so adminHeaders() will send it as X-Admin-Key
+          try{ window.sessionAdminKey = val; }catch(e){}
+          try{ sessionStorage.setItem('silvius_admin_key', val); }catch(e){}
+          try{ document.cookie = 'silvius_admin_key=' + encodeURIComponent(val) + '; path=/'; }catch(e){}
+          await api('/api/admin/debug-config', {}, true);
+          setDiag('Admin key accepted by server (header mode). Dashboard unlocked.', 'ok');
+          var box2 = document.getElementById('admin-key-inline'); if(box2) box2.style.display = 'none';
+          await refreshProtectedDashboard();
+          return;
+        }catch(err){
+          // Both login and header verification failed — clear local key and report
+          try{ window.sessionAdminKey = null; }catch(e){}
+          try{ sessionStorage.removeItem('silvius_admin_key'); }catch(e){}
+          try{ document.cookie = 'silvius_admin_key=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT'; }catch(e){}
+          setDiag('Admin key rejected by server: ' + ((err && err.message) ? err.message : 'Unauthorized'), 'bad');
+          return;
+        }
+      }
     }catch(err){
-      try{ window.sessionAdminKey = null; }catch(e){}
-      try{ sessionStorage.removeItem('silvius_admin_key'); }catch(e){}
-      try{ document.cookie = 'silvius_admin_key=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT'; }catch(e){}
-      setDiag('Admin key rejected by server: ' + ((err && err.message) ? err.message : 'Unauthorized'), 'bad');
+      setDiag('Admin key verification failed: ' + ((err && err.message) ? err.message : 'Unknown'), 'bad');
     }
   })();
 }
 
 function clearAdminKeyFromInput(){
-  try{ window.sessionAdminKey = null; }catch(e){}
-  try{ sessionStorage.removeItem('silvius_admin_key'); }catch(e){}
-  try{ document.cookie = 'silvius_admin_key=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT'; }catch(e){}
-  setDiag('Admin key cleared.', 'ok');
-  updateEngineUI('LOCKED');
+  (async function(){
+    try{
+      await api('/api/admin/logout', { method: 'POST' }, false);
+    }catch(e){}
+    try{ window.sessionAdminKey = null; }catch(e){}
+    try{ sessionStorage.removeItem('silvius_admin_key'); }catch(e){}
+    try{ document.cookie = 'silvius_admin_key=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT'; }catch(e){}
+    setDiag('Admin key cleared.', 'ok');
+    updateEngineUI('LOCKED');
+  })();
 }
 
 function switchTab(tab){
@@ -1914,7 +1940,10 @@ async function manualIgnition(){
   try{
     setDiag('Ignition sequence started. Running cycle...','ok');
     var data=await api('/api/cron/trigger',{method:'POST'},true);
-    setDiag(data.status||'Ignition completed.','ok');
+    var msg = 'Ignition completed.';
+    if(data && typeof data.inserted !== 'undefined') msg = 'Ignition: inserted=' + String(data.inserted);
+    else if(data && data.status) msg = data.status;
+    setDiag(msg,'ok');
   }catch(e){
     setDiag('Manual ignition failed: '+e.message,'bad');
   }
@@ -1933,7 +1962,9 @@ async function forceFillReservoir(){
       headers:{'Content-Type':'application/json'},
       body: JSON.stringify({})
     }, true);
-    setDiag((data && data.message) ? data.message : 'Reservoir refill accepted.','ok');
+    var msg = (data && data.message) ? data.message : 'Reservoir refill accepted.';
+    if(data && typeof data.inserted !== 'undefined') msg = msg + ' inserted=' + String(data.inserted);
+    setDiag(msg,'ok');
   }catch(e){
     setDiag('Force-fill request failed: '+e.message,'bad');
   }
