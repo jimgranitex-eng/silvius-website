@@ -1346,6 +1346,47 @@ def cron_trigger():
     return jsonify({'ok': True, 'topic': topic, 'inserted': inserted}), 200
 
 
+# ---------------------------------------------------------------------------
+# Static asset helpers (serve /assets/* and safe static files)
+# ---------------------------------------------------------------------------
+@app.route('/assets/<path:asset_path>')
+def serve_assets(asset_path):
+    """Serve files from the repository's assets/ directory.
+
+    This mirrors the previous origin_app.py behavior and fixes 404s for
+    /assets/js/... requests when running the simplified `app.py` module.
+    """
+    try:
+        assets_dir = os.path.join(app.root_path, 'assets')
+        return send_from_directory(assets_dir, asset_path)
+    except Exception:
+        return jsonify({'error': 'not found'}), 404
+
+
+@app.route('/<path:filename>')
+def serve_static_file(filename):
+    """Fallback static file server for common public assets.
+
+    Restrict served extensions to a safe list to avoid source exposure.
+    Specific routes (e.g. /api/*, /admin) take precedence over this handler.
+    """
+    _ALLOWED_EXTS = {
+        '.html', '.css', '.js', '.ico', '.png', '.jpg', '.jpeg',
+        '.gif', '.svg', '.webp', '.txt', '.xml', '.woff', '.woff2',
+        '.ttf', '.eot', '.map',
+    }
+    # Avoid serving admin dashboard files directly via this catch-all.
+    if filename.lower() in {'admin.html', 'admin', 'admin007x$.html'}:
+        return jsonify({'error': 'not found'}), 404
+    _, ext = os.path.splitext(filename)
+    if ext.lower() not in _ALLOWED_EXTS:
+        return jsonify({'error': 'not found'}), 404
+    try:
+        return send_from_directory(app.root_path, filename)
+    except Exception:
+        return jsonify({'error': 'not found'}), 404
+
+
 if __name__ == '__main__':
     ensure_basic_tables()
     app.run(host='0.0.0.0', port=int(os.environ.get('PORT', '10000')), debug=False)
