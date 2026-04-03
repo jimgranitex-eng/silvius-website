@@ -36,6 +36,13 @@ print('\n--- Now running admin smoke tests via Flask test client ---')
 try:
     import importlib
     mod = importlib.import_module('app')
+    # Debug: list registered routes to diagnose missing endpoints
+    try:
+        print('\n[debug] Registered Flask routes:')
+        for r in sorted(mod.app.url_map.iter_rules(), key=lambda x: x.rule):
+            print('  ', r.rule, sorted(list(r.methods)))
+    except Exception as e:
+        print('[debug] Failed to list routes:', e)
     flask_app = getattr(mod, 'app', None)
     if flask_app is None:
         print('ERROR: Flask app object not found as `app` in module')
