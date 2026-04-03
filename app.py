@@ -53,6 +53,9 @@ LAST_UPDATE = {
     "message": "system start",
 }
 
+# Toggle to enable expanded (paid) editions. Controlled via env or admin endpoint.
+EXPANDED_EDITION_ENABLED = os.environ.get('EXPANDED_EDITION_ENABLED', '').strip().lower() in ('1', 'true', 'yes')
+
 # Lightweight admin decorator: if ADMIN_API_KEY is set in env, require it via X-Admin-Key header or ?admin_key
 # If no admin key configured, allow through (useful for local dev and CI testing).
 def require_admin_key(f):
@@ -348,7 +351,7 @@ def generate_article_batch(topic, depth='medium'):
         return context_map['general']
 
     def _extract_story_paragraphs(entry, max_paragraphs=2, min_len=50, fallback_chars=450):
-        """Return (paragraphs, top_image). Attempts deep extraction with newspaper3k, falls back to RSS summary."""
+        """Multi-layered extraction: prefer RSS-embedded content, then page HTML (BS4), then newspaper3k, then RSS summary."""
         story_link = (entry.get('link') or '').strip()
         if story_link in _article_cache:
             cached = _article_cache[story_link]
@@ -356,6 +359,71 @@ def generate_article_batch(topic, depth='medium'):
 
         top_image = ''
         paras = []
+
+        # 1) Try content field in RSS (content:encoded or description)
+        try:
+            content_html = ''
+            if 'content' in entry and getattr(entry, 'content', None):
+                try:
+                    # feedparser content objects may be dict-like
+                    content_html = entry.content[0].value if isinstance(entry.content[0], dict) or hasattr(entry.content[0], 'value') else entry.content[0]
+                except Exception:
+                    content_html = str(entry.content[0])
+            elif entry.get('description'):
+                content_html = entry.get('description')
+            elif entry.get('summary'):
+                content_html = entry.get('summary')
+
+            if content_html:
+                try:
+                    from bs4 import BeautifulSoup
+                    soup = BeautifulSoup(content_html, 'html.parser')
+                    article_tag = soup.find('article') or soup.find('div', class_=re.compile(r'(article|post|content|entry)', re.I))
+                    p_tags = (article_tag.find_all('p') if article_tag else soup.find_all('p')) or []
+                    extracted = []
+                    for p in p_tags:
+                        text = _normalize_text(p.get_text() if hasattr(p, 'get_text') else str(p))
+                        text = _scrub_junk_text(text, '')
+                        if text and len(text) >= min_len:
+                            extracted.append(text)
+                    if extracted:
+                        _article_cache[story_link] = {'paras': extracted[:max_paragraphs], 'top_image': top_image}
+                        return extracted[:max_paragraphs], top_image
+                except Exception:
+                    logger.debug('BS4 parsing of RSS content failed for %s', story_link, exc_info=True)
+        except Exception:
+            logger.debug('RSS content extraction failed for entry %s', getattr(entry, 'get', lambda k, d=None: '')('title', ''), exc_info=True)
+
+        # 2) Try fetching the page and parsing HTML if allowed (opt-in via ALLOW_DEEP_FETCH)
+        allow_fetch = os.environ.get('ALLOW_DEEP_FETCH', '').strip().lower() in ('1', 'true', 'yes')
+        if allow_fetch and story_link and story_link != '#':
+            try:
+                resp = requests.get(story_link, timeout=6, headers={'User-Agent': 'Silvius/1.0 (+https://silvius.world)'})
+                if resp.status_code == 200 and resp.text:
+                    try:
+                        from bs4 import BeautifulSoup
+                        soup = BeautifulSoup(resp.text, 'html.parser')
+                        article_tag = soup.find('article') or soup.find('div', class_=re.compile(r'(article|post|content|entry|main|body)', re.I))
+                        p_tags = (article_tag.find_all('p') if article_tag else soup.find_all('p')) or []
+                        extracted = []
+                        for p in p_tags:
+                            text = _normalize_text(p.get_text() if hasattr(p, 'get_text') else str(p))
+                            text = _scrub_junk_text(text, '')
+                            if text and len(text) >= min_len:
+                                extracted.append(text)
+                        if article_tag:
+                            img = article_tag.find('img')
+                            if img and img.get('src'):
+                                top_image = img.get('src')
+                        if extracted:
+                            _article_cache[story_link] = {'paras': extracted[:max_paragraphs], 'top_image': top_image}
+                            return extracted[:max_paragraphs], top_image
+                    except Exception:
+                        logger.debug('BS4 parsing of remote page failed for %s', story_link, exc_info=True)
+            except Exception:
+                logger.debug('Remote fetch failed for %s', story_link, exc_info=True)
+
+        # 3) Try newspaper3k deep extraction as a last-resort deep scraper
         if use_newspaper and Article and story_link and story_link != '#':
             try:
                 article = Article(story_link)
@@ -363,19 +431,20 @@ def generate_article_batch(topic, depth='medium'):
                 article.parse()
                 raw_text = _html.unescape(str(getattr(article, 'text', '') or ''))
                 raw_text = raw_text.replace('\r\n', '\n').replace('\r', '\n')
+                clusters = []
                 for chunk in re.split(r'\n{2,}', raw_text):
                     clean_chunk = _normalize_text(chunk)
                     scrubbed_chunk = _scrub_junk_text(clean_chunk, '') if clean_chunk else ''
                     if scrubbed_chunk and len(scrubbed_chunk) >= min_len:
-                        paras.append(scrubbed_chunk)
+                        clusters.append(scrubbed_chunk)
                 top_image = getattr(article, 'top_image', '') or ''
-                if paras:
-                    _article_cache[story_link] = {'paras': paras[:max_paragraphs], 'top_image': top_image}
-                    return paras[:max_paragraphs], top_image
+                if clusters:
+                    _article_cache[story_link] = {'paras': clusters[:max_paragraphs], 'top_image': top_image}
+                    return clusters[:max_paragraphs], top_image
             except Exception:
-                logger.debug("Deep extraction failed for %s", story_link, exc_info=True)
+                logger.debug('newspaper3k deep extraction failed for %s', story_link, exc_info=True)
 
-        # Fallback: chunk the RSS summary into readable paragraphs
+        # Final fallback: chunk the RSS summary into readable paragraphs
         summary = _clean_summary(entry)
         if len(summary) > fallback_chars:
             summary = summary[:fallback_chars].rstrip() + '…'
@@ -546,6 +615,18 @@ def generate_article_batch(topic, depth='medium'):
             {_render_lead(lead_paragraphs)}
             {f'<div style="margin-top:10px;margin-bottom:18px;"><a href="{safe_lead}" target="_blank" rel="noopener noreferrer" style="color:#3b82f6;text-decoration:none;font-weight:600;">Read original source</a></div>' if lead_link and lead_link != '#' else ''}
     ''']
+
+        # Expanded Edition CTA controlled by admin toggle/env
+        try:
+            if EXPANDED_EDITION_ENABLED:
+                cta_href = safe_lead or '/start-trial'
+                cta_html = f'<div style="margin-top:10px;margin-bottom:18px;"><a href="{cta_href}" target="_blank" rel="noopener noreferrer" style="background-color:#10b981;color:#041114;padding:10px 16px;border-radius:8px;text-decoration:none;font-weight:700;">Read Expanded Edition</a></div>'
+            else:
+                cta_html = '<div style="margin-top:10px;margin-bottom:18px;"><a href="/start-trial" style="background-color:#3b82f6;color:#fff;padding:10px 16px;border-radius:8px;text-decoration:none;font-weight:700;">Unlock Expanded Edition</a></div>'
+            document.append(cta_html)
+        except Exception:
+            # Best-effort CTA; do not fail document rendering on error
+            pass
 
         secondary_indices = []
         # Select a compact set of secondary stories according to depth
@@ -1135,6 +1216,24 @@ def admin_debug_config():
         "has_resend_key": bool(current_resend_api_key()),
         "has_gemini_key": bool((os.environ.get('GEMINI_KEY') or os.environ.get('GEMINI_API_KEY') or '').strip()),
     }), 200
+
+
+@app.route('/api/admin/expanded-edition', methods=['GET', 'POST'])
+@require_admin_key
+def admin_expanded_edition():
+    """Admin endpoint to view or set the Expanded Edition feature toggle."""
+    global EXPANDED_EDITION_ENABLED
+    if request.method == 'GET':
+        return jsonify({"expanded_enabled": bool(EXPANDED_EDITION_ENABLED)}), 200
+    data = request.get_json(silent=True) or {}
+    enabled = data.get('enabled')
+    if isinstance(enabled, str):
+        enabled = enabled.strip().lower() in ('1', 'true', 'yes')
+    else:
+        enabled = bool(enabled)
+    EXPANDED_EDITION_ENABLED = bool(enabled)
+    mark_last_update("ADMIN", f"Expanded edition {'enabled' if EXPANDED_EDITION_ENABLED else 'disabled'}")
+    return jsonify({"expanded_enabled": EXPANDED_EDITION_ENABLED}), 200
 
 
 @app.route('/api/admin/run-diagnostics', methods=['GET'])
