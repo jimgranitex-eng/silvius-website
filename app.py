@@ -818,6 +818,70 @@ def _insert_reservoir_batch(topic, count=5, mark_used=False):
     return inserted
 
 
+def _select_delivery_article_id(topic='General Intelligence'):
+    """Pick a deliverable issue for secure unlock emails.
+
+    Prefer already-published issues, but fall back to the latest stored issue and
+    mark it as used so the VIP portal can actually render something meaningful.
+    """
+    safe_topic = (str(topic or '').strip() or 'General Intelligence')
+    queries = [
+        ('SELECT id FROM content_reservoir WHERE COALESCE(is_used, 0) = 1 AND niche_topic = ? ORDER BY id DESC LIMIT 1', (safe_topic,)),
+        ('SELECT id FROM content_reservoir WHERE COALESCE(is_used, 0) = 1 ORDER BY id DESC LIMIT 1', ()),
+        ('SELECT id FROM content_reservoir WHERE niche_topic = ? ORDER BY id DESC LIMIT 1', (safe_topic,)),
+        ('SELECT id FROM content_reservoir ORDER BY id DESC LIMIT 1', ()),
+    ]
+
+    article_id = None
+    for sql, params in queries:
+        row = fetch_one(sql, params)
+        if row:
+            article_id = row['id'] if hasattr(row, 'keys') else row[0]
+            break
+
+    if article_id is None:
+        return '1'
+
+    try:
+        execute_sql('UPDATE content_reservoir SET is_used = 1 WHERE id = ?', (article_id,), commit=True)
+    except Exception:
+        logger.debug('Failed to mark delivery article as used', exc_info=True)
+
+    return str(article_id)
+
+
+def _build_unlock_email(email, topic='General Intelligence', article_id='1'):
+    """Build the premium unlock email used by trial signup and resend flows."""
+    safe_email = (str(email or '').strip().lower())
+    safe_topic = (str(topic or '').strip() or 'General Intelligence')
+    article_id = str(article_id or '1')
+    frontend_base = (os.environ.get('FRONTEND_URL') or 'https://silvius.world').rstrip('/')
+    token = base64.urlsafe_b64encode(f"{safe_email}|{article_id}".encode('utf-8')).decode('utf-8')
+    portal_link = f"{frontend_base}/api/unlock-edition?token={token}&article={article_id}&accepted_terms=true"
+    issue_label = f"Issue #{article_id}" if article_id.isdigit() else 'Your Edition'
+    subject = f"Action Required: {issue_label} is Ready"
+    html = f'''
+    <div style="background-color: #0b1736; padding: 40px; font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif; color: #f8fafc; text-align: center;">
+        <div style="max-width: 520px; margin: 0 auto; background-color: #1e293b; border-radius: 12px; overflow: hidden; box-shadow: 0 10px 24px rgba(0,0,0,0.35);">
+            <div style="background-color: #10b981; padding: 22px;">
+                <h1 style="margin: 0; color: #ffffff; font-size: 24px; letter-spacing: 1px; font-weight: 800;">SILVIUS EMPIRE</h1>
+            </div>
+            <div style="padding: 38px 30px;">
+                <h2 style="margin: 0 0 18px 0; color: #f8fafc; font-size: 20px;">{issue_label} is Ready</h2>
+                <p style="color: #cbd5e1; font-size: 16px; line-height: 1.7; margin: 0 0 28px 0;">
+                    Your latest encrypted intelligence briefing on <strong>{safe_topic}</strong> has been successfully compiled and is waiting in your private portal.
+                </p>
+                <a href="{portal_link}" style="display: inline-block; background-color: #3b82f6; color: #ffffff; text-decoration: none; font-weight: 800; padding: 14px 28px; border-radius: 8px; font-size: 16px; text-transform: uppercase; letter-spacing: 1px;">Unlock My Edition</a>
+            </div>
+            <div style="background-color: #0f172a; padding: 15px; font-size: 12px; color: #94a3b8;">
+                Confidential Intelligence Dispatch. Do not forward.
+            </div>
+        </div>
+    </div>
+    '''
+    return subject, html
+
+
 @app.route('/api/health')
 def api_health():
     """Compatibility-friendly health probe.
@@ -855,7 +919,12 @@ def start_trial():
         payload = dict(request.form or request.values or {})
 
     email = (payload.get('email') or payload.get('address') or payload.get('target') or '').strip().lower()
-    topic = (payload.get('topic') or payload.get('interest') or 'General Intelligence').strip()
+    topic = (
+        payload.get('preferred_topic')
+        or payload.get('topic')
+        or payload.get('interest')
+        or 'General Intelligence'
+    ).strip()
     if not email or '@' not in email:
         return jsonify({'error': 'valid email required'}), 400
 
@@ -867,46 +936,15 @@ def start_trial():
             (email, 'trial', now, 'active', topic),
             commit=True,
         )
-        execute_sql('UPDATE subscribers SET last_engaged = ? WHERE email = ?', (now, email), commit=True)
+        execute_sql('UPDATE subscribers SET last_engaged = ?, topic_preference = ? WHERE email = ?', (now, topic, email), commit=True)
     except Exception:
         logger.debug('Failed to upsert subscriber', exc_info=True)
 
     seed_reservoir_if_empty(topic)
-    # Generate a secure token to log the new user into the VIP portal
-    import base64
-
-    # Grab the absolute latest issue to show them immediately
-    row = fetch_one("SELECT id FROM content_reservoir WHERE is_used = 1 ORDER BY id DESC LIMIT 1")
-    latest_article_id = row[0] if row else '1'
-    article_id = latest_article_id
-
-    token = base64.urlsafe_b64encode(f"{email}|{latest_article_id}".encode('utf-8')).decode('utf-8')
-    portal_link = f"https://silvius.world/api/unlock-edition?token={token}&article={latest_article_id}&accepted_terms=true"
-
-    # Premium Welcome Email HTML (Matching the 'Unlock My Edition' aesthetic)
-    welcome_html = f'''
-    <div style="background-color: #0f172a; padding: 40px; font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif; color: #f8fafc; text-align: center;">
-        <div style="max-width: 500px; margin: 0 auto; background-color: #1e293b; border-radius: 8px; overflow: hidden; box-shadow: 0 4px 6px rgba(0,0,0,0.3);">
-            <div style="background-color: #10b981; padding: 20px;">
-                <h1 style="margin: 0; color: #ffffff; font-size: 24px; letter-spacing: 1px;">SILVIUS EMPIRE</h1>
-            </div>
-            <div style="padding: 40px 30px;">
-                <h2 style="margin-top: 0; color: #f8fafc; font-size: 20px;">Welcome to the Inner Circle</h2>
-                <p style="color: #94a3b8; font-size: 16px; line-height: 1.6; margin-bottom: 30px;">
-                    Your VIP trial is now active. Your first encrypted intelligence briefing on <strong>{topic}</strong> has been successfully compiled and is waiting for you in the secure portal.
-                </p>
-                <a href="{portal_link}" style="display: inline-block; background-color: #3b82f6; color: #ffffff; text-decoration: none; font-weight: bold; padding: 14px 28px; border-radius: 4px; font-size: 16px; text-transform: uppercase; letter-spacing: 1px;">Unlock My Edition</a>
-            </div>
-            <div style="background-color: #0f172a; padding: 15px; font-size: 12px; color: #64748b;">
-                Confidential Intelligence Dispatch. Do not forward.
-            </div>
-        </div>
-    </div>
-    '''
-
-    # Dispatch the email
-    subject = f"Action Required: Your {topic} Intelligence is Ready"
+    article_id = _select_delivery_article_id(topic)
+    subject, welcome_html = _build_unlock_email(email, topic, article_id)
     sent = delivery_agent_send(email, subject, welcome_html)
+    log_internal_comms('TRIAL', f'start_trial email={email} topic={topic} article_id={article_id} sent={bool(sent)}')
 
     return jsonify({'status': 'ok', 'sent': bool(sent), 'edition_id': article_id}), 200
 
@@ -979,13 +1017,18 @@ def resend_welcome():
         return jsonify({'error': 'email required'}), 400
 
     logger.info("Admin action: resend_welcome called for %s by %s", email, request.remote_addr)
-    # find a recent edition to resend
-    sel = fetch_one('SELECT finished_newsletter FROM content_reservoir WHERE COALESCE(is_used,0)=0 ORDER BY created_at DESC LIMIT 1')
-    html_body = sel['finished_newsletter'] if sel else '<p>Welcome back.</p>'
-    subject = 'Welcome Back to Silvius'
+    topic = (
+        data.get('preferred_topic')
+        or data.get('topic')
+        or scalar('SELECT topic_preference FROM subscribers WHERE email = ?', (email,))
+        or 'General Intelligence'
+    )
+    article_id = _select_delivery_article_id(topic)
+    subject, html_body = _build_unlock_email(email, topic, article_id)
     ok = delivery_agent_send(email, subject, html_body)
-    record_agent_audit('resend_welcome', source='admin', output=f'email={email}', agent='ADMIN')
-    return jsonify({'status': 'resent' if ok else 'failed', 'email': email}), 200 if ok else 500
+    log_internal_comms('API', f'resend_welcome email={email} topic={topic} article_id={article_id} ok={bool(ok)}')
+    record_agent_audit('resend_welcome', source='admin', output=f'email={email};topic={topic};article_id={article_id}', agent='ADMIN')
+    return jsonify({'status': 'resent' if ok else 'failed', 'email': email, 'edition_id': article_id}), 200 if ok else 500
 
 
 @app.route('/api/admin/env-check', methods=['GET'])

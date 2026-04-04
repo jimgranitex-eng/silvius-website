@@ -156,6 +156,35 @@ class AppTests(unittest.TestCase):
         self.assertNotIn('Too Old Title', body)
         self.assertNotIn('Unused Hidden Title', body)
 
+    def test_start_trial_sends_secure_unlock_email(self):
+        article_html = '<h2>Private Brief</h2><p>Secure content.</p>'
+        self.app_module.execute_sql(
+            "INSERT INTO content_reservoir (niche_topic, finished_newsletter, raw_newsletter, is_used, sanitized_at, created_at) VALUES (?, ?, ?, 0, ?, ?)",
+            ('Lifestyle', self.app_module.sanitize_newsletter_html(article_html), article_html, '2026-04-03T00:00:00Z', '2026-04-03T00:00:00Z'),
+            commit=True,
+        )
+
+        captured = {}
+
+        def fake_send(target_email, subject, html_content):
+            captured['target_email'] = target_email
+            captured['subject'] = subject
+            captured['html'] = html_content
+            return True
+
+        with mock.patch.object(self.app_module, 'delivery_agent_send', side_effect=fake_send):
+            response = self.client.post('/start-trial', json={'email': 'fresh.user@example.com', 'preferred_topic': 'Lifestyle'})
+
+        body = response.get_json()
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(body['sent'])
+        self.assertEqual(captured['target_email'], 'fresh.user@example.com')
+        self.assertIn('Action Required:', captured['subject'])
+        self.assertIn('Unlock My Edition', captured['html'])
+        self.assertIn('/api/unlock-edition?token=', captured['html'])
+        self.assertIn('Lifestyle', captured['html'])
+        self.assertNotIn('🖨️ PRINT', captured['html'])
+
     def test_admin_routes_fail_closed_without_admin_key(self):
         os.environ['ADMIN_API_KEY'] = ''
         response = self.client.get('/api/admin/seed-status', headers={'X-Admin-Key': 'anything'})
