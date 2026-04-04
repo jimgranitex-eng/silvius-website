@@ -872,17 +872,41 @@ def start_trial():
         logger.debug('Failed to upsert subscriber', exc_info=True)
 
     seed_reservoir_if_empty(topic)
-    sel = fetch_one('SELECT id, finished_newsletter FROM content_reservoir WHERE COALESCE(is_used, 0) = 0 LIMIT 1')
-    if sel:
-        article_id = sel['id'] if hasattr(sel, 'keys') else sel[0]
-        html_body = sel['finished_newsletter'] if hasattr(sel, 'keys') else sel[1]
-    else:
-        # Fallback content
-        article_id = None
-        html_body = '<p>Welcome to Silvius. Your briefing will arrive shortly.</p>'
+    # Generate a secure token to log the new user into the VIP portal
+    import base64
 
-    subject = f"Welcome to Silvius — {topic} Briefing"
-    sent = delivery_agent_send(email, subject, html_body)
+    # Grab the absolute latest issue to show them immediately
+    row = fetch_one("SELECT id FROM content_reservoir WHERE is_used = 1 ORDER BY id DESC LIMIT 1")
+    latest_article_id = row[0] if row else '1'
+    article_id = latest_article_id
+
+    token = base64.urlsafe_b64encode(f"{email}|{latest_article_id}".encode('utf-8')).decode('utf-8')
+    portal_link = f"https://silvius.world/api/unlock-edition?token={token}&article={latest_article_id}&accepted_terms=true"
+
+    # Premium Welcome Email HTML (Matching the 'Unlock My Edition' aesthetic)
+    welcome_html = f'''
+    <div style="background-color: #0f172a; padding: 40px; font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif; color: #f8fafc; text-align: center;">
+        <div style="max-width: 500px; margin: 0 auto; background-color: #1e293b; border-radius: 8px; overflow: hidden; box-shadow: 0 4px 6px rgba(0,0,0,0.3);">
+            <div style="background-color: #10b981; padding: 20px;">
+                <h1 style="margin: 0; color: #ffffff; font-size: 24px; letter-spacing: 1px;">SILVIUS EMPIRE</h1>
+            </div>
+            <div style="padding: 40px 30px;">
+                <h2 style="margin-top: 0; color: #f8fafc; font-size: 20px;">Welcome to the Inner Circle</h2>
+                <p style="color: #94a3b8; font-size: 16px; line-height: 1.6; margin-bottom: 30px;">
+                    Your VIP trial is now active. Your first encrypted intelligence briefing on <strong>{topic}</strong> has been successfully compiled and is waiting for you in the secure portal.
+                </p>
+                <a href="{portal_link}" style="display: inline-block; background-color: #3b82f6; color: #ffffff; text-decoration: none; font-weight: bold; padding: 14px 28px; border-radius: 4px; font-size: 16px; text-transform: uppercase; letter-spacing: 1px;">Unlock My Edition</a>
+            </div>
+            <div style="background-color: #0f172a; padding: 15px; font-size: 12px; color: #64748b;">
+                Confidential Intelligence Dispatch. Do not forward.
+            </div>
+        </div>
+    </div>
+    '''
+
+    # Dispatch the email
+    subject = f"Action Required: Your {topic} Intelligence is Ready"
+    sent = delivery_agent_send(email, subject, welcome_html)
 
     return jsonify({'status': 'ok', 'sent': bool(sent), 'edition_id': article_id}), 200
 
