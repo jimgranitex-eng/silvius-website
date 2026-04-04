@@ -807,6 +807,21 @@ def unlock_edition():
 
     subscriber = fetch_one('SELECT email, plan, join_date FROM subscribers WHERE email = ?', (email,))
     if not subscriber:
+        # Diagnostic logging to help debug unlock link failures.
+        try:
+            logger.warning('unlock_edition: subscriber not found for email=%s (decoded from token)', email)
+        except Exception:
+            pass
+        try:
+            # Record an internal comms entry for visibility in the dashboard audit log
+            log_internal_comms('API', f'unlock_edition failed: subscriber not found for {email}')
+        except Exception:
+            pass
+
+        # When running with DEBUG=1/true, include the decoded email in response to help debugging.
+        debug_flag = str(os.environ.get('DEBUG', '')).lower() in ('1', 'true', 'yes')
+        if debug_flag:
+            return jsonify({'error': 'subscriber not found', 'email': email}), 404
         return jsonify({'error': 'subscriber not found'}), 404
 
     join_date = _parse_datetimeish(subscriber['join_date'] if hasattr(subscriber, 'keys') else subscriber[2])
