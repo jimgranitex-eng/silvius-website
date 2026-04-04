@@ -738,26 +738,36 @@ def _build_unlock_email(email, topic='General Intelligence', article_id='1'):
     frontend_base = (os.environ.get('FRONTEND_URL') or 'https://silvius.world').rstrip('/')
     token = base64.urlsafe_b64encode(f"{safe_email}|{article_id}".encode('utf-8')).decode('utf-8')
     portal_link = f"{frontend_base}/api/unlock-edition?token={token}&article={article_id}&accepted_terms=true"
-    issue_label = f"Issue #{article_id}" if article_id.isdigit() else 'Your Edition'
-    subject = f"Action Required: {issue_label} is Ready"
+    subject = f"Your Front Row Seat is Ready: {safe_topic}"
     html = f'''
-    <div style="background-color: #0b1736; padding: 40px; font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif; color: #f8fafc; text-align: center;">
-        <div style="max-width: 520px; margin: 0 auto; background-color: #1e293b; border-radius: 12px; overflow: hidden; box-shadow: 0 10px 24px rgba(0,0,0,0.35);">
-            <div style="background-color: #10b981; padding: 22px;">
-                <h1 style="margin: 0; color: #ffffff; font-size: 24px; letter-spacing: 1px; font-weight: 800;">SILVIUS EMPIRE</h1>
-            </div>
-            <div style="padding: 38px 30px;">
-                <h2 style="margin: 0 0 18px 0; color: #f8fafc; font-size: 20px;">{issue_label} is Ready</h2>
-                <p style="color: #cbd5e1; font-size: 16px; line-height: 1.7; margin: 0 0 28px 0;">
-                    Your latest encrypted intelligence briefing on <strong>{safe_topic}</strong> has been successfully compiled and is waiting in your private portal.
-                </p>
-                <a href="{portal_link}" style="display: inline-block; background-color: #3b82f6; color: #ffffff; text-decoration: none; font-weight: 800; padding: 14px 28px; border-radius: 8px; font-size: 16px; text-transform: uppercase; letter-spacing: 1px;">Unlock My Edition</a>
-            </div>
-            <div style="background-color: #0f172a; padding: 15px; font-size: 12px; color: #94a3b8;">
-                Confidential Intelligence Dispatch. Do not forward.
-            </div>
-        </div>
-    </div>
+    <!DOCTYPE html>
+    <html>
+    <body style="margin: 0; padding: 0; background-color: #0f172a; font-family: Georgia, serif;">
+        <table width="100%" cellpadding="0" cellspacing="0" border="0" style="padding: 20px;">
+            <tr>
+                <td align="center">
+                    <table width="600" cellpadding="0" cellspacing="0" border="0" style="background-color: #1e293b; border-top: 4px solid #10b981; border-radius: 8px; overflow: hidden; border: 1px solid #334155;">
+                        <tr>
+                            <td style="padding: 40px 30px; text-align: center;">
+                                <h1 style="margin: 0 0 10px 0; font-family: 'Arial', sans-serif; font-size: 16px; color: #10b981; letter-spacing: 3px; text-transform: uppercase;">SILVIUS EMPIRE</h1>
+                                <h2 style="margin: 0 0 20px 0; font-size: 26px; color: #f8fafc; line-height: 1.3; font-weight: normal;">Your Front Row Seat is Ready.</h2>
+
+                                <div style="background-color: #0f172a; padding: 25px; border-radius: 6px; border: 1px solid #334155; margin-bottom: 30px;">
+                                    <p style="margin: 0 0 10px 0; font-size: 14px; color: #cbd5e1; font-family: 'Arial', sans-serif; text-transform: uppercase; letter-spacing: 1px;">Briefing Topic: <strong style="color: #f8fafc;">{safe_topic.upper()}</strong></p>
+                                    <p style="margin: 0; font-size: 15px; color: #94a3b8; line-height: 1.6;">
+                                        To maintain absolute confidentiality and provide you with your personalized focus atmosphere, this intelligence dispatch has been securely isolated.
+                                    </p>
+                                </div>
+
+                                <a href="{portal_link}" style="display: inline-block; padding: 16px 40px; background-color: #10b981; color: #0f172a; text-decoration: none; font-family: 'Arial', sans-serif; font-size: 15px; font-weight: bold; text-transform: uppercase; letter-spacing: 2px; border-radius: 4px; box-shadow: 0 4px 15px rgba(16, 185, 129, 0.3);">Enter Private Domain →</a>
+                            </td>
+                        </tr>
+                    </table>
+                </td>
+            </tr>
+        </table>
+    </body>
+    </html>
     '''
     return subject, html
 
