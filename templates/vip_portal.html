@@ -10,6 +10,62 @@
         body { font-family: 'Inter', sans-serif; background-color: #0f172a; color: #f8fafc; }
         .serif-text { font-family: 'Georgia', serif; }
         .article-content a { color: #3b82f6; text-decoration: underline; }
+        .article-content .briefing-document {
+            max-width: none !important;
+            margin: 0 !important;
+            padding: 0 !important;
+            background: transparent !important;
+            border: none !important;
+            border-radius: 0 !important;
+            box-shadow: none !important;
+        }
+        .article-content .briefing-kicker {
+            font-size: 0.72rem;
+            letter-spacing: 0.18em;
+            text-transform: uppercase;
+            color: #10b981;
+            margin-bottom: 0.85rem;
+            font-weight: 800;
+        }
+        .article-content .briefing-published,
+        .article-content .briefing-source-note {
+            color: #94a3b8;
+            font-size: 0.8rem;
+            margin-bottom: 1rem;
+        }
+        .article-content h2 {
+            font-size: clamp(1.8rem, 3vw, 2.5rem);
+            line-height: 1.15;
+            font-weight: 800;
+            color: #f8fafc;
+            margin: 0.4rem 0 0.9rem 0;
+        }
+        .article-content h3 {
+            font-size: 1.05rem;
+            line-height: 1.4;
+            font-weight: 800;
+            color: #e2e8f0;
+            margin: 1.4rem 0 0.75rem 0;
+        }
+        .article-content p,
+        .article-content li {
+            color: #cbd5e1;
+            font-size: 1.02rem;
+            line-height: 1.82;
+        }
+        .article-content p { margin: 0 0 1rem 0; }
+        .article-content ul { margin: 0.5rem 0 0 1.25rem; }
+        .article-actions button {
+            border: 1px solid #334155;
+            background: rgba(15, 23, 42, 0.8);
+            color: #cbd5e1;
+            padding: 0.45rem 0.8rem;
+            border-radius: 0.45rem;
+            font-size: 0.72rem;
+            text-transform: uppercase;
+            letter-spacing: 0.08em;
+        }
+        .article-actions button:hover { background: #1e293b; }
 
         /* Subtle Atmospheric Weather Overlay */
         .atmospheric-overlay {
@@ -165,7 +221,13 @@
     <main class="flex-1 p-4 md:p-10 max-w-4xl mx-auto w-full article-section">
         <div class="flex justify-between items-center border-b border-slate-800 pb-4 mb-8 gap-3 flex-wrap">
             <div class="text-sm font-bold text-slate-400 tracking-wider uppercase">ISSUE #{{ article_id }} <span class="mx-2">|</span> {{ topic if topic else article_topic }}</div>
-            <div class="text-xs text-slate-500 font-mono tracking-widest">DECRYPTED: {{ current_date if current_date else display_date }}</div>
+            <div class="flex items-center gap-2">
+                <div class="text-xs text-slate-500 font-mono tracking-widest">DECRYPTED: {{ current_date if current_date else display_date }}</div>
+                <div class="article-actions no-print flex items-center gap-2">
+                    <button onclick="window.print()">Print</button>
+                    <button onclick="copyBriefingLink()">Email Link</button>
+                </div>
+            </div>
         </div>
 
         <div class="article-content serif-text text-xl leading-relaxed text-slate-200 mb-12" id="article-content-root">
@@ -240,6 +302,15 @@
                 // In a full implementation, you would send an API request here to update the user's profile in the DB.
             } else {
                 alert("Analytics Disabled: Tracking paused.");
+            }
+        }
+
+        function copyBriefingLink() {
+            try {
+                navigator.clipboard.writeText(window.location.href);
+                alert('Private briefing link copied. You can paste it into an email.');
+            } catch (e) {
+                alert('Copy failed. Please copy the URL from your browser bar.');
             }
         }
 

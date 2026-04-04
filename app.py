@@ -378,6 +378,73 @@ def generate_article_batch(topic):
         text = re.sub(r'\s+', ' ', text).strip()
         return text or fallback
 
+    def _extract_entry_image(entry):
+        link = str(entry.get('link') or '').strip()
+        candidates = []
+
+        try:
+            media_content = entry.get('media_content') or []
+            for item in media_content:
+                url = str((item or {}).get('url') or '').strip()
+                if url:
+                    candidates.append(url)
+        except Exception:
+            pass
+
+        try:
+            media_thumbnail = entry.get('media_thumbnail') or []
+            for item in media_thumbnail:
+                url = str((item or {}).get('url') or '').strip()
+                if url:
+                    candidates.append(url)
+        except Exception:
+            pass
+
+        try:
+            for link_obj in entry.get('links', []) or []:
+                link_type = str((link_obj or {}).get('type') or '')
+                href = str((link_obj or {}).get('href') or '').strip()
+                if href and link_type.startswith('image/'):
+                    candidates.append(href)
+        except Exception:
+            pass
+
+        if link:
+            try:
+                from newspaper import Article, Config
+                config = Config()
+                config.browser_user_agent = 'Mozilla/5.0'
+                config.request_timeout = 8
+                article = Article(link, config=config)
+                article.download()
+                article.parse()
+                if getattr(article, 'top_image', None):
+                    candidates.append(str(article.top_image).strip())
+            except Exception:
+                pass
+
+        if link and not candidates:
+            try:
+                from bs4 import BeautifulSoup
+                response = requests.get(link, headers={'User-Agent': 'Mozilla/5.0'}, timeout=8)
+                response.raise_for_status()
+                soup = BeautifulSoup(response.content, 'html.parser')
+                for selector in (
+                    ('meta', {'property': 'og:image'}),
+                    ('meta', {'name': 'twitter:image'}),
+                    ('meta', {'property': 'twitter:image'}),
+                ):
+                    tag = soup.find(selector[0], attrs=selector[1])
+                    if tag and tag.get('content'):
+                        candidates.append(str(tag.get('content')).strip())
+            except Exception:
+                pass
+
+        for candidate in candidates:
+            if candidate and candidate.startswith(('http://', 'https://')):
+                return candidate
+        return ''
+
     def _extract_detail(entry):
         link = str(entry.get('link') or '').strip()
         thick_text = extract_deep_content(link, paragraph_count=4)
@@ -417,9 +484,12 @@ def generate_article_batch(topic):
 
     def _render_document(index):
         lead = entries[index % len(entries)]
+        lead_link = str(lead.get('link') or '').strip()
         title = _clean_text(lead.get('title'), 'Primary Dispatch')
         published = _clean_text(lead.get('published') or lead.get('updated') or _dt.now().strftime('%B %d, %Y'), '')
         detail_paragraphs = _extract_detail(lead)
+        hero_image = _extract_entry_image(lead)
+        source_label = urlparse(lead_link).netloc.replace('www.', '').upper() if lead_link else 'SECTOR INTELLIGENCE'
 
         support_entries = []
         for offset in (1, 5, 2):
@@ -437,16 +507,28 @@ def generate_article_batch(topic):
             )
 
         detail_html = ''.join(f"<p>{_html.escape(paragraph)}</p>" for paragraph in detail_paragraphs)
+        hero_html = (
+            f"<img src='{_html.escape(hero_image)}' alt='Briefing Detail' style='width:100%;height:auto;border-radius:10px;margin:14px 0 18px 0;border:1px solid #334155;' />"
+            if hero_image else ''
+        )
+        source_hidden = (
+            f"<div id='__silvius_hidden_source' data-src='{_html.escape(lead_link)}' style='display:none'></div>"
+            if lead_link else ''
+        )
+
         return f"""
-        <div class="briefing-document" style="max-width:800px;margin:0 auto;padding:24px;background:#0f172a;color:#e2e8f0;border:1px solid #1e293b;border-radius:12px;">
-            <div style="font-size:0.8rem;letter-spacing:2px;text-transform:uppercase;color:#10b981;">Silvius Intelligence // {_html.escape((topic or 'General').upper())}</div>
-            <h2 style="margin:12px 0 8px 0;">{_html.escape(title)}</h2>
-            <p style="color:#94a3b8;">{_html.escape(published)}</p>
-            <h3 style="margin-top:20px;">Briefing Detail</h3>
+        <article class="briefing-document">
+            {source_hidden}
+            <div class="briefing-kicker">Verified Source: {source_label}</div>
+            <h2>{_html.escape(title)}</h2>
+            <div class="briefing-published">{_html.escape(published)}</div>
+            {hero_html}
+            <h3>Briefing Detail</h3>
             {detail_html}
-            <h3 style="margin-top:20px;">Secondary Dossier</h3>
+            <h3>Secondary Dossier</h3>
             <ul>{''.join(dossier_items)}</ul>
-        </div>
+            <p class="briefing-source-note">Source: {source_label.lower()}</p>
+        </article>
         """.strip()
 
     batch = [_render_document(i) for i in range(min(5, len(entries)))]
@@ -673,7 +755,10 @@ def _parse_datetimeish(value):
     normalized = text.replace('Z', '+00:00')
     for candidate in (normalized, text):
         try:
-            return datetime.datetime.fromisoformat(candidate)
+            parsed = datetime.datetime.fromisoformat(candidate)
+            if getattr(parsed, 'tzinfo', None) is not None:
+                parsed = parsed.astimezone(datetime.timezone.utc).replace(tzinfo=None)
+            return parsed
         except Exception:
             pass
 
@@ -892,61 +977,67 @@ def unlock_edition():
         return jsonify({'error': 'subscriber not found'}), 404
 
     join_date = _parse_datetimeish(subscriber['join_date'] if hasattr(subscriber, 'keys') else subscriber[2])
-    selected = fetch_one('SELECT id, finished_newsletter, created_at, is_used FROM content_reservoir WHERE id = ?', (article_id,))
+    selected = fetch_one(
+        'SELECT id, niche_topic, finished_newsletter, created_at, is_used FROM content_reservoir WHERE id = ?',
+        (article_id,)
+    )
     if not selected:
         return jsonify({'error': 'edition not found'}), 404
 
     rows = execute_sql(
-        'SELECT id, finished_newsletter, created_at, is_used FROM content_reservoir WHERE COALESCE(is_used, 0) = 1 ORDER BY created_at ASC, id ASC'
+        'SELECT id, niche_topic, finished_newsletter, created_at, is_used FROM content_reservoir WHERE COALESCE(is_used, 0) = 1 ORDER BY created_at ASC, id ASC'
     ) or []
 
     visible_rows = []
     for row in rows:
-        created_at = _parse_datetimeish(row['created_at'] if hasattr(row, 'keys') else row[2])
-        if join_date and created_at and created_at < join_date:
+        created_at = _parse_datetimeish(row['created_at'] if hasattr(row, 'keys') else row[3])
+        if join_date and created_at and created_at.date() < join_date.date():
             continue
         visible_rows.append(row)
 
     if not any((row['id'] if hasattr(row, 'keys') else row[0]) == article_id for row in visible_rows):
-        selected_created_at = _parse_datetimeish(selected['created_at'] if hasattr(selected, 'keys') else selected[2])
-        if not join_date or not selected_created_at or selected_created_at >= join_date:
+        selected_created_at = _parse_datetimeish(selected['created_at'] if hasattr(selected, 'keys') else selected[3])
+        if not join_date or not selected_created_at or selected_created_at.date() >= join_date.date():
             visible_rows.insert(0, selected)
 
     first_name = email.split('@', 1)[0]
     first_name = re.split(r'[._\-]+', first_name)[0].upper() or 'READER'
-    current_html = selected['finished_newsletter'] if hasattr(selected, 'keys') else selected[1]
+    current_html = selected['finished_newsletter'] if hasattr(selected, 'keys') else selected[2]
+    selected_topic = (selected['niche_topic'] if hasattr(selected, 'keys') else selected[1]) or 'General Intelligence'
+    selected_created = _parse_datetimeish(selected['created_at'] if hasattr(selected, 'keys') else selected[3])
+    display_date = selected_created.strftime('%B %d, %Y') if selected_created else _dt.now().strftime('%B %d, %Y')
+    member_days = max(1, ((_dt.utcnow().date() - join_date.date()).days + 1)) if join_date else 1
 
-    archive_cards = []
+    archive = []
     for row in visible_rows:
         row_id = row['id'] if hasattr(row, 'keys') else row[0]
-        title = _extract_title_from_html(row['finished_newsletter'] if hasattr(row, 'keys') else row[1])
-        archive_cards.append(
-            f"<li style='margin-bottom:8px;'><strong>Issue {row_id}</strong> — {title}</li>"
-        )
+        row_created = row['created_at'] if hasattr(row, 'keys') else row[3]
+        row_html = row['finished_newsletter'] if hasattr(row, 'keys') else row[2]
+        issue_token = base64.urlsafe_b64encode(f"{email}|{row_id}".encode('utf-8')).decode('utf-8')
+        archive.append({
+            'id': row_id,
+            'title': _extract_title_from_html(row_html),
+            'created_at': row_created,
+            'date': str(row_created)[:10] if row_created else display_date,
+            'token': issue_token,
+        })
 
-    html_body = f"""
-    <!doctype html>
-    <html lang='en'>
-    <head>
-        <meta charset='utf-8'>
-        <title>Silvius Archive Unlock</title>
-    </head>
-    <body style='font-family: Arial, sans-serif; background:#020617; color:#e2e8f0; margin:0; padding:32px;'>
-        <div style='max-width:900px; margin:0 auto;'>
-            <h1 style='letter-spacing:1px;'>Welcome back, {first_name}</h1>
-            <p style='color:#cbd5e1;'>Your archive access is now unlocked.</p>
-            <section style='background:#0f172a; border:1px solid #1e293b; border-radius:12px; padding:20px; margin:20px 0;'>
-                {current_html}
-            </section>
-            <section style='background:#0f172a; border:1px solid #1e293b; border-radius:12px; padding:20px;'>
-                <h2>Archive Library</h2>
-                <ul>{''.join(archive_cards)}</ul>
-            </section>
-        </div>
-    </body>
-    </html>
-    """
-    return make_response(html_body, 200)
+    rendered = render_template(
+        'vip_portal.html',
+        user_name=first_name,
+        email=email,
+        member_days=member_days,
+        tonio_location='Clearwater Intelligence Hub',
+        article_id=article_id,
+        topic=selected_topic,
+        article_topic=selected_topic,
+        current_date=display_date,
+        display_date=display_date,
+        article_content=current_html,
+        archive=archive,
+        token=token,
+    )
+    return make_response(rendered, 200)
 
 
 def _dashboard_snapshot():
