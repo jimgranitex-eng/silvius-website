@@ -917,13 +917,16 @@ def cron_trigger():
 def pump_water_tower():
     # Legacy alias — perform a reservoir seed
     topic = request.args.get('topic') or 'General Intelligence'
+    logger.info("Admin action: pump_water_tower called for topic=%s by %s", topic, request.remote_addr)
     inserted = _insert_reservoir_batch(topic, count=3, mark_used=False)
+    record_agent_audit('pump_water_tower', source='admin', output=f'inserted={inserted}')
     return jsonify({'status': 'ok', 'inserted': inserted}), 200
 
 
 @app.route('/api/admin/run-cloud-scout', methods=['POST'])
 @require_admin_key
 def run_cloud_scout():
+    logger.info("Admin action: run_cloud_scout called by %s", request.remote_addr)
     record_agent_audit('cloud_scout', source='admin', output='scout_started')
     return jsonify({'status': 'scout_started'}), 200
 
@@ -931,15 +934,55 @@ def run_cloud_scout():
 @app.route('/api/admin/resend-welcome', methods=['POST'])
 @require_admin_key
 def resend_welcome():
-    email = (request.args.get('email') or request.form.get('email') or request.json.get('email') if request.is_json else None) if True else None
+    # Robustly accept email from JSON body, form or query string
+    data = {}
+    try:
+        if request.is_json:
+            data = request.get_json(silent=True) or {}
+    except Exception:
+        data = {}
+    # Merge form data (if any)
+    try:
+        if request.form:
+            for k, v in request.form.items():
+                if k not in data:
+                    data[k] = v
+    except Exception:
+        pass
+
+    email = (data.get('email') or request.args.get('email') or '').strip()
     if not email:
         return jsonify({'error': 'email required'}), 400
+
+    logger.info("Admin action: resend_welcome called for %s by %s", email, request.remote_addr)
     # find a recent edition to resend
     sel = fetch_one('SELECT finished_newsletter FROM content_reservoir WHERE COALESCE(is_used,0)=0 ORDER BY created_at DESC LIMIT 1')
     html_body = sel['finished_newsletter'] if sel else '<p>Welcome back.</p>'
     subject = 'Welcome Back to Silvius'
     ok = delivery_agent_send(email, subject, html_body)
+    record_agent_audit('resend_welcome', source='admin', output=f'email={email}', agent='ADMIN')
     return jsonify({'status': 'resent' if ok else 'failed', 'email': email}), 200 if ok else 500
+
+
+@app.route('/api/admin/env-check', methods=['GET'])
+@require_admin_key
+def admin_env_check():
+    """Return a quick diagnostic of critical environment variables and DB connectivity (admin-only)."""
+    keys = {
+        'RESEND_API_KEY_present': bool(current_resend_api_key()),
+        'ALLOW_SIMULATE_DELIVERY': os.environ.get('ALLOW_SIMULATE_DELIVERY', ''),
+        'ADMIN_API_KEY_present': bool(current_admin_api_key()),
+        'DB_PATH': _DB_PATH,
+    }
+    db_ok = False
+    try:
+        execute_sql('SELECT 1', ())
+        db_ok = True
+    except Exception as e:
+        logger.debug('DB check failed', exc_info=True)
+        db_ok = False
+
+    return jsonify({'env': keys, 'db_ok': db_ok}), 200
 
 
 @app.route('/api/admin/login', methods=['POST'])
