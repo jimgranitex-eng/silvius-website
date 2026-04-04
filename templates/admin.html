@@ -1147,6 +1147,25 @@
           </div>
         </div>
 
+        <div class="grid md:grid-cols-2 gap-4">
+          <div class="bg-slate-900/70 rounded-xl border border-slate-700 overflow-hidden">
+            <div class="px-4 py-3 border-b border-slate-700 flex items-center justify-between gap-3">
+              <h3 class="font-semibold text-sm">Approval + Delivery Pipeline</h3>
+              <div class="text-xs text-slate-500">Input / output status</div>
+            </div>
+            <div id="legal-pipeline-status" class="p-4 text-sm text-slate-400">Loading pipeline state…</div>
+          </div>
+          <div class="bg-slate-900/70 rounded-xl border border-slate-700 overflow-hidden">
+            <div class="px-4 py-3 border-b border-slate-700 flex items-center justify-between gap-3">
+              <h3 class="font-semibold text-sm">Per-Topic Reservoir Status</h3>
+              <div class="text-xs text-slate-500">Queue health</div>
+            </div>
+            <div id="legal-reservoir-status" class="divide-y divide-slate-800 text-sm">
+              <div class="px-4 py-3 text-slate-400">Loading reservoir status…</div>
+            </div>
+          </div>
+        </div>
+
         <div class="bg-slate-900/70 rounded-xl border border-slate-700 overflow-hidden">
           <div class="px-4 py-3 border-b border-slate-700 flex items-center justify-between gap-3">
             <h3 class="font-semibold text-sm">Recent Legal Reviews</h3>
@@ -1871,6 +1890,9 @@ function passEscapeHtml(str){
     return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch] || ch;
   });
 }
+
+// Backward-compatible escapeHtml used across older UI snippets
+function escapeHtml(s){ try{ return passEscapeHtml(s); }catch(e){ return String(s||''); } }
 
 function renderPassQaFeed(events){
   var list = document.getElementById('pass-feed-list');
@@ -2809,28 +2831,86 @@ async function loadLegalReviews(){
   var wrap=document.getElementById('legal-review-list');
   var autoEl=document.getElementById('legal-auto-status');
   var refillEl=document.getElementById('legal-refill-status');
+  var pipeWrap=document.getElementById('legal-pipeline-status');
   if(wrap) wrap.innerHTML='<div class="px-4 py-3 text-slate-400">Loading legal review queue…</div>';
+  if(pipeWrap) pipeWrap.innerHTML='Loading pipeline state…';
   try{
     var data=await api('/api/admin/legal/reviews',{},true);
     if(autoEl) autoEl.textContent=data.auto_approval?'Enabled':'Manual queue only';
     if(refillEl) refillEl.textContent=data.auto_tank_refill?'Enabled (threshold: 3)':'Disabled';
-    var rows=Array.isArray(data.reviews)?data.reviews:[];
-    if(!rows.length){ if(wrap) wrap.innerHTML='<div class="px-4 py-3 text-slate-500">No legal reviews logged yet.</div>'; return; }
-    if(wrap){
-      wrap.innerHTML=rows.map(function(r){
-        var statusClass=(r.status==='approved')?'text-emerald-300':'text-amber-300';
-        return '<div class="px-4 py-3">'
-          + '<div class="flex items-start justify-between gap-3 flex-wrap mb-1">'
-          +   '<div><div class="font-semibold text-slate-100">'+escapeHtml(r.display_title||r.original_title||r.topic||'Untitled review')+'</div>'
-          +   '<div class="text-xs text-slate-400">'+escapeHtml(r.topic||'General')+' · '+escapeHtml(r.source_domain||'in-house')+'</div></div>'
-          +   '<div class="text-xs font-bold '+statusClass+'">'+escapeHtml(r.status||'pending_manual')+'</div>'
-          + '</div>'
-          + '<div class="text-xs text-slate-400">Text: '+escapeHtml(r.text_mode||'n/a')+' · Image: '+escapeHtml(r.image_mode||'n/a')+' · Checked: '+escapeHtml(r.checked_at||'n/a')+'</div>'
-          + '<div class="text-sm text-slate-300 mt-1">'+escapeHtml(r.notes||'')+'</div>'
-          + '</div>';
-      }).join('');
+
+    var pipeline=data.pipeline||{};
+    if(pipeWrap){
+      var mode=String(pipeline.delivery_mode||'blocked');
+      var modeClass=mode==='live'?'text-emerald-300':(mode==='simulated'?'text-amber-300':'text-rose-300');
+      var blockers=Array.isArray(pipeline.blockers)?pipeline.blockers:[];
+      pipeWrap.innerHTML=''
+        + '<div class="grid grid-cols-2 gap-3 mb-3">'
+        +   '<div class="bg-slate-800 rounded-lg p-3"><div class="text-xs text-slate-400">Pending</div><div class="text-lg font-bold text-amber-300">'+Number(pipeline.pending_count||0)+'</div></div>'
+        +   '<div class="bg-slate-800 rounded-lg p-3"><div class="text-xs text-slate-400">Approved</div><div class="text-lg font-bold text-emerald-300">'+Number(pipeline.approved_count||0)+'</div></div>'
+        +   '<div class="bg-slate-800 rounded-lg p-3"><div class="text-xs text-slate-400">Declined</div><div class="text-lg font-bold text-rose-300">'+Number(pipeline.declined_count||0)+'</div></div>'
+        +   '<div class="bg-slate-800 rounded-lg p-3"><div class="text-xs text-slate-400">Email Mode</div><div class="text-sm font-bold '+modeClass+'">'+escapeHtml(mode.toUpperCase())+'</div></div>'
+        + '</div>'
+        + '<div class="text-xs text-slate-400">Backfilled now: '+Number(pipeline.backfilled_now||0)+' · Total reviews: '+Number(pipeline.total_reviews||0)+'</div>'
+        + '<div class="text-xs mt-2 '+(blockers.length?'text-rose-300':'text-emerald-300')+'">'
+        +   (blockers.length ? ('Blocking items: '+escapeHtml(blockers.join(' • '))) : 'Delivery path is ready for real outbound sends.')
+        + '</div>';
     }
-  }catch(e){ if(wrap) wrap.innerHTML='<div class="px-4 py-3 text-red-300">'+escapeHtml(e.message||'Failed to load legal review queue.')+'</div>'; }
+
+    var rows=Array.isArray(data.reviews)?data.reviews:[];
+    if(wrap){
+      if(!rows.length){
+        wrap.innerHTML='<div class="px-4 py-3 text-slate-500">No legal reviews are visible yet. Existing reservoir issues are now backfilled automatically, so refresh once after the next fill or send.</div>';
+      } else {
+        wrap.innerHTML=rows.map(function(r){
+          var status=String(r.status||'pending_manual');
+          var statusClass=status==='approved'?'text-emerald-300':(status==='declined'?'text-rose-300':'text-amber-300');
+          return '<div class="px-4 py-3">'
+            + '<div class="flex items-start justify-between gap-3 flex-wrap mb-1">'
+            +   '<div><div class="font-semibold text-slate-100">'+escapeHtml(r.display_title||r.original_title||r.topic||'Untitled review')+'</div>'
+            +   '<div class="text-xs text-slate-400">Article #'+escapeHtml(r.article_id||'')+' · '+escapeHtml(r.topic||'General')+' · '+escapeHtml(r.source_domain||'in-house')+'</div></div>'
+            +   '<div class="text-xs font-bold '+statusClass+'">'+escapeHtml(status)+'</div>'
+            + '</div>'
+            + '<div class="text-xs text-slate-400">Text: '+escapeHtml(r.text_mode||'n/a')+' · Image: '+escapeHtml(r.image_mode||'n/a')+' · Checked: '+escapeHtml(r.checked_at||'n/a')+'</div>'
+            + '<div class="text-sm text-slate-300 mt-1">'+escapeHtml(r.notes||'')+'</div>'
+            + '<div class="mt-2 flex gap-2 flex-wrap">'
+            +   '<button class="px-2 py-1 rounded bg-emerald-600 hover:bg-emerald-500 text-[11px] font-semibold" onclick="setLegalReviewStatus('+Number(r.article_id||0)+',\'approved\')">Approve</button>'
+            +   '<button class="px-2 py-1 rounded bg-rose-600 hover:bg-rose-500 text-[11px] font-semibold" onclick="setLegalReviewStatus('+Number(r.article_id||0)+',\'declined\')">Decline</button>'
+            +   '<button class="px-2 py-1 rounded bg-slate-700 hover:bg-slate-600 text-[11px] font-semibold" onclick="setLegalReviewStatus('+Number(r.article_id||0)+',\'pending_manual\')">Requeue</button>'
+            + '</div>'
+            + '</div>';
+        }).join('');
+      }
+    }
+
+    try{
+      var res2 = await api('/api/admin/reservoir/status', {}, true);
+      var rsWrap = document.getElementById('legal-reservoir-status');
+      if(rsWrap){
+        if(!res2.topics || !res2.topics.length){
+          rsWrap.innerHTML = '<div class="px-4 py-3 text-slate-500">No reservoir topics yet.</div>';
+        } else {
+          rsWrap.innerHTML = res2.topics.map(function(t){
+            return '<div class="px-4 py-3">'
+              + '<div class="flex justify-between items-center"><div class="font-semibold text-slate-100">'+escapeHtml(t.topic)+'</div><div class="text-xs text-slate-400">'+escapeHtml(t.last_generated_at||'—')+'</div></div>'
+              + '<div class="text-xs text-slate-400 mt-1">'+(Number(t.curated_unused||0))+' curated unused • '+(Number(t.unused||0))+' total unused • ETA: '+escapeHtml(t.next_eta||'—')+'</div>'
+              + '</div>';
+          }).join('');
+        }
+      }
+    }catch(e){ try{ document.getElementById('legal-reservoir-status').innerHTML = '<div class="px-4 py-3 text-red-400 text-xs">Reservoir status load failed.</div>'; }catch(_){ } }
+  }catch(e){
+    if(wrap) wrap.innerHTML='<div class="px-4 py-3 text-red-300">'+escapeHtml(e.message||'Failed to load legal review queue.')+'</div>';
+    if(pipeWrap) pipeWrap.innerHTML='<div class="text-rose-300">Pipeline state could not be loaded.</div>';
+  }
+}
+
+async function setLegalReviewStatus(articleId, status){
+  try{
+    await api('/api/admin/legal/decision', { method:'POST', body:JSON.stringify({ article_id: articleId, status: status }) }, true);
+    showToast('Legal review updated to ' + status + '.', 'success');
+    await loadLegalReviews();
+  }catch(e){ showToast(e.message||'Failed to update legal review.', 'error'); }
 }
 
 async function toggleLegalAutoApproval(){
@@ -3245,6 +3325,11 @@ window.runRepairRobot = async function(){
         <button data-repair-tab="detailed" style="background:#334155;color:#e2e8f0;padding:8px 12px;border-radius:8px">Detailed</button>
         <button data-repair-tab="full" style="background:#334155;color:#e2e8f0;padding:8px 12px;border-radius:8px">Full Report</button>
       </div>
+
+        <div class="bg-slate-800 rounded-xl p-4 mb-3">
+          <h4 class="font-semibold text-sm mb-2">Per-Topic Tank Status</h4>
+          <div id="legal-reservoir-status" class="text-sm text-slate-300">Loading topic tank status…</div>
+        </div>
       <div id="repair-report" style="font-size:15px;line-height:1.7">Running diagnostics...</div>
       <button id="repair-close" style="margin-top:20px;background:#3b82f6;color:white;padding:12px 24px;border-radius:8px">Close Report</button>
     </div>

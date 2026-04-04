@@ -348,7 +348,8 @@ _CURATION_STOPWORDS = {
 
 
 def _auto_legal_approval_enabled():
-    return str(get_setting('auto_legal_approval', '1')).strip().lower() not in ('0', 'false', 'no', 'off')
+    # Default to MANUAL approval unless explicitly turned on in settings.
+    return str(get_setting('auto_legal_approval', '0')).strip().lower() not in ('0', 'false', 'no', 'off')
 
 
 def _auto_tank_refill_enabled():
@@ -493,6 +494,41 @@ def record_legal_review(article_id, review):
         )
     except Exception:
         logger.debug('Failed to store legal review', exc_info=True)
+
+
+def backfill_missing_legal_reviews(limit=200):
+    """Create legal review rows for reservoir items created before the legal gate existed."""
+    try:
+        rows = execute_sql(
+            '''
+            SELECT cr.id, COALESCE(cr.niche_topic, 'General Intelligence') AS topic, cr.finished_newsletter
+            FROM content_reservoir cr
+            LEFT JOIN legal_reviews lr ON lr.article_id = cr.id
+            WHERE lr.article_id IS NULL
+            ORDER BY cr.id DESC
+            LIMIT ?
+            ''',
+            (max(1, min(int(limit or 200), 500)),),
+        ) or []
+    except Exception:
+        rows = []
+
+    created = 0
+    for row in rows:
+        try:
+            article_id = row['id'] if hasattr(row, 'keys') else row[0]
+            topic = (row['topic'] if hasattr(row, 'keys') else row[1]) or 'General Intelligence'
+            html_content = row['finished_newsletter'] if hasattr(row, 'keys') else row[2]
+            title = _extract_title_from_html(html_content)
+            source_match = re.search(r"data-src='([^']+)'", str(html_content or ''))
+            source_url = source_match.group(1) if source_match else ''
+            review = evaluate_content_compliance(topic, original_title=title, source_url=source_url, html_content=html_content)
+            review['display_title'] = title
+            record_legal_review(article_id, review)
+            created += 1
+        except Exception:
+            logger.debug('Failed to backfill legal review for reservoir item', exc_info=True)
+    return created
 
 
 def ensure_topic_inventory(topic='General Intelligence', minimum_unused=3):
@@ -1128,38 +1164,64 @@ def _select_delivery_article_id(topic='General Intelligence'):
         logger.debug('Auto-refill check failed for %s', safe_topic, exc_info=True)
 
     queries = [
-        (
-            '''
-            SELECT cr.id
-            FROM content_reservoir cr
-            LEFT JOIN legal_reviews lr ON lr.article_id = cr.id
-            WHERE cr.niche_topic = ?
-              AND COALESCE(lr.status, 'approved') = 'approved'
-              AND LOWER(COALESCE(cr.finished_newsletter, '')) NOT LIKE '%awaiting fresh intelligence feeds.%'
-            ORDER BY
-              CASE WHEN LOWER(COALESCE(cr.finished_newsletter, '')) LIKE '%curated synthesis%' THEN 0 ELSE 1 END,
-              COALESCE(cr.is_used, 0) ASC,
-              cr.id DESC
-            LIMIT 1
-            ''',
-            (safe_topic,),
-        ),
-        (
-            '''
-            SELECT cr.id
-            FROM content_reservoir cr
-            LEFT JOIN legal_reviews lr ON lr.article_id = cr.id
-            WHERE COALESCE(lr.status, 'approved') = 'approved'
-              AND LOWER(COALESCE(cr.finished_newsletter, '')) NOT LIKE '%awaiting fresh intelligence feeds.%'
-            ORDER BY
-              CASE WHEN LOWER(COALESCE(cr.finished_newsletter, '')) LIKE '%curated synthesis%' THEN 0 ELSE 1 END,
-              COALESCE(cr.is_used, 0) ASC,
-              cr.id DESC
-            LIMIT 1
-            ''',
-            (),
-        ),
-        ('SELECT id FROM content_reservoir ORDER BY id DESC LIMIT 1', ()),
+                (
+                        '''
+                        SELECT cr.id
+                        FROM content_reservoir cr
+                        LEFT JOIN legal_reviews lr ON lr.article_id = cr.id
+                        WHERE cr.niche_topic = ?
+                            AND lr.status = 'approved'
+                            AND LOWER(COALESCE(cr.finished_newsletter, '')) NOT LIKE '%awaiting fresh intelligence feeds.%'
+                        ORDER BY
+                            CASE WHEN LOWER(COALESCE(cr.finished_newsletter, '')) LIKE '%curated synthesis%' THEN 0 ELSE 1 END,
+                            COALESCE(cr.is_used, 0) ASC,
+                            cr.id DESC
+                        LIMIT 1
+                        ''',
+                        (safe_topic,),
+                ),
+                (
+                        '''
+                        SELECT cr.id
+                        FROM content_reservoir cr
+                        LEFT JOIN legal_reviews lr ON lr.article_id = cr.id
+                        WHERE lr.status = 'approved'
+                            AND LOWER(COALESCE(cr.finished_newsletter, '')) NOT LIKE '%awaiting fresh intelligence feeds.%'
+                        ORDER BY
+                            CASE WHEN LOWER(COALESCE(cr.finished_newsletter, '')) LIKE '%curated synthesis%' THEN 0 ELSE 1 END,
+                            COALESCE(cr.is_used, 0) ASC,
+                            cr.id DESC
+                        LIMIT 1
+                        ''',
+                        (),
+                ),
+                (
+                        '''
+                        SELECT cr.id
+                        FROM content_reservoir cr
+                        WHERE cr.niche_topic = ?
+                            AND COALESCE(cr.is_used, 0) = 0
+                            AND LOWER(COALESCE(cr.finished_newsletter, '')) NOT LIKE '%awaiting fresh intelligence feeds.%'
+                        ORDER BY
+                            CASE WHEN LOWER(COALESCE(cr.finished_newsletter, '')) LIKE '%curated synthesis%' THEN 0 ELSE 1 END,
+                            cr.id DESC
+                        LIMIT 1
+                        ''',
+                        (safe_topic,)
+                ),
+                (
+                        '''
+                        SELECT id
+                        FROM content_reservoir
+                        WHERE COALESCE(is_used, 0) = 0
+                        ORDER BY
+                            CASE WHEN LOWER(COALESCE(finished_newsletter, '')) LIKE '%curated synthesis%' THEN 0 ELSE 1 END,
+                            id DESC
+                        LIMIT 1
+                        ''',
+                        (),
+                ),
+                ('SELECT id FROM content_reservoir ORDER BY id DESC LIMIT 1', ()),
     ]
 
     article_id = None
@@ -1183,12 +1245,19 @@ def _select_delivery_article_id(topic='General Intelligence'):
 def _build_unlock_email(email, topic='General Intelligence', article_id='1'):
     """Build the premium portal-link email used for welcome and resend flows."""
     safe_email = (str(email or '').strip().lower())
-    safe_topic = (str(topic or '').strip() or 'General Intelligence')
+    requested_topic = (str(topic or '').strip() or 'General Intelligence')
     article_id = str(article_id or '1')
+    actual_topic = requested_topic
+    try:
+        selected_row = fetch_one('SELECT niche_topic FROM content_reservoir WHERE id = ?', (int(article_id),))
+        if selected_row:
+            actual_topic = (selected_row['niche_topic'] if hasattr(selected_row, 'keys') else selected_row[0]) or requested_topic
+    except Exception:
+        actual_topic = requested_topic
     frontend_base = (os.environ.get('FRONTEND_URL') or 'https://silvius.world').rstrip('/')
     token = base64.urlsafe_b64encode(f"{safe_email}|{article_id}".encode('utf-8')).decode('utf-8')
     portal_link = f"{frontend_base}/api/unlock-edition?token={token}&article={article_id}&accepted_terms=true"
-    subject = f"Your Front Row Seat is Ready: {safe_topic}"
+    subject = f"Your Front Row Seat is Ready: {actual_topic}"
     html = f'''
     <!DOCTYPE html>
     <html>
@@ -1203,7 +1272,7 @@ def _build_unlock_email(email, topic='General Intelligence', article_id='1'):
                                 <h2 style="margin: 0 0 20px 0; font-size: 26px; color: #f8fafc; line-height: 1.3; font-weight: normal;">Your Front Row Seat is Ready.</h2>
 
                                 <div style="background-color: #0f172a; padding: 25px; border-radius: 6px; border: 1px solid #334155; margin-bottom: 30px;">
-                                    <p style="margin: 0 0 10px 0; font-size: 14px; color: #cbd5e1; font-family: 'Arial', sans-serif; text-transform: uppercase; letter-spacing: 1px;">Briefing Topic: <strong style="color: #f8fafc;">{safe_topic.upper()}</strong></p>
+                                    <p style="margin: 0 0 10px 0; font-size: 14px; color: #cbd5e1; font-family: 'Arial', sans-serif; text-transform: uppercase; letter-spacing: 1px;">Briefing Topic: <strong style="color: #f8fafc;">{actual_topic.upper()}</strong></p>
                                     <p style="margin: 0; font-size: 15px; color: #94a3b8; line-height: 1.6;">
                                         To maintain absolute confidentiality and provide you with your personalized focus atmosphere, this intelligence dispatch has been securely isolated.
                                     </p>
@@ -1750,15 +1819,69 @@ def admin_debug_config():
 @app.route('/api/admin/legal/reviews')
 @require_admin_key
 def admin_legal_reviews():
+    backfilled = backfill_missing_legal_reviews(limit=250)
     rows = execute_sql(
-        'SELECT article_id, topic, original_title, display_title, source_domain, image_mode, text_mode, status, auto_approved, notes, checked_at FROM legal_reviews ORDER BY id DESC LIMIT 100'
+        'SELECT article_id, topic, original_title, display_title, source_domain, image_mode, text_mode, status, auto_approved, notes, checked_at, approved_at FROM legal_reviews ORDER BY id DESC LIMIT 100'
     ) or []
+
+    try:
+        pending_count = int(scalar("SELECT COUNT(*) FROM legal_reviews WHERE COALESCE(status, 'pending_manual') = 'pending_manual'") or 0)
+        approved_count = int(scalar("SELECT COUNT(*) FROM legal_reviews WHERE status = 'approved'") or 0)
+        declined_count = int(scalar("SELECT COUNT(*) FROM legal_reviews WHERE status = 'declined'") or 0)
+        total_reviews = int(scalar("SELECT COUNT(*) FROM legal_reviews") or 0)
+    except Exception:
+        pending_count = approved_count = declined_count = total_reviews = 0
+
+    resend_configured = bool((os.environ.get('RESEND_API_KEY') or '').strip())
+    sender_configured = bool((os.environ.get('SENDER_EMAIL') or '').strip())
+    simulation_allowed = os.environ.get('ALLOW_SIMULATE_DELIVERY', '').strip() == '1' or os.environ.get('SIMULATE_DELIVERY', '').strip() == '1'
+    delivery_mode = 'live' if resend_configured and sender_configured else ('simulated' if simulation_allowed else 'blocked')
+    delivery_blockers = []
+    if not resend_configured:
+        delivery_blockers.append('RESEND_API_KEY missing')
+    if not sender_configured:
+        delivery_blockers.append('SENDER_EMAIL missing')
+    if delivery_mode == 'simulated' and not delivery_blockers:
+        delivery_blockers.append('Simulation mode enabled')
+
     return jsonify({
         'ok': True,
         'auto_approval': _auto_legal_approval_enabled(),
         'auto_tank_refill': _auto_tank_refill_enabled(),
         'reviews': [_row_to_dict(row) for row in rows],
+        'pipeline': {
+            'backfilled_now': backfilled,
+            'total_reviews': total_reviews,
+            'pending_count': pending_count,
+            'approved_count': approved_count,
+            'declined_count': declined_count,
+            'delivery_mode': delivery_mode,
+            'resend_configured': resend_configured,
+            'sender_configured': sender_configured,
+            'simulation_allowed': simulation_allowed,
+            'blockers': delivery_blockers,
+        },
     }), 200
+
+
+@app.route('/api/admin/legal/decision', methods=['POST'])
+@require_admin_key
+def admin_legal_decision():
+    payload = request.get_json(silent=True) or {}
+    article_id = int(payload.get('article_id') or 0)
+    status = str(payload.get('status') or 'pending_manual').strip().lower()
+    if article_id <= 0:
+        return jsonify({'error': 'article_id required'}), 400
+    if status not in ('approved', 'declined', 'pending_manual'):
+        return jsonify({'error': 'invalid status'}), 400
+
+    approved_at = _utc_now_iso() if status == 'approved' else None
+    execute_sql(
+        'UPDATE legal_reviews SET status = ?, auto_approved = 0, approved_at = ? WHERE article_id = ?',
+        (status, approved_at, article_id),
+        commit=True,
+    )
+    return jsonify({'ok': True, 'article_id': article_id, 'status': status}), 200
 
 
 @app.route('/api/admin/legal/auto-approval', methods=['POST'])
@@ -1804,6 +1927,79 @@ def admin_legal_bulk_approve():
     params = [_utc_now_iso()] + params
     execute_sql(sql, tuple(params), commit=True)
     return jsonify({'ok': True, 'scope': scope, 'topic': topic or None}), 200
+
+
+@app.route('/api/admin/legal/requeue-auto-approved', methods=['POST'])
+@require_admin_key
+def admin_legal_requeue_auto_approved():
+    """Requeue items that were auto-approved so operators can manually review them.
+
+    Optional JSON payload: { "topic": "Travel" }
+    """
+    payload = request.get_json(silent=True) or {}
+    topic = str(payload.get('topic') or '').strip()
+
+    # Count items that match the requeue criteria before the update
+    if topic:
+        before = int(scalar("SELECT COUNT(*) FROM legal_reviews WHERE auto_approved = 1 AND status = 'approved' AND topic = ?", (topic,)) or 0)
+    else:
+        before = int(scalar("SELECT COUNT(*) FROM legal_reviews WHERE auto_approved = 1 AND status = 'approved'") or 0)
+
+    clauses = ["auto_approved = 1", "status = 'approved'"]
+    params = []
+    if topic:
+        clauses.append('topic = ?')
+        params.append(topic)
+
+    sql = f"UPDATE legal_reviews SET status = 'pending_manual', auto_approved = 0, approved_at = NULL WHERE {' AND '.join(clauses)}"
+    try:
+        execute_sql(sql, tuple(params), commit=True)
+    except Exception:
+        logger.debug('Failed to requeue auto-approved items', exc_info=True)
+
+    # Count migrated items (approximate)
+    if topic:
+        after = int(scalar("SELECT COUNT(*) FROM legal_reviews WHERE auto_approved = 0 AND status = 'pending_manual' AND topic = ?", (topic,)) or 0)
+    else:
+        after = int(scalar("SELECT COUNT(*) FROM legal_reviews WHERE auto_approved = 0 AND status = 'pending_manual'") or 0)
+
+    migrated = max(0, after - 0)
+    return jsonify({'ok': True, 'requeued_estimate': migrated, 'topic': topic or None, 'before': before, 'after': after}), 200
+
+
+@app.route('/api/admin/reservoir/status')
+@require_admin_key
+def admin_reservoir_status():
+    """Return per-topic reservoir counts and last generation timestamp plus a simple ETA hint."""
+    topics = execute_sql("SELECT DISTINCT COALESCE(niche_topic, 'General Intelligence') AS topic FROM content_reservoir") or []
+    result = []
+    for row in topics:
+        topic = row['topic'] if hasattr(row, 'keys') else row[0]
+        try:
+            unused = int(scalar("SELECT COUNT(*) FROM content_reservoir WHERE niche_topic = ? AND COALESCE(is_used,0)=0", (topic,)) or 0)
+            curated_unused = int(scalar("SELECT COUNT(*) FROM content_reservoir WHERE niche_topic = ? AND COALESCE(is_used,0)=0 AND LOWER(COALESCE(finished_newsletter,'')) LIKE '%curated synthesis%'", (topic,)) or 0)
+            last_generated = scalar("SELECT MAX(created_at) FROM content_reservoir WHERE niche_topic = ?", (topic,)) or None
+        except Exception:
+            unused = 0
+            curated_unused = 0
+            last_generated = None
+
+        if _auto_tank_refill_enabled() and curated_unused < 3:
+            next_eta = 'immediate'
+        elif curated_unused >= 3:
+            next_eta = 'sufficient'
+        else:
+            next_eta = 'queued'
+
+        result.append({
+            'topic': topic,
+            'unused': unused,
+            'curated_unused': curated_unused,
+            'last_generated_at': last_generated,
+            'next_eta': next_eta,
+        })
+
+    return jsonify({'ok': True, 'topics': result, 'auto_refill': _auto_tank_refill_enabled()}), 200
 
 
 @app.route('/api/admin/login', methods=['POST'])
