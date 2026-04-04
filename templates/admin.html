@@ -288,6 +288,7 @@
   <button data-call="switchTab" data-call-arg="supplychain" class="tab-btn w-full text-left px-4 py-2.5 rounded-xl text-slate-400 hover:bg-slate-800 transition-all text-sm" data-tab="supplychain"><i class="fas fa-truck-moving w-5 mr-2 text-emerald-300"></i>Supply Chain Metrics</button>
   <button data-call="switchTab" data-call-arg="flowtest"   class="tab-btn w-full text-left px-4 py-2.5 rounded-xl text-slate-400 hover:bg-slate-800 transition-all text-sm" data-tab="flowtest"><i class="fas fa-vial w-5 mr-2 text-rose-300"></i>Factory Flow Test</button>
     <button data-call="switchTab" data-call-arg="compliance" class="tab-btn w-full text-left px-4 py-2.5 rounded-xl text-slate-400 hover:bg-slate-800 transition-all text-sm" data-tab="compliance"><i class="fas fa-shield-alt w-5 mr-2 text-indigo-400"></i>Compliance</button>
+    <button data-call="switchTab" data-call-arg="legal"      class="tab-btn w-full text-left px-4 py-2.5 rounded-xl text-slate-400 hover:bg-slate-800 transition-all text-sm" data-tab="legal"><i class="fas fa-gavel w-5 mr-2 text-rose-300"></i>Legal</button>
     <button data-call="switchTab" data-call-arg="pass"       class="tab-btn w-full text-left px-4 py-2.5 rounded-xl text-slate-400 hover:bg-slate-800 transition-all text-sm" data-tab="pass"><i class="fas fa-passport w-5 mr-2 text-amber-300"></i>The Pass (QC)</button>
     <button data-call="switchTab" data-call-arg="factory"    class="tab-btn w-full text-left px-4 py-2.5 rounded-xl text-slate-400 hover:bg-slate-800 transition-all text-sm" data-tab="factory"><i class="fas fa-robot w-5 mr-2 text-purple-400"></i>Agent Factory</button>
     <button data-call="switchTab" data-call-arg="personnel"  class="tab-btn w-full text-left px-4 py-2.5 rounded-xl text-slate-400 hover:bg-slate-800 transition-all text-sm" data-tab="personnel"><i class="fas fa-network-wired w-5 mr-2 text-fuchsia-400"></i>AI Personnel</button>
@@ -1098,6 +1099,66 @@
       </div>
     </div>
 
+    <div id="tab-legal" class="tab-content hidden space-y-6">
+      <div class="glass rounded-2xl p-6 space-y-5">
+        <div class="flex items-start justify-between gap-4 flex-wrap">
+          <div>
+            <h2 class="text-xl font-bold mb-1"><i class="fas fa-gavel text-rose-300 mr-2"></i>Legal Review Gate</h2>
+            <p class="text-sm text-slate-400">Manual queue + AI auto-approval switch + low-tank refill controls for rights-safe issue delivery.</p>
+          </div>
+          <button data-call="loadLegalReviews" class="px-3 py-1.5 bg-slate-700 hover:bg-slate-600 rounded-xl text-xs font-semibold"><i class="fas fa-sync-alt mr-1"></i>Refresh</button>
+        </div>
+
+        <div class="grid md:grid-cols-2 gap-4">
+          <div class="bg-slate-800 rounded-xl p-4">
+            <div class="flex items-center justify-between gap-3 mb-2">
+              <div>
+                <div class="text-xs text-slate-400">AI Auto Approval</div>
+                <div id="legal-auto-status" class="text-sm font-semibold text-emerald-300">Checking…</div>
+              </div>
+              <button data-call="toggleLegalAutoApproval" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-xs font-bold">Toggle</button>
+            </div>
+            <p class="text-xs text-slate-400">When on, curated in-house briefings are approved automatically. When off, they remain in the manual queue until approved.</p>
+          </div>
+          <div class="bg-slate-800 rounded-xl p-4">
+            <div class="flex items-center justify-between gap-3 mb-2">
+              <div>
+                <div class="text-xs text-slate-400">Tank Auto Refill</div>
+                <div id="legal-refill-status" class="text-sm font-semibold text-cyan-300">Checking…</div>
+              </div>
+              <button data-call="toggleLegalAutoRefill" class="px-3 py-1.5 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-xs font-bold">Toggle</button>
+            </div>
+            <p class="text-xs text-slate-400">If curated inventory drops under three unused items, the system refills the tank automatically.</p>
+          </div>
+        </div>
+
+        <div class="bg-slate-800 rounded-xl p-4 space-y-3">
+          <div class="flex items-center justify-between gap-3 flex-wrap">
+            <h3 class="font-semibold text-sm">Manual Approval Stack</h3>
+            <div class="flex gap-2 flex-wrap">
+              <button data-call="bulkApproveLegal" data-call-arg="today" class="px-3 py-1.5 bg-rose-600 hover:bg-rose-500 rounded-lg text-xs font-semibold">Approve Today</button>
+              <button data-call="bulkApproveLegal" data-call-arg="week" class="px-3 py-1.5 bg-amber-600 hover:bg-amber-500 rounded-lg text-xs font-semibold">Approve 7 Days</button>
+              <button data-call="bulkApproveLegal" data-call-arg="month" class="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 rounded-lg text-xs font-semibold">Approve 30 Days</button>
+            </div>
+          </div>
+          <div class="flex gap-2 flex-wrap">
+            <input id="legal-topic-input" type="text" placeholder="Optional topic for bulk approval (e.g. Travel)" class="flex-1 min-w-[220px] bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-sm" />
+            <button data-call="approveTopicLegal" class="px-3 py-2 bg-blue-600 hover:bg-blue-500 rounded-xl text-xs font-semibold">Approve Topic Queue</button>
+          </div>
+        </div>
+
+        <div class="bg-slate-900/70 rounded-xl border border-slate-700 overflow-hidden">
+          <div class="px-4 py-3 border-b border-slate-700 flex items-center justify-between gap-3">
+            <h3 class="font-semibold text-sm">Recent Legal Reviews</h3>
+            <div class="text-xs text-slate-500">Rights-safe briefings only</div>
+          </div>
+          <div id="legal-review-list" class="divide-y divide-slate-800 text-sm">
+            <div class="px-4 py-3 text-slate-400">Loading legal review queue…</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
     <!-- AGENT FACTORY TAB -->
     <div id="tab-factory" class="tab-content hidden space-y-6">
       <div class="glass rounded-2xl p-6">
@@ -1740,6 +1801,7 @@ function switchTab(tab){
   if(tab==='growth') loadSubscribers();
   if(tab==='finance') loadFinance();
   if(tab==='audit') loadAuditLog();
+  if(tab==='legal') loadLegalReviews();
   if(tab==='factory') refreshAgentStatus();
   if(tab==='marketing') loadMarketingMetrics();
   if(tab==='personnel') loadAgentPersonnel();
@@ -2741,6 +2803,73 @@ async function loadAuditLog(){
     }).join('');
     try{ if(typeof loadBatches === 'function') loadBatches(); }catch(e){}
   }catch(e){setDiag('Audit log: '+e.message,'bad');}
+}
+
+async function loadLegalReviews(){
+  var wrap=document.getElementById('legal-review-list');
+  var autoEl=document.getElementById('legal-auto-status');
+  var refillEl=document.getElementById('legal-refill-status');
+  if(wrap) wrap.innerHTML='<div class="px-4 py-3 text-slate-400">Loading legal review queue…</div>';
+  try{
+    var data=await api('/api/admin/legal/reviews',{},true);
+    if(autoEl) autoEl.textContent=data.auto_approval?'Enabled':'Manual queue only';
+    if(refillEl) refillEl.textContent=data.auto_tank_refill?'Enabled (threshold: 3)':'Disabled';
+    var rows=Array.isArray(data.reviews)?data.reviews:[];
+    if(!rows.length){ if(wrap) wrap.innerHTML='<div class="px-4 py-3 text-slate-500">No legal reviews logged yet.</div>'; return; }
+    if(wrap){
+      wrap.innerHTML=rows.map(function(r){
+        var statusClass=(r.status==='approved')?'text-emerald-300':'text-amber-300';
+        return '<div class="px-4 py-3">'
+          + '<div class="flex items-start justify-between gap-3 flex-wrap mb-1">'
+          +   '<div><div class="font-semibold text-slate-100">'+escapeHtml(r.display_title||r.original_title||r.topic||'Untitled review')+'</div>'
+          +   '<div class="text-xs text-slate-400">'+escapeHtml(r.topic||'General')+' · '+escapeHtml(r.source_domain||'in-house')+'</div></div>'
+          +   '<div class="text-xs font-bold '+statusClass+'">'+escapeHtml(r.status||'pending_manual')+'</div>'
+          + '</div>'
+          + '<div class="text-xs text-slate-400">Text: '+escapeHtml(r.text_mode||'n/a')+' · Image: '+escapeHtml(r.image_mode||'n/a')+' · Checked: '+escapeHtml(r.checked_at||'n/a')+'</div>'
+          + '<div class="text-sm text-slate-300 mt-1">'+escapeHtml(r.notes||'')+'</div>'
+          + '</div>';
+      }).join('');
+    }
+  }catch(e){ if(wrap) wrap.innerHTML='<div class="px-4 py-3 text-red-300">'+escapeHtml(e.message||'Failed to load legal review queue.')+'</div>'; }
+}
+
+async function toggleLegalAutoApproval(){
+  try{
+    var current=document.getElementById('legal-auto-status');
+    var enable=!(current&&/enabled/i.test(current.textContent||''));
+    await api('/api/admin/legal/auto-approval',{method:'POST',body:JSON.stringify({enabled:enable})},true);
+    showToast('Legal auto approval updated.','success');
+    await loadLegalReviews();
+  }catch(e){ showToast(e.message||'Failed to update legal auto approval.','error'); }
+}
+
+async function toggleLegalAutoRefill(){
+  try{
+    var current=document.getElementById('legal-refill-status');
+    var enable=!(current&&/enabled/i.test(current.textContent||''));
+    await api('/api/admin/legal/auto-refill',{method:'POST',body:JSON.stringify({enabled:enable})},true);
+    showToast('Tank auto refill updated.','success');
+    await loadLegalReviews();
+  }catch(e){ showToast(e.message||'Failed to update tank auto refill.','error'); }
+}
+
+async function bulkApproveLegal(scope){
+  try{
+    await api('/api/admin/legal/bulk-approve',{method:'POST',body:JSON.stringify({scope:scope||'today'})},true);
+    showToast('Manual approval batch complete.','success');
+    await loadLegalReviews();
+  }catch(e){ showToast(e.message||'Failed to bulk approve legal reviews.','error'); }
+}
+
+async function approveTopicLegal(){
+  try{
+    var input=document.getElementById('legal-topic-input');
+    var topic=((input&&input.value)||'').trim();
+    if(!topic){ showToast('Enter a topic first.','error'); return; }
+    await api('/api/admin/legal/bulk-approve',{method:'POST',body:JSON.stringify({scope:'all',topic:topic})},true);
+    showToast('Topic queue approved.','success');
+    await loadLegalReviews();
+  }catch(e){ showToast(e.message||'Failed to approve topic queue.','error'); }
 }
 
 async function loadBatches(){

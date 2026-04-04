@@ -1,0 +1,64 @@
+import argparse
+import json
+from urllib.parse import urlparse
+
+import requests
+from bs4 import BeautifulSoup
+
+
+def inspect_url(url: str):
+    headers = {
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 '
+                      '(KHTML, like Gecko) Chrome/123.0.0.0 Safari/537.36'
+    }
+    result = {
+        'url': url,
+        'domain': urlparse(url).netloc.lower(),
+        'og_image': '',
+        'copyright_notice': '',
+        'robots': '',
+        'recommended_text_policy': 'summary-commentary-only',
+        'recommended_image_policy': 'use-house-visual-or-licensed-stock',
+        'republication_safe': False,
+        'notes': [],
+    }
+
+    try:
+        response = requests.get(url, headers=headers, timeout=12)
+        response.raise_for_status()
+        soup = BeautifulSoup(response.content, 'html.parser')
+
+        og_image = soup.find('meta', attrs={'property': 'og:image'}) or soup.find('meta', attrs={'name': 'twitter:image'})
+        if og_image and og_image.get('content'):
+            result['og_image'] = og_image.get('content', '').strip()
+
+        robots = soup.find('meta', attrs={'name': 'robots'})
+        if robots and robots.get('content'):
+            result['robots'] = robots.get('content', '').strip()
+
+        text_blob = soup.get_text(' ', strip=True)
+        lowered = text_blob.lower()
+        for marker in ('copyright', 'all rights reserved', 'terms of use', 'licensing', 'reuse prohibited'):
+            if marker in lowered:
+                result['copyright_notice'] = marker
+                break
+
+        if result['og_image']:
+            result['notes'].append('External publisher image detected — do not reuse unless you have a license.')
+        if result['copyright_notice']:
+            result['notes'].append('Rights notice found on page — keep to commentary/summary and attribution only.')
+        if result['robots']:
+            result['notes'].append(f"Robots hint present: {result['robots']}")
+
+        result['notes'].append('Default safe mode: do not republish full text; use your own rewritten digest and your own image.')
+    except Exception as exc:
+        result['notes'].append(f'Inspection error: {exc}')
+
+    return result
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description='Rule-based legal / copyright gate for source URLs.')
+    parser.add_argument('url', help='Source URL to inspect')
+    args = parser.parse_args()
+    print(json.dumps(inspect_url(args.url), indent=2))
