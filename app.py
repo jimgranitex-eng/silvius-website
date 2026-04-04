@@ -269,6 +269,69 @@ try:
 except Exception:
     logger.debug('Failed to ensure core tables exist', exc_info=True)
 
+
+# --- HELPER: FORTIFIED DEEP EXTRACTION ---
+def extract_deep_content(link, paragraph_count=4):
+    """Attempts newspaper3k first, falls back to BeautifulSoup for aggressive paragraph extraction."""
+    if not link or link == '#':
+        return ""
+
+    thick_text = ""
+    headers = {
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/123.0.0.0 Safari/537.36'
+    }
+
+    # Try newspaper3k first (if available)
+    try:
+        from newspaper import Article, Config
+        config = Config()
+        config.browser_user_agent = headers['User-Agent']
+        config.request_timeout = 8
+        article = Article(link, config=config)
+        article.download()
+        article.parse()
+        if article.text and len(article.text) > 200:
+            paragraphs = [p.strip() for p in article.text.split('\n\n') if len(p.strip()) > 50]
+            if len(paragraphs) >= 2:
+                max_length, best_index, window = 0, 0, min(paragraph_count, len(paragraphs))
+                for i in range(len(paragraphs) - window + 1):
+                    cluster_len = sum(len(p) for p in paragraphs[i:i + window])
+                    if cluster_len > max_length:
+                        max_length, best_index = cluster_len, i
+                thick_text = '<br><br>'.join(paragraphs[best_index: best_index + window])
+    except Exception:
+        pass  # newspaper failed, move to fallback
+
+    # Fallback: Aggressive BeautifulSoup Extraction
+    if not thick_text:
+        try:
+            from bs4 import BeautifulSoup
+            response = requests.get(link, headers=headers, timeout=8)
+            response.raise_for_status()
+            soup = BeautifulSoup(response.content, 'html.parser')
+
+            # Strip out junk tags
+            for script in soup(["script", "style", "nav", "header", "footer", "aside"]):
+                script.extract()
+
+            # Grab all paragraphs
+            paragraphs = []
+            for p in soup.find_all('p'):
+                text = p.get_text(strip=True)
+                # Filter out tiny nav links, keep actual sentences
+                if len(text) > 80 and '.' in text:
+                    paragraphs.append(text)
+
+            if paragraphs:
+                # Grab the first robust chunk of text (usually the start of the article)
+                window = min(paragraph_count, len(paragraphs))
+                thick_text = '<br><br>'.join(paragraphs[:window])
+        except Exception:
+            pass  # Both extractors failed
+
+    return thick_text
+
+
 def generate_article_batch(topic):
     """Build five premium HTML briefing documents from live RSS content."""
     logger.info("Generating article batch for %s", topic)
@@ -317,21 +380,15 @@ def generate_article_batch(topic):
 
     def _extract_detail(entry):
         link = str(entry.get('link') or '').strip()
-        try:
-            from newspaper import Article
-            if link:
-                article = Article(link)
-                article.download()
-                article.parse()
-                paragraphs = [
-                    _clean_text(chunk, '')
-                    for chunk in str(getattr(article, 'text', '') or '').replace('\r', '').split('\n\n')
-                ]
-                paragraphs = [p for p in paragraphs if len(p) >= 40]
-                if paragraphs:
-                    return paragraphs[:2]
-        except Exception:
-            pass
+        thick_text = extract_deep_content(link, paragraph_count=4)
+        if thick_text:
+            paragraphs = [
+                _clean_text(chunk, '')
+                for chunk in str(thick_text or '').replace('\r', '').split('<br><br>')
+            ]
+            paragraphs = [p for p in paragraphs if len(p) >= 40]
+            if paragraphs:
+                return paragraphs[:4]
 
         summary = _clean_text(entry.get('summary') or entry.get('description') or 'Field dispatch pending.')
         sentences = [s.strip() for s in re.split(r'(?<=[.!?])\s+', summary) if s.strip()]
