@@ -685,6 +685,70 @@ def _insert_reservoir_batch(topic, count=5, mark_used=False):
     return inserted
 
 
+def _select_delivery_article_id(topic='General Intelligence'):
+    """Pick a usable issue for portal-based delivery emails.
+
+    Prefer already-published issues, then fall back to the latest stored issue
+    and mark it as used so `/api/unlock-edition` can render it for the member.
+    """
+    safe_topic = (str(topic or '').strip() or 'General Intelligence')
+    queries = [
+        ('SELECT id FROM content_reservoir WHERE COALESCE(is_used, 0) = 1 AND niche_topic = ? ORDER BY id DESC LIMIT 1', (safe_topic,)),
+        ('SELECT id FROM content_reservoir WHERE COALESCE(is_used, 0) = 1 ORDER BY id DESC LIMIT 1', ()),
+        ('SELECT id FROM content_reservoir WHERE niche_topic = ? ORDER BY id DESC LIMIT 1', (safe_topic,)),
+        ('SELECT id FROM content_reservoir ORDER BY id DESC LIMIT 1', ()),
+    ]
+
+    article_id = None
+    for sql, params in queries:
+        row = fetch_one(sql, params)
+        if row:
+            article_id = row['id'] if hasattr(row, 'keys') else row[0]
+            break
+
+    if article_id is None:
+        return '1'
+
+    try:
+        execute_sql('UPDATE content_reservoir SET is_used = 1 WHERE id = ?', (article_id,), commit=True)
+    except Exception:
+        logger.debug('Failed to mark selected article as used', exc_info=True)
+
+    return str(article_id)
+
+
+def _build_unlock_email(email, topic='General Intelligence', article_id='1'):
+    """Build the premium portal-link email used for welcome and resend flows."""
+    safe_email = (str(email or '').strip().lower())
+    safe_topic = (str(topic or '').strip() or 'General Intelligence')
+    article_id = str(article_id or '1')
+    frontend_base = (os.environ.get('FRONTEND_URL') or 'https://silvius.world').rstrip('/')
+    token = base64.urlsafe_b64encode(f"{safe_email}|{article_id}".encode('utf-8')).decode('utf-8')
+    portal_link = f"{frontend_base}/api/unlock-edition?token={token}&article={article_id}&accepted_terms=true"
+    issue_label = f"Issue #{article_id}" if article_id.isdigit() else 'Your Edition'
+    subject = f"Action Required: {issue_label} is Ready"
+    html = f'''
+    <div style="background-color: #0b1736; padding: 40px; font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif; color: #f8fafc; text-align: center;">
+        <div style="max-width: 520px; margin: 0 auto; background-color: #1e293b; border-radius: 12px; overflow: hidden; box-shadow: 0 10px 24px rgba(0,0,0,0.35);">
+            <div style="background-color: #10b981; padding: 22px;">
+                <h1 style="margin: 0; color: #ffffff; font-size: 24px; letter-spacing: 1px; font-weight: 800;">SILVIUS EMPIRE</h1>
+            </div>
+            <div style="padding: 38px 30px;">
+                <h2 style="margin: 0 0 18px 0; color: #f8fafc; font-size: 20px;">{issue_label} is Ready</h2>
+                <p style="color: #cbd5e1; font-size: 16px; line-height: 1.7; margin: 0 0 28px 0;">
+                    Your latest encrypted intelligence briefing on <strong>{safe_topic}</strong> has been successfully compiled and is waiting in your private portal.
+                </p>
+                <a href="{portal_link}" style="display: inline-block; background-color: #3b82f6; color: #ffffff; text-decoration: none; font-weight: 800; padding: 14px 28px; border-radius: 8px; font-size: 16px; text-transform: uppercase; letter-spacing: 1px;">Unlock My Edition</a>
+            </div>
+            <div style="background-color: #0f172a; padding: 15px; font-size: 12px; color: #94a3b8;">
+                Confidential Intelligence Dispatch. Do not forward.
+            </div>
+        </div>
+    </div>
+    '''
+    return subject, html
+
+
 @app.route('/api/health')
 def api_health():
     """Compatibility-friendly health probe.
@@ -1241,8 +1305,12 @@ def resend_welcome():
         pass
     if not email:
         return jsonify({'error': 'email required'}), 400
-    ok = delivery_agent_send(email, 'Welcome to Silvius', '<p>Your access is active.</p>')
-    return jsonify({'ok': bool(ok), 'email': email}), 200
+
+    preferred_topic = (payload.get('preferred_topic') or payload.get('topic') or scalar('SELECT topic_preference FROM subscribers WHERE email = ?', (email,)) or 'General Intelligence')
+    article_id = _select_delivery_article_id(preferred_topic)
+    subject, body = _build_unlock_email(email, preferred_topic, article_id)
+    ok = delivery_agent_send(email, subject, body)
+    return jsonify({'ok': bool(ok), 'email': email, 'edition_id': article_id}), 200
 
 
 @app.route('/api/admin/purge-tank', methods=['POST'])
@@ -1371,7 +1439,7 @@ def start_trial():
 
     ensure_basic_tables()
     expiry = (datetime.date.today() + datetime.timedelta(days=3)).isoformat()
-    preferred_topic = _safe_strip(data.get('preferred_topic') or data.get('topic') or '') or 'General'
+    preferred_topic = _safe_strip(data.get('preferred_topic') or data.get('topic') or data.get('interest') or '') or 'General Intelligence'
 
     # Upsert subscriber (best-effort)
     try:
@@ -1396,46 +1464,18 @@ def start_trial():
         except Exception:
             pass
 
-    # Try to pull a prepared article from the reservoir for immediate display/email
-    art_id = None
-    art_html = None
-    try:
-        row = fetch_one('SELECT id, finished_newsletter FROM content_reservoir WHERE COALESCE(is_used,0)=0 ORDER BY created_at ASC LIMIT 1')
-        if row:
-            art_id = row['id'] if hasattr(row, 'keys') else row[0]
-            art_html = row['finished_newsletter'] if hasattr(row, 'keys') else row[1]
-            try:
-                execute_sql('UPDATE content_reservoir SET is_used = 1 WHERE id = ?', (art_id,), commit=True)
-            except Exception:
-                pass
-    except Exception:
-        art_id, art_html = None, None
-
-    if not art_html:
-        art_html = '<h2>Your Brief</h2><p>Welcome — full editions arrive soon.</p>'
-
-    frontend_base = os.environ.get('FRONTEND_URL', 'https://silvius.world').rstrip('/')
-    print_link = f"{frontend_base}/print-view/{art_id or 'preview'}"
-    body = f"""
-    <html><body style="font-family:Arial,Helvetica,sans-serif;background:#f8fafc;color:#0f172a;padding:20px;">
-        <div style="max-width:660px;margin:auto;background:#ffffff;padding:24px;border-radius:10px;border:1px solid #e6edf3;">
-            <h2 style="color:#0f172a;margin-top:0;">Welcome to Silvius Empire</h2>
-            <div style="margin:14px 0 18px 0;">{art_html}</div>
-            <p style="text-align:left;margin:18px 0 8px 0;"><a href="{print_link}" style="display:inline-block;padding:14px 28px;background-color:#10b981;color:#ffffff;text-decoration:none;border-radius:8px;font-weight:700;font-size:18px;">🖨️ PRINT</a></p>
-            <p style="font-size:13px;color:#6b7280;margin-top:18px;">Manage your preferences: <a href="{frontend_base}/preferences?email={email}">Update preferences</a> • <a href="{frontend_base}/unsubscribe?email={email}">Unsubscribe</a></p>
-            <hr style="border:none;border-top:1px solid #eef2f7;margin:18px 0;" />
-            <p style="font-size:12px;color:#9ca3af;margin:0;">© Silvius Empire. 3-day trial active.</p>
-        </div>
-    </body></html>
-    """
+    seed_reservoir_if_empty(preferred_topic)
+    article_id = _select_delivery_article_id(preferred_topic)
+    subject, body = _build_unlock_email(email, preferred_topic, article_id)
 
     sent = False
     try:
-        sent = bool(delivery_agent_send(email, "Welcome — Silvius Empire", body))
+        sent = bool(delivery_agent_send(email, subject, body))
+        log_internal_comms('TRIAL', f'start_trial email={email} topic={preferred_topic} article_id={article_id} sent={bool(sent)}')
     except Exception:
         sent = False
 
-    return jsonify({"status": "Success", "message": "Trial activated.", "email_sent": bool(sent)}), 200
+    return jsonify({"status": "Success", "message": "Trial activated.", "email_sent": bool(sent), "edition_id": article_id}), 200
 
 
 # ---------------------------------------------------------------------------
