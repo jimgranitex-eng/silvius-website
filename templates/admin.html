@@ -1396,14 +1396,23 @@
         document.getElementById('tank-updated').textContent = '(view-only)';
         return;
       }
-      // Header: show unused inventory vs dynamic ceiling for quick glance
+
+      var unused = Number(j.unused_inventory ?? j.reservoir_unused ?? j.unused_articles ?? 0);
+      var used = Number(j.used_inventory ?? j.reservoir_used ?? 0);
+      var total = Number(j.total_inventory ?? j.reservoir_total ?? (unused + used));
+      var ceiling = Number(j.dynamic_ceiling ?? j.tank_capacity ?? total ?? 0);
+      if(!ceiling) ceiling = Math.max(total, 25);
+      var pct = Number(j.tank_percentage ?? (ceiling ? (unused * 100 / ceiling) : 0));
+      var burn = Number(j.daily_burn_rate ?? (used > 0 ? used : 0));
+      var days = Number(j.days_remaining ?? (burn > 0 ? (unused / burn) : Infinity));
+
       if(key){
-        document.getElementById('tank-count').textContent = (j.unused_inventory||0) + '/' + (j.dynamic_ceiling||0);
+        document.getElementById('tank-count').textContent = unused + '/' + ceiling;
       } else {
-        document.getElementById('tank-count').textContent = String(j.unused_articles || 0);
+        document.getElementById('tank-count').textContent = String(unused || 0);
         document.getElementById('tank-updated').textContent = '(public view)';
       }
-      // Fetch last admin/system comms to provide a real timestamp and short description
+
       try{
         const last = await fetch((typeof getBackendBase === 'function' ? getBackendBase() : '') + '/api/admin/last-update', { headers: headers, credentials: 'same-origin' });
         const lj = await last.json().catch(()=>null);
@@ -1418,16 +1427,7 @@
         document.getElementById('tank-updated').textContent = '(updated: ' + new Date().toLocaleString() + ')';
       }
 
-      // Supply Chain tiles (if present)
       try{
-        var unused = Number(j.unused_inventory||0);
-        var used = Number(j.used_inventory||0);
-        var total = Number(j.total_inventory|| (unused + used));
-        var ceiling = Number(j.dynamic_ceiling||0);
-        var pct = Number(j.tank_percentage||0);
-        var burn = Number(j.daily_burn_rate||0);
-        var days = Number(j.days_remaining||0);
-
         var elCount = document.getElementById('scm-live-count'); if(elCount) elCount.textContent = unused + ' / ' + ceiling;
         var elCeil = document.getElementById('scm-dynamic-ceiling'); if(elCeil) elCeil.textContent = ceiling;
         var elProgress = document.getElementById('scm-progress'); if(elProgress) elProgress.style.width = Math.max(0, Math.min(100, pct)) + '%';
@@ -1459,15 +1459,26 @@
       const j = await res.json().catch(function(){ return null; });
       if(!res.ok || !j){ return; }
 
+      var active = Number(j.active ?? j.active_subscribers ?? j.subscribers ?? 0);
+      var trial = Number(j.trial ?? j.trial_subscribers ?? 0);
+      var paid = Number(j.paid ?? j.paid_subscribers ?? 0);
+      var revenue = Number(j.revenue ?? (j.totals && j.totals.revenue_total) ?? 0);
+
       var elActive = document.getElementById('stat-active');
       var elTrial = document.getElementById('stat-trial');
       var elPaid = document.getElementById('stat-paid');
       var elRevenue = document.getElementById('stat-revenue');
 
-      if(elActive) elActive.textContent = String(j.active || 0);
-      if(elTrial) elTrial.textContent = String(j.trial || 0);
-      if(elPaid) elPaid.textContent = String(j.paid || 0);
-      if(elRevenue) elRevenue.textContent = '$' + Number(j.revenue || 0).toFixed(2);
+      if(elActive) elActive.textContent = String(active);
+      if(elTrial) elTrial.textContent = String(trial);
+      if(elPaid) elPaid.textContent = String(paid);
+      if(elRevenue) elRevenue.textContent = '$' + revenue.toFixed(2);
+
+      var hActive = document.getElementById('stat-active-subs'); if(hActive) hActive.textContent = String(active);
+      var hPaid = document.getElementById('stat-paid-subs'); if(hPaid) hPaid.textContent = String(paid);
+      var hTrial = document.getElementById('stat-trial-subs'); if(hTrial) hTrial.textContent = String(trial);
+      var hRev = document.getElementById('stat-total-revenue'); if(hRev) hRev.textContent = '$' + revenue.toFixed(2);
+      setStableLiveRevenue(revenue);
     }catch(e){
       console.warn('refreshLiveStats failed', e);
     }
@@ -1581,15 +1592,22 @@ function setDiag(msg, level){
   var text = String(msg || '');
   var target = document.getElementById('hq-status') || document.getElementById('backend-status-label');
   if(target) target.textContent = text;
+  try{ if(window.blackBoxLog) window.blackBoxLog(level === 'bad' ? 'ERR' : 'DIAG', text); }catch(e){}
   if(level === 'bad') console.error(text);
   else console.log(text);
 }
 
-function setStableLiveRevenue(value){
-  var n = Number(value || 0);
-  if(!isFinite(n)) n = 0;
+window.__lastStableRevenue = window.__lastStableRevenue ?? null;
+function setStableLiveRevenue(value, force){
+  var n = Number(value);
+  if(!isFinite(n)){
+    if(!force && window.__lastStableRevenue !== null) return window.__lastStableRevenue;
+    n = 0;
+  }
+  window.__lastStableRevenue = n;
   var el = document.getElementById('live-revenue-display');
   if(el) el.textContent = '$' + n.toFixed(2);
+  return n;
 }
 
 async function api(path, opts, needsAdmin){
@@ -1944,6 +1962,7 @@ async function manualIgnition(){
     if(data && typeof data.inserted !== 'undefined') msg = 'Ignition: inserted=' + String(data.inserted);
     else if(data && data.status) msg = data.status;
     setDiag(msg,'ok');
+    await Promise.allSettled([refreshTankStatus(), refreshLiveStats(), updateMetrics(), updateSystemStatus(), refreshLivePanels()]);
   }catch(e){
     setDiag('Manual ignition failed: '+e.message,'bad');
   }
@@ -1965,6 +1984,7 @@ async function forceFillReservoir(){
     var msg = (data && data.message) ? data.message : 'Reservoir refill accepted.';
     if(data && typeof data.inserted !== 'undefined') msg = msg + ' inserted=' + String(data.inserted);
     setDiag(msg,'ok');
+    await Promise.allSettled([refreshTankStatus(), refreshLiveStats(), updateMetrics(), updateSystemStatus(), refreshLivePanels()]);
   }catch(e){
     setDiag('Force-fill request failed: '+e.message,'bad');
   }
@@ -1991,7 +2011,18 @@ async function refreshProtectedDashboard(){
     updateEngineUI('LOCKED');
     return;
   }
-  await Promise.allSettled([updateMetrics(),checkEngineStatus(),runExecutiveAudit(),refreshLivePanels(),refreshAgentStatus()]);
+  await Promise.allSettled([
+    updateMetrics(),
+    checkEngineStatus(),
+    runExecutiveAudit(),
+    refreshLivePanels(),
+    refreshAgentStatus(),
+    refreshTankStatus(),
+    refreshLiveStats(),
+    loadAgentPersonnel(),
+    loadMarketingMetrics(),
+    syncControlTruth(),
+  ]);
 }
 
 async function runHealthCheck(){
@@ -2075,10 +2106,10 @@ async function runSendCheck(){
 async function updateMetrics(){
   try{
     var j=await api('/api/admin/stats',{},true);
-    var active = Number(j.active_subscribers || j.subscribers || 0);
-    var trial = Number(j.trial_subscribers || 0);
-    var paid = Number(j.paid_subscribers || 0);
-    var today = Number(j.today_signups || 0);
+    var active = Number(j.active_subscribers ?? j.active ?? j.subscribers ?? 0);
+    var trial = Number(j.trial_subscribers ?? j.trial ?? 0);
+    var paid = Number(j.paid_subscribers ?? j.paid ?? 0);
+    var today = Number(j.today_signups ?? j.today ?? 0);
     var total = active;
 
     var elActive = document.getElementById('stat-active');
@@ -2626,15 +2657,25 @@ async function updateSystemStatus() {
   try {
     const data = await api('/api/admin/system-status', {}, true);
     if (!data) return;
-    if (data.status === 'healthy') {
-      const rev = Number(data.revenue || 0);
-      const liveEl = document.getElementById('live-revenue-display'); if (liveEl) liveEl.textContent = '$' + rev.toFixed(2);
-      const paidEl = document.getElementById('stat-paid-subs'); if (paidEl) paidEl.textContent = Number(data.paid_subs || 0);
-      const trialEl = document.getElementById('stat-trial-subs'); if (trialEl) trialEl.textContent = Number(data.trial_subs || 0);
-      const activeEl = document.getElementById('stat-active-subs'); if (activeEl) activeEl.textContent = Number(data.total_subs || 0);
-      const totalRev = document.getElementById('stat-total-revenue'); if (totalRev) totalRev.textContent = '$' + Number(data.revenue || 0).toFixed(2);
-      const tankEl = document.getElementById('tank-status-text'); if (tankEl) tankEl.textContent = `${data.tank_count}/${data.tank_capacity}`;
+    const healthy = !!(data.ok || !data.status || data.status === 'healthy');
+    if (!healthy) return;
+
+    const rev = Number(data.revenue ?? data.total_revenue);
+    if (isFinite(rev)) {
+      setStableLiveRevenue(rev);
+      const totalRev = document.getElementById('stat-total-revenue'); if (totalRev) totalRev.textContent = '$' + rev.toFixed(2);
     }
+
+    const paid = Number(data.paid_subs ?? data.paid ?? 0);
+    const trial = Number(data.trial_subs ?? data.trial ?? 0);
+    const active = Number(data.total_subs ?? data.active_subs ?? data.subscribers ?? 0);
+    const tankCount = Number(data.tank_count ?? data.reservoir_unused ?? 0);
+    const tankCapacity = Number(data.tank_capacity ?? data.dynamic_ceiling ?? data.reservoir_total ?? Math.max(tankCount, 25));
+
+    const paidEl = document.getElementById('stat-paid-subs'); if (paidEl) paidEl.textContent = paid;
+    const trialEl = document.getElementById('stat-trial-subs'); if (trialEl) trialEl.textContent = trial;
+    const activeEl = document.getElementById('stat-active-subs'); if (activeEl) activeEl.textContent = active;
+    const tankHeader = document.getElementById('tank-count'); if (tankHeader && isFinite(tankCount)) tankHeader.textContent = tankCount + '/' + tankCapacity;
   } catch (err) {
     console.error('Failed to fetch real system status', err);
   }
@@ -3184,6 +3225,108 @@ window.runRepairRobot = async function(){
     }catch(e){}
   })();
 </script>
+<div id="blackbox-shell" class="fixed bottom-6 left-6 z-[2200] w-[360px] max-w-[calc(100vw-2rem)]">
+  <div class="glass rounded-2xl border border-slate-700 shadow-2xl overflow-hidden">
+    <div class="flex items-center justify-between px-3 py-2 border-b border-slate-800 bg-black/30">
+      <div>
+        <div class="text-xs font-bold text-slate-200 uppercase tracking-wider">Black Box</div>
+        <div id="blackbox-status" class="text-[11px] text-slate-400">Recording disabled</div>
+      </div>
+      <div class="flex items-center gap-2">
+        <button id="blackbox-toggle" data-call="toggleBlackBox" class="px-2.5 py-1 rounded bg-slate-700 text-[11px] font-semibold text-slate-100">Black Box OFF</button>
+        <button id="blackbox-clear" data-call="clearBlackBox" class="px-2.5 py-1 rounded bg-slate-800 text-[11px] text-slate-200">Clear</button>
+      </div>
+    </div>
+    <div id="blackbox-panel" class="hidden p-3 bg-black/70">
+      <div class="text-[11px] text-slate-400 mb-2">Ingress, egress, clicks, diagnostics, and dashboard wiring events.</div>
+      <div id="blackbox-log" class="font-mono text-[11px] text-emerald-200 h-44 overflow-y-auto space-y-1"></div>
+    </div>
+  </div>
+</div>
+
+<script>
+(function(){
+  if(window.__blackBoxBooted) return;
+  window.__blackBoxBooted = true;
+  var state = window.__blackBoxState = window.__blackBoxState || { enabled:false, entries:[] };
+
+  function renderBlackBox(){
+    var panel = document.getElementById('blackbox-panel');
+    var status = document.getElementById('blackbox-status');
+    var toggle = document.getElementById('blackbox-toggle');
+    var log = document.getElementById('blackbox-log');
+    if(panel) panel.classList.toggle('hidden', !state.enabled);
+    if(status) status.textContent = state.enabled ? 'Recording dashboard events' : 'Recording disabled';
+    if(toggle) toggle.textContent = state.enabled ? 'Black Box ON' : 'Black Box OFF';
+    if(toggle){
+      toggle.className = 'px-2.5 py-1 rounded text-[11px] font-semibold ' + (state.enabled ? 'bg-emerald-600 text-slate-950' : 'bg-slate-700 text-slate-100');
+    }
+    if(log){
+      log.innerHTML = state.entries.length
+        ? state.entries.map(function(entry){ return '<div>' + entry + '</div>'; }).join('')
+        : '<div class="text-slate-500">No events recorded yet.</div>';
+      log.scrollTop = log.scrollHeight;
+    }
+  }
+
+  window.blackBoxLog = function(kind, message){
+    if(!state.enabled) return;
+    var stamp = new Date().toLocaleTimeString();
+    state.entries.push('[' + stamp + '] [' + String(kind || 'LOG') + '] ' + String(message || ''));
+    if(state.entries.length > 200) state.entries = state.entries.slice(-200);
+    renderBlackBox();
+  };
+
+  window.toggleBlackBox = function(force){
+    state.enabled = (typeof force === 'boolean') ? force : !state.enabled;
+    try{ localStorage.setItem('silvius_blackbox_enabled', state.enabled ? '1' : '0'); }catch(e){}
+    renderBlackBox();
+    if(state.enabled) window.blackBoxLog('SYS', 'Black Box armed. Capturing dashboard traffic.');
+  };
+
+  window.clearBlackBox = function(){
+    state.entries = [];
+    renderBlackBox();
+  };
+
+  document.addEventListener('DOMContentLoaded', function(){
+    try{ state.enabled = localStorage.getItem('silvius_blackbox_enabled') === '1'; }catch(e){}
+    var toggle = document.getElementById('blackbox-toggle');
+    if(toggle && !toggle._bbBound){ toggle.addEventListener('click', function(){ window.toggleBlackBox(); }); toggle._bbBound = true; }
+    var clear = document.getElementById('blackbox-clear');
+    if(clear && !clear._bbBound){ clear.addEventListener('click', function(){ window.clearBlackBox(); }); clear._bbBound = true; }
+    renderBlackBox();
+  });
+
+  document.addEventListener('click', function(evt){
+    try{
+      var el = evt.target && evt.target.closest ? evt.target.closest('button,a,[data-call]') : null;
+      if(!el || !window.blackBoxLog) return;
+      var label = el.innerText || el.id || el.dataset.call || el.tagName;
+      window.blackBoxLog('UI', 'click -> ' + String(label).trim().slice(0, 120));
+    }catch(e){}
+  }, true);
+
+  if(!window.__blackBoxWrappedFetch && window.fetch){
+    window.__blackBoxWrappedFetch = true;
+    var _prevFetch = window.fetch.bind(window);
+    window.fetch = async function(url, opts){
+      var method = ((opts && opts.method) || 'GET').toUpperCase();
+      var started = Date.now();
+      try{ if(window.blackBoxLog) window.blackBoxLog('OUT', method + ' ' + url); }catch(e){}
+      try{
+        var response = await _prevFetch(url, opts);
+        try{ if(window.blackBoxLog) window.blackBoxLog(response.ok ? 'IN' : 'ERR', method + ' ' + url + ' -> ' + response.status + ' (' + (Date.now() - started) + 'ms)'); }catch(e){}
+        return response;
+      }catch(err){
+        try{ if(window.blackBoxLog) window.blackBoxLog('ERR', method + ' ' + url + ' -> ' + (err && err.message ? err.message : String(err))); }catch(e){}
+        throw err;
+      }
+    };
+  }
+})();
+</script>
+
 <!-- Toast container and secure confirmation modal -->
 <div id="toast-container" class="fixed bottom-6 right-6 space-y-2 z-[2000]"></div>
 
