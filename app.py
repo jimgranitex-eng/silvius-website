@@ -341,6 +341,8 @@ def generate_article_batch(topic):
         'food': 'https://www.seriouseats.com/feed',
         'travel': 'https://www.cntraveler.com/feed/rss',
         'lifestyle': 'https://www.apartmenttherapy.com/rss',
+        'home renovation': 'https://news.google.com/rss/search?q=home+renovation+ideas&hl=en-US&gl=US&ceid=US:en',
+        'kitchen': 'https://news.google.com/rss/search?q=kitchen+design+ideas&hl=en-US&gl=US&ceid=US:en',
         'productivity': 'https://lifehacker.com/feed/rss',
         'fashion': 'https://www.vogue.com/feed/rss',
         'real estate': 'https://www.inman.com/feed/',
@@ -350,10 +352,15 @@ def generate_article_batch(topic):
     }
 
     target_feed = feed_urls['general']
+    matched_specific_feed = False
     for key, url in feed_urls.items():
         if key in topic_lower:
             target_feed = url
+            matched_specific_feed = True
             break
+
+    if not matched_specific_feed and topic_lower:
+        target_feed = f"https://news.google.com/rss/search?q={quote_plus(topic)}&hl=en-US&gl=US&ceid=US:en"
 
     try:
         response = requests.get(
@@ -550,6 +557,7 @@ def sanitize_newsletter_html(html_content):
 
     try:
         import bleach
+        from bleach.css_sanitizer import CSSSanitizer
 
         allowed_tags = [
             'a', 'article', 'blockquote', 'br', 'div', 'em', 'h1', 'h2', 'h3',
@@ -560,7 +568,18 @@ def sanitize_newsletter_html(html_content):
             'a': ['href', 'title', 'target', 'rel'],
             'img': ['src', 'alt', 'title', 'width', 'height'],
         }
-        cleaned = bleach.clean(content, tags=allowed_tags, attributes=allowed_attrs, strip=True)
+        css_sanitizer = CSSSanitizer(allowed_css_properties=[
+            'color', 'background-color', 'font-size', 'font-weight', 'font-style', 'line-height',
+            'letter-spacing', 'text-transform', 'text-decoration', 'text-align', 'margin', 'padding',
+            'border', 'border-radius', 'width', 'height', 'display', 'box-shadow'
+        ])
+        cleaned = bleach.clean(
+            content,
+            tags=allowed_tags,
+            attributes=allowed_attrs,
+            strip=True,
+            css_sanitizer=css_sanitizer,
+        )
         cleaned = bleach.linkify(cleaned)
         return cleaned.strip()
     except Exception:
@@ -848,9 +867,10 @@ def _select_delivery_article_id(topic='General Intelligence'):
     """
     safe_topic = (str(topic or '').strip() or 'General Intelligence')
     queries = [
-        ('SELECT id FROM content_reservoir WHERE COALESCE(is_used, 0) = 1 AND niche_topic = ? ORDER BY id DESC LIMIT 1', (safe_topic,)),
+        # Always prefer the requested topic first, prioritizing fresh unused issues before old used ones.
+        ('SELECT id FROM content_reservoir WHERE niche_topic = ? ORDER BY COALESCE(is_used, 0) ASC, id DESC LIMIT 1', (safe_topic,)),
+        # Only if that topic truly has nothing ready do we fall back to a previously used issue from another topic.
         ('SELECT id FROM content_reservoir WHERE COALESCE(is_used, 0) = 1 ORDER BY id DESC LIMIT 1', ()),
-        ('SELECT id FROM content_reservoir WHERE niche_topic = ? ORDER BY id DESC LIMIT 1', (safe_topic,)),
         ('SELECT id FROM content_reservoir ORDER BY id DESC LIMIT 1', ()),
     ]
 
@@ -1839,6 +1859,37 @@ def start_trial():
         sent = False
 
     return jsonify({"status": "Success", "message": "Trial activated.", "email_sent": bool(sent), "edition_id": article_id}), 200
+
+
+@app.route('/api/request-fresh-briefing', methods=['POST'])
+def request_fresh_briefing():
+    """Allow a VIP member to request a topic-correct fresh briefing from the existing pipeline."""
+    payload = request.get_json(silent=True) or {}
+    email = str(payload.get('email') or '').strip().lower()
+    requested_topic = str(payload.get('topic') or '').strip()
+
+    if not email or '@' not in email:
+        return jsonify({'error': 'valid email required'}), 400
+
+    ensure_basic_tables()
+    subscriber = fetch_one('SELECT email, topic_preference FROM subscribers WHERE email = ?', (email,))
+    if not subscriber:
+        return jsonify({'error': 'subscriber not found'}), 404
+
+    preferred_topic = requested_topic or (subscriber['topic_preference'] if hasattr(subscriber, 'keys') else subscriber[1]) or 'General Intelligence'
+
+    # If nothing is waiting for this topic, generate a fresh batch through the existing reservoir flow.
+    available_count = int(scalar('SELECT COUNT(*) FROM content_reservoir WHERE niche_topic = ?', (preferred_topic,)) or 0)
+    if available_count < 1:
+        seed_reservoir_if_empty(preferred_topic)
+
+    article_id = _select_delivery_article_id(preferred_topic)
+    token = base64.urlsafe_b64encode(f"{email}|{article_id}".encode('utf-8')).decode('utf-8')
+    frontend_base = (os.environ.get('FRONTEND_URL') or 'https://silvius.world').rstrip('/')
+    redirect_url = f"{frontend_base}/api/unlock-edition?token={token}&article={article_id}&accepted_terms=true"
+
+    log_internal_comms('VIP', f'Fresh briefing requested for {email} topic={preferred_topic} article_id={article_id}')
+    return jsonify({'ok': True, 'topic': preferred_topic, 'edition_id': article_id, 'redirect_url': redirect_url}), 200
 
 
 # ---------------------------------------------------------------------------
