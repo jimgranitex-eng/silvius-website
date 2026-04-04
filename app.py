@@ -110,8 +110,16 @@ def current_admin_api_key() -> str:
 
 
 def current_resend_api_key() -> str:
-    """Read RESEND_API_KEY from env at call-time so key changes do not require a restart."""
-    return (os.environ.get('RESEND_API_KEY') or '').strip()
+    """Securely retrieves the Resend API key from the host environment.
+
+    CRITICAL: Never hardcode the API key in this file.
+    """
+    api_key = (os.environ.get('RESEND_API_KEY') or '').strip()
+    if not api_key:
+        logger.error(
+            'CRITICAL DELIVERY FAILURE: RESEND_API_KEY environment variable is not set. Outbound emails will fail.'
+        )
+    return api_key
 
 
 # --- Lightweight DB helpers (minimal, file-backed SQLite) ---
@@ -454,17 +462,20 @@ def seed_reservoir_if_empty(topic="General Intelligence"):
 # ========================== DELIVERY AGENT ==========================
 # DELIVERY AGENT
 def delivery_agent_send(target_email, subject, html_content):
-    """Send an email via Resend.
+    """Send an email via Resend using secure environment bindings.
 
     Default behaviour is FAIL-CLOSED: if `RESEND_API_KEY` is not configured,
-    the delivery will be blocked and recorded. To explicitly allow simulated
-    sends you must set `ALLOW_SIMULATE_DELIVERY=1` in the environment — this is
-    intentionally opt-in and should not be used in production.
+    delivery is blocked unless simulation is explicitly enabled for local tests.
     """
-    allow_sim = os.environ.get('ALLOW_SIMULATE_DELIVERY', '').strip() == '1'
-    resend_api_key = current_resend_api_key()
+    import logging
+    import requests
+    import os
 
-    if not resend_api_key:
+    logger = logging.getLogger(__name__)
+    api_key = current_resend_api_key()
+    allow_sim = os.environ.get('ALLOW_SIMULATE_DELIVERY', '').strip() == '1'
+
+    if not api_key:
         if allow_sim:
             logger.warning("SIMULATED SEND (explicitly allowed) to %s: %s", target_email, subject)
             try:
@@ -477,7 +488,7 @@ def delivery_agent_send(target_email, subject, html_content):
                 logger.debug("Failed to write simulated delivery log", exc_info=True)
             return True
 
-        logger.error("Delivery blocked: RESEND_API_KEY not configured. Target=%s Subject=%s", target_email, subject)
+        logger.error("Cannot dispatch email to %s. Missing Resend API Key.", target_email)
         try:
             execute_sql(
                 "INSERT INTO delivery_logs (target_email, subject, status, provider_response, created_at) VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP)",
@@ -489,10 +500,12 @@ def delivery_agent_send(target_email, subject, html_content):
         return False
 
     try:
-        from_address = os.environ.get('SENDER_EMAIL', 'Silvius Intelligence <briefings@silvius.world>')
+        sender_email = (os.environ.get('SENDER_EMAIL') or 'admin@silvius.world').strip() or 'admin@silvius.world'
+        sender_display = (os.environ.get('SENDER_DISPLAY_NAME') or 'Silvius Empire').strip() or 'Silvius Empire'
+        from_address = sender_email if '<' in sender_email else f"{sender_display} <{sender_email}>"
         response = requests.post(
             "https://api.resend.com/emails",
-            headers={"Authorization": f"Bearer {resend_api_key}", "Content-Type": "application/json"},
+            headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
             json={"from": from_address, "to": [target_email], "subject": subject, "html": html_content, "reply_to": "support@silvius.world"},
             timeout=20,
         )
