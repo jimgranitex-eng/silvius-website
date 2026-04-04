@@ -2,7 +2,17 @@ import os
 import importlib
 import json
 
+import sys
+
 os.environ.setdefault('ADMIN_API_KEY', 'devkey')
+
+# Ensure the repo root is first on sys.path so importing `app` resolves the local module
+try:
+    repo_root = os.path.dirname(os.path.dirname(__file__))
+except Exception:
+    repo_root = os.getcwd()
+if repo_root and repo_root not in sys.path:
+    sys.path.insert(0, repo_root)
 
 mod = importlib.import_module('app')
 flask_app = getattr(mod, 'app', None)
