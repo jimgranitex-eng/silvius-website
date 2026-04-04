@@ -1346,6 +1346,98 @@ def cron_trigger():
     return jsonify({'ok': True, 'topic': topic, 'inserted': inserted}), 200
 
 
+@app.route('/start-trial', methods=['POST', 'OPTIONS'])
+def start_trial():
+    # Minimal trial signup compatible with older frontend builds.
+    # Accepts JSON or form data. Returns 200 on success.
+    if request.method == 'OPTIONS':
+        return make_response('', 200)
+
+    data = request.get_json(silent=True) or (request.form.to_dict() if request.form else {}) or {}
+
+    def _safe_strip(v):
+        try:
+            if isinstance(v, str):
+                return v.strip()
+            if v is None:
+                return ''
+            return str(v).strip()
+        except Exception:
+            return ''
+
+    email = (_safe_strip(data.get('email') or '')).lower()
+    if not email or '@' not in email:
+        return jsonify({'error': 'Email required'}), 400
+
+    ensure_basic_tables()
+    expiry = (datetime.date.today() + datetime.timedelta(days=3)).isoformat()
+    preferred_topic = _safe_strip(data.get('preferred_topic') or data.get('topic') or '') or 'General'
+
+    # Upsert subscriber (best-effort)
+    try:
+        execute_sql(
+            """
+            INSERT INTO subscribers (email, plan, join_date, topic_preference)
+            VALUES (?, ?, ?, ?)
+            ON CONFLICT(email) DO UPDATE SET
+                plan = excluded.plan,
+                join_date = excluded.join_date,
+                topic_preference = COALESCE(excluded.topic_preference, subscribers.topic_preference)
+            """,
+            (email, f'Free Trial (Expires: {expiry})', str(datetime.date.today()), preferred_topic),
+            commit=True,
+        )
+    except Exception:
+        try:
+            # Fallback: try simple update/insert
+            execute_sql('UPDATE subscribers SET plan = ?, join_date = ?, topic_preference = ? WHERE email = ?', (f'Free Trial (Expires: {expiry})', str(datetime.date.today()), preferred_topic, email), commit=True)
+            if not scalar('SELECT COUNT(*) FROM subscribers WHERE email = ?', (email,)):
+                execute_sql('INSERT INTO subscribers (email, plan, join_date, topic_preference) VALUES (?, ?, ?, ?)', (email, f'Free Trial (Expires: {expiry})', str(datetime.date.today()), preferred_topic), commit=True)
+        except Exception:
+            pass
+
+    # Try to pull a prepared article from the reservoir for immediate display/email
+    art_id = None
+    art_html = None
+    try:
+        row = fetch_one('SELECT id, finished_newsletter FROM content_reservoir WHERE COALESCE(is_used,0)=0 ORDER BY created_at ASC LIMIT 1')
+        if row:
+            art_id = row['id'] if hasattr(row, 'keys') else row[0]
+            art_html = row['finished_newsletter'] if hasattr(row, 'keys') else row[1]
+            try:
+                execute_sql('UPDATE content_reservoir SET is_used = 1 WHERE id = ?', (art_id,), commit=True)
+            except Exception:
+                pass
+    except Exception:
+        art_id, art_html = None, None
+
+    if not art_html:
+        art_html = '<h2>Your Brief</h2><p>Welcome — full editions arrive soon.</p>'
+
+    frontend_base = os.environ.get('FRONTEND_URL', 'https://silvius.world').rstrip('/')
+    print_link = f"{frontend_base}/print-view/{art_id or 'preview'}"
+    body = f"""
+    <html><body style="font-family:Arial,Helvetica,sans-serif;background:#f8fafc;color:#0f172a;padding:20px;">
+        <div style="max-width:660px;margin:auto;background:#ffffff;padding:24px;border-radius:10px;border:1px solid #e6edf3;">
+            <h2 style="color:#0f172a;margin-top:0;">Welcome to Silvius Empire</h2>
+            <div style="margin:14px 0 18px 0;">{art_html}</div>
+            <p style="text-align:left;margin:18px 0 8px 0;"><a href="{print_link}" style="display:inline-block;padding:14px 28px;background-color:#10b981;color:#ffffff;text-decoration:none;border-radius:8px;font-weight:700;font-size:18px;">🖨️ PRINT</a></p>
+            <p style="font-size:13px;color:#6b7280;margin-top:18px;">Manage your preferences: <a href="{frontend_base}/preferences?email={email}">Update preferences</a> • <a href="{frontend_base}/unsubscribe?email={email}">Unsubscribe</a></p>
+            <hr style="border:none;border-top:1px solid #eef2f7;margin:18px 0;" />
+            <p style="font-size:12px;color:#9ca3af;margin:0;">© Silvius Empire. 3-day trial active.</p>
+        </div>
+    </body></html>
+    """
+
+    sent = False
+    try:
+        sent = bool(delivery_agent_send(email, "Welcome — Silvius Empire", body))
+    except Exception:
+        sent = False
+
+    return jsonify({"status": "Success", "message": "Trial activated.", "email_sent": bool(sent)}), 200
+
+
 # ---------------------------------------------------------------------------
 # Static asset helpers (serve /assets/* and safe static files)
 # ---------------------------------------------------------------------------
