@@ -1837,132 +1837,24 @@ def marketing_metrics():
     }), 200
 
 
-@app.route('/api/admin/kill-switch', methods=['POST'])
-@require_admin_key
-def admin_kill_switch():
-    global MASTER_STATUS, ENGINE_STATE, FACTORY_ENABLED
-    MASTER_STATUS = 'killed'
-    ENGINE_STATE = 'OFFLINE'
-    FACTORY_ENABLED = False
-    DIVISION_STATUS['6'] = 'halted'
-    DIVISION_STATUS['2'] = 'halted'
-    log_internal_comms('SYSTEM', 'Master kill switch engaged. Operations halted.')
-    return jsonify({'ok': True, 'master_status': MASTER_STATUS, 'engine_state': ENGINE_STATE}), 200
 
 
-@app.route('/api/admin/resume', methods=['POST'])
-@require_admin_key
-def admin_resume():
-    global MASTER_STATUS, ENGINE_STATE, FACTORY_ENABLED
-    MASTER_STATUS = 'active'
-    ENGINE_STATE = 'PAUSED'
-    FACTORY_ENABLED = True
-    DIVISION_STATUS['6'] = 'active'
-    DIVISION_STATUS['2'] = 'active'
-    log_internal_comms('SYSTEM', 'Master kill latch released. Reactor paused pending manual ignition.')
-    return jsonify({'ok': True, 'master_status': MASTER_STATUS, 'engine_state': ENGINE_STATE}), 200
 
 
-@app.route('/api/admin/division/<division>/start', methods=['POST'])
-@require_admin_key
-def admin_division_start(division):
-    DIVISION_STATUS[str(division)] = 'active'
-    log_internal_comms('SYSTEM', f'Division {division} set to active')
-    return jsonify({'ok': True, 'division': str(division), 'status': 'active'}), 200
 
 
-@app.route('/api/admin/division/<division>/stop', methods=['POST'])
-@require_admin_key
-def admin_division_stop(division):
-    DIVISION_STATUS[str(division)] = 'halted'
-    log_internal_comms('SYSTEM', f'Division {division} set to halted')
-    return jsonify({'ok': True, 'division': str(division), 'status': 'halted'}), 200
 
 
-@app.route('/api/agent-factory/status')
-@require_admin_key
-def agent_factory_status():
-    rows = execute_sql(
-        "SELECT agent_id, division, specialty, clock_in, clock_out, tasks_count, conversions, status FROM agent_shifts ORDER BY id DESC LIMIT 25"
-    ) or []
-    return jsonify([_normalize_agent_record(row) for row in rows]), 200
 
 
-@app.route('/api/agent-factory/create', methods=['POST'])
-@require_admin_key
-def agent_factory_create():
-    payload = request.get_json(silent=True) or {}
-    agent_type = (payload.get('type') or 'general').strip() or 'general'
-    agent_name = str(agent_type).replace('-', ' ').title() + ' Agent'
-    agent_id = f'AG-{int(time.time() * 1000)}-{random.randint(100, 999)}'
-    execute_sql(
-        'INSERT INTO agent_shifts (agent_id, division, specialty, clock_in, status, tasks_count, conversions) VALUES (?, ?, ?, ?, ?, ?, ?)',
-        (agent_id, 'Factory', agent_type, _utc_now_iso(), 'working', 0, 0),
-        commit=True,
-    )
-    log_internal_comms('FACTORY', f'Deployed {agent_name} ({agent_id})')
-    record_agent_audit(task=f'deploy:{agent_type}', source='agent-factory', output=f'{agent_name} deployed', agent='FACTORY')
-    return jsonify({'ok': True, 'agent_id': agent_id, 'agent_name': agent_name, 'message': 'Deployment queued successfully.'}), 200
 
 
-@app.route('/api/agent/detail/<agent_id>')
-@require_admin_key
-def agent_detail(agent_id):
-    row = fetch_one(
-        'SELECT agent_id, division, specialty, clock_in, clock_out, tasks_count, conversions, status FROM agent_shifts WHERE agent_id = ? LIMIT 1',
-        (agent_id,),
-    )
-    agent = _normalize_agent_record(row) if row else None
-    _, feed = _activity_payload(20)
-    history = [item for item in feed if agent_id in str(item.get('text') or '')]
-    return jsonify({'ok': bool(agent), 'agent': agent, 'history': history}), 200 if agent else 404
 
 
-@app.route('/api/agent/kill/<agent_id>', methods=['POST'])
-@require_admin_key
-def agent_kill(agent_id):
-    execute_sql('UPDATE agent_shifts SET status = ? WHERE agent_id = ?', ('terminated', agent_id), commit=True)
-    log_internal_comms('FACTORY', f'Agent {agent_id} terminated by operator')
-    return jsonify({'ok': True, 'agent_id': agent_id, 'status': 'terminated'}), 200
 
 
-@app.route('/api/fleet/deploy', methods=['POST'])
-@require_admin_key
-def fleet_deploy():
-    payload = request.get_json(silent=True) or {}
-    target = (payload.get('target') or 'General Market Radar').strip() or 'General Market Radar'
-    count = max(1, min(int(payload.get('count', 1) or 1), 10))
-    deployed = []
-    for _ in range(count):
-        agent_id = f'SCOUT-{int(time.time() * 1000)}-{random.randint(100, 999)}'
-        execute_sql(
-            'INSERT INTO agent_shifts (agent_id, division, specialty, clock_in, status, tasks_count, conversions) VALUES (?, ?, ?, ?, ?, ?, ?)',
-            (agent_id, '6', f'scout:{target}', _utc_now_iso(), 'active', 0, 0),
-            commit=True,
-        )
-        deployed.append(agent_id)
-    log_internal_comms('FLEET', f'Deployed {count} scout(s) to {target}')
-    return jsonify({'ok': True, 'target': target, 'count': count, 'deployed': deployed}), 200
 
 
-@app.route('/api/marketing/metrics')
-@require_admin_key
-def marketing_metrics():
-    snapshot = _dashboard_snapshot()
-    avg_compliance = 100.0
-    try:
-        avg_compliance = float(scalar('SELECT COALESCE(AVG(compliance), 100) FROM agent_audit') or 100.0)
-    except Exception:
-        avg_compliance = 100.0
-    active = snapshot['active_subs'] or 0
-    paid = snapshot['paid_subs'] or 0
-    conversion = round((paid * 100.0 / active), 2) if active else 0.0
-    return jsonify({
-        'leads_acquired': snapshot['total_subs'],
-        'conversion_rate': conversion,
-        'total_revenue': snapshot['revenue'],
-        'avg_compliance': round(avg_compliance, 2),
-    }), 200
 
 
 if __name__ == '__main__':
