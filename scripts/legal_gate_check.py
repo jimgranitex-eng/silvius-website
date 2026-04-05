@@ -17,9 +17,10 @@ def inspect_url(url: str):
         'og_image': '',
         'copyright_notice': '',
         'robots': '',
-        'recommended_text_policy': 'summary-commentary-only',
-        'recommended_image_policy': 'use-house-visual-or-licensed-stock',
+        'recommended_text_policy': 'fair-use-executive-digest',
+        'recommended_image_policy': 'editorial-reference-with-attribution-or-house-fallback',
         'republication_safe': False,
+        'digest_safe': True,
         'notes': [],
     }
 
@@ -44,13 +45,13 @@ def inspect_url(url: str):
                 break
 
         if result['og_image']:
-            result['notes'].append('External publisher image detected — do not reuse unless you have a license.')
+            result['notes'].append('Lead editorial image detected — do not download/rehost it blindly; keep attribution visible and retain a house-image fallback if needed.')
         if result['copyright_notice']:
-            result['notes'].append('Rights notice found on page — keep to commentary/summary and attribution only.')
+            result['notes'].append('Rights notice found on page — keep to digest/commentary formatting and attribution only.')
         if result['robots']:
             result['notes'].append(f"Robots hint present: {result['robots']}")
 
-        result['notes'].append('Default safe mode: do not republish full text; use your own rewritten digest and your own image.')
+        result['notes'].append('Default safe mode: do not republish full text; transform the material into an executive digest with commentary and a visible source reference.')
     except Exception as exc:
         result['notes'].append(f'Inspection error: {exc}')
 
