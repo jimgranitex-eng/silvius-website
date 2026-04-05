@@ -1,8 +1,5 @@
 import os
-import sys
 import sqlite3
-
-sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
 
 
 def run_scorched_earth():
@@ -22,7 +19,10 @@ def run_scorched_earth():
         cur.execute("DELETE FROM content_reservoir")
 
         print("🔄 Resetting sequence identity...")
-        cur.execute("DELETE FROM sqlite_sequence WHERE name='content_reservoir'")
+        try:
+            cur.execute("DELETE FROM sqlite_sequence WHERE name='content_reservoir'")
+        except sqlite3.OperationalError:
+            print("ℹ️ sqlite_sequence not present; skipping identity reset.")
 
         conn.commit()
 

@@ -315,11 +315,19 @@ except Exception:
     logger.debug('Failed to ensure core tables exist', exc_info=True)
 
 def generate_article_batch(topic):
-    # Sanitized generator: local SVGs, two-paragraph extraction, avoid first-person
+    """Build five rights-safe newsletter issues from recent feed items."""
+    import base64
+    import html
+    import importlib
     import logging
+
+    from bs4 import BeautifulSoup
+
     logger = logging.getLogger(__name__)
     logger.info("Generating rights-safe batch for %s", topic)
-    topic_lower = (topic or '').lower()
+
+    topic_text = str(topic or 'General').strip() or 'General'
+    topic_lower = topic_text.lower()
 
     feed_index = {
         'food': ['https://www.seriouseats.com/feed', 'https://www.eater.com/rss/index.xml'],
@@ -328,98 +336,168 @@ def generate_article_batch(topic):
         'productivity': ['https://lifehacker.com/feed/rss'],
         'fashion': ['https://www.vogue.com/feed/rss'],
         'tech': ['https://techcrunch.com/feed/'],
-        'general': ['https://feeds.a.dj.com/optin/rss/WSJcom/US/WorldNews']
+        'general': ['https://feeds.a.dj.com/optin/rss/WSJcom/US/WorldNews'],
     }
 
-    targets = feed_index.get('general')
-    for k, v in feed_index.items():
-        if k in topic_lower:
-            targets = v
+    targets = feed_index['general']
+    for key, urls in feed_index.items():
+        if key in topic_lower:
+            targets = urls
             break
 
-    import html, base64
-    from bs4 import BeautifulSoup
     headers = {'User-Agent': 'Silvius/1.0 (+https://silvius.world)'}
+
+    def _clean_text(value):
+        text = html.unescape(str(value or ''))
+        text = re.sub(r'\s+', ' ', text).strip()
+        return text
+
+    def _summary_text(entry):
+        raw = entry.get('summary') or entry.get('description') or ''
+        return _clean_text(re.sub(r'<[^>]+>', ' ', str(raw)))
 
     entries = []
     for url in targets:
+        parsed = None
         try:
-            r = requests.get(url, headers=headers, timeout=8)
-            f = feedparser.parse(r.content)
-            for e in getattr(f, 'entries', [])[:10]:
-                e['silvius_source'] = url
-                entries.append(e)
+            parsed = feedparser.parse(url)
         except Exception:
-            continue
+            parsed = None
+
+        if not getattr(parsed, 'entries', None):
+            try:
+                response = requests.get(url, headers=headers, timeout=8)
+                parsed = feedparser.parse(response.content)
+            except Exception:
+                parsed = None
+
+        for entry in getattr(parsed, 'entries', [])[:10]:
+            normalized = dict(entry)
+            normalized['silvius_source'] = url
+            entries.append(normalized)
 
     if not entries:
-        return [f"<p style='color:#94a3b8; text-align:center;'>Awaiting fresh intelligence for {html.escape(str(topic or 'General'))}...</p>"] * 5
+        waiting = html.escape(topic_text)
+        return [
+            f"<p style='color:#94a3b8; text-align:center;'>Awaiting fresh intelligence for {waiting}...</p>"
+        ] * 5
 
-    random.shuffle(entries)
-
-    def _svg_data_uri(w, h):
-        palettes = [['#0f172a', '#1e293b', '#10b981'], ['#0f172a', '#1e293b', '#3b82f6']]
-        cols = random.choice(palettes)
-        shapes = ''
-        for _ in range(random.randint(3, 6)):
-            cx = random.randint(10, 90)
-            cy = random.randint(10, 90)
-            r = random.randint(10, 40)
-            op = round(random.uniform(0.08, 0.35), 2)
-            shapes += f'<circle cx="{cx}%" cy="{cy}%" r="{r}%" fill="{cols[2]}" opacity="{op}" />'
-        svg = f"<svg xmlns='http://www.w3.org/2000/svg' width='{w}' height='{h}' viewBox='0 0 {w} {h}'><rect width='100%' height='100%' fill='{cols[0]}'/>{shapes}</svg>"
+    def _svg_data_uri(width, height):
+        palettes = [
+            ['#0f172a', '#1e293b', '#10b981'],
+            ['#0f172a', '#1e293b', '#3b82f6'],
+        ]
+        cols = palettes[len(entries) % len(palettes)]
+        shapes = []
+        for idx in range(4):
+            cx = 18 + (idx * 19)
+            cy = 24 + ((idx * 17) % 45)
+            radius = 11 + (idx * 5)
+            opacity = 0.14 + (idx * 0.03)
+            shapes.append(
+                f'<circle cx="{cx}%" cy="{cy}%" r="{radius}%" fill="{cols[2]}" opacity="{opacity:.2f}" />'
+            )
+        svg = (
+            f"<svg xmlns='http://www.w3.org/2000/svg' width='{width}' height='{height}' viewBox='0 0 {width} {height}'>"
+            f"<rect width='100%' height='100%' fill='{cols[0]}'/>{''.join(shapes)}</svg>"
+        )
         return 'data:image/svg+xml;base64,' + base64.b64encode(svg.encode('utf-8')).decode('utf-8')
 
-    def _clean_extract(link):
-        if not link:
-            return ''
-        try:
-            r = requests.get(link, headers=headers, timeout=8)
-            soup = BeautifulSoup(r.content, 'html.parser')
-            for s in soup(['script', 'style', 'nav', 'footer', 'aside']):
-                s.extract()
-            paras = [p.get_text(' ', strip=True) for p in soup.find_all('p')]
-            paras = [p for p in paras if len(p) > 80 and '.' in p]
-            paras = [p for p in paras if not re.search(r"\b(I |I'm |My |me |my )", p[:60], re.I)]
-            if paras:
-                return '<br><br>'.join(paras[:2])
-        except Exception:
-            pass
-        return ''
+    def _clean_extract(link, fallback_summary=''):
+        cleaned_paragraphs = []
+
+        if link:
+            try:
+                newspaper = importlib.import_module('newspaper')
+                article_cls = getattr(newspaper, 'Article', None)
+                if article_cls is not None:
+                    article = article_cls(link)
+                    if hasattr(article, 'download'):
+                        article.download()
+                    if hasattr(article, 'parse'):
+                        article.parse()
+                    text = _clean_text(getattr(article, 'text', ''))
+                    cleaned_paragraphs = [
+                        p for p in re.split(r'\n\s*\n+', text)
+                        if len(p.strip()) > 80 and not re.search(r"\b(I|I'm|My|me|my)\b", p[:80], re.I)
+                    ]
+            except Exception:
+                cleaned_paragraphs = []
+
+        if not cleaned_paragraphs and link:
+            try:
+                response = requests.get(link, headers=headers, timeout=8)
+                soup = BeautifulSoup(response.content, 'html.parser')
+                for node in soup(['script', 'style', 'nav', 'footer', 'aside']):
+                    node.extract()
+                cleaned_paragraphs = [
+                    _clean_text(p.get_text(' ', strip=True))
+                    for p in soup.find_all('p')
+                ]
+                cleaned_paragraphs = [
+                    p for p in cleaned_paragraphs
+                    if len(p) > 80 and '.' in p and not re.search(r"\b(I|I'm|My|me|my)\b", p[:80], re.I)
+                ]
+            except Exception:
+                cleaned_paragraphs = []
+
+        if not cleaned_paragraphs:
+            fallback = _clean_text(fallback_summary)
+            if fallback:
+                cleaned_paragraphs = [fallback]
+
+        if not cleaned_paragraphs:
+            cleaned_paragraphs = ['Field report pending deeper extraction.']
+
+        return ''.join(f"<p>{html.escape(paragraph)}</p>" for paragraph in cleaned_paragraphs[:2])
 
     results = []
-    for i in range(min(5, len(entries))):
-        e = entries[i]
-        title = (e.get('title') or 'Market Brief').strip()
-        link = e.get('link') or e.get('id') or ''
-        src = e.get('silvius_source')
-        body = _clean_extract(link)
-        if not body:
-            summary = re.sub(r'<[^>]+>', '', str(e.get('summary') or e.get('description') or ''))
-            body = summary[:480] + ('...' if len(summary) > 480 else '')
-        img = _svg_data_uri(800, 360)
-        safe_title = html.escape(title)
-        safe_src = html.escape(src)
+    secondary_offset = 5 if len(entries) > 5 else 1
+    for index in range(5):
+        primary = entries[index % len(entries)]
+        secondary = entries[(index + secondary_offset) % len(entries)]
+
+        title = _clean_text(primary.get('title') or 'Market Brief')
+        link = _clean_text(primary.get('link') or primary.get('id') or '')
+        source = _clean_text(primary.get('silvius_source') or 'Source briefing')
+        body_html = _clean_extract(link, _summary_text(primary))
+        secondary_title = _clean_text(secondary.get('title') or 'Sector Follow-Up')
+        secondary_summary = _summary_text(secondary) or 'Supplemental market context is pending.'
         safe_link = html.escape(link)
+        safe_source = html.escape(source)
+        safe_topic = html.escape(topic_text.upper())
+        safe_title = html.escape(title)
+        safe_secondary_title = html.escape(secondary_title)
+        safe_secondary_summary = html.escape(secondary_summary)
+        image_uri = _svg_data_uri(800, 360)
 
         html_doc = f"""
         <div class='briefing-document' style='max-width:800px;margin:0 auto;padding:24px;background:#0f172a;color:#e2e8f0;border:1px solid #1e293b;border-radius:12px;'>
-            <div style='font-size:0.8rem;letter-spacing:2px;text-transform:uppercase;color:#10b981;'>Silvius Intelligence // Curated Synthesis // {html.escape((topic or 'GENERAL').upper())}</div>
-            <h2 style='margin:12px 0 8px 0;'>{safe_title}</h2>
-            <p style='color:#94a3b8;'>Source: {safe_src}</p>
-            <div style='width:100%;height:360px;overflow:hidden;border-radius:8px;margin:20px 0;'><img src="{img}" style='width:100%;height:100%;object-fit:cover;'></div>
-            <div style='font-size:1rem;line-height:1.6;color:#e2e8f0;'>
-                {body}
+            <div style='font-size:0.8rem;letter-spacing:2px;text-transform:uppercase;color:#10b981;'>Silvius Intelligence // Curated Synthesis // {safe_topic}</div>
+            <h2 style='margin:12px 0 8px 0;'>Executive Briefing: {safe_title}</h2>
+            <p style='color:#94a3b8;'>Source: {safe_source}</p>
+            <div style='width:100%;height:360px;overflow:hidden;border-radius:8px;margin:20px 0;'>
+                <img src="{image_uri}" alt="Briefing Detail" style='width:100%;height:100%;object-fit:cover;'>
+            </div>
+            <div style='font-size:1rem;line-height:1.7;color:#e2e8f0;'>
+                <h3 style='margin:0 0 10px 0;color:#f8fafc;'>Primary Dispatch</h3>
+                {body_html}
+            </div>
+            <div style='margin-top:18px;padding:16px;border:1px solid #334155;border-radius:10px;background:#111827;'>
+                <h3 style='margin:0 0 10px 0;color:#93c5fd;'>Secondary Dossier</h3>
+                <p><strong>{safe_secondary_title}</strong></p>
+                <p>{safe_secondary_summary}</p>
+            </div>
+            <div style='margin-top:16px;color:#cbd5e1;font-size:0.95rem;'>
+                <strong>Briefing Detail:</strong> Reference the primary source <a href="{safe_link}" style='color:#3b82f6;text-decoration:none;'>here</a>.
             </div>
             <div style='border-top:1px solid #334155;margin-top:20px;padding-top:12px;color:#64748b;font-size:0.85rem;'>
-                <strong>FAIR USE NOTICE:</strong> This is a curated summary of public reporting for informational purposes. Reference the primary source <a href="{safe_link}" style='color:#3b82f6;text-decoration:none;'>here</a>.
+                <strong>FAIR USE NOTICE:</strong> This is a curated summary of public reporting for informational purposes.
             </div>
         </div>
         """
         results.append(html_doc)
 
-    while len(results) < 5:
-        results.append(results[-1])
     return results
 
 
@@ -434,7 +512,7 @@ def _get_setting(key, default=''):
 def save_setting(key, value):
     execute_sql(
         'INSERT OR REPLACE INTO app_settings (key, value, updated_at) VALUES (?, ?, ?)',
-        (str(key), str(value), datetime.datetime.utcnow().replace(microsecond=0).isoformat() + 'Z'),
+        (str(key), str(value), _utc_now_iso()),
         commit=True,
     )
     return True
@@ -498,7 +576,7 @@ def evaluate_content_compliance(topic, original_title='', source_url='', image_u
         'status': status,
         'auto_approved': 1 if status == 'approved' else 0,
         'notes': 'Curated digest mode active. Keep attribution visible, avoid verbatim republication, and prefer house visuals over publisher-owned images.',
-        'checked_at': datetime.datetime.utcnow().replace(microsecond=0).isoformat() + 'Z',
+        'checked_at': _utc_now_iso(),
     }
 
 
@@ -524,7 +602,7 @@ def record_legal_review(article_id, review):
                 str(review.get('status') or 'pending_manual'),
                 int(review.get('auto_approved') or 0),
                 str(review.get('notes') or ''),
-                str(review.get('checked_at') or datetime.datetime.utcnow().replace(microsecond=0).isoformat() + 'Z'),
+                str(review.get('checked_at') or _utc_now_iso()),
                 str(review.get('approved_at') or (review.get('checked_at') if review.get('status') == 'approved' else '')),
             ),
             commit=True,
@@ -637,7 +715,7 @@ def seed_reservoir_if_empty(topic="General Intelligence"):
             clean_content = sanitize_newsletter_html(content)
             execute_sql(
                 "INSERT INTO content_reservoir (niche_topic, finished_newsletter, raw_newsletter, sanitized_at, is_used, created_at) VALUES (?, ?, ?, ?, 0, ?)",
-                (topic, clean_content, content, datetime.datetime.utcnow().isoformat() + "Z", str(datetime.date.today())),
+                (topic, clean_content, content, _utc_now_iso(), str(datetime.date.today())),
                 commit=True,
             )
         logger.info("Tank filled with %d premium issues for %s.", len(article_batch), topic)
@@ -767,7 +845,7 @@ def admin_ui():
 
 
 def _utc_now_iso():
-    return datetime.datetime.utcnow().replace(microsecond=0).isoformat() + 'Z'
+    return datetime.datetime.now(datetime.UTC).replace(microsecond=0).isoformat().replace('+00:00', 'Z')
 
 
 def _row_to_dict(row):
@@ -2226,57 +2304,6 @@ def marketing_metrics():
         'total_revenue': snapshot['revenue'],
         'avg_compliance': round(avg_compliance, 2),
     }), 200
-
-
-@app.route('/api/admin/kill-switch', methods=['POST'])
-@require_admin_key
-def admin_kill_switch():
-    global MASTER_STATUS, ENGINE_STATE, FACTORY_ENABLED
-    MASTER_STATUS = 'killed'
-    ENGINE_STATE = 'OFFLINE'
-    FACTORY_ENABLED = False
-    DIVISION_STATUS['6'] = 'halted'
-    DIVISION_STATUS['2'] = 'halted'
-    log_internal_comms('SYSTEM', 'Master kill switch engaged. Operations halted.')
-    return jsonify({'ok': True, 'master_status': MASTER_STATUS, 'engine_state': ENGINE_STATE}), 200
-
-
-@app.route('/api/admin/resume', methods=['POST'])
-@require_admin_key
-def admin_resume():
-    global MASTER_STATUS, ENGINE_STATE, FACTORY_ENABLED
-    MASTER_STATUS = 'active'
-    ENGINE_STATE = 'PAUSED'
-    FACTORY_ENABLED = True
-    DIVISION_STATUS['6'] = 'active'
-    DIVISION_STATUS['2'] = 'active'
-    log_internal_comms('SYSTEM', 'Master kill latch released. Reactor paused pending manual ignition.')
-    return jsonify({'ok': True, 'master_status': MASTER_STATUS, 'engine_state': ENGINE_STATE}), 200
-
-
-@app.route('/api/admin/division/<division>/start', methods=['POST'])
-@require_admin_key
-def admin_division_start(division):
-    DIVISION_STATUS[str(division)] = 'active'
-    log_internal_comms('SYSTEM', f'Division {division} set to active')
-    return jsonify({'ok': True, 'division': str(division), 'status': 'active'}), 200
-
-
-@app.route('/api/admin/division/<division>/stop', methods=['POST'])
-@require_admin_key
-def admin_division_stop(division):
-    DIVISION_STATUS[str(division)] = 'halted'
-    log_internal_comms('SYSTEM', f'Division {division} set to halted')
-    return jsonify({'ok': True, 'division': str(division), 'status': 'halted'}), 200
-
-
-@app.route('/api/agent-factory/status')
-@require_admin_key
-def agent_factory_status():
-    rows = execute_sql(
-        "SELECT agent_id, division, specialty, clock_in, clock_out, tasks_count, conversions, status FROM agent_shifts ORDER BY id DESC LIMIT 25"
-    ) or []
-    return jsonify([_normalize_agent_record(row) for row in rows]), 200
 
 
 if __name__ == '__main__':
