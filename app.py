@@ -1925,6 +1925,8 @@ def admin_legal_decision():
     if isinstance(raw_article_id, (list, tuple)) and raw_article_id:
         raw_article_id = raw_article_id[0]
     match = re.search(r'-?\d+', str(raw_article_id or ''))
+    if not match:
+        logger.warning('admin_legal_decision: could not parse numeric article_id from payload: %r', raw_article_id)
     article_id = int(match.group(0)) if match else 0
 
     raw_status = payload.get('status')
@@ -1940,6 +1942,8 @@ def admin_legal_decision():
         'pending_manual': 'pending_manual',
     }
     status = status_aliases.get(status, status)
+    if status not in ('approved', 'declined', 'pending_manual'):
+        logger.warning('admin_legal_decision: normalized to unknown status value: %r (raw: %r)', status, raw_status)
 
     if article_id <= 0:
         return jsonify({'error': 'article_id required', 'received': raw_article_id}), 400
