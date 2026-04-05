@@ -1,34 +1,8 @@
 import os
 import sys
 
-
-def _load_local_env():
-    """Best-effort `.env` loader so local live-fire runs pick up real keys."""
-    project_root = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
-    env_path = os.path.join(project_root, '.env')
-    if not os.path.exists(env_path):
-        return
-
-    try:
-        with open(env_path, 'r', encoding='utf-8') as handle:
-            for raw_line in handle:
-                line = raw_line.strip()
-                if not line or line.startswith('#') or '=' not in line:
-                    continue
-                key, value = line.split('=', 1)
-                key = key.strip()
-                value = value.strip().strip('"').strip("'")
-                if key and key not in os.environ:
-                    os.environ[key] = value
-    except Exception as exc:
-        print(f"⚠️ Warning: could not load .env file: {exc}")
-
-
-_load_local_env()
-
 # 1. FORCE SIMULATION OFF
 os.environ['ALLOW_SIMULATE_DELIVERY'] = '0'
-os.environ['SIMULATE_DELIVERY'] = '0'
 
 # Import app after modifying env so it picks up the strict setting
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
@@ -46,14 +20,6 @@ def run_live_fire():
         sys.exit(1)
 
     print("✅ Real Resend API Key detected.")
-
-    sender_email = (os.environ.get('SENDER_EMAIL') or '').strip()
-    if sender_email:
-        print(f"✅ Sender identity configured: {sender_email}")
-    else:
-        print("⚠️ WARNING: SENDER_EMAIL is not set.")
-        print("   app.py will fall back to 'admin@silvius.world'; if that sender/domain is not verified in Resend, the provider may reject the send.")
-
     print("🚀 Engaging live dispatch via api.resend.com...")
 
     test_email = "uubjin@gmail.com"
