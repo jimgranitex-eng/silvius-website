@@ -1,14 +1,16 @@
 {
   "project": "Silvius Empire OS",
   "version": "1.0.5-Alpha",
-  "generated": "2026-04-04T00:00:00Z",
+  "generated": "2026-04-04T23:59:00Z",
   "linkx_goal": "Keep a living trail map of how the newsletter engine, VIP delivery, legal gate, and dashboard controls connect.",
   "current_state": {
     "what_changed": [
       "Unlock flow renders the VIP portal instead of a bare inline page.",
       "Topic selection now prefers same-topic items and can request a fresh briefing.",
       "Newsletter generation now moves toward curated synthesis with house visuals instead of publisher-photo dependence.",
-      "A Legal review gate and auto/manual approval controls now sit inside the admin dashboard."
+      "A Legal review gate and auto/manual approval controls now sit inside the admin dashboard.",
+      "Legal action buttons now sanitize malformed article_id payloads like '5,' before hitting /api/admin/legal/decision, preventing HTTP 500 crashes on approve/decline/requeue.",
+      "The Legal tab now exposes pipeline counts, delivery mode, and per-topic reservoir status so operator errors can be separated from delivery-system errors."
     ],
     "what_did_not_change": [
       "The existing Flask + SQLite + Resend pipeline remains the core runtime.",
@@ -18,7 +20,8 @@
     "next_focus": [
       "Continue curating wording away from copy-like phrasing.",
       "Use the Legal tab to review/approve queued items when auto approval is disabled.",
-      "Let the low-tank auto-refill keep at least three curated items ready per topic."
+      "Let the low-tank auto-refill keep at least three curated items ready per topic.",
+      "Confirm the Render deployment is on commit ee3bae0 so the live legal-decision crash is gone in production."
     ]
   },
   "recovery_stones": [
@@ -39,6 +42,12 @@
       "label": "Rights-safe curation and Legal gate",
       "status": "active",
       "notes": "Curated synthesis, house visuals, review queue, auto/manual approval toggle, and low-tank refill controls added."
+    },
+    {
+      "stone": 4,
+      "label": "Approval action hardening",
+      "status": "completed",
+      "notes": "Approve/decline/requeue requests no longer crash when the client posts article IDs with trailing commas; backend and UI now normalize the payload before calling /api/admin/legal/decision."
     }
   ],
   "connections": [
@@ -72,8 +81,8 @@
     },
     {
       "ui_element": "Legal Review Gate",
-      "js_function": "loadLegalReviews(), toggleLegalAutoApproval(), bulkApproveLegal()",
-      "endpoint": "/api/admin/legal/reviews + /api/admin/legal/*",
+      "js_function": "loadLegalReviews(), toggleLegalAutoApproval(), bulkApproveLegal(), setLegalReviewStatus()",
+      "endpoint": "/api/admin/legal/reviews + /api/admin/legal/* + /api/admin/legal/decision",
       "trigger": "Legal tab interactions",
       "files": ["templates/admin.html", "app.py"]
     },
@@ -87,7 +96,7 @@
   ],
   "dependencies": {
     "missing_files": ["assets/js/safe-dom.js (created)"] ,
-    "critical_keys": ["GEMINI_API_KEY", "RESEND_API_KEY", "ADMIN_API_KEY"],
-    "new_controls": ["auto_legal_approval", "auto_tank_refill", "legal_reviews"]
+    "critical_keys": ["GEMINI_API_KEY", "RESEND_API_KEY", "SENDER_EMAIL", "ADMIN_API_KEY"],
+    "new_controls": ["auto_legal_approval", "auto_tank_refill", "legal_reviews", "legal_decision_actions"]
   }
 }
