@@ -444,8 +444,13 @@ def evaluate_content_compliance(topic, original_title='', source_url='', image_u
     licensed_hosts = {
         host.strip().lower() for host in str(os.environ.get('LICENSED_IMAGE_HOSTS', '')).split(',') if host.strip()
     }
-    has_house_visual = 'data:image/svg+xml;base64,' in str(html_content or '')
-    text_mode = 'curated' if 'curated synthesis' in str(html_content or '').lower() else 'needs-review'
+    html_blob = str(html_content or '')
+    has_house_visual = (
+        'data:image/svg+xml;base64,' in html_blob
+        or 'silvius curated briefing visual' in html_blob.lower()
+        or 'editorial curation' in html_blob.lower()
+    )
+    text_mode = 'curated' if 'curated synthesis' in html_blob.lower() else 'needs-review'
     image_mode = 'house_visual' if has_house_visual else ('licensed_external' if image_domain and image_domain in licensed_hosts else 'blocked_external_source')
     status = 'approved' if _auto_legal_approval_enabled() and text_mode == 'curated' and image_mode in ('house_visual', 'licensed_external') else 'pending_manual'
     notes = (
@@ -529,6 +534,48 @@ def backfill_missing_legal_reviews(limit=200):
         except Exception:
             logger.debug('Failed to backfill legal review for reservoir item', exc_info=True)
     return created
+
+
+def refresh_recent_legal_reviews(limit=200):
+    """Recompute legal metadata for recent reviews so UI and auto-approval reflect current rules."""
+    try:
+        rows = execute_sql(
+            '''
+            SELECT cr.id, COALESCE(cr.niche_topic, 'General Intelligence') AS topic, cr.finished_newsletter,
+                   COALESCE(lr.status, 'pending_manual') AS prior_status,
+                   COALESCE(lr.auto_approved, 0) AS prior_auto_approved,
+                   COALESCE(lr.source_url, '') AS source_url
+            FROM content_reservoir cr
+            JOIN legal_reviews lr ON lr.article_id = cr.id
+            ORDER BY cr.id DESC
+            LIMIT ?
+            ''',
+            (max(1, min(int(limit or 200), 500)),),
+        ) or []
+    except Exception:
+        rows = []
+
+    refreshed = 0
+    for row in rows:
+        try:
+            article_id = row['id'] if hasattr(row, 'keys') else row[0]
+            topic = (row['topic'] if hasattr(row, 'keys') else row[1]) or 'General Intelligence'
+            html_content = row['finished_newsletter'] if hasattr(row, 'keys') else row[2]
+            prior_status = (row['prior_status'] if hasattr(row, 'keys') else row[3]) or 'pending_manual'
+            source_url = (row['source_url'] if hasattr(row, 'keys') else row[5]) or ''
+            title = _extract_title_from_html(html_content)
+            review = evaluate_content_compliance(topic, original_title=title, source_url=source_url, html_content=html_content)
+            review['display_title'] = title
+            if prior_status in ('approved', 'declined') and not _auto_legal_approval_enabled():
+                review['status'] = prior_status
+                review['auto_approved'] = 0
+                if prior_status == 'approved':
+                    review['approved_at'] = _utc_now_iso()
+            record_legal_review(article_id, review)
+            refreshed += 1
+        except Exception:
+            logger.debug('Failed to refresh legal review metadata', exc_info=True)
+    return refreshed
 
 
 def ensure_topic_inventory(topic='General Intelligence', minimum_unused=3):
@@ -862,12 +909,15 @@ def sanitize_newsletter_html(html_content):
             'letter-spacing', 'text-transform', 'text-decoration', 'text-align', 'margin', 'padding',
             'border', 'border-radius', 'width', 'height', 'display', 'box-shadow'
         ])
+        allowed_protocols = set(getattr(bleach.sanitizer, 'ALLOWED_PROTOCOLS', {'http', 'https', 'mailto'}))
+        allowed_protocols.add('data')
         cleaned = bleach.clean(
             content,
             tags=allowed_tags,
             attributes=allowed_attrs,
             strip=True,
             css_sanitizer=css_sanitizer,
+            protocols=allowed_protocols,
         )
         cleaned = bleach.linkify(cleaned)
         return cleaned.strip()
@@ -1820,6 +1870,7 @@ def admin_debug_config():
 @require_admin_key
 def admin_legal_reviews():
     backfilled = backfill_missing_legal_reviews(limit=250)
+    refreshed = refresh_recent_legal_reviews(limit=250)
     rows = execute_sql(
         'SELECT article_id, topic, original_title, display_title, source_domain, image_mode, text_mode, status, auto_approved, notes, checked_at, approved_at FROM legal_reviews ORDER BY id DESC LIMIT 100'
     ) or []
@@ -1851,6 +1902,7 @@ def admin_legal_reviews():
         'reviews': [_row_to_dict(row) for row in rows],
         'pipeline': {
             'backfilled_now': backfilled,
+            'refreshed_now': refreshed,
             'total_reviews': total_reviews,
             'pending_count': pending_count,
             'approved_count': approved_count,

@@ -10,7 +10,8 @@
       "Newsletter generation now moves toward curated synthesis with house visuals instead of publisher-photo dependence.",
       "A Legal review gate and auto/manual approval controls now sit inside the admin dashboard.",
       "Legal action buttons now sanitize malformed article_id payloads like '5,' before hitting /api/admin/legal/decision, preventing HTTP 500 crashes on approve/decline/requeue.",
-      "The Legal tab now exposes pipeline counts, delivery mode, and per-topic reservoir status so operator errors can be separated from delivery-system errors."
+      "The Legal tab now exposes pipeline counts, delivery mode, and per-topic reservoir status so operator errors can be separated from delivery-system errors.",
+      "Compliance audit now preserves in-house SVG `data:` visuals during sanitization so curated issues are correctly recognized as `house_visual` instead of being mislabeled as blocked external imagery."
     ],
     "what_did_not_change": [
       "The existing Flask + SQLite + Resend pipeline remains the core runtime.",
@@ -48,6 +49,12 @@
       "label": "Approval action hardening",
       "status": "completed",
       "notes": "Approve/decline/requeue requests no longer crash when the client posts article IDs with trailing commas; backend and UI now normalize the payload before calling /api/admin/legal/decision."
+    },
+    {
+      "stone": 5,
+      "label": "Compliance image-path audit",
+      "status": "completed",
+      "notes": "The sanitizer now preserves in-house `data:` SVG visuals so new curated issues can be classified as `house_visual`, preventing false `blocked_external_source` flags from stalling the legal pipeline."
     }
   ],
   "connections": [
