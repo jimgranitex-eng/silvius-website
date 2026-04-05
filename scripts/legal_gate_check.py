@@ -18,7 +18,7 @@ def inspect_url(url: str):
         'copyright_notice': '',
         'robots': '',
         'recommended_text_policy': 'fair-use-executive-digest',
-        'recommended_image_policy': 'editorial-reference-with-attribution-or-house-fallback',
+        'recommended_image_policy': 'topic-based-unsplash-or-house-fallback',
         'republication_safe': False,
         'digest_safe': True,
         'notes': [],
@@ -45,13 +45,13 @@ def inspect_url(url: str):
                 break
 
         if result['og_image']:
-            result['notes'].append('Lead editorial image detected — do not download/rehost it blindly; keep attribution visible and retain a house-image fallback if needed.')
+            result['notes'].append('Lead editorial image detected — do not display or rehost it in the newsletter; use a topic-safe Unsplash or house-image fallback instead.')
         if result['copyright_notice']:
             result['notes'].append('Rights notice found on page — keep to digest/commentary formatting and attribution only.')
         if result['robots']:
             result['notes'].append(f"Robots hint present: {result['robots']}")
 
-        result['notes'].append('Default safe mode: do not republish full text; transform the material into an executive digest with commentary and a visible source reference.')
+        result['notes'].append('Default safe mode: do not republish full text; transform the material into a longer executive digest with commentary and move the legal notice into a subtle footer with source attribution.')
     except Exception as exc:
         result['notes'].append(f'Inspection error: {exc}')
 
