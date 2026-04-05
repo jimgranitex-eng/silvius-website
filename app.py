@@ -1868,10 +1868,16 @@ def admin_legal_reviews():
 @require_admin_key
 def admin_legal_decision():
     payload = request.get_json(silent=True) or {}
-    article_id = int(payload.get('article_id') or 0)
+
+    raw_article_id = payload.get('article_id')
+    if isinstance(raw_article_id, (list, tuple)) and raw_article_id:
+        raw_article_id = raw_article_id[0]
+    match = re.search(r'-?\d+', str(raw_article_id or ''))
+    article_id = int(match.group(0)) if match else 0
+
     status = str(payload.get('status') or 'pending_manual').strip().lower()
     if article_id <= 0:
-        return jsonify({'error': 'article_id required'}), 400
+        return jsonify({'error': 'article_id required', 'received': raw_article_id}), 400
     if status not in ('approved', 'declined', 'pending_manual'):
         return jsonify({'error': 'invalid status'}), 400
 
