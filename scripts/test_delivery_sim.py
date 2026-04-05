@@ -2,6 +2,7 @@ import os
 import importlib
 # Enable simulation for this process
 os.environ['SIMULATE_DELIVERY'] = '1'
+os.environ['ALLOW_SIMULATE_DELIVERY'] = '1'
 
 # Import app and call delivery helper, with a safe fallback if the symbol isn't exposed
 app = importlib.import_module('app')

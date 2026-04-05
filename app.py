@@ -122,6 +122,24 @@ def current_resend_api_key() -> str:
     return api_key
 
 
+def _delivery_runtime_state():
+    """Central delivery readiness snapshot used by send paths and admin telemetry."""
+    resend_configured = bool((os.environ.get('RESEND_API_KEY') or '').strip())
+    sender_configured = bool((os.environ.get('SENDER_EMAIL') or '').strip())
+    simulation_allowed = (
+        (os.environ.get('ALLOW_SIMULATE_DELIVERY') or '').strip() == '1'
+        or (os.environ.get('SIMULATE_DELIVERY') or '').strip() == '1'
+    )
+    return {
+        'configured': resend_configured,
+        'sender_configured': sender_configured,
+        'simulation_allowed': simulation_allowed,
+        'ready': bool(resend_configured or simulation_allowed),
+        'mode': 'live' if resend_configured else ('simulated' if simulation_allowed else 'blocked'),
+        'provider': 'resend' if (resend_configured or simulation_allowed) else None,
+    }
+
+
 # --- Lightweight DB helpers (minimal, file-backed SQLite) ---
 _DB_PATH = os.environ.get('SILVIUS_DB_PATH') or os.environ.get('DB_PATH') or DB_PATH or os.path.join(os.getcwd(), 'silvius_data.db')
 
@@ -637,8 +655,14 @@ def delivery_agent_send(target_email, subject, html_content):
     import os
 
     logger = logging.getLogger(__name__)
-    api_key = current_resend_api_key()
-    allow_sim = os.environ.get('ALLOW_SIMULATE_DELIVERY', '').strip() == '1'
+    state = _delivery_runtime_state()
+    api_key = (os.environ.get('RESEND_API_KEY') or '').strip()
+    allow_sim = bool(state['simulation_allowed'])
+
+    safe_email = str(target_email or '').strip()
+    if not safe_email or '@' not in safe_email:
+        logger.warning('Delivery aborted: invalid target email provided: %r', target_email)
+        return False
 
     if not api_key:
         if allow_sim:
@@ -1262,21 +1286,19 @@ def delivery_status():
     for row in rows:
         summary[row['status'] if hasattr(row, 'keys') else row[0]] = row['count'] if hasattr(row, 'keys') else row[1]
 
-    configured = bool(current_resend_api_key())
-    allow_sim = os.environ.get('ALLOW_SIMULATE_DELIVERY', '').strip() == '1' or os.environ.get('SIMULATE_DELIVERY', '').strip() == '1'
-    ok = configured or allow_sim
-    mode = 'live' if configured else ('simulated' if allow_sim else 'none')
-    provider = 'resend' if (configured or allow_sim) else None
+    state = _delivery_runtime_state()
     try:
         recent_24h = int(scalar("SELECT COUNT(*) FROM delivery_logs WHERE created_at >= datetime('now','-1 day')") or 0)
     except Exception:
         recent_24h = 0
 
     return jsonify({
-        'ok': bool(ok),
-        'configured': bool(configured),
-        'mode': mode,
-        'provider': provider,
+        'ok': bool(state['ready']),
+        'configured': bool(state['configured']),
+        'sender_configured': bool(state['sender_configured']),
+        'simulation_allowed': bool(state['simulation_allowed']),
+        'mode': state['mode'],
+        'provider': state['provider'],
         'recent_24h': recent_24h,
         'summary': summary,
         'recent': _recent_delivery_rows(10),
@@ -1294,12 +1316,13 @@ def run_diagnostics():
     except Exception:
         db_ok = False
 
-    configured = bool(current_resend_api_key())
+    state = _delivery_runtime_state()
     components = {
         'network': {
-            'ok': bool(configured),
-            'status_code': 200 if configured else 503,
-            'error': None if configured else 'resend_key_missing',
+            'ok': bool(state['ready']),
+            'status_code': 200 if state['ready'] else 503,
+            'error': None if state['ready'] else 'resend_key_missing',
+            'mode': state['mode'],
         }
     }
 
@@ -1323,8 +1346,9 @@ def executive_audit():
     ) or []
     audit_rows = [_row_to_dict(row) for row in rows]
     snapshot = _dashboard_snapshot()
-    configured = bool(current_resend_api_key())
-    sim_allowed = os.environ.get('ALLOW_SIMULATE_DELIVERY', '').strip() == '1' or os.environ.get('SIMULATE_DELIVERY', '').strip() == '1'
+    state = _delivery_runtime_state()
+    configured = bool(state['configured'])
+    sim_allowed = bool(state['simulation_allowed'])
 
     score = 100
     if MASTER_STATUS != 'active':
@@ -1420,14 +1444,16 @@ def admin_debug_config():
     """
     version = os.environ.get('APP_VERSION') or os.environ.get('SILVIUS_VERSION') or '1.0.5-Alpha'
     db_name = os.path.basename(_DB_PATH) if _DB_PATH else None
-    simulate_allowed = os.environ.get('ALLOW_SIMULATE_DELIVERY', '').strip() == '1' or os.environ.get('SIMULATE_DELIVERY', '').strip() == '1'
+    state = _delivery_runtime_state()
     return jsonify({
         'ok': True,
         'admin_key_configured': bool(current_admin_api_key()),
         'version': version,
         'db': db_name,
-        'simulate_delivery_allowed': bool(simulate_allowed),
-        'delivery_provider_configured': bool(current_resend_api_key()),
+        'simulate_delivery_allowed': bool(state['simulation_allowed']),
+        'delivery_provider_configured': bool(state['configured']),
+        'sender_configured': bool(state['sender_configured']),
+        'delivery_mode': state['mode'],
     }), 200
 
 
@@ -1447,10 +1473,11 @@ def admin_legal_reviews():
     except Exception:
         pending_count = approved_count = declined_count = total_reviews = 0
 
-    resend_configured = bool((os.environ.get('RESEND_API_KEY') or '').strip())
-    sender_configured = bool((os.environ.get('SENDER_EMAIL') or '').strip())
-    simulation_allowed = os.environ.get('ALLOW_SIMULATE_DELIVERY', '').strip() == '1' or os.environ.get('SIMULATE_DELIVERY', '').strip() == '1'
-    delivery_mode = 'live' if resend_configured and sender_configured else ('simulated' if simulation_allowed else 'blocked')
+    state = _delivery_runtime_state()
+    resend_configured = bool(state['configured'])
+    sender_configured = bool(state['sender_configured'])
+    simulation_allowed = bool(state['simulation_allowed'])
+    delivery_mode = state['mode']
     delivery_blockers = []
     if not resend_configured:
         delivery_blockers.append('RESEND_API_KEY missing')
@@ -1783,7 +1810,7 @@ def delivery_batches():
 def self_repair():
     ensure_basic_tables()
     snapshot = _dashboard_snapshot()
-    delivery_ready = bool(current_resend_api_key()) or os.environ.get('ALLOW_SIMULATE_DELIVERY', '').strip() == '1'
+    delivery_ready = bool(_delivery_runtime_state()['ready'])
     log_internal_comms('SYSTEM', 'Self-repair check completed successfully')
     return jsonify({
         'ok': True,
