@@ -1875,11 +1875,24 @@ def admin_legal_decision():
     match = re.search(r'-?\d+', str(raw_article_id or ''))
     article_id = int(match.group(0)) if match else 0
 
-    status = str(payload.get('status') or 'pending_manual').strip().lower()
+    raw_status = payload.get('status')
+    status = re.sub(r'[^a-z_]+', '', str(raw_status or 'pending_manual').strip().lower())
+    status_aliases = {
+        'approve': 'approved',
+        'approved': 'approved',
+        'decline': 'declined',
+        'declined': 'declined',
+        'requeue': 'pending_manual',
+        'pending': 'pending_manual',
+        'pendingmanual': 'pending_manual',
+        'pending_manual': 'pending_manual',
+    }
+    status = status_aliases.get(status, status)
+
     if article_id <= 0:
         return jsonify({'error': 'article_id required', 'received': raw_article_id}), 400
     if status not in ('approved', 'declined', 'pending_manual'):
-        return jsonify({'error': 'invalid status'}), 400
+        return jsonify({'error': 'invalid status', 'received': raw_status}), 400
 
     approved_at = _utc_now_iso() if status == 'approved' else None
     execute_sql(

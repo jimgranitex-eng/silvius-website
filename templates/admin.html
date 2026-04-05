@@ -2909,8 +2909,12 @@ async function setLegalReviewStatus(articleId, status){
   try{
     var normalizedId = parseInt(String(articleId == null ? '' : articleId).replace(/[^0-9-]/g, ''), 10) || 0;
     if(!normalizedId){ showToast('Invalid article id.', 'error'); return; }
-    await api('/api/admin/legal/decision', { method:'POST', body:JSON.stringify({ article_id: normalizedId, status: String(status || 'pending_manual') }) }, true);
-    showToast('Legal review updated to ' + status + '.', 'success');
+    var normalizedStatus = String(status || 'pending_manual').toLowerCase().replace(/[^a-z_]/g, '');
+    if(normalizedStatus === 'approve') normalizedStatus = 'approved';
+    if(normalizedStatus === 'decline') normalizedStatus = 'declined';
+    if(normalizedStatus === 'requeue' || normalizedStatus === 'pending' || normalizedStatus === 'pendingmanual') normalizedStatus = 'pending_manual';
+    await api('/api/admin/legal/decision', { method:'POST', body:JSON.stringify({ article_id: normalizedId, status: normalizedStatus }) }, true);
+    showToast('Legal review updated to ' + normalizedStatus + '.', 'success');
     await loadLegalReviews();
   }catch(e){ showToast(e.message||'Failed to update legal review.', 'error'); }
 }
