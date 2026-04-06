@@ -329,9 +329,12 @@ def generate_article_batch(topic):
     topic_text = str(topic or 'General').strip() or 'General'
     topic_lower = topic_text.lower()
 
-    feed_index = {
+    # --- HIGH-AUTHENTICITY FEED ROUTING WITH RELENTLESS FALLBACK ---
+    feed_urls = {
         'food': ['https://www.seriouseats.com/feed', 'https://www.eater.com/rss/index.xml'],
         'travel': ['https://www.cntraveler.com/feed/rss', 'https://www.nomadicmatt.com/travel-blog/feed/'],
+        'home renovation': ['https://news.google.com/rss/search?q=home+renovation&hl=en-US&gl=US&ceid=US:en'],
+        'kitchen': ['https://news.google.com/rss/search?q=kitchen+design&hl=en-US&gl=US&ceid=US:en'],
         'lifestyle': ['https://www.apartmenttherapy.com/rss'],
         'productivity': ['https://lifehacker.com/feed/rss'],
         'fashion': ['https://www.vogue.com/feed/rss'],
@@ -339,13 +342,34 @@ def generate_article_batch(topic):
         'general': ['https://feeds.a.dj.com/optin/rss/WSJcom/US/WorldNews'],
     }
 
-    targets = feed_index['general']
-    for key, urls in feed_index.items():
+    target_feeds = list(feed_urls.get('general', ['https://news.google.com/rss/search?q=general&hl=en-US&gl=US&ceid=US:en']))
+    for key, url_list in feed_urls.items():
         if key in topic_lower:
-            targets = urls
+            target_feeds = list(url_list)
             break
 
+    # THE AGGRESSIVE FALLBACK: always append a dynamic Google News search so
+    # we have a near-certain source of results for any topic.
+    safe_search_topic = quote_plus(topic_text)
+    dynamic_google_feed = f'https://news.google.com/rss/search?q={safe_search_topic}&hl=en-US&gl=US&ceid=US:en'
+    if dynamic_google_feed not in target_feeds:
+        target_feeds.append(dynamic_google_feed)
+
     headers = {'User-Agent': 'Silvius/1.0 (+https://silvius.world)'}
+
+    def generate_clean_svg(width, height, label=None):
+        try:
+            cols = ['#0f172a', '#1e293b', '#10b981']
+            text = html.escape(str(label or ''))
+            svg = (
+                f"<svg xmlns='http://www.w3.org/2000/svg' width='{width}' height='{height}' viewBox='0 0 {width} {height}'>"
+                f"<rect width='100%' height='100%' fill='{cols[0]}'/>"
+                f"<text x='50%' y='50%' fill='{cols[2]}' font-family='Georgia, serif' font-size='18' text-anchor='middle' dominant-baseline='middle'>{text}</text>"
+                "</svg>"
+            )
+            return 'data:image/svg+xml;base64,' + base64.b64encode(svg.encode('utf-8')).decode('utf-8')
+        except Exception:
+            return ''
 
     def _clean_text(value):
         text = html.unescape(str(value or ''))
@@ -357,7 +381,7 @@ def generate_article_batch(topic):
         return _clean_text(re.sub(r'<[^>]+>', ' ', str(raw)))
 
     entries = []
-    for url in targets:
+    for url in target_feeds:
         parsed = None
         try:
             parsed = feedparser.parse(url)
@@ -377,10 +401,23 @@ def generate_article_batch(topic):
             entries.append(normalized)
 
     if not entries:
-        waiting = html.escape(topic_text)
-        return [
-            f"<p style='color:#94a3b8; text-align:center;'>Awaiting fresh intelligence for {waiting}...</p>"
-        ] * 5
+        display_topic = html.escape(topic_text.upper())
+        safe_topic = html.escape(topic_text)
+        top_image = generate_clean_svg(800, 350, display_topic)
+        blank_html = f"""
+        <div class="briefing-document" style="max-width: 800px; margin: 0 auto; margin-bottom: 60px;">
+            <p style="font-family: monospace; font-size: 0.75rem; color: #10b981; margin-bottom: 10px; text-transform: uppercase;">VERIFIED SOURCE: SYSTEM_RECOVERY</p>
+            <h2 style="font-size: 2.4rem; font-family: 'Georgia', serif; font-weight: normal; margin-top: 0; margin-bottom: 20px; color: #f8fafc; line-height: 1.2;">SILVIUS BRIEFING: Radar Sweep for {display_topic}</h2>
+            <div style="width: 100%; height: 350px; border-radius: 6px; overflow: hidden; margin-bottom: 40px; border: 1px solid #334155; position: relative;">
+                <img src="{top_image}" style="width: 100%; height: 100%; object-fit: cover;" alt="Intelligence Visual">
+                <div style="position: absolute; bottom: 10px; right: 15px; font-family: monospace; font-size: 0.65rem; color: rgba(255,255,255,0.7); letter-spacing: 2px;">SILVIUS // {display_topic}</div>
+            </div>
+            <div style="font-family: 'Georgia', serif; color: #e2e8f0; line-height: 1.8; font-size: 1.15rem; text-align: center; padding: 40px;">
+                Awaiting fresh intelligence feeds for {safe_topic}... Next crawl cycle pending.
+            </div>
+        </div>
+        """
+        return [blank_html] * 5
 
     def _svg_data_uri(width, height):
         palettes = [
