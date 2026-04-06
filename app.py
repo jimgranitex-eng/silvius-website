@@ -420,36 +420,39 @@ def generate_article_batch(topic):
             raw_text = re.sub(r'<[^<]+>', '', entry.get('summary', ''))[:1000]
 
         clean_text = re.sub(r'\b(I|me|my|mine|we|our|us)\b', 'analysts', raw_text, flags=re.IGNORECASE)
-        sentences = [s.strip() for s in re.split(r'(?<=[.!?]) +', clean_text) if s.strip()]
+        sentences = [s.strip() for s in re.split(r'(?<=[.!?]) +', clean_text) if len(s.strip()) > 30]
 
-        snippet1 = ' '.join(sentences[:3]) if len(sentences) >= 3 else clean_text
-        snippet2 = ' '.join(sentences[3:6]) if len(sentences) >= 6 else ''
+        bullets_html = "".join([
+            f"<li style='margin-bottom: 12px; color: inherit;'>{html.escape(s.rstrip('.'))}.</li>"
+            for s in sentences[:4]
+        ])
+        if not bullets_html:
+            bullets_html = "<li>Analysts are actively monitoring data streams for this sector.</li>"
 
         top_image = get_radar_svg(topic_text)
 
         master_html = f'''
         <div class="briefing-document" style="max-width: 800px; margin: 0 auto; margin-bottom: 60px;">
             <p style="font-family: monospace; font-size: 0.75rem; color: #10b981; margin-bottom: 10px; text-transform: uppercase;">MARKET SIGNAL: {origin}</p>
-            <h2 style="font-size: 2.4rem; font-family: 'Georgia', serif; font-weight: normal; margin-top: 0; margin-bottom: 20px; color: #f8fafc; line-height: 1.2;">{clean_title}</h2>
+            <h2 style="font-size: 2.4rem; font-family: 'Georgia', serif; font-weight: normal; margin-top: 0; margin-bottom: 20px; color: inherit; line-height: 1.2;">{clean_title}</h2>
             <div style="width: 100%; height: 350px; border-radius: 6px; overflow: hidden; margin-bottom: 40px; border: 1px solid #334155; position: relative;">
                 <img src="{top_image}" style="width: 100%; height: 100%; object-fit: cover;" alt="Intelligence Visual">
                 <div style="position: absolute; bottom: 10px; right: 15px; font-family: monospace; font-size: 0.65rem; color: rgba(255,255,255,0.7); letter-spacing: 2px;">SILVIUS // {topic_text.upper()}</div>
             </div>
-            <div style="font-family: 'Georgia', serif; color: #e2e8f0; text-align: justify; margin-bottom: 40px;">
-                <p style="margin-bottom: 20px; font-size: 1.15rem; line-height: 1.8;">
+            <div style="font-family: 'Georgia', serif; color: inherit; text-align: justify; margin-bottom: 40px;">
+                <p style="margin-bottom: 20px; font-size: 1.15rem; line-height: 1.8; color: inherit;">
                     <span style="color: #10b981; font-weight: bold; text-transform: uppercase; font-size: 0.85rem; letter-spacing: 1px; display: block; margin-bottom: 10px;">Primary Dispatch</span>
-                    Market signals tracked from <strong>{origin}</strong> indicate emerging developments in this sector. Analysts are monitoring the following expanded narrative:
+                    Market signals tracked from <strong>{origin}</strong> have been filtered and synthesized. Key vectors include:
                 </p>
-                <div style="border-left: 3px solid #334155; padding-left: 20px; margin: 30px 0; background-color: rgba(15, 23, 42, 0.4); padding: 20px; font-style: italic; color: #cbd5e1; line-height: 1.6;">
-                    <p style="margin-bottom: 15px;">"{snippet1}..."</p>
-                    {f'<p>"{snippet2}..."</p>' if snippet2 else ''}
-                </div>
-                <p style="font-size: 1.15rem; line-height: 1.8;">
-                    <strong>Operator Takeaway:</strong> This extended signal suggests a fundamental shift in current operational paradigms. Monitor these vectors closely for actionable opportunities.
+                <ul style="border-left: 3px solid #10b981; padding-left: 30px; margin: 30px 0; background-color: transparent; padding-top: 10px; padding-bottom: 10px; font-style: italic; color: inherit; line-height: 1.6; font-size: 1.05rem;">
+                    {bullets_html}
+                </ul>
+                <p style="font-size: 1.15rem; line-height: 1.8; color: inherit;">
+                    <strong>Operator Takeaway:</strong> This synthesized signal suggests a fundamental shift in current operational paradigms. Monitor these vectors closely for actionable opportunities.
                 </p>
             </div>
             <div style="border-top: 1px solid #334155; padding-top: 20px; margin-top: 40px;">
-                <p style="font-family: 'Arial', sans-serif; font-size: 0.70rem; color: #475569; line-height: 1.5; text-align: justify; opacity: 0.7;">
+                <p style="font-family: 'Arial', sans-serif; font-size: 0.70rem; color: #64748b; line-height: 1.5; text-align: justify; opacity: 0.7;">
                     <strong>FAIR USE LEGAL NOTICE:</strong> This briefing is an automated curation of publicly available market signals provided for internal research and educational analysis. It summarizes themes from the originating publication. It is not a republication of the underlying copyrighted article.<br><br>
                     SOURCE TRACKING RECORD: <span style="font-family: monospace; word-break: break-all;">{lead_link}</span>
                 </p>
@@ -989,17 +992,12 @@ def _insert_reservoir_batch(topic, count=5, mark_used=False):
 
 
 def _select_delivery_article_id(topic='General Intelligence'):
-    """Pick a usable issue for portal-based delivery emails.
-
-    Prefer already-published issues, then fall back to the latest stored issue
-    and mark it as used so `/api/unlock-edition` can render it for the member.
-    """
+    """Strictly fetch an issue matching the exact topic, no random fallbacks."""
     safe_topic = (str(topic or '').strip() or 'General Intelligence')
+
     queries = [
-        ('SELECT id FROM content_reservoir WHERE COALESCE(is_used, 0) = 1 AND niche_topic = ? ORDER BY id DESC LIMIT 1', (safe_topic,)),
-        ('SELECT id FROM content_reservoir WHERE COALESCE(is_used, 0) = 1 ORDER BY id DESC LIMIT 1', ()),
-        ('SELECT id FROM content_reservoir WHERE niche_topic = ? ORDER BY id DESC LIMIT 1', (safe_topic,)),
-        ('SELECT id FROM content_reservoir ORDER BY id DESC LIMIT 1', ()),
+        ('SELECT id FROM content_reservoir WHERE COALESCE(is_used, 0) = 1 AND LOWER(niche_topic) = LOWER(?) ORDER BY id DESC LIMIT 1', (safe_topic,)),
+        ('SELECT id FROM content_reservoir WHERE LOWER(niche_topic) = LOWER(?) ORDER BY id DESC LIMIT 1', (safe_topic,)),
     ]
 
     article_id = None
@@ -1015,7 +1013,7 @@ def _select_delivery_article_id(topic='General Intelligence'):
     try:
         execute_sql('UPDATE content_reservoir SET is_used = 1 WHERE id = ?', (article_id,), commit=True)
     except Exception:
-        logger.debug('Failed to mark selected article as used', exc_info=True)
+        pass
 
     return str(article_id)
 
