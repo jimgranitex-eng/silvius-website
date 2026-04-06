@@ -1,6 +1,3 @@
-<<<<<<< HEAD
-<PASTE_APP_PY_CONTENT>
-=======
 import os
 import sqlite3
 
@@ -2460,4 +2457,3 @@ def marketing_metrics():
 if __name__ == '__main__':
     ensure_basic_tables()
     app.run(host='0.0.0.0', port=int(os.environ.get('PORT', '10000')), debug=False)
->>>>>>> 853943e (Fix: remove literal placeholder text from line 1 of app.py causing SyntaxError)
