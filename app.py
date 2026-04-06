@@ -1109,29 +1109,63 @@ def unlock_edition():
             f"<li style='margin-bottom:8px;'><strong>Issue {row_id}</strong> — {title}</li>"
         )
 
-    html_body = f"""
-    <!doctype html>
-    <html lang='en'>
-    <head>
-        <meta charset='utf-8'>
-        <title>Silvius Archive Unlock</title>
-    </head>
-    <body style='font-family: Arial, sans-serif; background:#020617; color:#e2e8f0; margin:0; padding:32px;'>
-        <div style='max-width:900px; margin:0 auto;'>
-            <h1 style='letter-spacing:1px;'>Welcome back, {first_name}</h1>
-            <p style='color:#cbd5e1;'>Your archive access is now unlocked.</p>
-            <section style='background:#0f172a; border:1px solid #1e293b; border-radius:12px; padding:20px; margin:20px 0;'>
-                {current_html}
-            </section>
-            <section style='background:#0f172a; border:1px solid #1e293b; border-radius:12px; padding:20px;'>
-                <h2>Archive Library</h2>
-                <ul>{''.join(archive_cards)}</ul>
-            </section>
-        </div>
-    </body>
-    </html>
-    """
-    return make_response(html_body, 200)
+    # Ensure the portal uses the styled VIP template even when content is minimal or placeholder.
+    try:
+        art_html = current_html or ''
+        niche = None
+        created = None
+
+        # Derive some display values from the selected row when possible
+        try:
+            created = selected['created_at'] if hasattr(selected, 'keys') else (selected[2] if selected and len(selected) > 2 else None)
+        except Exception:
+            created = None
+
+        try:
+            niche = (selected.get('topic') if hasattr(selected, 'keys') else None) or (selected.get('title') if hasattr(selected, 'keys') else None)
+        except Exception:
+            niche = None
+
+        # Fallback if no article found
+        if not art_html:
+            art_html = f"<div style='text-align:center; padding: 40px; color:#94a3b8;'>Awaiting fresh intelligence...</div>"
+            niche = "Intelligence"
+            created = "Pending"
+        else:
+            # If the content is just a raw string (like a placeholder), wrap it so it doesn't break the layout
+            if ("<div class=\"briefing-document\"" not in art_html) and ("<div class='briefing-document'" not in art_html):
+                art_html = f"<div class='briefing-document' style='max-width: 800px; margin: 0 auto; padding: 40px; color:#f8fafc; font-family: Georgia, serif;'>{art_html}</div>"
+
+        # Build an archive list suitable for the template
+        archive_list = []
+        for row in visible_rows:
+            row_id = row['id'] if hasattr(row, 'keys') else row[0]
+            title = _extract_title_from_html(row['finished_newsletter'] if hasattr(row, 'keys') else row[1])
+            archive_list.append({
+                'id': row_id,
+                'title': title or f'Issue #{row_id}',
+                'date': (row['created_at'] if hasattr(row, 'keys') else row[2]) or '',
+                'token': None,
+            })
+
+        # Render the beautiful VIP portal template — ensure article_content is provided to the template
+        return render_template(
+            'vip_portal.html',
+            email=email,
+            user_name=first_name,
+            article_content=art_html,
+            topic=(niche.upper() if isinstance(niche, str) else 'INTELLIGENCE'),
+            article_id=article_id,
+            display_date=created,
+            archive=archive_list,
+            archive_list=archive_list,
+            token=token
+        )
+    except Exception as e:
+        logger.error(f"Unlock render error: {e}")
+        # Fall back to simple HTML only as a last resort
+        fallback = f"<html><body><h1>Welcome back, {first_name}</h1><div>{(current_html or 'Awaiting fresh intelligence...')}</div></body></html>"
+        return make_response(fallback, 200)
 
 
 def _dashboard_snapshot():
