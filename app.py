@@ -50,7 +50,7 @@ DIVISION_STATUS = {"6": "active", "2": "active", "9": "active"}
 OFFICE_THEME = 'General Market Radar'
 FACTORY_ENABLED = True
 LAST_UPDATE = {
-    "timestamp": datetime.datetime.now(datetime.UTC).isoformat(),
+    "timestamp": datetime.datetime.now(datetime.timezone.utc).isoformat(),
     "sender": "boot",
     "message": "system start",
 }
@@ -845,7 +845,7 @@ def admin_ui():
 
 
 def _utc_now_iso():
-    return datetime.datetime.now(datetime.UTC).replace(microsecond=0).isoformat().replace('+00:00', 'Z')
+    return datetime.datetime.now(datetime.timezone.utc).replace(microsecond=0).isoformat().replace('+00:00', 'Z')
 
 
 def _row_to_dict(row):
@@ -2181,14 +2181,14 @@ def serve_static_file(filename):
 @app.route('/api/admin/kill-switch', methods=['POST'])
 @require_admin_key
 def admin_kill_switch():
-    global MASTER_STATUS, ENGINE_STATE, FACTORY_ENABLED
-    MASTER_STATUS = 'killed'
-    ENGINE_STATE = 'OFFLINE'
-    FACTORY_ENABLED = False
-    DIVISION_STATUS['6'] = 'halted'
-    DIVISION_STATUS['2'] = 'halted'
-    log_internal_comms('SYSTEM', 'Master kill switch engaged. Operations halted.')
-    return jsonify({'ok': True, 'master_status': MASTER_STATUS, 'engine_state': ENGINE_STATE}), 200
+    """Halts all active agent shifts."""
+    try:
+        execute_sql("UPDATE agent_shifts SET status = 'halted' WHERE status = 'active'", commit=True)
+        record_agent_audit('SYSTEM', 'Emergency kill switch activated. All agents halted.', 'critical')
+        return jsonify({'ok': True, 'message': 'All operations halted'})
+    except Exception as e:
+        logger.error(f"Kill switch failed: {e}")
+        return jsonify({'error': str(e)}), 500
 
 
 @app.route('/api/admin/resume', methods=['POST'])
