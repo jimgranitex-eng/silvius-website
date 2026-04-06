@@ -314,242 +314,84 @@ try:
 except Exception:
     logger.debug('Failed to ensure core tables exist', exc_info=True)
 
-def generate_article_batch(topic):
-    """Build five rights-safe newsletter issues from recent feed items."""
-    import base64
-    import html
-    import importlib
-    import logging
 
-    from bs4 import BeautifulSoup
+def generate_article_batch(topic):
+    """Build five rights-safe newsletter issues with aggressive fallback scraping."""
+    import requests
+    import feedparser
+    import html
+    import re
+    import logging
+    import base64
+    from urllib.parse import quote_plus, urlparse
 
     logger = logging.getLogger(__name__)
-    logger.info("Generating rights-safe batch for %s", topic)
-
-    topic_text = str(topic or 'General').strip() or 'General'
+    topic_text = str(topic or 'General').strip()
     topic_lower = topic_text.lower()
 
-    # --- HIGH-AUTHENTICITY FEED ROUTING WITH RELENTLESS FALLBACK ---
+    # 1. Bulletproof Feed Routing
     feed_urls = {
-        'food': ['https://www.seriouseats.com/feed', 'https://www.eater.com/rss/index.xml'],
-        'travel': ['https://www.cntraveler.com/feed/rss', 'https://www.nomadicmatt.com/travel-blog/feed/'],
-        'home renovation': ['https://news.google.com/rss/search?q=home+renovation&hl=en-US&gl=US&ceid=US:en'],
-        'kitchen': ['https://news.google.com/rss/search?q=kitchen+design&hl=en-US&gl=US&ceid=US:en'],
+        'food': ['https://www.eater.com/rss/index.xml'],
+        'travel': ['https://www.cntraveler.com/feed/rss'],
+        'home renovation': ['https://news.google.com/rss/search?q=home+renovation+ideas&hl=en-US&gl=US&ceid=US:en'],
         'lifestyle': ['https://www.apartmenttherapy.com/rss'],
-        'productivity': ['https://lifehacker.com/feed/rss'],
         'fashion': ['https://www.vogue.com/feed/rss'],
         'tech': ['https://techcrunch.com/feed/'],
-        'general': ['https://feeds.a.dj.com/optin/rss/WSJcom/US/WorldNews'],
+        'kitchen': ['https://news.google.com/rss/search?q=kitchen+design+trends&hl=en-US&gl=US&ceid=US:en']
     }
+    
+    target_feeds = feed_urls.get(topic_lower, [])
 
-    target_feeds = list(feed_urls.get('general', ['https://news.google.com/rss/search?q=general&hl=en-US&gl=US&ceid=US:en']))
-    for key, url_list in feed_urls.items():
-        if key in topic_lower:
-            target_feeds = list(url_list)
-            break
+    safe_topic_1 = quote_plus(topic_text + " trends")
+    safe_topic_2 = quote_plus(topic_text + " news")
+    target_feeds.append(f'https://news.google.com/rss/search?q={safe_topic_1}&hl=en-US&gl=US&ceid=US:en')
+    target_feeds.append(f'https://news.google.com/rss/search?q={safe_topic_2}&hl=en-US&gl=US&ceid=US:en')
 
-    # THE AGGRESSIVE FALLBACK: always append a dynamic Google News search so
-    # we have a near-certain source of results for any topic.
-    safe_search_topic = quote_plus(topic_text)
-    dynamic_google_feed = f'https://news.google.com/rss/search?q={safe_search_topic}&hl=en-US&gl=US&ceid=US:en'
-    if dynamic_google_feed not in target_feeds:
-        target_feeds.append(dynamic_google_feed)
+    # 2. Aggressive Scrape Loop
+    headers = {'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36'}
+    all_entries = []
 
-    headers = {'User-Agent': 'Silvius/1.0 (+https://silvius.world)'}
-
-    def get_safe_image(width, height, label):
-        """Generates a beautiful 'radar sweep' SVG."""
-        try:
-            import base64
-            svg = f'''<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" viewBox="0 0 {width} {height}">
-            <rect width="100%" height="100%" fill="#0f172a"/>
-            <circle cx="{width//2}" cy="{height//2}" r="150" fill="none" stroke="#1e293b" stroke-width="2"/>
-            <circle cx="{width//2}" cy="{height//2}" r="100" fill="none" stroke="#1e293b" stroke-width="2"/>
-            <circle cx="{width//2}" cy="{height//2}" r="50" fill="none" stroke="#1e293b" stroke-width="2"/>
-            <line x1="{width//2 - 160}" y1="{height//2}" x2="{width//2 + 160}" y2="{height//2}" stroke="#1e293b" stroke-width="2"/>
-            <line x1="{width//2}" y1="{height//2 - 160}" x2="{width//2}" y2="{height//2 + 160}" stroke="#1e293b" stroke-width="2"/>
-            <path d="M{width//2},{height//2} L{width//2 + 106},{height//2 - 106} A150,150 0 0,0 {width//2},{height//2 - 150} Z" fill="#10b981" opacity="0.15"/>
-            <circle cx="{width//2 + 60}" cy="{height//2 - 40}" r="4" fill="#3b82f6" opacity="0.8"/>
-            <circle cx="{width//2 - 80}" cy="{height//2 + 70}" r="6" fill="#10b981" opacity="0.9"/>
-            <text x="{width//2}" y="{height//2 + 180}" font-family="monospace" font-size="14" fill="#64748b" text-anchor="middle" letter-spacing="2px">SILVIUS SENSOR ARRAY // {label}</text>
-        </svg>'''
-            b64 = base64.b64encode(svg.encode('utf-8')).decode('utf-8')
-            return f"data:image/svg+xml;base64,{b64}"
-        except Exception:
-            return ''
-
-    def _clean_text(value):
-        text = html.unescape(str(value or ''))
-        text = re.sub(r'\s+', ' ', text).strip()
-        return text
-
-    def _summary_text(entry):
-        raw = entry.get('summary') or entry.get('description') or ''
-        return _clean_text(re.sub(r'<[^>]+>', ' ', str(raw)))
-
-    entries = []
     for url in target_feeds:
-        parsed = None
+        if len(all_entries) >= 5:
+            break
         try:
             parsed = feedparser.parse(url)
-        except Exception:
-            parsed = None
+            if not getattr(parsed, 'entries', None):
+                resp = requests.get(url, headers=headers, timeout=10)
+                parsed = feedparser.parse(resp.content)
+            for entry in getattr(parsed, 'entries', [])[:5]:
+                if len(all_entries) >= 5:
+                    break
+                norm = dict(entry)
+                norm['silvius_source'] = url
+                all_entries.append(norm)
+        except Exception as e:
+            logger.debug(f"Feed error on {url}: {e}")
 
-        if not getattr(parsed, 'entries', None):
-            try:
-                response = requests.get(url, headers=headers, timeout=8)
-                parsed = feedparser.parse(response.content)
-            except Exception:
-                parsed = None
+    # 3. Flawless, Single-Line Base64 SVG Generator (NO LINE BREAKS)
+    def get_radar_svg(label):
+        safe_label = html.escape(label.upper())
+        svg_str = f'<svg xmlns="http://www.w3.org/2000/svg" width="800" height="400" viewBox="0 0 800 400"><rect width="100%" height="100%" fill="#0f172a"/><circle cx="400" cy="200" r="150" fill="none" stroke="#1e293b" stroke-width="2"/><circle cx="400" cy="200" r="100" fill="none" stroke="#1e293b" stroke-width="2"/><circle cx="400" cy="200" r="50" fill="none" stroke="#1e293b" stroke-width="2"/><line x1="240" y1="200" x2="560" y2="200" stroke="#1e293b" stroke-width="2"/><line x1="400" y1="40" x2="400" y2="360" stroke="#1e293b" stroke-width="2"/><path d="M400,200 L506,94 A150,150 0 0,0 400,50 Z" fill="#10b981" opacity="0.15"/><circle cx="460" cy="160" r="4" fill="#3b82f6" opacity="0.8"/><circle cx="320" cy="270" r="6" fill="#10b981" opacity="0.9"/><text x="400" y="380" font-family="monospace" font-size="14" fill="#64748b" text-anchor="middle" letter-spacing="2px">SILVIUS SENSOR ARRAY // {safe_label}</text></svg>'
+        b64 = base64.b64encode(svg_str.encode('utf-8')).decode('utf-8')
+        return f"data:image/svg+xml;base64,{b64}"
 
-        for entry in getattr(parsed, 'entries', [])[:10]:
-            normalized = dict(entry)
-            normalized['silvius_source'] = url
-            entries.append(normalized)
-            # NEW OPTIMIZATION: Stop scraping immediately if we have enough entries
-            if len(entries) >= 5:
-                break
+    # 4. Fallback if utterly starved
+    if not all_entries:
+        img = get_radar_svg(topic_text)
+        blank = f'<div class="briefing-document" style="max-width:800px;margin:0 auto;margin-bottom:60px;"><p style="font-family:monospace;font-size:0.75rem;color:#10b981;margin-bottom:10px;text-transform:uppercase;">SYSTEM_RECOVERY</p><h2 style="font-size:2.4rem;font-family:\'Georgia\',serif;font-weight:normal;margin-top:0;margin-bottom:20px;color:#f8fafc;line-height:1.2;">SILVIUS BRIEFING: Radar Sweep for {topic_text.upper()}</h2><div style="width:100%;height:350px;border-radius:6px;overflow:hidden;margin-bottom:40px;border:1px solid #334155;position:relative;"><img src="{img}" style="width:100%;height:100%;object-fit:cover;" alt="Intelligence Visual"></div><div style="font-family:\'Georgia\',serif;color:#e2e8f0;text-align:center;padding:40px;">Awaiting fresh intelligence feeds for {topic_text}... Next crawl cycle pending.</div></div>'
+        return [blank] * 5
 
-        # If we already gathered enough entries, stop iterating over further feeds
-        if len(entries) >= 5:
-            break
-
-    if not entries:
-        display_topic = html.escape(topic_text.upper())
-        safe_topic = html.escape(topic_text)
-        top_image = get_safe_image(800, 350, display_topic)
-        blank_html = f"""
-        <div class="briefing-document" style="max-width: 800px; margin: 0 auto; margin-bottom: 60px;">
-            <p style="font-family: monospace; font-size: 0.75rem; color: #10b981; margin-bottom: 10px; text-transform: uppercase;">VERIFIED SOURCE: SYSTEM_RECOVERY</p>
-            <h2 style="font-size: 2.4rem; font-family: 'Georgia', serif; font-weight: normal; margin-top: 0; margin-bottom: 20px; color: #f8fafc; line-height: 1.2;">SILVIUS BRIEFING: Radar Sweep for {display_topic}</h2>
-            <div style="width: 100%; height: 350px; border-radius: 6px; overflow: hidden; margin-bottom: 40px; border: 1px solid #334155; position: relative;">
-                <img src="{top_image}" style="width: 100%; height: 100%; object-fit: cover;" alt="Intelligence Visual">
-                <div style="position: absolute; bottom: 10px; right: 15px; font-family: monospace; font-size: 0.65rem; color: rgba(255,255,255,0.7); letter-spacing: 2px;">SILVIUS // {display_topic}</div>
-            </div>
-            <div style="font-family: 'Georgia', serif; color: #e2e8f0; line-height: 1.8; font-size: 1.15rem; text-align: center; padding: 40px;">
-                Awaiting fresh intelligence feeds for {safe_topic}... Next crawl cycle pending.
-            </div>
-        </div>
-        """
-        return [blank_html] * 5
-
-    def _svg_data_uri(width, height):
-        palettes = [
-            ['#0f172a', '#1e293b', '#10b981'],
-            ['#0f172a', '#1e293b', '#3b82f6'],
-        ]
-        cols = palettes[len(entries) % len(palettes)]
-        shapes = []
-        for idx in range(4):
-            cx = 18 + (idx * 19)
-            cy = 24 + ((idx * 17) % 45)
-            radius = 11 + (idx * 5)
-            opacity = 0.14 + (idx * 0.03)
-            shapes.append(
-                f'<circle cx="{cx}%" cy="{cy}%" r="{radius}%" fill="{cols[2]}" opacity="{opacity:.2f}" />'
-            )
-        svg = (
-            f"<svg xmlns='http://www.w3.org/2000/svg' width='{width}' height='{height}' viewBox='0 0 {width} {height}'>"
-            f"<rect width='100%' height='100%' fill='{cols[0]}'/>{''.join(shapes)}</svg>"
-        )
-        return 'data:image/svg+xml;base64,' + base64.b64encode(svg.encode('utf-8')).decode('utf-8')
-
-    def _clean_extract(link, fallback_summary=''):
-        cleaned_paragraphs = []
-
-        if link:
-            try:
-                newspaper = importlib.import_module('newspaper')
-                article_cls = getattr(newspaper, 'Article', None)
-                if article_cls is not None:
-                    article = article_cls(link)
-                    if hasattr(article, 'download'):
-                        article.download()
-                    if hasattr(article, 'parse'):
-                        article.parse()
-                    text = _clean_text(getattr(article, 'text', ''))
-                    cleaned_paragraphs = [
-                        p for p in re.split(r'\n\s*\n+', text)
-                        if len(p.strip()) > 80 and not re.search(r"\b(I|I'm|My|me|my)\b", p[:80], re.I)
-                    ]
-            except Exception:
-                cleaned_paragraphs = []
-
-        if not cleaned_paragraphs and link:
-            try:
-                response = requests.get(link, headers=headers, timeout=8)
-                soup = BeautifulSoup(response.content, 'html.parser')
-                for node in soup(['script', 'style', 'nav', 'footer', 'aside']):
-                    node.extract()
-                cleaned_paragraphs = [
-                    _clean_text(p.get_text(' ', strip=True))
-                    for p in soup.find_all('p')
-                ]
-                cleaned_paragraphs = [
-                    p for p in cleaned_paragraphs
-                    if len(p) > 80 and '.' in p and not re.search(r"\b(I|I'm|My|me|my)\b", p[:80], re.I)
-                ]
-            except Exception:
-                cleaned_paragraphs = []
-
-        if not cleaned_paragraphs:
-            fallback = _clean_text(fallback_summary)
-            if fallback:
-                cleaned_paragraphs = [fallback]
-
-        if not cleaned_paragraphs:
-            cleaned_paragraphs = ['Field report pending deeper extraction.']
-
-        return ''.join(f"<p>{html.escape(paragraph)}</p>" for paragraph in cleaned_paragraphs[:2])
-
-    # --- Strict Python-native curation helpers (CEO directive) ---
-    def apply_executive_curation(raw_text, domain):
-        """Frames an expanded snippet of the text within analytical context."""
-        if not raw_text or len(raw_text) < 100:
-            return "Awaiting complete data packet for extended analysis."
-            
-        import re
-        sentences = re.split(r'(?<=[.!?]) +', raw_text.strip())
-        
-        # Grab up to 6 sentences to make it a substantial read
-        snippet1 = ' '.join(sentences[:3]) if len(sentences) >= 3 else ' '.join(sentences[:max(1, len(sentences)//2)])
-        snippet2 = ' '.join(sentences[3:6]) if len(sentences) >= 6 else ' '.join(sentences[len(sentences)//2:])
-            
-        curated_html = f'''
-        <p style="margin-bottom: 20px; font-size: 1.15rem; line-height: 1.8;">
-            <span style="color: #10b981; font-weight: bold; text-transform: uppercase; font-size: 0.85rem; letter-spacing: 1px; display: block; margin-bottom: 10px;">Primary Dispatch</span>
-            Market signals tracked from <strong>{domain}</strong> indicate emerging developments in this sector. Analysts are monitoring the following expanded narrative:
-        </p>
-        <div style="border-left: 3px solid #334155; padding-left: 20px; margin: 30px 0; background-color: rgba(15, 23, 42, 0.4); padding: 20px; font-style: italic; color: #cbd5e1; line-height: 1.6;">
-            <p style="margin-bottom: 15px;">"{snippet1}..."</p>
-            <p>"{snippet2}..."</p>
-        </div>
-        <p style="font-size: 1.15rem; line-height: 1.8;">
-            <strong>Operator Takeaway:</strong> This extended signal suggests a fundamental shift in current operational paradigms. Monitor these vectors closely for actionable opportunities.
-        </p>
-        '''
-        return curated_html
+    # 5. Extract Text Helper
+    def _clean_text(value):
+        text = html.unescape(str(value or ''))
+        return re.sub(r'\s+', ' ', text).strip()
 
     def extract_clean_text(link):
-        """Return plain-text extracted from a URL, preferring newspaper then BeautifulSoup."""
         if not link:
             return ''
         try:
-            newspaper = importlib.import_module('newspaper')
-            article_cls = getattr(newspaper, 'Article', None)
-            if article_cls is not None:
-                article = article_cls(link)
-                if hasattr(article, 'download'):
-                    article.download()
-                if hasattr(article, 'parse'):
-                    article.parse()
-                text = getattr(article, 'text', '') or ''
-                return _clean_text(text)
-        except Exception:
-            pass
-
-        try:
             resp = requests.get(link, headers=headers, timeout=8)
+            from bs4 import BeautifulSoup
             soup = BeautifulSoup(resp.content, 'html.parser')
             for node in soup(['script', 'style', 'nav', 'footer', 'aside']):
                 node.extract()
@@ -559,53 +401,57 @@ def generate_article_batch(topic):
         except Exception:
             return ''
 
+    # 6. Build Clean Layouts
     articles = []
-    # Build up to five curated articles (or fewer if we have fewer entries)
-    limit = min(5, len(entries)) if entries else 5
-    for i in range(limit):
-        entry = entries[i % len(entries)] if entries else {}
-
-        title = _clean_text(entry.get('title') or 'Market Brief')
-        lead_link = _clean_text(entry.get('link') or entry.get('id') or '')
-        origin = _clean_text(entry.get('silvius_source') or 'Source briefing')
+    for i in range(min(5, len(all_entries))):
+        entry = all_entries[i]
+        title = _clean_text(entry.get('title', 'Market Brief'))
         clean_title = html.escape(title)
+        lead_link = entry.get('link', '#')
 
-        # Extract and Curate
-        raw_lead_text = extract_clean_text(lead_link)
-        if not raw_lead_text:
-            raw_lead_text = re.sub(r'<[^<]+>', '', entry.get('summary', ''))[:500]
-            raw_lead_text = _clean_text(raw_lead_text)
-            
-        curated_content = apply_executive_curation(raw_lead_text, origin)
-        
-        # Get text and curate
-        raw_lead_text = extract_clean_text(lead_link)
-        if not raw_lead_text:
-            raw_lead_text = re.sub(r'<[^<]+>', '', entry.get('summary', ''))[:500]
-            raw_lead_text = _clean_text(raw_lead_text)
-            
-        curated_content = apply_executive_curation(raw_lead_text, origin)
-        top_image = get_safe_image(800, 400, topic.upper())
+        origin = "MARKET SOURCE"
+        try:
+            origin = urlparse(lead_link).netloc.upper() or "MARKET SOURCE"
+        except Exception:
+            pass
 
-        # Clean, single-focus layout
+        raw_text = extract_clean_text(lead_link)
+        if not raw_text:
+            raw_text = re.sub(r'<[^<]+>', '', entry.get('summary', ''))[:1000]
+
+        clean_text = re.sub(r'\b(I|me|my|mine|we|our|us)\b', 'analysts', raw_text, flags=re.IGNORECASE)
+        sentences = [s.strip() for s in re.split(r'(?<=[.!?]) +', clean_text) if s.strip()]
+
+        snippet1 = ' '.join(sentences[:3]) if len(sentences) >= 3 else clean_text
+        snippet2 = ' '.join(sentences[3:6]) if len(sentences) >= 6 else ''
+
+        top_image = get_radar_svg(topic_text)
+
         master_html = f'''
         <div class="briefing-document" style="max-width: 800px; margin: 0 auto; margin-bottom: 60px;">
             <p style="font-family: monospace; font-size: 0.75rem; color: #10b981; margin-bottom: 10px; text-transform: uppercase;">MARKET SIGNAL: {origin}</p>
             <h2 style="font-size: 2.4rem; font-family: 'Georgia', serif; font-weight: normal; margin-top: 0; margin-bottom: 20px; color: #f8fafc; line-height: 1.2;">{clean_title}</h2>
-            
             <div style="width: 100%; height: 350px; border-radius: 6px; overflow: hidden; margin-bottom: 40px; border: 1px solid #334155; position: relative;">
                 <img src="{top_image}" style="width: 100%; height: 100%; object-fit: cover;" alt="Intelligence Visual">
-                <div style="position: absolute; bottom: 10px; right: 15px; font-family: monospace; font-size: 0.65rem; color: rgba(255,255,255,0.7); letter-spacing: 2px;">SILVIUS // {topic.upper()}</div>
+                <div style="position: absolute; bottom: 10px; right: 15px; font-family: monospace; font-size: 0.65rem; color: rgba(255,255,255,0.7); letter-spacing: 2px;">SILVIUS // {topic_text.upper()}</div>
             </div>
-            
             <div style="font-family: 'Georgia', serif; color: #e2e8f0; text-align: justify; margin-bottom: 40px;">
-                {curated_content}
+                <p style="margin-bottom: 20px; font-size: 1.15rem; line-height: 1.8;">
+                    <span style="color: #10b981; font-weight: bold; text-transform: uppercase; font-size: 0.85rem; letter-spacing: 1px; display: block; margin-bottom: 10px;">Primary Dispatch</span>
+                    Market signals tracked from <strong>{origin}</strong> indicate emerging developments in this sector. Analysts are monitoring the following expanded narrative:
+                </p>
+                <div style="border-left: 3px solid #334155; padding-left: 20px; margin: 30px 0; background-color: rgba(15, 23, 42, 0.4); padding: 20px; font-style: italic; color: #cbd5e1; line-height: 1.6;">
+                    <p style="margin-bottom: 15px;">"{snippet1}..."</p>
+                    {f'<p>"{snippet2}..."</p>' if snippet2 else ''}
+                </div>
+                <p style="font-size: 1.15rem; line-height: 1.8;">
+                    <strong>Operator Takeaway:</strong> This extended signal suggests a fundamental shift in current operational paradigms. Monitor these vectors closely for actionable opportunities.
+                </p>
             </div>
-            
             <div style="border-top: 1px solid #334155; padding-top: 20px; margin-top: 40px;">
-                <p style="font-family: 'Arial', sans-serif; font-size: 0.75rem; color: #64748b; line-height: 1.5; text-align: justify;">
+                <p style="font-family: 'Arial', sans-serif; font-size: 0.70rem; color: #475569; line-height: 1.5; text-align: justify; opacity: 0.7;">
                     <strong>FAIR USE LEGAL NOTICE:</strong> This briefing is an automated curation of publicly available market signals provided for internal research and educational analysis. It summarizes themes from the originating publication. It is not a republication of the underlying copyrighted article.<br><br>
-                    <span style="font-family: monospace; color: #475569; word-break: break-all;">SOURCE TRACKING RECORD: {lead_link}</span>
+                    SOURCE TRACKING RECORD: <span style="font-family: monospace; word-break: break-all;">{lead_link}</span>
                 </p>
             </div>
         </div>
@@ -659,6 +505,7 @@ def evaluate_content_compliance(topic, original_title='', source_url='', image_u
     licensed_hosts = {host.strip().lower() for host in str(os.environ.get('LICENSED_IMAGE_HOSTS', '')).split(',') if host.strip()}
     licensed_hosts.update({'images.unsplash.com', 'source.unsplash.com', 'plus.unsplash.com'})
 
+    # Only accept base64-encoded SVG data URIs as house visuals
     has_house_visual = 'data:image/svg+xml;base64,' in html_blob
     has_digest_markers = any(marker in html_lower for marker in (
         'fair use notice',
@@ -762,7 +609,7 @@ def backfill_missing_legal_reviews(limit=200):
 
 
 def sanitize_newsletter_html(html_content):
-    """Strip unsafe markup while preserving simple newsletter formatting."""
+    """Strip unsafe markup while preserving layout, house visuals, and zero clickable links."""
     content = str(html_content or '')
     if not content:
         return ''
@@ -771,36 +618,41 @@ def sanitize_newsletter_html(html_content):
     content = re.sub(r'(?is)<style[^>]*>.*?</style>', '', content)
     content = re.sub(r'\son\w+\s*=\s*(["\']).*?\1', '', content)
     content = re.sub(r'\s(href|src)\s*=\s*(["\'])\s*javascript:.*?\2', '', content, flags=re.I)
+    content = move_links_to_bottom(content)
 
     try:
         import bleach
 
         allowed_tags = [
-            'a', 'article', 'blockquote', 'br', 'div', 'em', 'h1', 'h2', 'h3',
+            'article', 'blockquote', 'br', 'div', 'em', 'h1', 'h2', 'h3',
             'hr', 'img', 'li', 'ol', 'p', 'section', 'span', 'strong', 'sub', 'sup', 'ul'
         ]
         allowed_attrs = {
-            '*': ['class', 'style'],
-            'a': ['href', 'title', 'target', 'rel'],
+            '*': ['class', 'style', 'id'],
+            'div': ['class', 'style', 'id', 'data-src'],
+            'span': ['class', 'style'],
             'img': ['src', 'alt', 'title', 'width', 'height'],
         }
+        allowed_protocols = ['http', 'https', 'mailto', 'data']
         try:
             from bleach.css_sanitizer import CSSSanitizer
             css_sanitizer = CSSSanitizer(allowed_css_properties=[
                 'color', 'background-color', 'font-size', 'font-weight', 'font-style', 'line-height',
-                'letter-spacing', 'text-transform', 'text-decoration', 'text-align', 'margin', 'padding',
-                'border', 'border-radius', 'width', 'height', 'display', 'box-shadow'
+                'letter-spacing', 'text-transform', 'text-decoration', 'text-align', 'margin', 'margin-top',
+                'margin-bottom', 'padding', 'padding-top', 'padding-left', 'border', 'border-radius', 'width',
+                'height', 'display', 'box-shadow', 'overflow', 'object-fit', 'position', 'bottom', 'right',
+                'opacity', 'word-break'
             ])
             cleaned = bleach.clean(
                 content,
                 tags=allowed_tags,
                 attributes=allowed_attrs,
+                protocols=allowed_protocols,
                 strip=True,
                 css_sanitizer=css_sanitizer,
             )
         except Exception:
-            cleaned = bleach.clean(content, tags=allowed_tags, attributes=allowed_attrs, strip=True)
-        cleaned = bleach.linkify(cleaned)
+            cleaned = bleach.clean(content, tags=allowed_tags, attributes=allowed_attrs, protocols=allowed_protocols, strip=True)
         return cleaned.strip()
     except Exception:
         return content.strip()
@@ -985,6 +837,63 @@ def _extract_title_from_html(fragment):
     plain = re.sub(r'<[^>]+>', ' ', text)
     plain = re.sub(r'\s+', ' ', plain).strip()
     return plain[:80] if plain else 'Newsletter Edition'
+
+
+def move_links_to_bottom(html_blob):
+    """Remove clickable links from newsletter content and show source URLs as plain text at the bottom."""
+    try:
+        from bs4 import BeautifulSoup
+
+        soup = BeautifulSoup(str(html_blob or ''), 'html.parser')
+        links = []
+        for anchor in soup.find_all('a'):
+            href = (anchor.get('href') or '').strip()
+            if href:
+                links.append(href)
+            if anchor.find('img'):
+                anchor.unwrap()
+            else:
+                anchor.replace_with(anchor.get_text(' ', strip=True))
+
+        seen = set()
+        uniq = []
+        for href in links:
+            if href and href not in seen:
+                seen.add(href)
+                uniq.append(href)
+
+        if uniq:
+            container = soup.new_tag('div')
+            container['class'] = 'silvius-source-links'
+            container['style'] = 'margin-top:40px;border-top:1px solid #334155;padding-top:20px;text-align:left;'
+
+            heading = soup.new_tag('h4')
+            heading['style'] = 'margin:0 0 10px 0;color:#94a3b8;font-size:0.9rem;'
+            heading.string = 'Source Links'
+            container.append(heading)
+
+            listing = soup.new_tag('ol')
+            listing['style'] = 'padding-left:20px;margin:0;color:#cbd5e1;font-size:0.95rem;'
+            for href in uniq:
+                item = soup.new_tag('li')
+                item['style'] = 'margin-bottom:6px;'
+                label = soup.new_tag('span')
+                label['style'] = 'font-family: monospace; color: #cbd5e1; word-break: break-all;'
+                label.string = href
+                item.append(label)
+                listing.append(item)
+            container.append(listing)
+
+            hidden = soup.new_tag('div')
+            hidden['id'] = '__silvius_hidden_source'
+            hidden['data-src'] = uniq[0]
+            hidden['style'] = 'display:none;'
+            container.append(hidden)
+            soup.append(container)
+
+        return str(soup)
+    except Exception:
+        return str(html_blob or '')
 
 
 def _parse_datetimeish(value):
@@ -1261,6 +1170,15 @@ def unlock_edition():
                 'date': (row['created_at'] if hasattr(row, 'keys') else row[2]) or '',
                 'token': None,
             })
+
+        # Move links to the bottom of the newsletter and keep images intact
+        try:
+            art_html = move_links_to_bottom(art_html)
+        except Exception:
+            pass
+
+        # Final defensive pass: remove any clickable anchors and move URLs to the bottom.
+        art_html = move_links_to_bottom(art_html)
 
         # Render the beautiful VIP portal template — ensure article_content is provided to the template
         return render_template(

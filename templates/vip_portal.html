@@ -9,7 +9,7 @@
         @import url('https://fonts.googleapis.com/css2?family=Georgia:ital,wght@0,400;0,700;1,400&family=Inter:wght@400;600;800&display=swap');
         body { font-family: 'Inter', sans-serif; background-color: #0f172a; color: #f8fafc; }
         .serif-text { font-family: 'Georgia', serif; }
-        .article-content a { color: #3b82f6; text-decoration: underline; }
+        .article-content a { color: inherit; text-decoration: none; pointer-events: none; cursor: default; }
         .article-content .briefing-document {
             max-width: none !important;
             margin: 0 !important;
@@ -267,7 +267,7 @@
             <div class="bg-slate-900 border border-slate-800 p-6 rounded-lg font-sans text-left leading-relaxed text-slate-500 text-sm">
                 <p class="mb-4"><strong>FAIR USE &amp; LEGAL DISCLAIMER:</strong> This is a curated intelligence digest. Silvius Empire does not claim ownership of linked content or original trademarks. Headlines, summaries, and images (where applicable) are curated and presented under Fair Use for commentary, research, and educational purposes.</p>
                 <p class="mb-4">The analysis and perspective provided within this briefing are proprietary to Silvius Empire. If absolute full context is required, it may be accessed only through the primary source citation below. Use of this service constitutes acceptance of our confidential terms.</p>
-                <p id="legal-citation-footer" class="text-xs text-slate-700 italic border-t border-slate-800 pt-3">Primary source citation provided for legal compliance: <a href="#" target="_blank" id="obfuscated-source-link" class="underline hover:text-slate-500 transition-colors">[view original report]</a></p>
+                <p id="legal-citation-footer" class="text-xs text-slate-700 italic border-t border-slate-800 pt-3">Primary source citation provided for legal compliance: <span id="obfuscated-source-link" class="font-mono break-all">[source withheld]</span></p>
             </div>
         </div>
     </main>
@@ -292,4 +292,123 @@
                 starsHtml[i].className = i < stars ? "text-yellow-400" : "text-slate-600";
             }
 
-Due to length, content truncated in this tool call...
+            document.getElementById('total-ratings').innerText = "1";
+            hasRated = true;
+            alert("Thank you for rating this intelligence briefing.");
+        }
+
+        function requestCancellation() {
+            alert("To cancel your subscription, please email support@silvius.world with the subject 'Billing Cancellation Request'. A support operative will respond shortly.");
+        }
+
+        // Set Today's Date (Digital Butler)
+        try {
+            const dateEl = document.getElementById('current-date-display');
+            if (dateEl) {
+                dateEl.innerText = new Date().toLocaleDateString('en-US', { weekday: 'short', year: 'numeric', month: 'short', day: 'numeric' });
+            }
+        } catch (e) { /* non-fatal */ }
+
+        // Analytics Opt-In Logic
+        function toggleAnalytics() {
+            const isOptedIn = document.getElementById('analytics-toggle').checked;
+            if (isOptedIn) {
+                alert("Analytics Enabled: Silvius will now discreetly optimize your future briefings based on reading duration and topic interaction.");
+            } else {
+                alert("Analytics Disabled: Tracking paused.");
+            }
+        }
+
+        function copyBriefingLink() {
+            try {
+                navigator.clipboard.writeText(window.location.href);
+                alert('Private briefing link copied. You can paste it into an email.');
+            } catch (e) {
+                alert('Copy failed. Please copy the URL from your browser bar.');
+            }
+        }
+
+        async function requestFreshBriefing() {
+            const btn = document.getElementById('fresh-briefing-btn');
+            const userEmail = (document.getElementById('user-email') || {}).innerText || '';
+            if (!userEmail) {
+                alert('Please ensure your account email is available in the VIP panel.');
+                return;
+            }
+            btn.innerText = "Compiling...";
+            btn.disabled = true;
+            btn.classList.add('opacity-50', 'cursor-not-allowed');
+
+            try {
+                const response = await fetch('/api/request-fresh-briefing', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ email: userEmail })
+                });
+
+                const result = await response.json();
+                if (response.ok && result.redirect_url) {
+                    window.location.href = result.redirect_url;
+                } else {
+                    alert("Notice: " + (result.error || "Unable to compile new intelligence at this time."));
+                    btn.innerText = "Request Fresh Briefing";
+                    btn.disabled = false;
+                    btn.classList.remove('opacity-50', 'cursor-not-allowed');
+                }
+            } catch (error) {
+                console.error("Error requesting briefing:", error);
+                alert("System Error: Could not reach the Silvius aggregator.");
+                btn.innerText = "Request Fresh Briefing";
+                btn.disabled = false;
+                btn.classList.remove('opacity-50', 'cursor-not-allowed');
+            }
+        }
+
+        (function applyImageGrading() {
+            try {
+                const root = document.getElementById('article-content-root');
+                if (!root) return;
+                const imgs = root.querySelectorAll('img');
+                imgs.forEach(function(img) {
+                    const parent = img.parentElement;
+                    const imgStyle = String(img.getAttribute('style') || '').toLowerCase();
+                    const alreadyThumbnail = img.dataset.briefingRole === 'thumb'
+                        || img.classList.contains('briefing-thumb')
+                        || img.alt === 'Briefing Detail'
+                        || imgStyle.includes('width: 80px')
+                        || imgStyle.includes('height: 80px')
+                        || imgStyle.includes('float: left');
+                    if (!parent || parent.classList.contains('intelligence-image-frame') || alreadyThumbnail) return;
+
+                    const frame = document.createElement('div');
+                    frame.className = 'intelligence-image-frame';
+                    const container = document.createElement('div');
+                    container.className = 'intelligence-image-container';
+
+                    img.parentNode.insertBefore(container, img);
+                    frame.appendChild(img);
+                    container.appendChild(frame);
+
+                    const bar = document.createElement('div');
+                    bar.className = 'attribution-bar';
+                    bar.innerHTML = '<span class="attribution-tag">Editorial Curation</span><span class="attribution-source">Sector Intelligence Feed</span>';
+                    container.appendChild(bar);
+                });
+            } catch (e) {}
+        })();
+
+        document.addEventListener('DOMContentLoaded', function() {
+            try {
+                const hidden = document.getElementById('__silvius_hidden_source');
+                const obf = document.getElementById('obfuscated-source-link');
+                const legalFooter = document.getElementById('legal-citation-footer');
+                if (hidden && obf && hidden.dataset && hidden.dataset.src && hidden.dataset.src !== '#') {
+                    obf.textContent = hidden.dataset.src;
+                } else if (legalFooter) {
+                    legalFooter.style.display = 'none';
+                }
+            } catch (e) { /* ignore */ }
+        });
+    </script>
+</body>
+</html>
