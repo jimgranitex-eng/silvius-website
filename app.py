@@ -357,17 +357,20 @@ def generate_article_batch(topic):
 
     headers = {'User-Agent': 'Silvius/1.0 (+https://silvius.world)'}
 
-    def generate_clean_svg(width, height, label=None):
+    def get_safe_image(width, height, label):
+        """Generates a base64 encoded SVG to guarantee the image renders and avoids copyright."""
         try:
-            cols = ['#0f172a', '#1e293b', '#10b981']
-            text = html.escape(str(label or ''))
+            import base64
+            # keep label safe for embedding
+            safe_label = html.escape(str(label or ''))
             svg = (
                 f"<svg xmlns='http://www.w3.org/2000/svg' width='{width}' height='{height}' viewBox='0 0 {width} {height}'>"
-                f"<rect width='100%' height='100%' fill='{cols[0]}'/>"
-                f"<text x='50%' y='50%' fill='{cols[2]}' font-family='Georgia, serif' font-size='18' text-anchor='middle' dominant-baseline='middle'>{text}</text>"
+                f"<rect width='100%' height='100%' fill='#0f172a'/><circle cx='50%' cy='50%' r='30%' fill='#1e293b'/>"
+                f"<text x='50%' y='50%' font-family='monospace' font-size='24' fill='#10b981' text-anchor='middle' dominant-baseline='middle'>{safe_label}</text>"
                 "</svg>"
             )
-            return 'data:image/svg+xml;base64,' + base64.b64encode(svg.encode('utf-8')).decode('utf-8')
+            b64 = base64.b64encode(svg.encode('utf-8')).decode('utf-8')
+            return f"data:image/svg+xml;base64,{b64}"
         except Exception:
             return ''
 
@@ -403,7 +406,7 @@ def generate_article_batch(topic):
     if not entries:
         display_topic = html.escape(topic_text.upper())
         safe_topic = html.escape(topic_text)
-        top_image = generate_clean_svg(800, 350, display_topic)
+        top_image = get_safe_image(800, 350, display_topic)
         blank_html = f"""
         <div class="briefing-document" style="max-width: 800px; margin: 0 auto; margin-bottom: 60px;">
             <p style="font-family: monospace; font-size: 0.75rem; color: #10b981; margin-bottom: 10px; text-transform: uppercase;">VERIFIED SOURCE: SYSTEM_RECOVERY</p>
@@ -490,28 +493,24 @@ def generate_article_batch(topic):
 
     # --- Strict Python-native curation helpers (CEO directive) ---
     def apply_executive_curation(raw_text, domain):
-        """Rewrites raw scraped text into analytical, 3rd-person commentary."""
+        """Frames a small snippet of the original text within an analytical, 3rd-person context."""
         if not raw_text or len(raw_text) < 50:
             return "Awaiting complete data packet for analysis."
             
         import re
-        # Clean obvious first-person narratives
-        cleaned_text = re.sub(r'\b(I|me|my|mine|we|our|us)\b', 'analysts', raw_text, flags=re.IGNORECASE)
-        
-        sentences = re.split(r'(?<=[.!?]) +', cleaned_text)
-        if len(sentences) < 2:
-            return cleaned_text
+        sentences = re.split(r'(?<=[.!?]) +', raw_text.strip())
+        snippet = ' '.join(sentences[:2]) if len(sentences) >= 2 else raw_text
             
         curated_html = f'''
         <p style="margin-bottom: 20px; font-size: 1.15rem; line-height: 1.8;">
             <span style="color: #10b981; font-weight: bold; text-transform: uppercase; font-size: 0.85rem; letter-spacing: 1px; display: block; margin-bottom: 10px;">Primary Dispatch</span>
-            According to recent signals originating from <strong>{domain}</strong>, current trends indicate a shift. {sentences[0]}
+            Market signals tracked from <strong>{domain}</strong> indicate emerging developments in this sector. Analysts are monitoring the following key narrative:
         </p>
-        <div style="border-left: 3px solid #334155; padding-left: 20px; margin: 30px 0; background-color: rgba(15, 23, 42, 0.4); padding: 20px; font-style: italic; color: #cbd5e1;">
-            "{' '.join(sentences[1:3]) if len(sentences) > 2 else sentences[-1]}"
+        <div style="border-left: 3px solid #334155; padding-left: 20px; margin: 30px 0; background-color: rgba(15, 23, 42, 0.4); padding: 20px; font-style: italic; color: #cbd5e1; line-height: 1.6;">
+            "{snippet}..."
         </div>
         <p style="font-size: 1.15rem; line-height: 1.8;">
-            <strong>Operator Takeaway:</strong> Review these developments closely as they mature over the coming cycle. 
+            <strong>Operator Takeaway:</strong> This signal suggests a shift in current operational paradigms. Review the primary source for full context.
         </p>
         '''
         return curated_html
@@ -564,10 +563,16 @@ def generate_article_batch(topic):
             
         curated_content = apply_executive_curation(raw_lead_text, origin)
         
-        # GUARANTEED IMAGE: Always use the mathematical SVG to prevent broken image links
-        top_image = generate_clean_svg(800, 400, topic.upper())
+        # Get text and curate
+        raw_lead_text = extract_clean_text(lead_link)
+        if not raw_lead_text:
+            raw_lead_text = re.sub(r'<[^<]+>', '', entry.get('summary', ''))[:500]
+            raw_lead_text = _clean_text(raw_lead_text)
+            
+        curated_content = apply_executive_curation(raw_lead_text, origin)
+        top_image = get_safe_image(800, 400, topic.upper())
 
-        # THE MASTER HTML: Clean, single-focus layout. No Secondary Dossier.
+        # Clean, single-focus layout
         master_html = f'''
         <div class="briefing-document" style="max-width: 800px; margin: 0 auto; margin-bottom: 60px;">
             <p style="font-family: monospace; font-size: 0.75rem; color: #10b981; margin-bottom: 10px; text-transform: uppercase;">MARKET SIGNAL: {origin}</p>
