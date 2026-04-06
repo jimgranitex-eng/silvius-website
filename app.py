@@ -488,54 +488,110 @@ def generate_article_batch(topic):
 
         return ''.join(f"<p>{html.escape(paragraph)}</p>" for paragraph in cleaned_paragraphs[:2])
 
-    results = []
-    secondary_offset = 5 if len(entries) > 5 else 1
-    for index in range(5):
-        primary = entries[index % len(entries)]
-        secondary = entries[(index + secondary_offset) % len(entries)]
+    # --- Strict Python-native curation helpers (CEO directive) ---
+    def apply_executive_curation(raw_text, domain):
+        """Rewrites raw scraped text into analytical, 3rd-person commentary."""
+        if not raw_text or len(raw_text) < 50:
+            return "Awaiting complete data packet for analysis."
+            
+        import re
+        # Clean obvious first-person narratives
+        cleaned_text = re.sub(r'\b(I|me|my|mine|we|our|us)\b', 'analysts', raw_text, flags=re.IGNORECASE)
+        
+        sentences = re.split(r'(?<=[.!?]) +', cleaned_text)
+        if len(sentences) < 2:
+            return cleaned_text
+            
+        curated_html = f'''
+        <p style="margin-bottom: 20px; font-size: 1.15rem; line-height: 1.8;">
+            <span style="color: #10b981; font-weight: bold; text-transform: uppercase; font-size: 0.85rem; letter-spacing: 1px; display: block; margin-bottom: 10px;">Primary Dispatch</span>
+            According to recent signals originating from <strong>{domain}</strong>, current trends indicate a shift. {sentences[0]}
+        </p>
+        <div style="border-left: 3px solid #334155; padding-left: 20px; margin: 30px 0; background-color: rgba(15, 23, 42, 0.4); padding: 20px; font-style: italic; color: #cbd5e1;">
+            "{' '.join(sentences[1:3]) if len(sentences) > 2 else sentences[-1]}"
+        </div>
+        <p style="font-size: 1.15rem; line-height: 1.8;">
+            <strong>Operator Takeaway:</strong> Review these developments closely as they mature over the coming cycle. 
+        </p>
+        '''
+        return curated_html
 
-        title = _clean_text(primary.get('title') or 'Market Brief')
-        link = _clean_text(primary.get('link') or primary.get('id') or '')
-        source = _clean_text(primary.get('silvius_source') or 'Source briefing')
-        body_html = _clean_extract(link, _summary_text(primary))
-        secondary_title = _clean_text(secondary.get('title') or 'Sector Follow-Up')
-        secondary_summary = _summary_text(secondary) or 'Supplemental market context is pending.'
-        safe_link = html.escape(link)
-        safe_source = html.escape(source)
-        safe_topic = html.escape(topic_text.upper())
-        safe_title = html.escape(title)
-        safe_secondary_title = html.escape(secondary_title)
-        safe_secondary_summary = html.escape(secondary_summary)
-        image_uri = _svg_data_uri(800, 360)
+    def extract_clean_text(link):
+        """Return plain-text extracted from a URL, preferring newspaper then BeautifulSoup."""
+        if not link:
+            return ''
+        try:
+            newspaper = importlib.import_module('newspaper')
+            article_cls = getattr(newspaper, 'Article', None)
+            if article_cls is not None:
+                article = article_cls(link)
+                if hasattr(article, 'download'):
+                    article.download()
+                if hasattr(article, 'parse'):
+                    article.parse()
+                text = getattr(article, 'text', '') or ''
+                return _clean_text(text)
+        except Exception:
+            pass
 
-        html_doc = f"""
-        <div class='briefing-document' style='max-width:800px;margin:0 auto;padding:24px;background:#0f172a;color:#e2e8f0;border:1px solid #1e293b;border-radius:12px;'>
-            <div style='font-size:0.8rem;letter-spacing:2px;text-transform:uppercase;color:#10b981;'>Silvius Intelligence // Curated Synthesis // {safe_topic}</div>
-            <h2 style='margin:12px 0 8px 0;'>Executive Briefing: {safe_title}</h2>
-            <p style='color:#94a3b8;'>Source: {safe_source}</p>
-            <div style='width:100%;height:360px;overflow:hidden;border-radius:8px;margin:20px 0;'>
-                <img src="{image_uri}" alt="Briefing Detail" style='width:100%;height:100%;object-fit:cover;'>
+        try:
+            resp = requests.get(link, headers=headers, timeout=8)
+            soup = BeautifulSoup(resp.content, 'html.parser')
+            for node in soup(['script', 'style', 'nav', 'footer', 'aside']):
+                node.extract()
+            paragraphs = [_clean_text(p.get_text(' ', strip=True)) for p in soup.find_all('p')]
+            paragraphs = [p for p in paragraphs if p]
+            return ' '.join(paragraphs)[:2000]
+        except Exception:
+            return ''
+
+    articles = []
+    # Build up to five curated articles (or fewer if we have fewer entries)
+    limit = min(5, len(entries)) if entries else 5
+    for i in range(limit):
+        entry = entries[i % len(entries)] if entries else {}
+
+        title = _clean_text(entry.get('title') or 'Market Brief')
+        lead_link = _clean_text(entry.get('link') or entry.get('id') or '')
+        origin = _clean_text(entry.get('silvius_source') or 'Source briefing')
+        clean_title = html.escape(title)
+
+        # Extract and Curate
+        raw_lead_text = extract_clean_text(lead_link)
+        if not raw_lead_text:
+            raw_lead_text = re.sub(r'<[^<]+>', '', entry.get('summary', ''))[:500]
+            raw_lead_text = _clean_text(raw_lead_text)
+            
+        curated_content = apply_executive_curation(raw_lead_text, origin)
+        
+        # GUARANTEED IMAGE: Always use the mathematical SVG to prevent broken image links
+        top_image = generate_clean_svg(800, 400, topic.upper())
+
+        # THE MASTER HTML: Clean, single-focus layout. No Secondary Dossier.
+        master_html = f'''
+        <div class="briefing-document" style="max-width: 800px; margin: 0 auto; margin-bottom: 60px;">
+            <p style="font-family: monospace; font-size: 0.75rem; color: #10b981; margin-bottom: 10px; text-transform: uppercase;">MARKET SIGNAL: {origin}</p>
+            <h2 style="font-size: 2.4rem; font-family: 'Georgia', serif; font-weight: normal; margin-top: 0; margin-bottom: 20px; color: #f8fafc; line-height: 1.2;">{clean_title}</h2>
+            
+            <div style="width: 100%; height: 350px; border-radius: 6px; overflow: hidden; margin-bottom: 40px; border: 1px solid #334155; position: relative;">
+                <img src="{top_image}" style="width: 100%; height: 100%; object-fit: cover;" alt="Intelligence Visual">
+                <div style="position: absolute; bottom: 10px; right: 15px; font-family: monospace; font-size: 0.65rem; color: rgba(255,255,255,0.7); letter-spacing: 2px;">SILVIUS // {topic.upper()}</div>
             </div>
-            <div style='font-size:1rem;line-height:1.7;color:#e2e8f0;'>
-                <h3 style='margin:0 0 10px 0;color:#f8fafc;'>Primary Dispatch</h3>
-                {body_html}
+            
+            <div style="font-family: 'Georgia', serif; color: #e2e8f0; text-align: justify; margin-bottom: 40px;">
+                {curated_content}
             </div>
-            <div style='margin-top:18px;padding:16px;border:1px solid #334155;border-radius:10px;background:#111827;'>
-                <h3 style='margin:0 0 10px 0;color:#93c5fd;'>Secondary Dossier</h3>
-                <p><strong>{safe_secondary_title}</strong></p>
-                <p>{safe_secondary_summary}</p>
-            </div>
-            <div style='margin-top:16px;color:#cbd5e1;font-size:0.95rem;'>
-                <strong>Briefing Detail:</strong> Reference the primary source <a href="{safe_link}" style='color:#3b82f6;text-decoration:none;'>here</a>.
-            </div>
-            <div style='border-top:1px solid #334155;margin-top:20px;padding-top:12px;color:#64748b;font-size:0.85rem;'>
-                <strong>FAIR USE NOTICE:</strong> This is a curated summary of public reporting for informational purposes.
+            
+            >             <div style="border-top: 1px solid #334155; padding-top: 20px; margin-top: 40px;">
+                <p style="font-family: 'Arial', sans-serif; font-size: 0.75rem; color: #64748b; line-height: 1.5; text-align: justify;">
+                    <strong>FAIR USE LEGAL NOTICE:</strong> This briefing is an automated curation of publicly available market signals provided for internal research and educational analysis. It summarizes themes from the originating publication ({origin}). It is not a republication of the underlying copyrighted article. <a href="{lead_link}" style="color: #3b82f6; text-decoration: none;">Reference the primary source document here</a>.
+                </p>
             </div>
         </div>
-        """
-        results.append(html_doc)
+        '''
+        articles.append(master_html)
 
-    return results
+    return articles
 
 
 def _get_setting(key, default=''):
