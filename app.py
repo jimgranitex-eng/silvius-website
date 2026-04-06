@@ -358,17 +358,21 @@ def generate_article_batch(topic):
     headers = {'User-Agent': 'Silvius/1.0 (+https://silvius.world)'}
 
     def get_safe_image(width, height, label):
-        """Generates a base64 encoded SVG to guarantee the image renders and avoids copyright."""
+        """Generates a beautiful 'radar sweep' SVG."""
         try:
             import base64
-            # keep label safe for embedding
-            safe_label = html.escape(str(label or ''))
-            svg = (
-                f"<svg xmlns='http://www.w3.org/2000/svg' width='{width}' height='{height}' viewBox='0 0 {width} {height}'>"
-                f"<rect width='100%' height='100%' fill='#0f172a'/><circle cx='50%' cy='50%' r='30%' fill='#1e293b'/>"
-                f"<text x='50%' y='50%' font-family='monospace' font-size='24' fill='#10b981' text-anchor='middle' dominant-baseline='middle'>{safe_label}</text>"
-                "</svg>"
-            )
+            svg = f'''<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" viewBox="0 0 {width} {height}">
+            <rect width="100%" height="100%" fill="#0f172a"/>
+            <circle cx="{width//2}" cy="{height//2}" r="150" fill="none" stroke="#1e293b" stroke-width="2"/>
+            <circle cx="{width//2}" cy="{height//2}" r="100" fill="none" stroke="#1e293b" stroke-width="2"/>
+            <circle cx="{width//2}" cy="{height//2}" r="50" fill="none" stroke="#1e293b" stroke-width="2"/>
+            <line x1="{width//2 - 160}" y1="{height//2}" x2="{width//2 + 160}" y2="{height//2}" stroke="#1e293b" stroke-width="2"/>
+            <line x1="{width//2}" y1="{height//2 - 160}" x2="{width//2}" y2="{height//2 + 160}" stroke="#1e293b" stroke-width="2"/>
+            <path d="M{width//2},{height//2} L{width//2 + 106},{height//2 - 106} A150,150 0 0,0 {width//2},{height//2 - 150} Z" fill="#10b981" opacity="0.15"/>
+            <circle cx="{width//2 + 60}" cy="{height//2 - 40}" r="4" fill="#3b82f6" opacity="0.8"/>
+            <circle cx="{width//2 - 80}" cy="{height//2 + 70}" r="6" fill="#10b981" opacity="0.9"/>
+            <text x="{width//2}" y="{height//2 + 180}" font-family="monospace" font-size="14" fill="#64748b" text-anchor="middle" letter-spacing="2px">SILVIUS SENSOR ARRAY // {label}</text>
+        </svg>'''
             b64 = base64.b64encode(svg.encode('utf-8')).decode('utf-8')
             return f"data:image/svg+xml;base64,{b64}"
         except Exception:
@@ -402,6 +406,13 @@ def generate_article_batch(topic):
             normalized = dict(entry)
             normalized['silvius_source'] = url
             entries.append(normalized)
+            # NEW OPTIMIZATION: Stop scraping immediately if we have enough entries
+            if len(entries) >= 5:
+                break
+
+        # If we already gathered enough entries, stop iterating over further feeds
+        if len(entries) >= 5:
+            break
 
     if not entries:
         display_topic = html.escape(topic_text.upper())
