@@ -148,6 +148,56 @@ def current_resend_api_key() -> str:
     return v
 
 
+def _delivery_runtime_state():
+    """Return a normalized snapshot of the delivery subsystem's readiness.
+
+    Keys returned:
+      - configured: True when a provider API key is present
+      - sender_configured: True when a SENDER_EMAIL is set
+      - simulation_allowed: True when explicitly enabled via env
+      - mode: 'live' | 'simulated' | 'blocked'
+      - ready: True when either live or simulated mode is available
+      - provider: string name of provider when live (e.g. 'resend')
+    """
+    try:
+        api_key = current_resend_api_key() or ''
+        sender = (os.environ.get('SENDER_EMAIL') or '').strip()
+
+        # Explicit simulation envs supported for backward compatibility
+        sim_flags = (
+            os.environ.get('ALLOW_SIMULATE_DELIVERY'),
+            os.environ.get('SIMULATE_DELIVERY'),
+            os.environ.get('ALLOW_DELIVERY_SIMULATION'),
+            os.environ.get('SIMULATE'),
+        )
+        simulation_allowed = any(str(v).lower() in ('1', 'true', 'yes', 'on') for v in sim_flags if v is not None)
+
+        configured = bool(api_key)
+        sender_configured = bool(sender)
+
+        if configured:
+            mode = 'live'
+        elif simulation_allowed:
+            mode = 'simulated'
+        else:
+            mode = 'blocked'
+
+        ready = configured or simulation_allowed
+        provider = 'resend' if configured else None
+
+        return {
+            'configured': bool(configured),
+            'sender_configured': bool(sender_configured),
+            'simulation_allowed': bool(simulation_allowed),
+            'mode': mode,
+            'ready': bool(ready),
+            'provider': provider,
+        }
+    except Exception:
+        # Defensive fallback
+        return {'configured': False, 'sender_configured': False, 'simulation_allowed': False, 'mode': 'blocked', 'ready': False, 'provider': None}
+
+
 # --- Lightweight DB helpers (minimal, file-backed SQLite) ---
 # Keep one canonical DB path so callers and diagnostics use the same file.
 _DB_PATH = os.environ.get('SILVIUS_DB_PATH') or os.environ.get('DB_PATH') or DB_PATH or os.path.join(os.getcwd(), 'silvius_data.db')
@@ -775,7 +825,9 @@ def delivery_agent_send(target_email, subject, html_content):
 
     logger = logging.getLogger(__name__)
     state = _delivery_runtime_state()
-    api_key = (os.environ.get('RESEND_API_KEY') or '').strip()
+    # Use the centralized resolver so env var aliases (RESEND_API, RESEND_API_KEY)
+    # are respected consistently across the codebase.
+    api_key = current_resend_api_key() or ''
     allow_sim = bool(state['simulation_allowed'])
 
     safe_email = str(target_email or '').strip()
@@ -818,8 +870,10 @@ def delivery_agent_send(target_email, subject, html_content):
             timeout=20,
         )
 
-        provider_resp = (response.text or '')[:2000]
-        ok = response.status_code in (200, 201)
+        provider_resp = (response.text or '')[:20000]
+        # Treat any 2xx response as success (provider may return 202 Accepted)
+        ok = 200 <= int(getattr(response, 'status_code', 0)) < 300
+        logger.debug('Resend response status=%s ok=%s provider_resp=%s', getattr(response, 'status_code', None), ok, provider_resp[:500])
         try:
             execute_sql(
                 "INSERT INTO delivery_logs (target_email, subject, status, provider_response, created_at) VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP)",
