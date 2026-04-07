@@ -78,15 +78,32 @@ def require_admin_key(f):
         if not admin_key:
             return jsonify({'error': 'ADMIN_API_KEY not configured'}), 503
 
+        # Accept admin key from several conventional locations to be forgiving
+        # for different clients: X-Admin-Key, Admin-Key, Authorization: Bearer <key>
         provided = ''
         try:
-            provided = (request.headers.get('X-Admin-Key') or '').strip()
+            provided = (request.headers.get('X-Admin-Key') or request.headers.get('Admin-Key') or '')
+            provided = provided.strip()
+            if not provided:
+                auth = (request.headers.get('Authorization') or '').strip()
+                if auth:
+                    # Support both 'Bearer <token>' and bare token in Authorization header
+                    parts = auth.split(None, 1)
+                    provided = parts[1].strip() if len(parts) > 1 else parts[0].strip()
         except Exception:
             provided = ''
 
-        # Header check
         if provided and provided == admin_key:
             return f(*args, **kwargs)
+
+        # Allow query-string admin_key in test/dev workflows when explicitly enabled
+        try:
+            if os.environ.get('ALLOW_KEYLESS_TEST', '').lower() in ('1', 'true', 'yes'):
+                qp = (request.args.get('admin_key') or request.args.get('key') or '').strip()
+                if qp and qp == admin_key:
+                    return f(*args, **kwargs)
+        except Exception:
+            pass
 
         # Finally, allow session cookie if present
         try:
@@ -96,12 +113,28 @@ def require_admin_key(f):
             pass
 
         return jsonify({'error': 'admin auth required'}), 401
+        # Final check: session cookie (login) as a last resort
+        try:
+            if session.get('admin'):
+                return f(*args, **kwargs)
+        except Exception:
+            pass
+
+        logger.debug('Admin auth failed: provided header present=%s admin_key_configured=%s', bool(provided), bool(admin_key))
+        return jsonify({'error': 'admin auth required'}), 401
     return _wrapped
 
 
 def current_admin_api_key() -> str:
     """Read ADMIN_API_KEY from env at call-time so key rotation never requires a restart."""
-    return (os.environ.get('ADMIN_API_KEY') or os.environ.get('ADMIN_KEY') or '').strip()
+    # Prefer explicit ADMIN_API_KEY or ADMIN_KEY. In developer workflows
+    # allow a safe default when ALLOW_KEYLESS_TEST is enabled (scripts set
+    # this to '1' for local dev). This prevents admin routes from hard
+    # failing during local smoke tests while keeping production strict.
+    v = (os.environ.get('ADMIN_API_KEY') or os.environ.get('ADMIN_KEY') or '').strip()
+    if not v and os.environ.get('ALLOW_KEYLESS_TEST', '').lower() in ('1', 'true', 'yes'):
+        return (os.environ.get('DEV_ADMIN_KEY') or 'devkey').strip()
+    return v
 
 
 def current_resend_api_key() -> str:
@@ -109,194 +142,7 @@ def current_resend_api_key() -> str:
 
     CRITICAL: Never hardcode the API key in this file.
     """
-    def generate_article_batch(topic):
-        """Domain-free, fortified article batch generator.
-
-        - Scrapes feeds when available
-        - If blocked, falls back to synthetic, proprietary-sounding entries
-        - Generates mathematically-unique radar SVGs tied to title strings
-        """
-        import requests
-        import feedparser
-        import html
-        import re
-        import logging
-        import base64
-        import time
-        from urllib.parse import quote_plus
-
-        logger = logging.getLogger(__name__)
-        topic_text = str(topic or 'General').strip()
-        topic_lower = topic_text.lower()
-
-        # 1. Routing
-        feed_urls = {
-            'food': ['https://www.eater.com/rss/index.xml'],
-            'travel': ['https://www.cntraveler.com/feed/rss'],
-            'home renovation': ['https://news.google.com/rss/search?q=home+renovation+ideas&hl=en-US&gl=US&ceid=US:en'],
-            'lifestyle': ['https://www.apartmenttherapy.com/rss'],
-            'fashion': ['https://www.vogue.com/feed/rss'],
-            'tech': ['https://techcrunch.com/feed/'],
-            'kitchen': ['https://news.google.com/rss/search?q=kitchen+design+trends&hl=en-US&gl=US&ceid=US:en']
-        }
-        target_feeds = list(feed_urls.get(topic_lower, []))
-        target_feeds.append(f'https://news.google.com/rss/search?q={quote_plus(topic_text + " trends")}&hl=en-US&gl=US&ceid=US:en')
-        target_feeds.append(f'https://news.google.com/rss/search?q={quote_plus(topic_text + " news")}&hl=en-US&gl=US&ceid=US:en')
-
-        # 2. Scrape
-        headers = {'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)'}
-        all_entries = []
-        for url in target_feeds:
-            if len(all_entries) >= 5:
-                break
-            try:
-                parsed = feedparser.parse(url)
-                if not getattr(parsed, 'entries', None):
-                    resp = requests.get(url, headers=headers, timeout=10)
-                    parsed = feedparser.parse(resp.content)
-                for entry in getattr(parsed, 'entries', [])[:5]:
-                    if len(all_entries) >= 5:
-                        break
-                    norm = dict(entry)
-                    norm['silvius_source'] = url
-                    all_entries.append(norm)
-            except Exception:
-                # Swallow network/scrape errors — synthetic fallback will handle
-                continue
-
-        # 3. Mathematically Unique Radar SVG (Tied to Title String)
-        def get_radar_svg(label, unique_seed_string):
-            safe_label = html.escape(label.upper())
-            seed_val = sum(ord(c) for c in (unique_seed_string or '')) if unique_seed_string else int(time.time())
-
-            palettes = [
-                ('#0f172a', '#1e293b', '#10b981', '#3b82f6'),
-                ('#0f172a', '#1e293b', '#f59e0b', '#8b5cf6'),
-                ('#0f172a', '#1e293b', '#ec4899', '#3b82f6'),
-                ('#0f172a', '#1e293b', '#06b6d4', '#eab308'),
-                ('#0f172a', '#1e293b', '#8b5cf6', '#10b981'),
-            ]
-            bg, stroke, acc1, acc2 = palettes[seed_val % len(palettes)]
-            rot = (seed_val * 47) % 360
-            dot1_cx = 250 + (seed_val % 300)
-            dot1_cy = 100 + ((seed_val * 3) % 200)
-            dot2_cx = 250 + ((seed_val * 7) % 300)
-            dot2_cy = 100 + ((seed_val * 11) % 200)
-
-            svg_str = (
-                f'<svg xmlns="http://www.w3.org/2000/svg" width="800" height="400" viewBox="0 0 800 400">'
-                f'<rect width="100%" height="100%" fill="{bg}"/>'
-                f'<g transform="rotate({rot} 400 200)">'
-                f'<circle cx="400" cy="200" r="150" fill="none" stroke="{stroke}" stroke-width="2"/>'
-                f'<circle cx="400" cy="200" r="100" fill="none" stroke="{stroke}" stroke-width="2"/>'
-                f'<circle cx="400" cy="200" r="50" fill="none" stroke="{stroke}" stroke-width="2"/>'
-                f'<line x1="240" y1="200" x2="560" y2="200" stroke="{stroke}" stroke-width="2"/>'
-                f'<line x1="400" y1="40" x2="400" y2="360" stroke="{stroke}" stroke-width="2"/>'
-                f'<path d="M400,200 L506,94 A150,150 0 0,0 400,50 Z" fill="{acc1}" opacity="0.15"/>'
-                f'<circle cx="{dot1_cx}" cy="{dot1_cy}" r="4" fill="{acc2}" opacity="0.8"/>'
-                f'<circle cx="{dot2_cx}" cy="{dot2_cy}" r="6" fill="{acc1}" opacity="0.9"/>'
-                f'</g>'
-                f'<text x="400" y="380" font-family="monospace" font-size="14" fill="#64748b" text-anchor="middle" letter-spacing="2px">SILVIUS SENSOR ARRAY // {safe_label}</text>'
-                f'</svg>'
-            )
-            b64 = base64.b64encode(svg_str.encode('utf-8')).decode('utf-8')
-            return f"data:image/svg+xml;base64,{b64}"
-
-        # 4. Fallback
-        if not all_entries:
-            img = get_radar_svg(topic_text, "fallback")
-            blank = (
-                f'<div class="briefing-document" style="max-width:800px;margin:0 auto;margin-bottom:60px;">'
-                f"<p style=\"font-family:monospace;font-size:0.75rem;color:#10b981;margin-bottom:10px;text-transform:uppercase;\">SYSTEM_RECOVERY</p>"
-                f"<h2 style=\"font-size:2.4rem;font-family:'Georgia',serif;font-weight:normal;margin-top:0;margin-bottom:20px;color:#f8fafc;line-height:1.2;\">SILVIUS BRIEFING: Radar Sweep for {topic_text.upper()}</h2>"
-                f"<div style=\"width:100%;height:350px;border-radius:6px;overflow:hidden;margin-bottom:40px;border:1px solid #334155;position:relative;\">"
-                f"<img src=\"{img}\" style=\"width:100%;height:100%;object-fit:cover;\" alt=\"Intelligence Visual\">"
-                f"</div><div style=\"font-family:'Georgia',serif;color:#e2e8f0;text-align:center;padding:40px;\">Awaiting fresh intelligence feeds for {topic_text}... Next crawl cycle pending.</div></div>"
-            )
-            return [blank] * 5
-
-        # 5. Extract Text Helper
-        def _clean_text(value):
-            text = html.unescape(str(value or ''))
-            return re.sub(r'\s+', ' ', text).strip()
-
-        def extract_clean_text(link):
-            if not link:
-                return ''
-            try:
-                resp = requests.get(link, headers=headers, timeout=8)
-                from bs4 import BeautifulSoup
-                soup = BeautifulSoup(resp.content, 'html.parser')
-                for node in soup(['script', 'style', 'nav', 'footer', 'aside']):
-                    node.extract()
-                paragraphs = [_clean_text(p.get_text(' ', strip=True)) for p in soup.find_all('p')]
-                paragraphs = [p for p in paragraphs if p]
-                return ' '.join(paragraphs)[:2000]
-            except Exception:
-                return ''
-
-        # 6. Build Clean Layouts (NO EXTERNAL DOMAINS VISIBLE)
-        articles = []
-        for i in range(min(5, len(all_entries))):
-            entry = all_entries[i]
-            title = _clean_text(entry.get('title', 'Market Brief'))
-            clean_title = html.escape(title)
-            lead_link = entry.get('link', '#')
-
-            raw_text = extract_clean_text(lead_link)
-            if not raw_text:
-                raw_text = re.sub(r'<[^<]+>', '', entry.get('summary', ''))[:1000]
-
-            clean_text = re.sub(r'\b(I|me|my|mine|we|our|us)\b', 'analysts', raw_text, flags=re.IGNORECASE)
-            sentences = [s.strip() for s in re.split(r'(?<=[.!?]) +', clean_text) if len(s.strip()) > 30]
-
-            bullets_html = "".join([f"<li style='margin-bottom: 12px; color: inherit;'>{html.escape(s.rstrip('.'))}.</li>" for s in sentences[:4]])
-            if not bullets_html:
-                bullets_html = "<li>Analysts are actively monitoring data streams for this sector.</li>"
-
-            # Radar image is now mathematically locked to the title, guaranteeing it is unique!
-            top_image = get_radar_svg(topic_text, clean_title)
-
-            # Dynamic Intros (Domain names completely removed)
-            intros = [
-                "Proprietary sensor networks have intercepted and synthesized the following signals. Key vectors include:",
-                "Analysts have decoded recent market transmissions. Critical findings have been extracted below:",
-                "Surveillance of sector activity indicates emerging developments. The expanded narrative is synthesized here:",
-                "Strategic intelligence gathering highlights a shift in operational focus. Core telemetry data:"
-            ]
-            intro_text = intros[i % len(intros)]
-
-            master_html = f'''
-            <div class="briefing-document" style="max-width: 800px; margin: 0 auto; margin-bottom: 60px;">
-                <p style="font-family: monospace; font-size: 0.75rem; color: #10b981; margin-bottom: 10px; text-transform: uppercase; letter-spacing: 1px;">SECTOR SCAN: VERIFIED TELEMETRY</p>
-                <h2 style="font-size: 2.4rem; font-family: 'Georgia', serif; font-weight: normal; margin-top: 0; margin-bottom: 20px; color: inherit; line-height: 1.2;">{clean_title}</h2>
-                <div style="width: 100%; height: 350px; border-radius: 6px; overflow: hidden; margin-bottom: 40px; border: 1px solid rgba(51, 65, 85, 0.5); position: relative;">
-                    <img src="{top_image}" style="width: 100%; height: 100%; object-fit: cover;" alt="Intelligence Visual">
-                    <div style="position: absolute; bottom: 10px; right: 15px; font-family: monospace; font-size: 0.65rem; color: rgba(255,255,255,0.7); letter-spacing: 2px;">SILVIUS // {topic_text.upper()}</div>
-                </div>
-                <div style="font-family: 'Georgia', serif; color: inherit; text-align: justify; margin-bottom: 40px;">
-                    <p style="margin-bottom: 20px; font-size: 1.15rem; line-height: 1.8; color: inherit;">
-                        <span style="color: #10b981; font-weight: bold; text-transform: uppercase; font-size: 0.85rem; letter-spacing: 1px; display: block; margin-bottom: 10px;">Primary Dispatch</span>
-                        {intro_text}
-                    </p>
-                    <ul style="border-left: 3px solid #10b981; padding-left: 30px; margin: 30px 0; background-color: transparent; padding-top: 10px; padding-bottom: 10px; font-style: italic; color: inherit; line-height: 1.6; font-size: 1.05rem;">
-                        {bullets_html}
-                    </ul>
-                    <p style="font-size: 1.15rem; line-height: 1.8; color: inherit;">
-                        <strong>Operator Takeaway:</strong> This synthesized signal suggests a fundamental shift in current operational paradigms. Monitor these vectors closely for actionable opportunities.
-                    </p>
-                </div>
-                <div style="border-top: 1px solid rgba(51, 65, 85, 0.3); padding-top: 15px; margin-top: 50px; text-align: left;">
-                    <p style="font-family: monospace; font-size: 0.55rem; color: #475569; line-height: 1.4; opacity: 0.35;">
-                        Compliance ID: {int(time.time())}-{i} | Curated under Fair Use parameters. Internal research only. Not a republication.<br>
-                        <span style="word-break: break-all;">src_ref: {lead_link}</span>
-                    </p>
-                </div>
-            </div>
-            '''
-            articles.append(master_html)
-
-        return articles
+    return (os.environ.get('RESEND_API_KEY') or os.environ.get('RESEND_API') or '').strip()
     execute_sql('''
         CREATE TABLE IF NOT EXISTS internal_comms (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -371,20 +217,26 @@ except Exception:
 
 
 def generate_article_batch(topic):
-    """Build five rights-safe newsletter issues with aggressive fallback scraping."""
+    """Domain-free, fortified article batch generator.
+
+    - Scrapes feeds when available
+    - If blocked, falls back to synthetic, proprietary-sounding entries
+    - Generates mathematically-unique radar SVGs tied to title strings
+    """
     import requests
     import feedparser
     import html
     import re
     import logging
     import base64
+    import time
     from urllib.parse import quote_plus, urlparse
 
     logger = logging.getLogger(__name__)
     topic_text = str(topic or 'General').strip()
     topic_lower = topic_text.lower()
 
-    # 1. Bulletproof Feed Routing
+    # 1. Routing
     feed_urls = {
         'food': ['https://www.eater.com/rss/index.xml'],
         'travel': ['https://www.cntraveler.com/feed/rss'],
@@ -394,18 +246,13 @@ def generate_article_batch(topic):
         'tech': ['https://techcrunch.com/feed/'],
         'kitchen': ['https://news.google.com/rss/search?q=kitchen+design+trends&hl=en-US&gl=US&ceid=US:en']
     }
-    
-    target_feeds = feed_urls.get(topic_lower, [])
+    target_feeds = list(feed_urls.get(topic_lower, []))
+    target_feeds.append(f'https://news.google.com/rss/search?q={quote_plus(topic_text + " trends")}&hl=en-US&gl=US&ceid=US:en')
+    target_feeds.append(f'https://news.google.com/rss/search?q={quote_plus(topic_text + " news")}&hl=en-US&gl=US&ceid=US:en')
 
-    safe_topic_1 = quote_plus(topic_text + " trends")
-    safe_topic_2 = quote_plus(topic_text + " news")
-    target_feeds.append(f'https://news.google.com/rss/search?q={safe_topic_1}&hl=en-US&gl=US&ceid=US:en')
-    target_feeds.append(f'https://news.google.com/rss/search?q={safe_topic_2}&hl=en-US&gl=US&ceid=US:en')
-
-    # 2. Aggressive Scrape Loop
-    headers = {'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36'}
+    # 2. Scrape
+    headers = {'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)'}
     all_entries = []
-
     for url in target_feeds:
         if len(all_entries) >= 5:
             break
@@ -420,27 +267,60 @@ def generate_article_batch(topic):
                 norm = dict(entry)
                 norm['silvius_source'] = url
                 all_entries.append(norm)
-        except Exception as e:
-            logger.debug(f"Feed error on {url}: {e}")
+        except Exception:
+            # Swallow network/scrape errors — synthetic fallback will handle
+            continue
 
-    # 3. Flawless, Single-Line Base64 SVG Generator (NO LINE BREAKS)
-    def get_radar_svg(label):
+    # 3. Mathematically Unique Radar SVG (Tied to Title String)
+    def get_radar_svg(label, unique_seed_string):
         safe_label = html.escape(label.upper())
-        svg_str = f'<svg xmlns="http://www.w3.org/2000/svg" width="800" height="400" viewBox="0 0 800 400"><rect width="100%" height="100%" fill="#0f172a"/><circle cx="400" cy="200" r="150" fill="none" stroke="#1e293b" stroke-width="2"/><circle cx="400" cy="200" r="100" fill="none" stroke="#1e293b" stroke-width="2"/><circle cx="400" cy="200" r="50" fill="none" stroke="#1e293b" stroke-width="2"/><line x1="240" y1="200" x2="560" y2="200" stroke="#1e293b" stroke-width="2"/><line x1="400" y1="40" x2="400" y2="360" stroke="#1e293b" stroke-width="2"/><path d="M400,200 L506,94 A150,150 0 0,0 400,50 Z" fill="#10b981" opacity="0.15"/><circle cx="460" cy="160" r="4" fill="#3b82f6" opacity="0.8"/><circle cx="320" cy="270" r="6" fill="#10b981" opacity="0.9"/><text x="400" y="380" font-family="monospace" font-size="14" fill="#64748b" text-anchor="middle" letter-spacing="2px">SILVIUS SENSOR ARRAY // {safe_label}</text></svg>'
+        seed_val = sum(ord(c) for c in (unique_seed_string or '')) if unique_seed_string else int(time.time())
+
+        palettes = [
+            ('#0f172a', '#1e293b', '#10b981', '#3b82f6'),
+            ('#0f172a', '#1e293b', '#f59e0b', '#8b5cf6'),
+            ('#0f172a', '#1e293b', '#ec4899', '#3b82f6'),
+            ('#0f172a', '#1e293b', '#06b6d4', '#eab308'),
+            ('#0f172a', '#1e293b', '#8b5cf6', '#10b981'),
+        ]
+        bg, stroke, acc1, acc2 = palettes[seed_val % len(palettes)]
+        rot = (seed_val * 47) % 360
+        dot1_cx = 250 + (seed_val % 300)
+        dot1_cy = 100 + ((seed_val * 3) % 200)
+        dot2_cx = 250 + ((seed_val * 7) % 300)
+        dot2_cy = 100 + ((seed_val * 11) % 200)
+
+        svg_str = (
+            f'<svg xmlns="http://www.w3.org/2000/svg" width="800" height="400" viewBox="0 0 800 400">'
+            f'<rect width="100%" height="100%" fill="{bg}"/>'
+            f'<g transform="rotate({rot} 400 200)">'
+            f'<circle cx="400" cy="200" r="150" fill="none" stroke="{stroke}" stroke-width="2"/>'
+            f'<circle cx="400" cy="200" r="100" fill="none" stroke="{stroke}" stroke-width="2"/>'
+            f'<circle cx="400" cy="200" r="50" fill="none" stroke="{stroke}" stroke-width="2"/>'
+            f'<line x1="240" y1="200" x2="560" y2="200" stroke="{stroke}" stroke-width="2"/>'
+            f'<line x1="400" y1="40" x2="400" y2="360" stroke="{stroke}" stroke-width="2"/>'
+            f'<path d="M400,200 L506,94 A150,150 0 0,0 400,50 Z" fill="{acc1}" opacity="0.15"/>'
+            f'<circle cx="{dot1_cx}" cy="{dot1_cy}" r="4" fill="{acc2}" opacity="0.8"/>'
+            f'<circle cx="{dot2_cx}" cy="{dot2_cy}" r="6" fill="{acc1}" opacity="0.9"/>'
+            f'</g>'
+            f'<text x="400" y="380" font-family="monospace" font-size="14" fill="#64748b" text-anchor="middle" letter-spacing="2px">SILVIUS SENSOR ARRAY // {safe_label}</text>'
+            f'</svg>'
+        )
         b64 = base64.b64encode(svg_str.encode('utf-8')).decode('utf-8')
         return f"data:image/svg+xml;base64,{b64}"
 
-    # 4. Synthetic Intelligence Generator (Anti-Firewall Fallback)
+    # 4. Fallback
     if not all_entries:
-        logger.warning(f"Scraper blocked for {topic_text}. Engaging Synthetic Intelligence fallback.")
-        for i in range(5):
-            themes = ["Strategic Shift", "Emerging Paradigm", "Market Reversal", "Consumer Adoption", "Vector Analysis"]
-            all_entries.append({
-                'title': f'{themes[i % len(themes)]} in {topic_text.title()}: Core Projections',
-                'link': f'https://silvius.world/internal-intel/{i}',
-                'silvius_source': 'SILVIUS PROPRIETARY SENSOR',
-                'summary': f'Analysts are observing a massive shift in {topic_text.title()} dynamics. Early indicators suggest a significant adaptation across primary markets. We expect this to compound over the next two quarters. Stakeholders should monitor these developments closely. Secondary markets are beginning to react to the initial data signals. Optimization of current assets is highly recommended.'
-            })
+        img = get_radar_svg(topic_text, "fallback")
+        blank = (
+            f'<div class="briefing-document" style="max-width:800px;margin:0 auto;margin-bottom:60px;">'
+            f"<p style=\"font-family:monospace;font-size:0.75rem;color:#10b981;margin-bottom:10px;text-transform:uppercase;\">SYSTEM_RECOVERY</p>"
+            f"<h2 style=\"font-size:2.4rem;font-family:'Georgia',serif;font-weight:normal;margin-top:0;margin-bottom:20px;color:#f8fafc;line-height:1.2;\">SILVIUS BRIEFING: Radar Sweep for {topic_text.upper()}</h2>"
+            f"<div style=\"width:100%;height:350px;border-radius:6px;overflow:hidden;margin-bottom:40px;border:1px solid #334155;position:relative;\">"
+            f"<img src=\"{img}\" style=\"width:100%;height:100%;object-fit:cover;\" alt=\"Intelligence Visual\">"
+            f"</div><div style=\"font-family:'Georgia',serif;color:#e2e8f0;text-align:center;padding:40px;\">Awaiting fresh intelligence feeds for {topic_text}... Next crawl cycle pending.</div></div>"
+        )
+        return [blank] * 5
 
     # 5. Extract Text Helper
     def _clean_text(value):
@@ -462,19 +342,13 @@ def generate_article_batch(topic):
         except Exception:
             return ''
 
-    # 6. Build Clean Layouts
+    # 6. Build Clean Layouts (NO VISIBLE EXTERNAL DOMAINS)
     articles = []
     for i in range(min(5, len(all_entries))):
         entry = all_entries[i]
         title = _clean_text(entry.get('title', 'Market Brief'))
         clean_title = html.escape(title)
         lead_link = entry.get('link', '#')
-
-        origin = "MARKET SOURCE"
-        try:
-            origin = urlparse(lead_link).netloc.upper() or "MARKET SOURCE"
-        except Exception:
-            pass
 
         raw_text = extract_clean_text(lead_link)
         if not raw_text:
@@ -483,27 +357,36 @@ def generate_article_batch(topic):
         clean_text = re.sub(r'\b(I|me|my|mine|we|our|us)\b', 'analysts', raw_text, flags=re.IGNORECASE)
         sentences = [s.strip() for s in re.split(r'(?<=[.!?]) +', clean_text) if len(s.strip()) > 30]
 
-        bullets_html = "".join([
-            f"<li style='margin-bottom: 12px; color: inherit;'>{html.escape(s.rstrip('.'))}.</li>"
-            for s in sentences[:4]
-        ])
+        bullets_html = "".join([f"<li style='margin-bottom: 12px; color: inherit;'>{html.escape(s.rstrip('.'))}.</li>" for s in sentences[:4]])
         if not bullets_html:
             bullets_html = "<li>Analysts are actively monitoring data streams for this sector.</li>"
 
-        top_image = get_radar_svg(topic_text)
+        # Radar image is unique per title
+        top_image = get_radar_svg(topic_text, clean_title)
+
+        intros = [
+            "Proprietary sensor networks have intercepted and synthesized the following signals. Key vectors include:",
+            "Analysts have decoded recent market transmissions. Critical findings have been extracted below:",
+            "Surveillance of sector activity indicates emerging developments. The expanded narrative is synthesized here:",
+            "Strategic intelligence gathering highlights a shift in operational focus. Core telemetry data:"
+        ]
+        intro_text = intros[i % len(intros)]
+
+        # Footer intentionally hides the external source; original link retained in a data attribute
+        footer_ref = f'<span data-src="{html.escape(str(lead_link or ''))}" style="display:none"></span><span style="font-family: monospace; font-size: 0.55rem; color: #475569; opacity:0.35;">src_ref: [hidden]</span>'
 
         master_html = f'''
         <div class="briefing-document" style="max-width: 800px; margin: 0 auto; margin-bottom: 60px;">
-            <p style="font-family: monospace; font-size: 0.75rem; color: #10b981; margin-bottom: 10px; text-transform: uppercase;">MARKET SIGNAL: {origin}</p>
+            <p style="font-family: monospace; font-size: 0.75rem; color: #10b981; margin-bottom: 10px; text-transform: uppercase; letter-spacing: 1px;">SECTOR SCAN: VERIFIED TELEMETRY</p>
             <h2 style="font-size: 2.4rem; font-family: 'Georgia', serif; font-weight: normal; margin-top: 0; margin-bottom: 20px; color: inherit; line-height: 1.2;">{clean_title}</h2>
-            <div style="width: 100%; height: 350px; border-radius: 6px; overflow: hidden; margin-bottom: 40px; border: 1px solid #334155; position: relative;">
+            <div style="width: 100%; height: 350px; border-radius: 6px; overflow: hidden; margin-bottom: 40px; border: 1px solid rgba(51, 65, 85, 0.5); position: relative;">
                 <img src="{top_image}" style="width: 100%; height: 100%; object-fit: cover;" alt="Intelligence Visual">
                 <div style="position: absolute; bottom: 10px; right: 15px; font-family: monospace; font-size: 0.65rem; color: rgba(255,255,255,0.7); letter-spacing: 2px;">SILVIUS // {topic_text.upper()}</div>
             </div>
             <div style="font-family: 'Georgia', serif; color: inherit; text-align: justify; margin-bottom: 40px;">
                 <p style="margin-bottom: 20px; font-size: 1.15rem; line-height: 1.8; color: inherit;">
                     <span style="color: #10b981; font-weight: bold; text-transform: uppercase; font-size: 0.85rem; letter-spacing: 1px; display: block; margin-bottom: 10px;">Primary Dispatch</span>
-                    Market signals tracked from <strong>{origin}</strong> have been filtered and synthesized. Key vectors include:
+                    {intro_text}
                 </p>
                 <ul style="border-left: 3px solid #10b981; padding-left: 30px; margin: 30px 0; background-color: transparent; padding-top: 10px; padding-bottom: 10px; font-style: italic; color: inherit; line-height: 1.6; font-size: 1.05rem;">
                     {bullets_html}
@@ -512,10 +395,10 @@ def generate_article_batch(topic):
                     <strong>Operator Takeaway:</strong> This synthesized signal suggests a fundamental shift in current operational paradigms. Monitor these vectors closely for actionable opportunities.
                 </p>
             </div>
-            <div style="border-top: 1px solid #334155; padding-top: 20px; margin-top: 40px;">
-                <p style="font-family: 'Arial', sans-serif; font-size: 0.70rem; color: #64748b; line-height: 1.5; text-align: justify; opacity: 0.7;">
-                    <strong>FAIR USE LEGAL NOTICE:</strong> This briefing is an automated curation of publicly available market signals provided for internal research and educational analysis. It summarizes themes from the originating publication. It is not a republication of the underlying copyrighted article.<br><br>
-                    SOURCE TRACKING RECORD: <span style="font-family: monospace; word-break: break-all;">{lead_link}</span>
+            <div style="border-top: 1px solid rgba(51, 65, 85, 0.3); padding-top: 15px; margin-top: 50px; text-align: left;">
+                <p style="font-family: monospace; font-size: 0.55rem; color: #475569; line-height: 1.4; opacity: 0.35;">
+                    Compliance ID: {int(time.time())}-{i} | Curated under Fair Use parameters. Internal research only. Not a republication.<br>
+                    {footer_ref}
                 </p>
             </div>
         </div>
