@@ -422,6 +422,17 @@ def ensure_basic_tables():
         )
     ''', commit=True)
 
+    execute_sql('''
+        CREATE TABLE IF NOT EXISTS issue_ratings (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            email TEXT,
+            article_id INTEGER,
+            rating INTEGER,
+            created_at TEXT,
+            UNIQUE(email, article_id)
+        )
+    ''', commit=True)
+
 
 # Ensure basic tables exist
 try:
@@ -1243,6 +1254,41 @@ def unlock_edition():
         # Fall back to simple HTML only as a last resort
         fallback = f"<html><body><h1>Welcome back, {first_name}</h1><div>{(current_html or 'Awaiting fresh intelligence...')}</div></body></html>"
         return make_response(fallback, 200)
+
+
+@app.route('/api/rate-issue', methods=['POST'])
+def rate_issue():
+    """Capture member ratings so Prime Issues can be identified and reused."""
+    payload = request.get_json(silent=True) or {}
+    email = str(payload.get('email') or '').strip().lower()
+
+    try:
+        article_id = int(payload.get('article_id'))
+        rating = int(payload.get('rating'))
+    except (TypeError, ValueError):
+        return jsonify({'ok': False, 'error': 'invalid article_id or rating'}), 400
+
+    if not email or '@' not in email:
+        return jsonify({'ok': False, 'error': 'valid email required'}), 400
+    if rating < 1 or rating > 5:
+        return jsonify({'ok': False, 'error': 'rating must be between 1 and 5'}), 400
+
+    timestamp = _utc_now_iso()
+    execute_sql(
+        '''
+        INSERT INTO issue_ratings (email, article_id, rating, created_at)
+        VALUES (?, ?, ?, ?)
+        ON CONFLICT(email, article_id) DO UPDATE SET
+            rating = excluded.rating,
+            created_at = excluded.created_at
+        ''',
+        (email, article_id, rating, timestamp),
+        commit=True
+    )
+
+    rating_count = int(scalar('SELECT COUNT(*) FROM issue_ratings WHERE article_id = ?', (article_id,)) or 0)
+    avg_rating = float(scalar('SELECT ROUND(AVG(rating), 2) FROM issue_ratings WHERE article_id = ?', (article_id,)) or 0)
+    return jsonify({'ok': True, 'count': rating_count, 'average_rating': avg_rating}), 200
 
 
 def _dashboard_snapshot():

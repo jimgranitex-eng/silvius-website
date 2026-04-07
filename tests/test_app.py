@@ -29,7 +29,7 @@ class AppTests(unittest.TestCase):
         cls.temp_dir.cleanup()
 
     def setUp(self):
-        for table in ('subscribers', 'content_reservoir', 'delivery_logs', 'landing_analytics', 'agent_audit', 'agent_shifts'):
+        for table in ('subscribers', 'content_reservoir', 'delivery_logs', 'landing_analytics', 'agent_audit', 'agent_shifts', 'issue_ratings'):
             try:
                 self.app_module.execute_sql(f'DELETE FROM {table}', commit=True)
             except Exception:
@@ -155,6 +155,39 @@ class AppTests(unittest.TestCase):
         self.assertIn('Styled Current Title', body)
         self.assertNotIn('Too Old Title', body)
         self.assertNotIn('Unused Hidden Title', body)
+
+    def test_rate_issue_captures_and_updates_member_rating(self):
+        response = self.client.post('/api/rate-issue', json={
+            'email': 'rater@example.com',
+            'article_id': 15,
+            'rating': 5,
+        })
+        payload = response.get_json()
+
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(payload['ok'])
+        self.assertEqual(payload['count'], 1)
+        row = self.app_module.fetch_one(
+            'SELECT email, article_id, rating FROM issue_ratings WHERE email = ?',
+            ('rater@example.com',)
+        )
+        self.assertIsNotNone(row)
+        self.assertEqual(row[1], 15)
+        self.assertEqual(row[2], 5)
+
+        response = self.client.post('/api/rate-issue', json={
+            'email': 'rater@example.com',
+            'article_id': 15,
+            'rating': 4,
+        })
+        payload = response.get_json()
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(payload['count'], 1)
+        updated = self.app_module.fetch_one(
+            'SELECT email, article_id, rating FROM issue_ratings WHERE email = ?',
+            ('rater@example.com',)
+        )
+        self.assertEqual(updated[2], 4)
 
     def test_start_trial_sends_secure_unlock_email(self):
         article_html = '<h2>Private Brief</h2><p>Secure content.</p>'
