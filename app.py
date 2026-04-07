@@ -445,6 +445,7 @@ except Exception:
 DB_PATH = _DB_PATH
 MASTER_STATUS = 'active'
 ENGINE_STATE = 'ONLINE'
+DIVISION_STATUS = {'6': 'active', '2': 'active', '9': 'active'}
 FACTORY_ENABLED = True
 OFFICE_THEME = (os.environ.get('OFFICE_THEME') or 'General Market Radar').strip() or 'General Market Radar'
 LAST_UPDATE = {
