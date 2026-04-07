@@ -1726,9 +1726,11 @@ def admin_legal_auto_refill():
     return jsonify({'ok': True, 'auto_tank_refill': _auto_tank_refill_enabled()}), 200
 
 
-@app.route('/api/admin/legal/bulk-approve', methods=['POST'])
+@app.route('/api/admin/legal/bulk-approve', methods=['POST', 'OPTIONS'])
 @require_admin_key
 def admin_legal_bulk_approve():
+    if request.method == 'OPTIONS':
+        return make_response('', 200)
     payload = request.get_json(silent=True) or {}
     scope = str(payload.get('scope') or 'today').strip().lower()
     topic = str(payload.get('topic') or '').strip()
@@ -1992,9 +1994,13 @@ def self_repair():
     }), 200
 
 
-@app.route('/api/admin/force-fill-reservoir', methods=['POST'])
+@app.route('/api/admin/force-fill-reservoir', methods=['POST', 'OPTIONS'])
 @require_admin_key
 def force_fill_reservoir():
+    if request.method == 'OPTIONS':
+        resp = make_response('', 200)
+        resp.headers['Allow'] = 'POST, OPTIONS'
+        return resp
     payload = request.get_json(silent=True) or {}
     topic = (payload.get('topic') or 'General Intelligence').strip()
     try:
@@ -2020,9 +2026,11 @@ def pump_water_tower():
     return jsonify({'ok': True, 'topic': topic, 'inserted': inserted}), 200
 
 
-@app.route('/api/admin/run-cloud-scout', methods=['POST'])
+@app.route('/api/admin/run-cloud-scout', methods=['POST', 'OPTIONS'])
 @require_admin_key
 def run_cloud_scout():
+    if request.method == 'OPTIONS':
+        return make_response('', 200)
     payload = request.get_json(silent=True) or {}
     topic = (payload.get('topic') or 'General Intelligence').strip()
     note = f'Cloud scout completed sweep for {topic}'
@@ -2146,9 +2154,13 @@ def office_test_fire():
     return jsonify({'ok': True, 'attempted': len(results), 'sent': sent, 'sent_count': sent, 'failed_count': failed, 'results': results}), 200
 
 
-@app.route('/api/cron/trigger', methods=['POST', 'GET'])
+@app.route('/api/cron/trigger', methods=['POST', 'GET', 'OPTIONS'])
 @require_admin_key
 def cron_trigger():
+    if request.method == 'OPTIONS':
+        resp = make_response('', 200)
+        resp.headers['Allow'] = 'POST, GET, OPTIONS'
+        return resp
     payload = request.get_json(silent=True) or {}
     topic = (payload.get('topic') or request.args.get('topic') or 'General Intelligence').strip()
     inserted = _insert_reservoir_batch(topic, count=5, mark_used=False)
@@ -2386,6 +2398,26 @@ def marketing_metrics():
         'conversion_rate': conversion,
         'total_revenue': snapshot['revenue'],
         'avg_compliance': round(avg_compliance, 2),
+    }), 200
+
+
+@app.route('/api/agent-factory/status', methods=['GET', 'OPTIONS'])
+@require_admin_key
+def agent_factory_status():
+    """Return agent factory operational status."""
+    if request.method == 'OPTIONS':
+        return make_response('', 200)
+    
+    factory_enabled = FACTORY_ENABLED
+    active_agents = scalar('SELECT COUNT(*) FROM agent_shifts WHERE status = "active"') or 0
+    total_conversions = scalar('SELECT COALESCE(SUM(conversions), 0) FROM agent_shifts') or 0
+    
+    return jsonify({
+        'ok': True,
+        'factory_enabled': bool(factory_enabled),
+        'active_agents': int(active_agents),
+        'total_conversions': int(total_conversions),
+        'status': 'online' if factory_enabled else 'offline'
     }), 200
 
 
