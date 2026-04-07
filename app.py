@@ -307,6 +307,25 @@ def ensure_basic_tables():
         )
     ''', commit=True)
 
+    execute_sql('''
+        CREATE TABLE IF NOT EXISTS revenue_ledger (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            timestamp DATETIME DEFAULT CURRENT_TIMESTAMP,
+            source TEXT,
+            amount REAL
+        )
+    ''', commit=True)
+
+    execute_sql('''
+        CREATE TABLE IF NOT EXISTS subscriber_issues (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            email TEXT,
+            article_id INTEGER,
+            sent_at TEXT,
+            UNIQUE(email, article_id)
+        )
+    ''', commit=True)
+
 
 # Ensure basic tables exist
 try:
