@@ -235,7 +235,8 @@ def generate_article_batch(topic):
         
     return articles
 
-_DB_PATH = os.environ.get('SILVIUS_DB_PATH') or os.environ.get('DB_PATH') or DB_PATH or os.path.join(os.getcwd(), 'silvius_data.db')
+DB_PATH = os.environ.get('SILVIUS_DB_PATH') or os.environ.get('DB_PATH') or os.path.join(os.getcwd(), 'silvius_data.db')
+_DB_PATH = DB_PATH
 
 
 def get_db():
@@ -430,7 +431,7 @@ except Exception:
 # Duplicate generate_article_batch implementation removed; single canonical implementation
 # appears earlier in the file to keep the module import ordering consistent.
 
-DB_PATH = os.environ.get('SILVIUS_DB_PATH') or os.environ.get('DB_PATH') or os.path.join(os.getcwd(), 'silvius_data.db')
+DB_PATH = _DB_PATH
 MASTER_STATUS = 'active'
 ENGINE_STATE = 'ONLINE'
 FACTORY_ENABLED = True
