@@ -2037,6 +2037,79 @@ def pipeline_stats():
 def customer_service_payments():
     return jsonify({'payments': [], 'total_revenue': 0.0, 'currency': 'USD'}), 200
 
+@app.route('/api/webhooks/square', methods=['POST'])
+def square_webhook():
+    """Listens for Square payments. PRE-LAUNCH MODE: Restricted entirely to test email."""
+    import logging
+    logger = logging.getLogger(__name__)
+    
+    try:
+        payload = request.get_json(silent=True) or {}
+        
+        data = payload.get('data', {}) or {}
+        # Square sometimes nests the object differently; try common shapes
+        obj = data.get('object') if isinstance(data.get('object'), dict) else data
+        payment = obj.get('payment', {}) if isinstance(obj, dict) else {}
+        order = obj.get('order', {}) if isinstance(obj, dict) else {}
+        
+        email = (payment.get('buyer_email_address') or order.get('reference_id') or '')
+        email = str(email or '').strip().lower()
+
+        # --- THE RESTAURANT SOFT-OPENING GUARDRAIL ---
+        # Strictly isolate testing to the CEO's admin email.
+        if email != "uubjin@gmail.com":
+            logger.warning(f"Sandbox webhook ignored for {email}. System is in pre-launch mode.")
+            return jsonify({'ok': True, 'message': 'Ignored non-test email during pre-launch.'}), 200
+
+        # Determine the tier based on the amount paid (Square sends cents)
+        amount_money = (payment.get('amount_money', {}) or {}).get('amount', 0) or 0
+        try:
+            amount_money = int(amount_money)
+        except Exception:
+            amount_money = 0
+        
+        if amount_money == 499:
+            plan_name = "Starter Tier ($4.99/mo)"
+        elif amount_money == 999:
+            plan_name = "Standard Tier ($9.99/mo)"
+        elif amount_money == 1999:
+            plan_name = "Premium Tier ($19.99/mo)"
+        else:
+            # Generic fallback for unpriced Sandbox tests
+            plan_name = "Premium Tier ($19.99/mo)"
+            amount_money = 1999
+
+        # 1. Upgrade the user (safe: only for the test admin email)
+        try:
+            execute_sql(
+                "UPDATE subscribers SET plan = ?, status = 'paid' WHERE LOWER(COALESCE(email, '')) = ?",
+                (plan_name, email),
+                commit=True
+            )
+        except Exception:
+            logger.exception('Failed to update subscriber plan during sandbox webhook')
+        
+        # 2. Log the Sandbox revenue to light up the dashboard
+        try:
+            execute_sql(
+                "INSERT INTO revenue_ledger (source, amount) VALUES (?, ?)",
+                ("Square Sandbox Test", float(amount_money) / 100.0),
+                commit=True
+            )
+        except Exception:
+            logger.exception('Failed to insert sandbox revenue')
+
+        # 3. Log it in the internal comms
+        try:
+            log_internal_comms('FINANCE', f'💳 PRE-LAUNCH TEST: Upgraded {email} to {plan_name}.')
+        except Exception:
+            logger.exception('Failed to log internal comms for sandbox webhook')
+        
+        return jsonify({'ok': True, 'message': 'Test webhook processed safely.'}), 200
+
+    except Exception as e:
+        logger.error(f"Square Webhook failed: {e}")
+        return jsonify({'error': str(e)}), 500
 
 @app.route('/api/admin/schedule-board')
 @require_admin_key
