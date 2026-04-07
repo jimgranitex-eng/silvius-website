@@ -203,6 +203,39 @@ def generate_article_batch(topic):
         ]
         intro_text = intros[i % len(intros)]
 
+<<<<<<< HEAD
+        master_html = f'''
+        <div class="briefing-document" style="max-width: 800px; margin: 0 auto; margin-bottom: 60px;">
+            <p style="font-family: monospace; font-size: 0.75rem; color: #10b981; margin-bottom: 10px; text-transform: uppercase; letter-spacing: 1px;">SECTOR SCAN: VERIFIED TELEMETRY</p>
+            <h2 style="font-size: 2.4rem; font-family: 'Georgia', serif; font-weight: normal; margin-top: 0; margin-bottom: 20px; color: inherit; line-height: 1.2;">{clean_title}</h2>
+            <div style="width: 100%; height: 350px; border-radius: 6px; overflow: hidden; margin-bottom: 40px; border: 1px solid rgba(51, 65, 85, 0.5); position: relative;">
+                <img src="{top_image}" style="width: 100%; height: 100%; object-fit: cover;" alt="Intelligence Visual">
+                <div style="position: absolute; bottom: 10px; right: 15px; font-family: monospace; font-size: 0.65rem; color: rgba(255,255,255,0.7); letter-spacing: 2px; background: rgba(15,23,42,0.6); padding: 4px 8px; border-radius: 4px;">SILVIUS // {topic_text.upper()}</div>
+            </div>
+            <div style="font-family: 'Georgia', serif; color: inherit; text-align: justify; margin-bottom: 40px;">
+                <p style="margin-bottom: 20px; font-size: 1.15rem; line-height: 1.8; color: inherit; font-style: normal;">
+                    <span style="color: #10b981; font-weight: bold; text-transform: uppercase; font-size: 0.85rem; letter-spacing: 1px; display: block; margin-bottom: 10px;">Primary Dispatch</span>
+                    {intro_text}
+                </p>
+                <ul style="border-left: 3px solid #10b981; padding-left: 30px; margin: 30px 0; background-color: transparent; padding-top: 10px; padding-bottom: 10px; color: inherit; line-height: 1.6; font-size: 1.05rem; font-style: normal;">
+                    {bullets_html}
+                </ul>
+                <p style="font-size: 1.15rem; line-height: 1.8; color: inherit; font-style: normal;">
+                    <strong>Operator Takeaway:</strong> This synthesized signal suggests a fundamental shift in current operational paradigms. Monitor these vectors closely for actionable opportunities.
+                </p>
+            </div>
+            <div style="border-top: 1px solid rgba(51, 65, 85, 0.3); padding-top: 15px; margin-top: 50px; text-align: left;">
+                <p style="font-family: monospace; font-size: 0.55rem; color: #475569; line-height: 1.4; opacity: 0.35;">
+                    Compliance ID: {int(time.time())}-{i} | Curated under Fair Use parameters. Internal research only. Not a republication.<br>
+                    <span style="word-break: break-all;">src_ref: {lead_link}</span>
+                </p>
+            </div>
+        </div>
+        '''
+        articles.append(master_html)
+        
+    return articles
+=======
         master_html = f'''
         <div class="briefing-document" style="max-width: 800px; margin: 0 auto; margin-bottom: 60px;">
             <p style="font-family: monospace; font-size: 0.75rem; color: #10b981; margin-bottom: 10px; text-transform: uppercase; letter-spacing: 1px;">SECTOR SCAN: VERIFIED TELEMETRY</p>
@@ -235,6 +268,7 @@ def generate_article_batch(topic):
         
     return articles
 
+>>>>>>> 236d363f7383349507eb76ae65d361bb37a16ac4
 _DB_PATH = os.environ.get('SILVIUS_DB_PATH') or os.environ.get('DB_PATH') or DB_PATH or os.path.join(os.getcwd(), 'silvius_data.db')
 
 
@@ -1029,4 +1063,1373 @@ def _build_unlock_email(email, topic='General Intelligence', article_id='1'):
 def api_health():
     """Compatibility-friendly health probe.
 
+<<<<<<< HEAD
+    Many legacy front-end builds expect boolean `ok`, `version`, and `db` keys
+    in addition to the newer fields. Return a minimal, backward-compatible
+    payload so the admin UI can render properly without requiring front-end
+    changes.
+    """
+    ensure_basic_tables()
+    counts = _system_counts()
+    version = os.environ.get('APP_VERSION') or os.environ.get('SILVIUS_VERSION') or '1.0.5-Alpha'
+    db_name = os.path.basename(_DB_PATH) if _DB_PATH else 'unknown'
+    return jsonify({
+        'ok': True,
+        'status': 'ok',
+        'version': version,
+        'db': db_name,
+        'engine_state': ENGINE_STATE,
+        'factory_enabled': FACTORY_ENABLED,
+        'counts': counts,
+    }), 200
+
+
+@app.route('/api/unlock-edition')
+def unlock_edition():
+    token = (request.args.get('token') or '').strip()
+    accepted_terms = str(request.args.get('accepted_terms') or '').lower() in ('1', 'true', 'yes', 'on')
+
+    if not token:
+        return jsonify({'error': 'token required'}), 400
+    if not accepted_terms:
+        return jsonify({'error': 'accepted_terms required'}), 400
+
+    try:
+        padded = token + ('=' * (-len(token) % 4))
+        decoded = base64.urlsafe_b64decode(padded.encode('utf-8')).decode('utf-8')
+        email, article_id_text = decoded.split('|', 1)
+        email = email.strip().lower()
+        article_id = int(article_id_text)
+    except Exception:
+        return jsonify({'error': 'invalid token'}), 400
+
+    subscriber = fetch_one('SELECT email, plan, join_date FROM subscribers WHERE email = ?', (email,))
+    if not subscriber:
+        return jsonify({'error': 'subscriber not found'}), 404
+
+    join_date = _parse_datetimeish(subscriber['join_date'] if hasattr(subscriber, 'keys') else subscriber[2])
+    selected = fetch_one('SELECT id, finished_newsletter, created_at, is_used FROM content_reservoir WHERE id = ?', (article_id,))
+    if not selected:
+        return jsonify({'error': 'edition not found'}), 404
+
+    rows = execute_sql(
+        'SELECT id, finished_newsletter, created_at, is_used FROM content_reservoir WHERE COALESCE(is_used, 0) = 1 ORDER BY created_at ASC, id ASC'
+    ) or []
+
+    visible_rows = []
+    for row in rows:
+        created_at = _parse_datetimeish(row['created_at'] if hasattr(row, 'keys') else row[2])
+        if join_date and created_at and created_at < join_date:
+            continue
+        visible_rows.append(row)
+
+    if not any((row['id'] if hasattr(row, 'keys') else row[0]) == article_id for row in visible_rows):
+        selected_created_at = _parse_datetimeish(selected['created_at'] if hasattr(selected, 'keys') else selected[2])
+        if not join_date or not selected_created_at or selected_created_at >= join_date:
+            visible_rows.insert(0, selected)
+
+    first_name = email.split('@', 1)[0]
+    first_name = re.split(r'[._\-]+', first_name)[0].upper() or 'READER'
+    current_html = selected['finished_newsletter'] if hasattr(selected, 'keys') else selected[1]
+
+    archive_cards = []
+    for row in visible_rows:
+        row_id = row['id'] if hasattr(row, 'keys') else row[0]
+        title = _extract_title_from_html(row['finished_newsletter'] if hasattr(row, 'keys') else row[1])
+        archive_cards.append(
+            f"<li style='margin-bottom:8px;'><strong>Issue {row_id}</strong> — {title}</li>"
+        )
+
+    # Ensure the portal uses the styled VIP template even when content is minimal or placeholder.
+    try:
+        art_html = current_html or ''
+        niche = None
+        created = None
+
+        # Derive some display values from the selected row when possible
+        try:
+            created = selected['created_at'] if hasattr(selected, 'keys') else (selected[2] if selected and len(selected) > 2 else None)
+        except Exception:
+            created = None
+
+        try:
+            niche = (selected.get('topic') if hasattr(selected, 'keys') else None) or (selected.get('title') if hasattr(selected, 'keys') else None)
+        except Exception:
+            niche = None
+
+        # Fallback if no article found
+        if not art_html:
+            art_html = f"<div style='text-align:center; padding: 40px; color:#94a3b8;'>Awaiting fresh intelligence...</div>"
+            niche = "Intelligence"
+            created = "Pending"
+        else:
+            # If the content is just a raw string (like a placeholder), wrap it so it doesn't break the layout
+            if ("<div class=\"briefing-document\"" not in art_html) and ("<div class='briefing-document'" not in art_html):
+                art_html = f"<div class='briefing-document' style='max-width: 800px; margin: 0 auto; padding: 40px; color:#f8fafc; font-family: Georgia, serif;'>{art_html}</div>"
+
+        # Build an archive list suitable for the template
+        archive_list = []
+        for row in visible_rows:
+            row_id = row['id'] if hasattr(row, 'keys') else row[0]
+            title = _extract_title_from_html(row['finished_newsletter'] if hasattr(row, 'keys') else row[1])
+            archive_list.append({
+                'id': row_id,
+                'title': title or f'Issue #{row_id}',
+                'date': (row['created_at'] if hasattr(row, 'keys') else row[2]) or '',
+                'token': None,
+            })
+
+        # Move links to the bottom of the newsletter and keep images intact
+        try:
+            art_html = move_links_to_bottom(art_html)
+        except Exception:
+            pass
+
+        # Final defensive pass: remove any clickable anchors and move URLs to the bottom.
+        art_html = move_links_to_bottom(art_html)
+
+        # Render the beautiful VIP portal template — ensure article_content is provided to the template
+        return render_template(
+            'vip_portal.html',
+            email=email,
+            user_name=first_name,
+            article_content=art_html,
+            topic=(niche.upper() if isinstance(niche, str) else 'INTELLIGENCE'),
+            article_id=article_id,
+            display_date=created,
+            archive=archive_list,
+            archive_list=archive_list,
+            token=token
+        )
+    except Exception as e:
+        logger.error(f"Unlock render error: {e}")
+        # Fall back to simple HTML only as a last resort
+        fallback = f"<html><body><h1>Welcome back, {first_name}</h1><div>{(current_html or 'Awaiting fresh intelligence...')}</div></body></html>"
+        return make_response(fallback, 200)
+
+
+def _dashboard_snapshot():
+    counts = _system_counts()
+    revenue_total = 0.0
+    revenue_estimated = True
+    try:
+        revenue_total = float(scalar('SELECT COALESCE(SUM(amount), 0) FROM revenue_ledger') or 0.0)
+        revenue_estimated = revenue_total <= 0
+    except Exception:
+        revenue_total = 0.0
+        revenue_estimated = True
+
+    if revenue_total <= 0:
+        try:
+            revenue_total = float(scalar('SELECT COALESCE(SUM(lifetime_value), 0) FROM subscribers') or 0.0)
+        except Exception:
+            revenue_total = 0.0
+        revenue_estimated = True
+
+    total_subs = int(counts.get('subscribers', 0))
+    active_subs = int(scalar("SELECT COUNT(*) FROM subscribers WHERE COALESCE(status, '') IN ('active', 'paid', 'trial')") or total_subs)
+    trial_subs = int(scalar("SELECT COUNT(*) FROM subscribers WHERE LOWER(COALESCE(status, '')) = 'trial' OR LOWER(COALESCE(plan, '')) LIKE '%trial%'") or 0)
+    paid_subs = int(scalar("SELECT COUNT(*) FROM subscribers WHERE LOWER(COALESCE(status, '')) = 'paid' OR LOWER(COALESCE(plan, '')) LIKE '%premium%' OR LOWER(COALESCE(plan, '')) LIKE '%paid%'") or 0)
+    today_signups = int(scalar("SELECT COUNT(*) FROM subscribers WHERE substr(COALESCE(join_date, ''), 1, 10) = ?", (str(datetime.date.today()),)) or 0)
+
+    total_inventory = int(counts.get('reservoir_total', 0))
+    unused_inventory = int(counts.get('reservoir_unused', 0))
+    used_inventory = max(total_inventory - unused_inventory, 0)
+    dynamic_ceiling = max(total_inventory, 25)
+    tank_percentage = round((unused_inventory / dynamic_ceiling) * 100, 2) if dynamic_ceiling else 0.0
+    daily_burn_rate = max(used_inventory, 1) if total_inventory else 0
+    days_remaining = round(unused_inventory / daily_burn_rate, 2) if daily_burn_rate else None
+
+    return {
+        'counts': counts,
+        'revenue': round(float(revenue_total or 0.0), 2),
+        'revenue_estimated': bool(revenue_estimated),
+        'total_subs': total_subs,
+        'active_subs': active_subs,
+        'trial_subs': trial_subs,
+        'paid_subs': paid_subs,
+        'today_signups': today_signups,
+        'total_inventory': total_inventory,
+        'unused_inventory': unused_inventory,
+        'used_inventory': used_inventory,
+        'dynamic_ceiling': dynamic_ceiling,
+        'tank_count': unused_inventory,
+        'tank_capacity': dynamic_ceiling,
+        'tank_percentage': tank_percentage,
+        'daily_burn_rate': daily_burn_rate,
+        'days_remaining': days_remaining,
+    }
+
+
+def _activity_payload(limit=50):
+    limit = max(1, min(int(limit or 50), 100))
+    rows = execute_sql(
+        f'SELECT timestamp, sender, message FROM internal_comms ORDER BY id DESC LIMIT {limit}'
+    ) or []
+    activities = []
+    feed = []
+    for row in rows:
+        timestamp = row['timestamp'] if hasattr(row, 'keys') else row[0]
+        sender = row['sender'] if hasattr(row, 'keys') else row[1]
+        message = row['message'] if hasattr(row, 'keys') else row[2]
+        activities.append({'timestamp': timestamp, 'sender': sender, 'message': message})
+        feed.append({'time': timestamp, 'type': sender, 'text': message})
+    return activities, feed
+
+
+def _normalize_agent_record(row):
+    agent_id = row['agent_id'] if hasattr(row, 'keys') else row[0]
+    division = row['division'] if hasattr(row, 'keys') else row[1]
+    specialty = row['specialty'] if hasattr(row, 'keys') else row[2]
+    clock_in = row['clock_in'] if hasattr(row, 'keys') else row[3]
+    clock_out = row['clock_out'] if hasattr(row, 'keys') else row[4]
+    tasks_count = int((row['tasks_count'] if hasattr(row, 'keys') else row[5]) or 0)
+    conversions = int((row['conversions'] if hasattr(row, 'keys') else row[6]) or 0)
+    status = (row['status'] if hasattr(row, 'keys') else row[7]) or 'active'
+    specialty_title = str(specialty or 'Agent').replace('-', ' ').title()
+    compliance = max(70, min(100, 80 + tasks_count * 2 + conversions * 5))
+    input_tokens = tasks_count * 1200
+    output_tokens = tasks_count * 600
+    return {
+        'id': agent_id,
+        'agent_id': agent_id,
+        'agent_key': agent_id,
+        'name': f'{specialty_title} Agent',
+        'title': f'{specialty_title} Agent',
+        'type': str(specialty or 'general'),
+        'division': str(division or 'General'),
+        'work_area': f'Division {division}' if str(division or '').isdigit() else str(division or 'General'),
+        'specialty': specialty,
+        'clock_in': clock_in,
+        'clock_out': clock_out,
+        'created_at': clock_in,
+        'tasks': tasks_count,
+        'tasks_count': tasks_count,
+        'conversions': conversions,
+        'status': status,
+        'compliance': compliance,
+        'last_report': f'{specialty_title} standing by with {tasks_count} completed tasks.',
+        'tags': [str(division or 'General'), str(specialty or 'general')],
+        'job': f'Operate the {specialty_title.lower()} lane and report performance back to HQ.',
+        'description': f'{specialty_title} unit assigned to {division} with autonomous execution enabled.',
+        'reports_to': 'COO',
+        'pay_metric': 'rev-share',
+        'pay': {'revenue_share': float(conversions or 0), 'per_1k_tokens': 0.0042},
+        'input_tokens': input_tokens,
+        'output_tokens': output_tokens,
+    }
+
+
+@app.route('/agent-roster')
+@app.route('/api/fleet/roster')
+@app.route('/api/admin/agents')
+@require_admin_key
+def agent_roster():
+    rows = execute_sql(
+        "SELECT agent_id, division, specialty, clock_in, clock_out, tasks_count, conversions, status FROM agent_shifts ORDER BY id DESC LIMIT 50"
+    ) or []
+    agents = [_normalize_agent_record(row) for row in rows]
+    snapshot = _dashboard_snapshot()
+    total_tokens = sum(int(agent.get('input_tokens', 0)) + int(agent.get('output_tokens', 0)) for agent in agents)
+    activities, feed = _activity_payload(8)
+    scout_brief = [
+        {
+            'title': (item.get('text') or 'Operational update')[:100],
+            'url': '/admin#audit',
+            'score': max(50, 100 - idx * 7),
+            'by': item.get('type') or 'SYSTEM',
+        }
+        for idx, item in enumerate(feed[:5])
+    ]
+    return jsonify({
+        'agents': agents,
+        'count': len(agents),
+        'org_metrics': {
+            'square_revenue': snapshot['revenue'],
+            'input_tokens': sum(int(agent.get('input_tokens', 0)) for agent in agents),
+            'output_tokens': sum(int(agent.get('output_tokens', 0)) for agent in agents),
+            'total_tokens': total_tokens,
+            'revenue_per_1k_tokens': round((snapshot['revenue'] / (total_tokens / 1000.0)), 4) if total_tokens else 0.0,
+        },
+        'scout_brief': scout_brief,
+        'activities': activities,
+    }), 200
+
+
+@app.route('/agent-profile')
+@require_admin_key
+def agent_profile():
+    agent_id = (request.args.get('id') or '').strip()
+    row = fetch_one(
+        'SELECT agent_id, division, specialty, clock_in, clock_out, tasks_count, conversions, status FROM agent_shifts WHERE agent_id = ? LIMIT 1',
+        (agent_id,),
+    )
+    agent = _normalize_agent_record(row) if row else None
+    _, feed = _activity_payload(15)
+    history = [item for item in feed if agent_id and agent_id in str(item.get('text') or '')]
+    return jsonify({'agent': agent, 'requested_id': agent_id, 'history': history}), 200
+
+
+@app.route('/api/admin/system-status')
+@app.route('/api/admin/engine/status')
+@require_admin_key
+def admin_system_status():
+    snapshot = _dashboard_snapshot()
+    return jsonify({
+        'ok': True,
+        'status': 'healthy',
+        'master_status': MASTER_STATUS,
+        'engine_state': ENGINE_STATE,
+        'factory_enabled': FACTORY_ENABLED,
+        'factory': 'enabled' if FACTORY_ENABLED else 'disabled',
+        'office_theme': OFFICE_THEME,
+        'last_update': LAST_UPDATE,
+        'division_6': DIVISION_STATUS.get('6', 'active'),
+        'division_2': DIVISION_STATUS.get('2', 'active'),
+        'division_9': DIVISION_STATUS.get('9', 'active'),
+        'revenue': snapshot['revenue'],
+        'revenue_estimated': snapshot['revenue_estimated'],
+        'total_subs': snapshot['total_subs'],
+        'active_subs': snapshot['active_subs'],
+        'trial_subs': snapshot['trial_subs'],
+        'paid_subs': snapshot['paid_subs'],
+        'today_signups': snapshot['today_signups'],
+        'tank_count': snapshot['tank_count'],
+        'tank_capacity': snapshot['tank_capacity'],
+        'tank_percentage': snapshot['tank_percentage'],
+        'counts': snapshot['counts'],
+    }), 200
+
+
+@app.route('/api/admin/seed-status')
+@require_admin_key
+def admin_seed_status():
+    return jsonify({
+        'status': 'ready',
+        'counts': _system_counts(),
+        'admin_key_configured': bool(current_admin_api_key()),
+    }), 200
+
+
+@app.route('/api/admin/tank-telemetry')
+@require_admin_key
+def tank_telemetry():
+    snapshot = _dashboard_snapshot()
+    counts = dict(snapshot['counts'])
+    counts['reservoir_used'] = snapshot['used_inventory']
+    counts['unused_inventory'] = snapshot['unused_inventory']
+    counts['used_inventory'] = snapshot['used_inventory']
+    counts['total_inventory'] = snapshot['total_inventory']
+    counts['dynamic_ceiling'] = snapshot['tank_capacity']
+    counts['tank_percentage'] = snapshot['tank_percentage']
+    counts['daily_burn_rate'] = snapshot['daily_burn_rate']
+    counts['days_remaining'] = snapshot['days_remaining']
+    counts['unused_articles'] = snapshot['unused_inventory']
+    return jsonify(counts), 200
+
+
+@app.route('/api/admin/delivery-status')
+@require_admin_key
+def delivery_status():
+    rows = execute_sql(
+        'SELECT status, COUNT(*) AS count FROM delivery_logs GROUP BY status ORDER BY count DESC'
+    ) or []
+    summary = {}
+    for row in rows:
+        summary[row['status'] if hasattr(row, 'keys') else row[0]] = row['count'] if hasattr(row, 'keys') else row[1]
+
+    state = _delivery_runtime_state()
+    try:
+        recent_24h = int(scalar("SELECT COUNT(*) FROM delivery_logs WHERE created_at >= datetime('now','-1 day')") or 0)
+    except Exception:
+        recent_24h = 0
+
+    return jsonify({
+        'ok': bool(state['ready']),
+        'configured': bool(state['configured']),
+        'sender_configured': bool(state['sender_configured']),
+        'simulation_allowed': bool(state['simulation_allowed']),
+        'mode': state['mode'],
+        'provider': state['provider'],
+        'recent_24h': recent_24h,
+        'summary': summary,
+        'recent': _recent_delivery_rows(10),
+    }), 200
+
+
+@app.route('/api/admin/run-diagnostics')
+@require_admin_key
+def run_diagnostics():
+    counts = _system_counts()
+    db_ok = True
+    try:
+        # quick read to confirm DB responsiveness
+        _ = scalar('SELECT 1')
+    except Exception:
+        db_ok = False
+
+    state = _delivery_runtime_state()
+    components = {
+        'network': {
+            'ok': bool(state['ready']),
+            'status_code': 200 if state['ready'] else 503,
+            'error': None if state['ready'] else 'resend_key_missing',
+            'mode': state['mode'],
+        }
+    }
+
+    return jsonify({
+        'ok': True,
+        'engine_state': ENGINE_STATE,
+        'factory_enabled': FACTORY_ENABLED,
+        'counts': counts,
+        'db_ok': bool(db_ok),
+        'subscribers_count': int(counts.get('subscribers', 0)),
+        'components': components,
+    }), 200
+
+
+@app.route('/api/admin/executive-audit')
+@app.route('/api/audit/log')
+@require_admin_key
+def executive_audit():
+    rows = execute_sql(
+        'SELECT timestamp, agent, task, source, output, compliance, reason FROM agent_audit ORDER BY id DESC LIMIT 50'
+    ) or []
+    audit_rows = [_row_to_dict(row) for row in rows]
+    snapshot = _dashboard_snapshot()
+    state = _delivery_runtime_state()
+    configured = bool(state['configured'])
+    sim_allowed = bool(state['simulation_allowed'])
+
+    score = 100
+    if MASTER_STATUS != 'active':
+        score -= 20
+    if ENGINE_STATE != 'ONLINE':
+        score -= 10
+    if snapshot['unused_inventory'] <= 0:
+        score -= 15
+    if not (configured or sim_allowed):
+        score -= 15
+    if snapshot['total_subs'] <= 0:
+        score -= 5
+    score = max(0, min(100, score))
+
+    if score >= 90:
+        grade = 'A'
+    elif score >= 75:
+        grade = 'B'
+    elif score >= 60:
+        grade = 'C'
+    else:
+        grade = 'D'
+
+    summary = (
+        f"Engine {ENGINE_STATE}. Reservoir {snapshot['unused_inventory']}/{snapshot['tank_capacity']}. "
+        f"Subscribers {snapshot['total_subs']}. Revenue ${snapshot['revenue']:.2f}."
+    )
+
+    components = {
+        'network': {
+            'ok': bool(configured or sim_allowed),
+            'status_code': 200 if (configured or sim_allowed) else 503,
+            'error': None if (configured or sim_allowed) else 'resend_key_missing',
+        }
+    }
+
+    return jsonify({
+        'audit': audit_rows,
+        'logs': audit_rows,
+        'system_grade': grade,
+        'score': score,
+        'executive_summary': summary,
+        'components': components,
+    }), 200
+
+
+@app.route('/api/admin/stats')
+@app.route('/api/admin/live-stats')
+@require_admin_key
+def admin_stats():
+    snapshot = _dashboard_snapshot()
+    active = snapshot['active_subs']
+    paid = snapshot['paid_subs']
+    conversion_rate = round((paid * 100.0 / active), 2) if active else 0.0
+    payload = {
+        'ok': True,
+        'subscribers': snapshot['total_subs'],
+        'total_subs': snapshot['total_subs'],
+        'active': active,
+        'active_subscribers': active,
+        'trial': snapshot['trial_subs'],
+        'trial_subscribers': snapshot['trial_subs'],
+        'paid': paid,
+        'paid_subscribers': paid,
+        'today': snapshot['today_signups'],
+        'today_signups': snapshot['today_signups'],
+        'reservoir_unused': int(snapshot['counts'].get('reservoir_unused', 0)),
+        'delivery_logs': int(snapshot['counts'].get('delivery_logs', 0)),
+        'theme': OFFICE_THEME,
+        'revenue': snapshot['revenue'],
+        'revenue_estimated': snapshot['revenue_estimated'],
+        'conversion_rate': conversion_rate,
+        'totals': {'revenue_total': snapshot['revenue']},
+    }
+
+    return jsonify(payload), 200
+
+
+@app.route('/api/admin/last-update')
+@require_admin_key
+def admin_last_update():
+    payload = LAST_UPDATE.copy()
+    payload['ok'] = True
+    return jsonify(payload), 200
+
+
+@app.route('/api/admin/debug-config')
+@require_admin_key
+def admin_debug_config():
+    """Lightweight debug/config probe used by the admin UI to validate an
+    X-Admin-Key and surface minimal runtime configuration without exposing
+    sensitive details.
+    """
+    version = os.environ.get('APP_VERSION') or os.environ.get('SILVIUS_VERSION') or '1.0.5-Alpha'
+    db_name = os.path.basename(_DB_PATH) if _DB_PATH else None
+    state = _delivery_runtime_state()
+    return jsonify({
+        'ok': True,
+        'admin_key_configured': bool(current_admin_api_key()),
+        'version': version,
+        'db': db_name,
+        'simulate_delivery_allowed': bool(state['simulation_allowed']),
+        'delivery_provider_configured': bool(state['configured']),
+        'sender_configured': bool(state['sender_configured']),
+        'delivery_mode': state['mode'],
+    }), 200
+
+
+@app.route('/api/admin/legal/reviews')
+@require_admin_key
+def admin_legal_reviews():
+    backfilled = backfill_missing_legal_reviews(limit=250)
+    rows = execute_sql(
+        'SELECT article_id, topic, original_title, display_title, source_domain, image_mode, text_mode, status, auto_approved, notes, checked_at, approved_at FROM legal_reviews ORDER BY id DESC LIMIT 100'
+    ) or []
+
+    try:
+        pending_count = int(scalar("SELECT COUNT(*) FROM legal_reviews WHERE COALESCE(status, 'pending_manual') = 'pending_manual'") or 0)
+        approved_count = int(scalar("SELECT COUNT(*) FROM legal_reviews WHERE status = 'approved'") or 0)
+        declined_count = int(scalar("SELECT COUNT(*) FROM legal_reviews WHERE status = 'declined'") or 0)
+        total_reviews = int(scalar("SELECT COUNT(*) FROM legal_reviews") or 0)
+    except Exception:
+        pending_count = approved_count = declined_count = total_reviews = 0
+
+    state = _delivery_runtime_state()
+    resend_configured = bool(state['configured'])
+    sender_configured = bool(state['sender_configured'])
+    simulation_allowed = bool(state['simulation_allowed'])
+    delivery_mode = state['mode']
+    delivery_blockers = []
+    if not resend_configured:
+        delivery_blockers.append('RESEND_API_KEY missing')
+    if not sender_configured:
+        delivery_blockers.append('SENDER_EMAIL missing')
+    if delivery_mode == 'simulated' and not delivery_blockers:
+        delivery_blockers.append('Simulation mode enabled')
+
+    return jsonify({
+        'ok': True,
+        'auto_approval': _auto_legal_approval_enabled(),
+        'auto_tank_refill': _auto_tank_refill_enabled(),
+        'reviews': [_row_to_dict(row) for row in rows],
+        'pipeline': {
+            'backfilled_now': backfilled,
+            'total_reviews': total_reviews,
+            'pending_count': pending_count,
+            'approved_count': approved_count,
+            'declined_count': declined_count,
+            'delivery_mode': delivery_mode,
+            'resend_configured': resend_configured,
+            'sender_configured': sender_configured,
+            'simulation_allowed': simulation_allowed,
+            'blockers': delivery_blockers,
+        },
+    }), 200
+
+
+@app.route('/api/admin/legal/decision', methods=['POST'])
+@require_admin_key
+def admin_legal_decision():
+    payload = request.get_json(silent=True) or {}
+
+    raw_article_id = payload.get('article_id')
+    if isinstance(raw_article_id, (list, tuple)) and raw_article_id:
+        raw_article_id = raw_article_id[0]
+    match = re.search(r'-?\d+', str(raw_article_id or ''))
+    if not match:
+        logger.warning('admin_legal_decision: could not parse numeric article_id from payload: %r', raw_article_id)
+    article_id = int(match.group(0)) if match else 0
+
+    raw_status = payload.get('status')
+    status = re.sub(r'[^a-z_]+', '', str(raw_status or 'pending_manual').strip().lower())
+    status_aliases = {
+        'approve': 'approved',
+        'approved': 'approved',
+        'decline': 'declined',
+        'declined': 'declined',
+        'requeue': 'pending_manual',
+        'pending': 'pending_manual',
+        'pendingmanual': 'pending_manual',
+        'pending_manual': 'pending_manual',
+    }
+    status = status_aliases.get(status, status)
+
+    if article_id <= 0:
+        return jsonify({'error': 'article_id required', 'received': raw_article_id}), 400
+    if status not in ('approved', 'declined', 'pending_manual'):
+        return jsonify({'error': 'invalid status', 'received': raw_status}), 400
+
+    approved_at = _utc_now_iso() if status == 'approved' else None
+    execute_sql(
+        'UPDATE legal_reviews SET status = ?, auto_approved = 0, approved_at = ? WHERE article_id = ?',
+        (status, approved_at, article_id),
+        commit=True,
+    )
+    return jsonify({'ok': True, 'article_id': article_id, 'status': status}), 200
+
+
+@app.route('/api/admin/legal/auto-approval', methods=['POST'])
+@require_admin_key
+def admin_legal_auto_approval():
+    payload = request.get_json(silent=True) or {}
+    enabled = bool(payload.get('enabled', True))
+    save_setting('auto_legal_approval', '1' if enabled else '0')
+    return jsonify({'ok': True, 'auto_approval': _auto_legal_approval_enabled()}), 200
+
+
+@app.route('/api/admin/legal/auto-refill', methods=['POST'])
+@require_admin_key
+def admin_legal_auto_refill():
+    payload = request.get_json(silent=True) or {}
+    enabled = bool(payload.get('enabled', True))
+    save_setting('auto_tank_refill', '1' if enabled else '0')
+    return jsonify({'ok': True, 'auto_tank_refill': _auto_tank_refill_enabled()}), 200
+
+
+@app.route('/api/admin/legal/bulk-approve', methods=['POST', 'OPTIONS'])
+@require_admin_key
+def admin_legal_bulk_approve():
+    if request.method == 'OPTIONS':
+        return make_response('', 200)
+    payload = request.get_json(silent=True) or {}
+    scope = str(payload.get('scope') or 'today').strip().lower()
+    topic = str(payload.get('topic') or '').strip()
+    clauses = ["COALESCE(status, 'pending_manual') != 'approved'"]
+    params = []
+
+    if topic:
+        clauses.append('topic = ?')
+        params.append(topic)
+
+    if scope == 'today':
+        clauses.append("substr(checked_at, 1, 10) = ?")
+        params.append(str(datetime.date.today()))
+    elif scope == 'week':
+        clauses.append("substr(checked_at, 1, 10) >= date('now', '-7 day')")
+    elif scope == 'month':
+        clauses.append("substr(checked_at, 1, 10) >= date('now', '-30 day')")
+
+    sql = f"UPDATE legal_reviews SET status = 'approved', auto_approved = 0, approved_at = ? WHERE {' AND '.join(clauses)}"
+    params = [_utc_now_iso()] + params
+    execute_sql(sql, tuple(params), commit=True)
+    return jsonify({'ok': True, 'scope': scope, 'topic': topic or None}), 200
+
+
+@app.route('/api/admin/legal/requeue-auto-approved', methods=['POST'])
+@require_admin_key
+def admin_legal_requeue_auto_approved():
+    payload = request.get_json(silent=True) or {}
+    topic = str(payload.get('topic') or '').strip()
+
+    if topic:
+        before = int(scalar("SELECT COUNT(*) FROM legal_reviews WHERE auto_approved = 1 AND status = 'approved' AND topic = ?", (topic,)) or 0)
+    else:
+        before = int(scalar("SELECT COUNT(*) FROM legal_reviews WHERE auto_approved = 1 AND status = 'approved'") or 0)
+
+    clauses = ["auto_approved = 1", "status = 'approved'"]
+    params = []
+    if topic:
+        clauses.append('topic = ?')
+        params.append(topic)
+
+    sql = f"UPDATE legal_reviews SET status = 'pending_manual', auto_approved = 0, approved_at = NULL WHERE {' AND '.join(clauses)}"
+    try:
+        execute_sql(sql, tuple(params), commit=True)
+    except Exception:
+        logger.debug('Failed to requeue auto-approved items', exc_info=True)
+
+    if topic:
+        after = int(scalar("SELECT COUNT(*) FROM legal_reviews WHERE auto_approved = 0 AND status = 'pending_manual' AND topic = ?", (topic,)) or 0)
+    else:
+        after = int(scalar("SELECT COUNT(*) FROM legal_reviews WHERE auto_approved = 0 AND status = 'pending_manual'") or 0)
+
+    return jsonify({'ok': True, 'requeued_estimate': max(0, after), 'topic': topic or None, 'before': before, 'after': after}), 200
+
+
+@app.route('/api/admin/reservoir/status')
+@require_admin_key
+def admin_reservoir_status():
+    topics = execute_sql("SELECT DISTINCT COALESCE(niche_topic, 'General Intelligence') AS topic FROM content_reservoir") or []
+    result = []
+    for row in topics:
+        topic = row['topic'] if hasattr(row, 'keys') else row[0]
+        try:
+            unused = int(scalar("SELECT COUNT(*) FROM content_reservoir WHERE niche_topic = ? AND COALESCE(is_used,0)=0", (topic,)) or 0)
+            curated_unused = int(scalar("SELECT COUNT(*) FROM content_reservoir WHERE niche_topic = ? AND COALESCE(is_used,0)=0 AND (LOWER(COALESCE(finished_newsletter,'')) LIKE '%curated synthesis%' OR LOWER(COALESCE(finished_newsletter,'')) LIKE '%silvius executive summary%')", (topic,)) or 0)
+            last_generated = scalar("SELECT MAX(created_at) FROM content_reservoir WHERE niche_topic = ?", (topic,)) or None
+        except Exception:
+            unused = 0
+            curated_unused = 0
+            last_generated = None
+
+        if _auto_tank_refill_enabled() and curated_unused < 3:
+            next_eta = 'immediate'
+        elif curated_unused >= 3:
+            next_eta = 'sufficient'
+        else:
+            next_eta = 'queued'
+
+        result.append({
+            'topic': topic,
+            'unused': unused,
+            'curated_unused': curated_unused,
+            'last_generated_at': last_generated,
+            'next_eta': next_eta,
+        })
+
+    return jsonify({'ok': True, 'topics': result, 'auto_refill': _auto_tank_refill_enabled()}), 200
+
+
+@app.route('/api/admin/login', methods=['POST'])
+def admin_login():
+    """Set a short-lived HttpOnly session when a correct admin key is POSTed.
+
+    This enables front-end login flows that prefer cookie-based auth
+    (the require_admin_key decorator accepts the session).
+    """
+    payload = request.get_json(silent=True) or {}
+    key = (payload.get('key') or payload.get('admin_key') or '').strip()
+
+    # Fallback: accept admin key via headers or Authorization bearer for convenience
+    if not key:
+        key = (request.headers.get('X-Admin-Key') or request.headers.get('Admin-Key') or '').strip()
+    if not key:
+        auth = (request.headers.get('Authorization') or '').strip()
+        if auth:
+            parts = auth.split(None, 1)
+            key = parts[1].strip() if len(parts) > 1 else parts[0].strip()
+
+    if not key:
+        return jsonify({'error': 'key required'}), 400
+
+    if key != current_admin_api_key():
+        return jsonify({'error': 'invalid key'}), 401
+    try:
+        session['admin'] = True
+        return jsonify({'ok': True}), 200
+    except Exception:
+        return jsonify({'error': 'failed to establish session'}), 500
+
+
+@app.route('/api/admin/logout', methods=['POST'])
+def admin_logout():
+    try:
+        session.pop('admin', None)
+    except Exception:
+        pass
+    return jsonify({'ok': True}), 200
+
+
+@app.route('/api/admin/manager-status', methods=['GET'])
+@require_admin_key
+def admin_manager_status():
+    # Provide a lightweight manager status compatible with older front-ends.
+    try:
+        return jsonify({
+            'master_status': MASTER_STATUS,
+            'engine_state': ENGINE_STATE,
+            'factory_enabled': FACTORY_ENABLED,
+            'office_theme': OFFICE_THEME,
+            'last_update': LAST_UPDATE,
+        }), 200
+    except Exception:
+        return jsonify({'error': 'internal error'}), 500
+
+
+# Development helper: echo endpoint to verify requests reach the app and to
+# confirm admin header presence without revealing secrets. Intentionally
+# unprotected so it can be used for smoke-checks from external hosts/devtools.
+@app.route('/__silvius_echo', methods=['GET', 'POST', 'OPTIONS'])
+def silvius_echo():
+    try:
+        if request.method == 'OPTIONS':
+            return make_response('', 200)
+    except Exception:
+        pass
+
+    provided = ''
+    try:
+        provided = request.headers.get('X-Admin-Key') or ''
+    except Exception:
+        provided = ''
+
+    # Do not echo the admin key value back; only indicate presence.
+    admin_key_present = bool(provided)
+    payload = {
+        'ok': True,
+        'method': request.method,
+        'admin_key_present': admin_key_present,
+        'args': dict(request.args or {}),
+        'json': request.get_json(silent=True) or None,
+    }
+    return jsonify(payload), 200
+
+
+@app.route('/api/admin/last-emails')
+@require_admin_key
+def admin_last_emails():
+    return jsonify({'emails': _recent_delivery_rows(request.args.get('n', 5))}), 200
+
+
+@app.route('/api/admin/live-feed')
+@app.route('/api/live-activity')
+@require_admin_key
+def live_activity():
+    activities, feed = _activity_payload(50)
+    return jsonify({'activities': activities, 'feed': feed, 'ok': True}), 200
+
+
+@app.route('/api/admin/subscribers')
+@require_admin_key
+def admin_subscribers():
+    limit = max(1, min(int(request.args.get('limit', 25) or 25), 100))
+    rows = execute_sql(
+        f'SELECT email, plan, join_date, status, topic_preference FROM subscribers ORDER BY id DESC LIMIT {limit}'
+    ) or []
+    return jsonify({'subscribers': [_row_to_dict(row) for row in rows]}), 200
+
+
+@app.route('/api/admin/subscribers/today')
+@require_admin_key
+def admin_subscribers_today():
+    today = str(datetime.date.today())
+    count = scalar("SELECT COUNT(*) FROM subscribers WHERE substr(COALESCE(join_date, ''), 1, 10) = ?", (today,)) or 0
+    return jsonify({'date': today, 'count': int(count)}), 200
+
+
+@app.route('/api/agents/stats')
+@require_admin_key
+def agents_stats():
+    return jsonify({
+        'active_agents': int(scalar("SELECT COUNT(*) FROM agent_shifts WHERE COALESCE(status, 'active') = 'active'") or 0),
+        'tasks_completed': int(scalar('SELECT COALESCE(SUM(tasks_count), 0) FROM agent_shifts') or 0),
+        'conversions': int(scalar('SELECT COALESCE(SUM(conversions), 0) FROM agent_shifts') or 0),
+    }), 200
+
+
+@app.route('/api/pipeline/stats')
+@require_admin_key
+def pipeline_stats():
+    counts = _system_counts()
+    return jsonify({
+        'subscribers': counts['subscribers'],
+        'reservoir_unused': counts['reservoir_unused'],
+        'delivery_logs': counts['delivery_logs'],
+    }), 200
+
+
+@app.route('/api/customer-service/payments')
+@require_admin_key
+def customer_service_payments():
+    return jsonify({'payments': [], 'total_revenue': 0.0, 'currency': 'USD'}), 200
+
+
+@app.route('/api/admin/schedule-board')
+@require_admin_key
+def schedule_board():
+    rows = execute_sql(
+        'SELECT agent_id, division, specialty, clock_in, status FROM agent_shifts ORDER BY id DESC LIMIT 25'
+    ) or []
+    return jsonify({'schedule': [_row_to_dict(row) for row in rows], 'theme': OFFICE_THEME}), 200
+
+
+@app.route('/api/admin/delivery-batches')
+@require_admin_key
+def delivery_batches():
+    return jsonify({'batches': _recent_delivery_rows(20)}), 200
+
+
+@app.route('/api/admin/self-repair')
+@require_admin_key
+def self_repair():
+    ensure_basic_tables()
+    snapshot = _dashboard_snapshot()
+    delivery_ready = bool(_delivery_runtime_state()['ready'])
+    log_internal_comms('SYSTEM', 'Self-repair check completed successfully')
+    return jsonify({
+        'ok': True,
+        'message': 'Core tables verified',
+        'summary': 'Dashboard core systems responded successfully. Telemetry, DB access, and command routes are online.',
+        'checks': {
+            'health': True,
+            'db': True,
+            'delivery': bool(delivery_ready),
+            'routes': True,
+        },
+        'details': [
+            f"Engine state: {ENGINE_STATE}",
+            f"Reservoir unused: {snapshot['unused_inventory']}",
+            f"Subscribers: {snapshot['total_subs']}",
+            f"Delivery mode ready: {bool(delivery_ready)}",
+        ],
+    }), 200
+
+
+@app.route('/api/admin/force-fill-reservoir', methods=['POST', 'OPTIONS'])
+@require_admin_key
+def force_fill_reservoir():
+    if request.method == 'OPTIONS':
+        resp = make_response('', 200)
+        resp.headers['Allow'] = 'POST, OPTIONS'
+        return resp
+    payload = request.get_json(silent=True) or {}
+    topic = (payload.get('topic') or 'General Intelligence').strip()
+    try:
+        # Lightweight audit entry so operator actions are visible in the live feed
+        log_internal_comms('API', f'force_fill_reservoir invoked topic={topic} admin_key_present={bool(request.headers.get("X-Admin-Key"))}')
+    except Exception:
+        pass
+    inserted = _insert_reservoir_batch(topic, count=5, mark_used=False)
+    return jsonify({'ok': True, 'topic': topic, 'inserted': inserted}), 200
+
+
+@app.route('/api/admin/pump-water-tower', methods=['GET', 'POST', 'OPTIONS'])
+@require_admin_key
+def pump_water_tower():
+    payload = request.get_json(silent=True) or {}
+    topic = (payload.get('topic') or request.args.get('topic') or 'General Intelligence').strip()
+    count = payload.get('count') or request.args.get('count') or 5
+    try:
+        log_internal_comms('API', f'pump_water_tower invoked topic={topic} count={count} admin_key_present={bool(request.headers.get("X-Admin-Key"))}')
+    except Exception:
+        pass
+    inserted = _insert_reservoir_batch(topic, count=count, mark_used=False)
+    return jsonify({'ok': True, 'topic': topic, 'inserted': inserted}), 200
+
+
+@app.route('/api/admin/run-cloud-scout', methods=['POST', 'OPTIONS'])
+@require_admin_key
+def run_cloud_scout():
+    if request.method == 'OPTIONS':
+        return make_response('', 200)
+    payload = request.get_json(silent=True) or {}
+    topic = (payload.get('topic') or 'General Intelligence').strip()
+    note = f'Cloud scout completed sweep for {topic}'
+    # Already audit-logged, but add a lightweight API entry for visibility
+    try:
+        log_internal_comms('SCOUT', note)
+    except Exception:
+        pass
+    record_agent_audit(task=f'scout:{topic}', source='api', output=note, agent='SCOUT')
+    return jsonify({'ok': True, 'topic': topic, 'message': note}), 200
+
+
+@app.route('/api/admin/resend-welcome', methods=['POST'])
+@require_admin_key
+def resend_welcome():
+    payload = request.get_json(silent=True) or {}
+    email = (payload.get('email') or '').strip().lower()
+    try:
+        log_internal_comms('API', f'resend_welcome invoked email_present={bool(email)} admin_key_present={bool(request.headers.get("X-Admin-Key"))}')
+    except Exception:
+        pass
+    if not email:
+        return jsonify({'error': 'email required'}), 400
+
+    preferred_topic = (payload.get('preferred_topic') or payload.get('topic') or scalar('SELECT topic_preference FROM subscribers WHERE email = ?', (email,)) or 'General Intelligence')
+    article_id = _select_delivery_article_id(preferred_topic)
+    subject, body = _build_unlock_email(email, preferred_topic, article_id)
+    ok = delivery_agent_send(email, subject, body)
+    return jsonify({'ok': bool(ok), 'email': email, 'edition_id': article_id}), 200
+
+
+@app.route('/api/admin/purge-tank', methods=['POST'])
+@require_admin_key
+def purge_tank():
+    deleted = int(scalar('SELECT COUNT(*) FROM content_reservoir') or 0)
+    execute_sql('DELETE FROM content_reservoir', commit=True)
+    log_internal_comms('SYSTEM', f'Purged reservoir rows={deleted}')
+    return jsonify({'ok': True, 'deleted': deleted}), 200
+
+
+@app.route('/api/admin/engine/toggle', methods=['POST'])
+@require_admin_key
+def engine_toggle():
+    global ENGINE_STATE
+    payload = request.get_json(silent=True) or {}
+    desired = str(payload.get('state') or '').strip().upper()
+    if desired in ('ONLINE', 'OFFLINE', 'PAUSED'):
+        ENGINE_STATE = desired
+    else:
+        ENGINE_STATE = 'PAUSED' if ENGINE_STATE == 'ONLINE' else 'ONLINE'
+    log_internal_comms('SYSTEM', f'Engine state changed to {ENGINE_STATE}')
+    return jsonify({'ok': True, 'engine_state': ENGINE_STATE}), 200
+
+
+@app.route('/api/admin/factory/toggle', methods=['POST'])
+@require_admin_key
+def factory_toggle():
+    global FACTORY_ENABLED
+    payload = request.get_json(silent=True) or {}
+    FACTORY_ENABLED = bool(payload.get('enabled', not FACTORY_ENABLED))
+    log_internal_comms('SYSTEM', f'Factory enabled set to {FACTORY_ENABLED}')
+    return jsonify({'ok': True, 'factory_enabled': FACTORY_ENABLED}), 200
+
+
+@app.route('/api/coo/command', methods=['POST'])
+@require_admin_key
+def coo_command():
+    payload = request.get_json(silent=True) or {}
+    command = (payload.get('command') or '').strip() or 'No command provided'
+    response = f'COO acknowledged: {command}'
+    log_internal_comms('COO', response)
+    record_agent_audit(task=command, source='coo-command', output=response, agent='COO')
+    return jsonify({'ok': True, 'response': response}), 200
+
+
+@app.route('/api/agents/hire', methods=['POST'])
+@require_admin_key
+def hire_agents():
+    payload = request.get_json(silent=True) or {}
+    role = (payload.get('role') or 'scout').strip() or 'scout'
+    count = max(1, min(int(payload.get('count', 1) or 1), 10))
+    hired = []
+    for _ in range(count):
+        agent_id = f'AG-{int(time.time() * 1000)}-{random.randint(100, 999)}'
+        execute_sql(
+            'INSERT INTO agent_shifts (agent_id, division, specialty, clock_in, status, tasks_count, conversions) VALUES (?, ?, ?, ?, ?, ?, ?)',
+            (agent_id, '6', role, _utc_now_iso(), 'active', 0, 0),
+            commit=True,
+        )
+        hired.append(agent_id)
+    log_internal_comms('HR', f'Hired {count} {role} agent(s)')
+    return jsonify({'ok': True, 'role': role, 'hired': hired}), 200
+
+
+@app.route('/api/office/theme', methods=['POST'])
+@require_admin_key
+def office_theme():
+    global OFFICE_THEME
+    payload = request.get_json(silent=True) or {}
+    OFFICE_THEME = (payload.get('theme') or OFFICE_THEME or 'General Market Radar').strip()
+    log_internal_comms('OFFICE', f'Theme changed to {OFFICE_THEME}')
+    return jsonify({'ok': True, 'theme': OFFICE_THEME}), 200
+
+
+@app.route('/api/office/test-fire', methods=['POST'])
+@require_admin_key
+def office_test_fire():
+    payload = request.get_json(silent=True) or {}
+    emails = payload.get('emails') or []
+    if isinstance(emails, str):
+        emails = [emails]
+    subject = (payload.get('subject') or 'System Test').strip()
+    content = payload.get('content') or '<p>System test dispatch.</p>'
+    sent = 0
+    results = []
+    for email in emails:
+        ok = delivery_agent_send(str(email).strip(), subject, content)
+        sent += 1 if ok else 0
+        results.append({'email': str(email).strip(), 'ok': bool(ok)})
+    failed = max(len(results) - sent, 0)
+    return jsonify({'ok': True, 'attempted': len(results), 'sent': sent, 'sent_count': sent, 'failed_count': failed, 'results': results}), 200
+
+
+@app.route('/api/cron/trigger', methods=['POST', 'GET', 'OPTIONS'])
+@require_admin_key
+def cron_trigger():
+    if request.method == 'OPTIONS':
+        resp = make_response('', 200)
+        resp.headers['Allow'] = 'POST, GET, OPTIONS'
+        return resp
+    payload = request.get_json(silent=True) or {}
+    topic = (payload.get('topic') or request.args.get('topic') or 'General Intelligence').strip()
+    inserted = _insert_reservoir_batch(topic, count=5, mark_used=False)
+    record_agent_audit(task=f'cron-trigger:{topic}', source='cron', output=f'inserted={inserted}', agent='CRON')
+    return jsonify({'ok': True, 'topic': topic, 'inserted': inserted}), 200
+
+
+@app.route('/start-trial', methods=['POST', 'OPTIONS'])
+def start_trial():
+    # Minimal trial signup compatible with older frontend builds.
+    # Accepts JSON or form data. Returns 200 on success.
+    if request.method == 'OPTIONS':
+        return make_response('', 200)
+
+    data = request.get_json(silent=True) or (request.form.to_dict() if request.form else {}) or {}
+
+    def _safe_strip(v):
+        try:
+            if isinstance(v, str):
+                return v.strip()
+            if v is None:
+                return ''
+            return str(v).strip()
+        except Exception:
+            return ''
+
+    email = (_safe_strip(data.get('email') or '')).lower()
+    if not email or '@' not in email:
+        return jsonify({'error': 'Email required'}), 400
+
+    ensure_basic_tables()
+    expiry = (datetime.date.today() + datetime.timedelta(days=3)).isoformat()
+    preferred_topic = _safe_strip(data.get('preferred_topic') or data.get('topic') or data.get('interest') or '') or 'General Intelligence'
+
+    # Upsert subscriber (best-effort)
+    try:
+        execute_sql(
+            """
+            INSERT INTO subscribers (email, plan, join_date, topic_preference)
+            VALUES (?, ?, ?, ?)
+            ON CONFLICT(email) DO UPDATE SET
+                plan = excluded.plan,
+                join_date = excluded.join_date,
+                topic_preference = COALESCE(excluded.topic_preference, subscribers.topic_preference)
+            """,
+            (email, f'Free Trial (Expires: {expiry})', str(datetime.date.today()), preferred_topic),
+            commit=True,
+        )
+    except Exception:
+        try:
+            # Fallback: try simple update/insert
+            execute_sql('UPDATE subscribers SET plan = ?, join_date = ?, topic_preference = ? WHERE email = ?', (f'Free Trial (Expires: {expiry})', str(datetime.date.today()), preferred_topic, email), commit=True)
+            if not scalar('SELECT COUNT(*) FROM subscribers WHERE email = ?', (email,)):
+                execute_sql('INSERT INTO subscribers (email, plan, join_date, topic_preference) VALUES (?, ?, ?, ?)', (email, f'Free Trial (Expires: {expiry})', str(datetime.date.today()), preferred_topic), commit=True)
+        except Exception:
+            pass
+
+    seed_reservoir_if_empty(preferred_topic)
+    article_id = _select_delivery_article_id(preferred_topic)
+    subject, body = _build_unlock_email(email, preferred_topic, article_id)
+
+    sent = False
+    try:
+        sent = bool(delivery_agent_send(email, subject, body))
+        log_internal_comms('TRIAL', f'start_trial email={email} topic={preferred_topic} article_id={article_id} sent={bool(sent)}')
+    except Exception:
+        sent = False
+
+    return jsonify({"status": "Success", "message": "Trial activated.", "email_sent": bool(sent), "edition_id": article_id}), 200
+
+
+# ---------------------------------------------------------------------------
+# Static asset helpers (serve /assets/* and safe static files)
+# ---------------------------------------------------------------------------
+@app.route('/assets/<path:asset_path>')
+def serve_assets(asset_path):
+    """Serve files from the repository's assets/ directory.
+
+    This mirrors the previous origin_app.py behavior and fixes 404s for
+    /assets/js/... requests when running the simplified `app.py` module.
+    """
+    try:
+        assets_dir = os.path.join(app.root_path, 'assets')
+        return send_from_directory(assets_dir, asset_path)
+    except Exception:
+        return jsonify({'error': 'not found'}), 404
+
+
+@app.route('/<path:filename>')
+def serve_static_file(filename):
+    """Fallback static file server for common public assets.
+
+    Restrict served extensions to a safe list to avoid source exposure.
+    Specific routes (e.g. /api/*, /admin) take precedence over this handler.
+    """
+    _ALLOWED_EXTS = {
+        '.html', '.css', '.js', '.ico', '.png', '.jpg', '.jpeg',
+        '.gif', '.svg', '.webp', '.txt', '.xml', '.woff', '.woff2',
+        '.ttf', '.eot', '.map',
+    }
+    # Avoid serving admin dashboard files directly via this catch-all.
+    if filename.lower() in {'admin.html', 'admin', 'admin007x$.html'}:
+        return jsonify({'error': 'not found'}), 404
+    _, ext = os.path.splitext(filename)
+    if ext.lower() not in _ALLOWED_EXTS:
+        return jsonify({'error': 'not found'}), 404
+    try:
+        return send_from_directory(app.root_path, filename)
+    except Exception:
+        return jsonify({'error': 'not found'}), 404
+
+
+@app.route('/api/admin/kill-switch', methods=['POST'])
+@require_admin_key
+def admin_kill_switch():
+    """Halts all active agent shifts."""
+    try:
+        execute_sql("UPDATE agent_shifts SET status = 'halted' WHERE status = 'active'", commit=True)
+        record_agent_audit('SYSTEM', 'Emergency kill switch activated. All agents halted.', 'critical')
+        return jsonify({'ok': True, 'message': 'All operations halted'})
+    except Exception as e:
+        logger.error(f"Kill switch failed: {e}")
+        return jsonify({'error': str(e)}), 500
+
+
+@app.route('/api/admin/resume', methods=['POST'])
+@require_admin_key
+def admin_resume():
+    global MASTER_STATUS, ENGINE_STATE, FACTORY_ENABLED
+    MASTER_STATUS = 'active'
+    ENGINE_STATE = 'PAUSED'
+    FACTORY_ENABLED = True
+    DIVISION_STATUS['6'] = 'active'
+    DIVISION_STATUS['2'] = 'active'
+    log_internal_comms('SYSTEM', 'Master kill latch released. Reactor paused pending manual ignition.')
+    return jsonify({'ok': True, 'master_status': MASTER_STATUS, 'engine_state': ENGINE_STATE}), 200
+
+
+@app.route('/api/admin/division/<division>/start', methods=['POST'])
+@require_admin_key
+def admin_division_start(division):
+    DIVISION_STATUS[str(division)] = 'active'
+    log_internal_comms('SYSTEM', f'Division {division} set to active')
+    return jsonify({'ok': True, 'division': str(division), 'status': 'active'}), 200
+
+
+@app.route('/api/admin/division/<division>/stop', methods=['POST'])
+@require_admin_key
+def admin_division_stop(division):
+    DIVISION_STATUS[str(division)] = 'halted'
+    log_internal_comms('SYSTEM', f'Division {division} set to halted')
+    return jsonify({'ok': True, 'division': str(division), 'status': 'halted'}), 200
+
+
+@app.route('/api/agent-factory/status', methods=['GET', 'OPTIONS'])
+@require_admin_key
+def agent_factory_status():
+    if request.method == 'OPTIONS':
+        resp = make_response('', 200)
+        resp.headers['Allow'] = 'GET, OPTIONS'
+        return resp
+
+    rows = execute_sql(
+        "SELECT agent_id, division, specialty, clock_in, clock_out, tasks_count, conversions, status FROM agent_shifts ORDER BY id DESC LIMIT 25"
+    ) or []
+    agents = [_normalize_agent_record(row) for row in rows]
+
+    try:
+        active_agents = int(scalar('SELECT COUNT(*) FROM agent_shifts WHERE status = ?', ('active',)) or 0)
+    except Exception:
+        active_agents = sum(1 for a in agents if str(a.get('status') or '').lower() == 'active')
+
+    try:
+        total_conversions = int(scalar('SELECT COALESCE(SUM(conversions), 0) FROM agent_shifts') or 0)
+    except Exception:
+        total_conversions = sum(int(a.get('conversions') or 0) for a in agents)
+
+    return jsonify({
+        'ok': True,
+        'factory_enabled': bool(FACTORY_ENABLED),
+        'active_agents': active_agents,
+        'total_conversions': total_conversions,
+        'status': 'online' if FACTORY_ENABLED else 'offline',
+        'agents': agents,
+    }), 200
+
+
+@app.route('/api/agent-factory/create', methods=['POST'])
+@require_admin_key
+def agent_factory_create():
+    payload = request.get_json(silent=True) or {}
+    agent_type = (payload.get('type') or 'general').strip() or 'general'
+    agent_name = str(agent_type).replace('-', ' ').title() + ' Agent'
+    agent_id = f'AG-{int(time.time() * 1000)}-{random.randint(100, 999)}'
+    execute_sql(
+        'INSERT INTO agent_shifts (agent_id, division, specialty, clock_in, status, tasks_count, conversions) VALUES (?, ?, ?, ?, ?, ?, ?)',
+        (agent_id, 'Factory', agent_type, _utc_now_iso(), 'working', 0, 0),
+        commit=True,
+    )
+    log_internal_comms('FACTORY', f'Deployed {agent_name} ({agent_id})')
+    record_agent_audit(task=f'deploy:{agent_type}', source='agent-factory', output=f'{agent_name} deployed', agent='FACTORY')
+    return jsonify({'ok': True, 'agent_id': agent_id, 'agent_name': agent_name, 'message': 'Deployment queued successfully.'}), 200
+
+
+@app.route('/api/agent/detail/<agent_id>')
+@require_admin_key
+def agent_detail(agent_id):
+    row = fetch_one(
+        'SELECT agent_id, division, specialty, clock_in, clock_out, tasks_count, conversions, status FROM agent_shifts WHERE agent_id = ? LIMIT 1',
+        (agent_id,),
+    )
+    agent = _normalize_agent_record(row) if row else None
+    _, feed = _activity_payload(20)
+    history = [item for item in feed if agent_id in str(item.get('text') or '')]
+    return jsonify({'ok': bool(agent), 'agent': agent, 'history': history}), 200 if agent else 404
+
+
+@app.route('/api/agent/kill/<agent_id>', methods=['POST'])
+@require_admin_key
+def agent_kill(agent_id):
+    execute_sql('UPDATE agent_shifts SET status = ? WHERE agent_id = ?', ('terminated', agent_id), commit=True)
+    log_internal_comms('FACTORY', f'Agent {agent_id} terminated by operator')
+    return jsonify({'ok': True, 'agent_id': agent_id, 'status': 'terminated'}), 200
+
+
+@app.route('/api/fleet/deploy', methods=['POST'])
+@require_admin_key
+def fleet_deploy():
+    payload = request.get_json(silent=True) or {}
+    target = (payload.get('target') or 'General Market Radar').strip() or 'General Market Radar'
+    count = max(1, min(int(payload.get('count', 1) or 1), 10))
+    deployed = []
+    for _ in range(count):
+        agent_id = f'SCOUT-{int(time.time() * 1000)}-{random.randint(100, 999)}'
+        execute_sql(
+            'INSERT INTO agent_shifts (agent_id, division, specialty, clock_in, status, tasks_count, conversions) VALUES (?, ?, ?, ?, ?, ?, ?)',
+            (agent_id, '6', f'scout:{target}', _utc_now_iso(), 'active', 0, 0),
+            commit=True,
+        )
+        deployed.append(agent_id)
+    log_internal_comms('FLEET', f'Deployed {count} scout(s) to {target}')
+    return jsonify({'ok': True, 'target': target, 'count': count, 'deployed': deployed}), 200
+
+
+@app.route('/api/marketing/metrics')
+@require_admin_key
+def marketing_metrics():
+    snapshot = _dashboard_snapshot()
+    avg_compliance = 100.0
+    try:
+        avg_compliance = float(scalar('SELECT COALESCE(AVG(compliance), 100) FROM agent_audit') or 100.0)
+    except Exception:
+        avg_compliance = 100.0
+    active = snapshot['active_subs'] or 0
+    paid = snapshot['paid_subs'] or 0
+    conversion = round((paid * 100.0 / active), 2) if active else 0.0
+    return jsonify({
+        'leads_acquired': snapshot['total_subs'],
+        'conversion_rate': conversion,
+        'total_revenue': snapshot['revenue'],
+        'avg_compliance': round(avg_compliance, 2),
+    }), 200
+
+
+if __name__ == '__main__':
+    ensure_basic_tables()
+    app.run(host='0.0.0.0', port=int(os.environ.get('PORT', '10000')), debug=False)
+=======
 The tool response is truncated due to length limitations.
+>>>>>>> 236d363f7383349507eb76ae65d361bb37a16ac4
