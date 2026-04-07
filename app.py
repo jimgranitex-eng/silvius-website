@@ -61,67 +61,67 @@ LAST_UPDATE = {
 def require_admin_key(f):
     @functools.wraps(f)
     def _wrapped(*args, **kwargs):
+        # Short-circuit preflight requests (CORS) — intentionally permissive for OPTIONS
         try:
             if request.method == 'OPTIONS':
                 return make_response('', 200)
         except Exception:
             pass
 
-        # Allow session-based admin authentication (set via /api/admin/login)
+        # 1) Allow an established HttpOnly session (set by POST /api/admin/login)
         try:
             if session.get('admin'):
                 return f(*args, **kwargs)
         except Exception:
             pass
 
+        # 2) Check the configured admin API key
         admin_key = current_admin_api_key()
         if not admin_key:
             return jsonify({'error': 'ADMIN_API_KEY not configured'}), 503
 
-        # Accept admin key from several conventional locations to be forgiving
-        # for different clients: X-Admin-Key, Admin-Key, Authorization: Bearer <key>
+        # 3) Accept key from conventional locations: X-Admin-Key, Admin-Key, Authorization: Bearer <token>
         provided = ''
+        qp_provided = ''
         try:
-            provided = (request.headers.get('X-Admin-Key') or request.headers.get('Admin-Key') or '')
-            provided = provided.strip()
+            provided = (request.headers.get('X-Admin-Key') or request.headers.get('Admin-Key') or '').strip()
             if not provided:
                 auth = (request.headers.get('Authorization') or '').strip()
                 if auth:
-                    # Support both 'Bearer <token>' and bare token in Authorization header
                     parts = auth.split(None, 1)
                     provided = parts[1].strip() if len(parts) > 1 else parts[0].strip()
         except Exception:
             provided = ''
 
+        # 4) Direct header match
         if provided and provided == admin_key:
             return f(*args, **kwargs)
 
-        # Allow query-string admin_key in test/dev workflows when explicitly enabled
+        # 5) Optional query-param acceptance only in explicitly-enabled test/dev mode
         try:
             if os.environ.get('ALLOW_KEYLESS_TEST', '').lower() in ('1', 'true', 'yes'):
-                qp = (request.args.get('admin_key') or request.args.get('key') or '').strip()
-                if qp and qp == admin_key:
+                qp_provided = (request.args.get('admin_key') or request.args.get('key') or '').strip()
+                if qp_provided and qp_provided == admin_key:
                     return f(*args, **kwargs)
         except Exception:
             pass
 
-        # Finally, allow session cookie if present
+        # 6) Last-resort session cookie check (again)
         try:
             if session.get('admin'):
                 return f(*args, **kwargs)
         except Exception:
             pass
 
-        return jsonify({'error': 'admin auth required'}), 401
-        # Final check: session cookie (login) as a last resort
+        # Log useful debug info for failed auth attempts (do not log secrets)
         try:
-            if session.get('admin'):
-                return f(*args, **kwargs)
+            logger.debug('Admin auth failed: header_provided=%s qp_provided=%s admin_key_configured=%s path=%s remote=%s',
+                         bool(provided), bool(qp_provided), bool(admin_key), getattr(request, 'path', None), getattr(request, 'remote_addr', None))
         except Exception:
             pass
 
-        logger.debug('Admin auth failed: provided header present=%s admin_key_configured=%s', bool(provided), bool(admin_key))
         return jsonify({'error': 'admin auth required'}), 401
+
     return _wrapped
 
 
@@ -142,7 +142,135 @@ def current_resend_api_key() -> str:
 
     CRITICAL: Never hardcode the API key in this file.
     """
-    return (os.environ.get('RESEND_API_KEY') or os.environ.get('RESEND_API') or '').strip()
+    v = (os.environ.get('RESEND_API_KEY') or os.environ.get('RESEND_API') or '').strip()
+    if not v:
+        logger.warning('RESEND_API_KEY not configured; delivery will be blocked unless simulation is allowed')
+    return v
+
+
+# --- Lightweight DB helpers (minimal, file-backed SQLite) ---
+# Keep one canonical DB path so callers and diagnostics use the same file.
+_DB_PATH = os.environ.get('SILVIUS_DB_PATH') or os.environ.get('DB_PATH') or DB_PATH or os.path.join(os.getcwd(), 'silvius_data.db')
+
+
+def get_db():
+    """Return a fresh sqlite3 connection so requests do not reuse a closed handle."""
+    db_dir = os.path.dirname(_DB_PATH)
+    try:
+        if db_dir:
+            os.makedirs(db_dir, exist_ok=True)
+    except Exception:
+        pass
+    conn = sqlite3.connect(_DB_PATH, timeout=10, check_same_thread=False)
+    conn.row_factory = sqlite3.Row
+    return conn
+
+
+def execute_sql(sql, params=(), commit=False):
+    """Execute SQL and return rows for SELECTs. Commits when requested."""
+    conn = get_db()
+    cur = conn.cursor()
+    try:
+        cur.execute(sql, params or ())
+        if commit:
+            conn.commit()
+        sql_low = str(sql).lstrip().lower()
+        if sql_low.startswith('select') or sql_low.startswith('pragma'):
+            return cur.fetchall()
+        return []
+    finally:
+        try:
+            cur.close()
+        except Exception:
+            pass
+        try:
+            conn.close()
+        except Exception:
+            pass
+
+
+def fetch_one(sql, params=()):
+    rows = execute_sql(sql, params)
+    return rows[0] if rows else None
+
+
+def scalar(sql, params=()):
+    row = fetch_one(sql, params)
+    if not row:
+        return None
+    try:
+        return row[0]
+    except Exception:
+        return None
+
+
+def ensure_basic_tables():
+    """Create the minimum SQLite tables needed for landing, signup, and dashboard flows."""
+    execute_sql('''
+        CREATE TABLE IF NOT EXISTS subscribers (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            email TEXT UNIQUE,
+            plan TEXT,
+            join_date TEXT,
+            last_engaged TEXT,
+            status TEXT,
+            verified_at TEXT,
+            ab_version TEXT,
+            visitor_id TEXT,
+            topic_preference TEXT
+        )
+    ''', commit=True)
+
+    execute_sql('''
+        CREATE TABLE IF NOT EXISTS content_reservoir (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            niche_topic TEXT,
+            finished_newsletter TEXT,
+            raw_newsletter TEXT,
+            sanitized_at TEXT,
+            is_used INTEGER DEFAULT 0,
+            created_at TEXT
+        )
+    ''', commit=True)
+
+    execute_sql('''
+        CREATE TABLE IF NOT EXISTS delivery_logs (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            target_email TEXT,
+            subject TEXT,
+            status TEXT,
+            provider_response TEXT,
+            created_at TEXT
+        )
+    ''', commit=True)
+
+    execute_sql('''
+        CREATE TABLE IF NOT EXISTS agent_audit (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            timestamp TEXT,
+            agent TEXT,
+            task TEXT,
+            source TEXT,
+            output TEXT,
+            compliance INTEGER,
+            reason TEXT
+        )
+    ''', commit=True)
+
+    execute_sql('''
+        CREATE TABLE IF NOT EXISTS agent_shifts (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            agent_id TEXT,
+            division TEXT,
+            specialty TEXT,
+            clock_in TEXT,
+            clock_out TEXT,
+            tasks_count INTEGER DEFAULT 0,
+            conversions INTEGER DEFAULT 0,
+            status TEXT DEFAULT 'active'
+        )
+    ''', commit=True)
+
     execute_sql('''
         CREATE TABLE IF NOT EXISTS internal_comms (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -1754,8 +1882,19 @@ def admin_login():
     """
     payload = request.get_json(silent=True) or {}
     key = (payload.get('key') or payload.get('admin_key') or '').strip()
+
+    # Fallback: accept admin key via headers or Authorization bearer for convenience
+    if not key:
+        key = (request.headers.get('X-Admin-Key') or request.headers.get('Admin-Key') or '').strip()
+    if not key:
+        auth = (request.headers.get('Authorization') or '').strip()
+        if auth:
+            parts = auth.split(None, 1)
+            key = parts[1].strip() if len(parts) > 1 else parts[0].strip()
+
     if not key:
         return jsonify({'error': 'key required'}), 400
+
     if key != current_admin_api_key():
         return jsonify({'error': 'invalid key'}), 401
     try:

@@ -190,17 +190,7 @@
           }catch(e){ return ''; }
         };
 
-        window.saveAdminKeyFromInput = function(){
-          var inp = document.getElementById('admin-key-input'); if(!inp) return; var v = String(inp.value||'').trim();
-          if(!v) { showToast('Enter an admin key', 'error'); return; }
-          try{
-            // Store key in memory only and clear input immediately
-            window.sessionAdminKey = v;
-            inp.value = '';
-            var k=document.getElementById('admin-key-inline'); if(k) k.style.display='none';
-            showToast('Admin Session Authenticated', 'success');
-          }catch(e){ showToast('Login error', 'error'); }
-        };
+        // The authoritative saveAdminKeyFromInput implementation is defined later in the page
 
         window.clearAdminKeyFromInput = function(){
           try{
