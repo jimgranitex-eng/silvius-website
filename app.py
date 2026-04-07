@@ -42,6 +42,28 @@ else:
     # No CORS origins specified — keep same-origin only.
     pass
 
+# Harden session cookie settings. In production enforce secure cookies; in
+# development we at least enable HttpOnly and SameSite to reduce CSRF exposure.
+try:
+    if os.environ.get('FLASK_ENV', '').lower() == 'production':
+        app.config.update(SESSION_COOKIE_SECURE=True, SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE='Lax')
+    else:
+        # Development: avoid forcing Secure (non-HTTPS) cookies, but enable HttpOnly and SameSite.
+        app.config.update(SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE='Lax')
+except Exception:
+    # Don't blow up startup for obscure platforms — best-effort only.
+    pass
+
+# Fail-fast in production if admin API key is not configured. This avoids
+# running with an accidental dev fallback in sensitive environments.
+try:
+    if os.environ.get('FLASK_ENV', '').lower() == 'production' and not (os.environ.get('ADMIN_API_KEY') or os.environ.get('ADMIN_KEY')):
+        raise RuntimeError('ADMIN_API_KEY must be set in the environment when FLASK_ENV=production')
+except Exception:
+    # If running in development or non-standard envs, do not abort startup here.
+    if os.environ.get('FLASK_ENV', '').lower() == 'production':
+        raise
+
 # Configuration and runtime defaults
 DB_PATH = os.environ.get('DB_PATH', 'silvius_data.db')
 MASTER_STATUS = 'active'
@@ -871,13 +893,20 @@ def delivery_agent_send(target_email, subject, html_content):
         )
 
         provider_resp = (response.text or '')[:20000]
+        # Redact common PII (email addresses) and keep the stored provider response
+        # short to reduce risk of leaking sensitive data.
+        try:
+            safe_provider_resp = re.sub(r'[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}', '[redacted-email]', provider_resp)[:1000]
+        except Exception:
+            safe_provider_resp = (provider_resp or '')[:1000]
+
         # Treat any 2xx response as success (provider may return 202 Accepted)
         ok = 200 <= int(getattr(response, 'status_code', 0)) < 300
-        logger.debug('Resend response status=%s ok=%s provider_resp=%s', getattr(response, 'status_code', None), ok, provider_resp[:500])
+        logger.debug('Resend response status=%s ok=%s provider_resp=%s', getattr(response, 'status_code', None), ok, safe_provider_resp[:500])
         try:
             execute_sql(
                 "INSERT INTO delivery_logs (target_email, subject, status, provider_response, created_at) VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP)",
-                (target_email, subject, 'sent' if ok else 'failed', provider_resp),
+                (target_email, subject, 'sent' if ok else 'failed', safe_provider_resp),
                 commit=True,
             )
         except Exception:

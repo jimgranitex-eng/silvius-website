@@ -30,7 +30,8 @@ if __name__ == '__main__':
     text = 'This is a direct resend API test from send_direct_resend.py'
     html = f"<p>{text}</p>"
 
-    url = 'https://api.resend.com/emails'
+    # Allow overriding the Resend API endpoint for local testing via RESEND_API
+    url = os.environ.get('RESEND_API', 'https://api.resend.com/emails')
     payload = {
         'from': from_field,
         'to': target,
