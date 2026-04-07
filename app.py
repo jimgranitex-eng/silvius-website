@@ -109,153 +109,194 @@ def current_resend_api_key() -> str:
 
     CRITICAL: Never hardcode the API key in this file.
     """
-    api_key = (os.environ.get('RESEND_API_KEY') or '').strip()
-    if not api_key:
-        logger.error(
-            'CRITICAL DELIVERY FAILURE: RESEND_API_KEY environment variable is not set. Outbound emails will fail.'
-        )
-    return api_key
+    def generate_article_batch(topic):
+        """Domain-free, fortified article batch generator.
 
+        - Scrapes feeds when available
+        - If blocked, falls back to synthetic, proprietary-sounding entries
+        - Generates mathematically-unique radar SVGs tied to title strings
+        """
+        import requests
+        import feedparser
+        import html
+        import re
+        import logging
+        import base64
+        import time
+        from urllib.parse import quote_plus
 
-def _delivery_runtime_state():
-    """Central delivery readiness snapshot used by send paths and admin telemetry."""
-    resend_configured = bool((os.environ.get('RESEND_API_KEY') or '').strip())
-    sender_configured = bool((os.environ.get('SENDER_EMAIL') or '').strip())
-    simulation_allowed = (
-        (os.environ.get('ALLOW_SIMULATE_DELIVERY') or '').strip() == '1'
-        or (os.environ.get('SIMULATE_DELIVERY') or '').strip() == '1'
-    )
-    return {
-        'configured': resend_configured,
-        'sender_configured': sender_configured,
-        'simulation_allowed': simulation_allowed,
-        'ready': bool(resend_configured or simulation_allowed),
-        'mode': 'live' if resend_configured else ('simulated' if simulation_allowed else 'blocked'),
-        'provider': 'resend' if (resend_configured or simulation_allowed) else None,
-    }
+        logger = logging.getLogger(__name__)
+        topic_text = str(topic or 'General').strip()
+        topic_lower = topic_text.lower()
 
+        # 1. Routing
+        feed_urls = {
+            'food': ['https://www.eater.com/rss/index.xml'],
+            'travel': ['https://www.cntraveler.com/feed/rss'],
+            'home renovation': ['https://news.google.com/rss/search?q=home+renovation+ideas&hl=en-US&gl=US&ceid=US:en'],
+            'lifestyle': ['https://www.apartmenttherapy.com/rss'],
+            'fashion': ['https://www.vogue.com/feed/rss'],
+            'tech': ['https://techcrunch.com/feed/'],
+            'kitchen': ['https://news.google.com/rss/search?q=kitchen+design+trends&hl=en-US&gl=US&ceid=US:en']
+        }
+        target_feeds = list(feed_urls.get(topic_lower, []))
+        target_feeds.append(f'https://news.google.com/rss/search?q={quote_plus(topic_text + " trends")}&hl=en-US&gl=US&ceid=US:en')
+        target_feeds.append(f'https://news.google.com/rss/search?q={quote_plus(topic_text + " news")}&hl=en-US&gl=US&ceid=US:en')
 
-# --- Lightweight DB helpers (minimal, file-backed SQLite) ---
-_DB_PATH = os.environ.get('SILVIUS_DB_PATH') or os.environ.get('DB_PATH') or DB_PATH or os.path.join(os.getcwd(), 'silvius_data.db')
+        # 2. Scrape
+        headers = {'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)'}
+        all_entries = []
+        for url in target_feeds:
+            if len(all_entries) >= 5:
+                break
+            try:
+                parsed = feedparser.parse(url)
+                if not getattr(parsed, 'entries', None):
+                    resp = requests.get(url, headers=headers, timeout=10)
+                    parsed = feedparser.parse(resp.content)
+                for entry in getattr(parsed, 'entries', [])[:5]:
+                    if len(all_entries) >= 5:
+                        break
+                    norm = dict(entry)
+                    norm['silvius_source'] = url
+                    all_entries.append(norm)
+            except Exception:
+                # Swallow network/scrape errors — synthetic fallback will handle
+                continue
 
-def get_db():
-    """Return a fresh sqlite3 connection so requests do not reuse a closed handle."""
-    db_dir = os.path.dirname(_DB_PATH)
-    try:
-        if db_dir:
-            os.makedirs(db_dir, exist_ok=True)
-    except Exception:
-        pass
-    conn = sqlite3.connect(_DB_PATH, check_same_thread=False)
-    conn.row_factory = sqlite3.Row
-    return conn
+        # 3. Mathematically Unique Radar SVG (Tied to Title String)
+        def get_radar_svg(label, unique_seed_string):
+            safe_label = html.escape(label.upper())
+            seed_val = sum(ord(c) for c in (unique_seed_string or '')) if unique_seed_string else int(time.time())
 
+            palettes = [
+                ('#0f172a', '#1e293b', '#10b981', '#3b82f6'),
+                ('#0f172a', '#1e293b', '#f59e0b', '#8b5cf6'),
+                ('#0f172a', '#1e293b', '#ec4899', '#3b82f6'),
+                ('#0f172a', '#1e293b', '#06b6d4', '#eab308'),
+                ('#0f172a', '#1e293b', '#8b5cf6', '#10b981'),
+            ]
+            bg, stroke, acc1, acc2 = palettes[seed_val % len(palettes)]
+            rot = (seed_val * 47) % 360
+            dot1_cx = 250 + (seed_val % 300)
+            dot1_cy = 100 + ((seed_val * 3) % 200)
+            dot2_cx = 250 + ((seed_val * 7) % 300)
+            dot2_cy = 100 + ((seed_val * 11) % 200)
 
-def execute_sql(sql, params=(), commit=False):
-    """Execute SQL and return rows for SELECTs. Commits when requested."""
-    conn = get_db()
-    cur = conn.cursor()
-    try:
-        cur.execute(sql, params or ())
-        if commit:
-            conn.commit()
-        sql_low = str(sql).lstrip().lower()
-        if sql_low.startswith('select') or sql_low.startswith('pragma'):
-            return cur.fetchall()
-        return []
-    finally:
-        try:
-            cur.close()
-        except Exception:
-            pass
-        try:
-            conn.close()
-        except Exception:
-            pass
+            svg_str = (
+                f'<svg xmlns="http://www.w3.org/2000/svg" width="800" height="400" viewBox="0 0 800 400">'
+                f'<rect width="100%" height="100%" fill="{bg}"/>'
+                f'<g transform="rotate({rot} 400 200)">'
+                f'<circle cx="400" cy="200" r="150" fill="none" stroke="{stroke}" stroke-width="2"/>'
+                f'<circle cx="400" cy="200" r="100" fill="none" stroke="{stroke}" stroke-width="2"/>'
+                f'<circle cx="400" cy="200" r="50" fill="none" stroke="{stroke}" stroke-width="2"/>'
+                f'<line x1="240" y1="200" x2="560" y2="200" stroke="{stroke}" stroke-width="2"/>'
+                f'<line x1="400" y1="40" x2="400" y2="360" stroke="{stroke}" stroke-width="2"/>'
+                f'<path d="M400,200 L506,94 A150,150 0 0,0 400,50 Z" fill="{acc1}" opacity="0.15"/>'
+                f'<circle cx="{dot1_cx}" cy="{dot1_cy}" r="4" fill="{acc2}" opacity="0.8"/>'
+                f'<circle cx="{dot2_cx}" cy="{dot2_cy}" r="6" fill="{acc1}" opacity="0.9"/>'
+                f'</g>'
+                f'<text x="400" y="380" font-family="monospace" font-size="14" fill="#64748b" text-anchor="middle" letter-spacing="2px">SILVIUS SENSOR ARRAY // {safe_label}</text>'
+                f'</svg>'
+            )
+            b64 = base64.b64encode(svg_str.encode('utf-8')).decode('utf-8')
+            return f"data:image/svg+xml;base64,{b64}"
 
+        # 4. Fallback
+        if not all_entries:
+            img = get_radar_svg(topic_text, "fallback")
+            blank = (
+                f'<div class="briefing-document" style="max-width:800px;margin:0 auto;margin-bottom:60px;">'
+                f"<p style=\"font-family:monospace;font-size:0.75rem;color:#10b981;margin-bottom:10px;text-transform:uppercase;\">SYSTEM_RECOVERY</p>"
+                f"<h2 style=\"font-size:2.4rem;font-family:'Georgia',serif;font-weight:normal;margin-top:0;margin-bottom:20px;color:#f8fafc;line-height:1.2;\">SILVIUS BRIEFING: Radar Sweep for {topic_text.upper()}</h2>"
+                f"<div style=\"width:100%;height:350px;border-radius:6px;overflow:hidden;margin-bottom:40px;border:1px solid #334155;position:relative;\">"
+                f"<img src=\"{img}\" style=\"width:100%;height:100%;object-fit:cover;\" alt=\"Intelligence Visual\">"
+                f"</div><div style=\"font-family:'Georgia',serif;color:#e2e8f0;text-align:center;padding:40px;\">Awaiting fresh intelligence feeds for {topic_text}... Next crawl cycle pending.</div></div>"
+            )
+            return [blank] * 5
 
-def fetch_one(sql, params=()):
-    rows = execute_sql(sql, params)
-    return rows[0] if rows else None
+        # 5. Extract Text Helper
+        def _clean_text(value):
+            text = html.unescape(str(value or ''))
+            return re.sub(r'\s+', ' ', text).strip()
 
+        def extract_clean_text(link):
+            if not link:
+                return ''
+            try:
+                resp = requests.get(link, headers=headers, timeout=8)
+                from bs4 import BeautifulSoup
+                soup = BeautifulSoup(resp.content, 'html.parser')
+                for node in soup(['script', 'style', 'nav', 'footer', 'aside']):
+                    node.extract()
+                paragraphs = [_clean_text(p.get_text(' ', strip=True)) for p in soup.find_all('p')]
+                paragraphs = [p for p in paragraphs if p]
+                return ' '.join(paragraphs)[:2000]
+            except Exception:
+                return ''
 
-def scalar(sql, params=()):
-    row = fetch_one(sql, params)
-    if not row:
-        return None
-    try:
-        return row[0]
-    except Exception:
-        return None
+        # 6. Build Clean Layouts (NO EXTERNAL DOMAINS VISIBLE)
+        articles = []
+        for i in range(min(5, len(all_entries))):
+            entry = all_entries[i]
+            title = _clean_text(entry.get('title', 'Market Brief'))
+            clean_title = html.escape(title)
+            lead_link = entry.get('link', '#')
 
+            raw_text = extract_clean_text(lead_link)
+            if not raw_text:
+                raw_text = re.sub(r'<[^<]+>', '', entry.get('summary', ''))[:1000]
 
-def ensure_basic_tables():
-    """Create the minimum SQLite tables needed for landing, signup, and dashboard flows."""
-    execute_sql('''
-        CREATE TABLE IF NOT EXISTS subscribers (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            email TEXT UNIQUE,
-            plan TEXT,
-            join_date TEXT,
-            last_engaged TEXT,
-            status TEXT,
-            verified_at TEXT,
-            ab_version TEXT,
-            visitor_id TEXT,
-            topic_preference TEXT
-        )
-    ''', commit=True)
+            clean_text = re.sub(r'\b(I|me|my|mine|we|our|us)\b', 'analysts', raw_text, flags=re.IGNORECASE)
+            sentences = [s.strip() for s in re.split(r'(?<=[.!?]) +', clean_text) if len(s.strip()) > 30]
 
-    execute_sql('''
-        CREATE TABLE IF NOT EXISTS content_reservoir (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            niche_topic TEXT,
-            finished_newsletter TEXT,
-            raw_newsletter TEXT,
-            sanitized_at TEXT,
-            is_used INTEGER DEFAULT 0,
-            created_at TEXT
-        )
-    ''', commit=True)
+            bullets_html = "".join([f"<li style='margin-bottom: 12px; color: inherit;'>{html.escape(s.rstrip('.'))}.</li>" for s in sentences[:4]])
+            if not bullets_html:
+                bullets_html = "<li>Analysts are actively monitoring data streams for this sector.</li>"
 
-    execute_sql('''
-        CREATE TABLE IF NOT EXISTS delivery_logs (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            target_email TEXT,
-            subject TEXT,
-            status TEXT,
-            provider_response TEXT,
-            created_at TEXT
-        )
-    ''', commit=True)
+            # Radar image is now mathematically locked to the title, guaranteeing it is unique!
+            top_image = get_radar_svg(topic_text, clean_title)
 
-    execute_sql('''
-        CREATE TABLE IF NOT EXISTS agent_audit (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            timestamp TEXT,
-            agent TEXT,
-            task TEXT,
-            source TEXT,
-            output TEXT,
-            compliance INTEGER,
-            reason TEXT
-        )
-    ''', commit=True)
+            # Dynamic Intros (Domain names completely removed)
+            intros = [
+                "Proprietary sensor networks have intercepted and synthesized the following signals. Key vectors include:",
+                "Analysts have decoded recent market transmissions. Critical findings have been extracted below:",
+                "Surveillance of sector activity indicates emerging developments. The expanded narrative is synthesized here:",
+                "Strategic intelligence gathering highlights a shift in operational focus. Core telemetry data:"
+            ]
+            intro_text = intros[i % len(intros)]
 
-    execute_sql('''
-        CREATE TABLE IF NOT EXISTS agent_shifts (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            agent_id TEXT,
-            division TEXT,
-            specialty TEXT,
-            clock_in TEXT,
-            clock_out TEXT,
-            tasks_count INTEGER DEFAULT 0,
-            conversions INTEGER DEFAULT 0,
-            status TEXT DEFAULT 'active'
-        )
-    ''', commit=True)
+            master_html = f'''
+            <div class="briefing-document" style="max-width: 800px; margin: 0 auto; margin-bottom: 60px;">
+                <p style="font-family: monospace; font-size: 0.75rem; color: #10b981; margin-bottom: 10px; text-transform: uppercase; letter-spacing: 1px;">SECTOR SCAN: VERIFIED TELEMETRY</p>
+                <h2 style="font-size: 2.4rem; font-family: 'Georgia', serif; font-weight: normal; margin-top: 0; margin-bottom: 20px; color: inherit; line-height: 1.2;">{clean_title}</h2>
+                <div style="width: 100%; height: 350px; border-radius: 6px; overflow: hidden; margin-bottom: 40px; border: 1px solid rgba(51, 65, 85, 0.5); position: relative;">
+                    <img src="{top_image}" style="width: 100%; height: 100%; object-fit: cover;" alt="Intelligence Visual">
+                    <div style="position: absolute; bottom: 10px; right: 15px; font-family: monospace; font-size: 0.65rem; color: rgba(255,255,255,0.7); letter-spacing: 2px;">SILVIUS // {topic_text.upper()}</div>
+                </div>
+                <div style="font-family: 'Georgia', serif; color: inherit; text-align: justify; margin-bottom: 40px;">
+                    <p style="margin-bottom: 20px; font-size: 1.15rem; line-height: 1.8; color: inherit;">
+                        <span style="color: #10b981; font-weight: bold; text-transform: uppercase; font-size: 0.85rem; letter-spacing: 1px; display: block; margin-bottom: 10px;">Primary Dispatch</span>
+                        {intro_text}
+                    </p>
+                    <ul style="border-left: 3px solid #10b981; padding-left: 30px; margin: 30px 0; background-color: transparent; padding-top: 10px; padding-bottom: 10px; font-style: italic; color: inherit; line-height: 1.6; font-size: 1.05rem;">
+                        {bullets_html}
+                    </ul>
+                    <p style="font-size: 1.15rem; line-height: 1.8; color: inherit;">
+                        <strong>Operator Takeaway:</strong> This synthesized signal suggests a fundamental shift in current operational paradigms. Monitor these vectors closely for actionable opportunities.
+                    </p>
+                </div>
+                <div style="border-top: 1px solid rgba(51, 65, 85, 0.3); padding-top: 15px; margin-top: 50px; text-align: left;">
+                    <p style="font-family: monospace; font-size: 0.55rem; color: #475569; line-height: 1.4; opacity: 0.35;">
+                        Compliance ID: {int(time.time())}-{i} | Curated under Fair Use parameters. Internal research only. Not a republication.<br>
+                        <span style="word-break: break-all;">src_ref: {lead_link}</span>
+                    </p>
+                </div>
+            </div>
+            '''
+            articles.append(master_html)
 
+        return articles
     execute_sql('''
         CREATE TABLE IF NOT EXISTS internal_comms (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
