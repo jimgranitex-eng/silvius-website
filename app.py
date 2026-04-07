@@ -2315,13 +2315,37 @@ def admin_division_stop(division):
     return jsonify({'ok': True, 'division': str(division), 'status': 'halted'}), 200
 
 
-@app.route('/api/agent-factory/status')
+@app.route('/api/agent-factory/status', methods=['GET', 'OPTIONS'])
 @require_admin_key
 def agent_factory_status():
+    if request.method == 'OPTIONS':
+        resp = make_response('', 200)
+        resp.headers['Allow'] = 'GET, OPTIONS'
+        return resp
+
     rows = execute_sql(
         "SELECT agent_id, division, specialty, clock_in, clock_out, tasks_count, conversions, status FROM agent_shifts ORDER BY id DESC LIMIT 25"
     ) or []
-    return jsonify([_normalize_agent_record(row) for row in rows]), 200
+    agents = [_normalize_agent_record(row) for row in rows]
+
+    try:
+        active_agents = int(scalar('SELECT COUNT(*) FROM agent_shifts WHERE status = ?', ('active',)) or 0)
+    except Exception:
+        active_agents = sum(1 for a in agents if str(a.get('status') or '').lower() == 'active')
+
+    try:
+        total_conversions = int(scalar('SELECT COALESCE(SUM(conversions), 0) FROM agent_shifts') or 0)
+    except Exception:
+        total_conversions = sum(int(a.get('conversions') or 0) for a in agents)
+
+    return jsonify({
+        'ok': True,
+        'factory_enabled': bool(FACTORY_ENABLED),
+        'active_agents': active_agents,
+        'total_conversions': total_conversions,
+        'status': 'online' if FACTORY_ENABLED else 'offline',
+        'agents': agents,
+    }), 200
 
 
 @app.route('/api/agent-factory/create', methods=['POST'])
@@ -2398,26 +2422,6 @@ def marketing_metrics():
         'conversion_rate': conversion,
         'total_revenue': snapshot['revenue'],
         'avg_compliance': round(avg_compliance, 2),
-    }), 200
-
-
-@app.route('/api/agent-factory/status', methods=['GET', 'OPTIONS'])
-@require_admin_key
-def agent_factory_status():
-    """Return agent factory operational status."""
-    if request.method == 'OPTIONS':
-        return make_response('', 200)
-    
-    factory_enabled = FACTORY_ENABLED
-    active_agents = scalar('SELECT COUNT(*) FROM agent_shifts WHERE status = "active"') or 0
-    total_conversions = scalar('SELECT COALESCE(SUM(conversions), 0) FROM agent_shifts') or 0
-    
-    return jsonify({
-        'ok': True,
-        'factory_enabled': bool(factory_enabled),
-        'active_agents': int(active_agents),
-        'total_conversions': int(total_conversions),
-        'status': 'online' if factory_enabled else 'offline'
     }), 200
 
 
