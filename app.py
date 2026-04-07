@@ -203,39 +203,6 @@ def generate_article_batch(topic):
         ]
         intro_text = intros[i % len(intros)]
 
-<<<<<<< HEAD
-        master_html = f'''
-        <div class="briefing-document" style="max-width: 800px; margin: 0 auto; margin-bottom: 60px;">
-            <p style="font-family: monospace; font-size: 0.75rem; color: #10b981; margin-bottom: 10px; text-transform: uppercase; letter-spacing: 1px;">SECTOR SCAN: VERIFIED TELEMETRY</p>
-            <h2 style="font-size: 2.4rem; font-family: 'Georgia', serif; font-weight: normal; margin-top: 0; margin-bottom: 20px; color: inherit; line-height: 1.2;">{clean_title}</h2>
-            <div style="width: 100%; height: 350px; border-radius: 6px; overflow: hidden; margin-bottom: 40px; border: 1px solid rgba(51, 65, 85, 0.5); position: relative;">
-                <img src="{top_image}" style="width: 100%; height: 100%; object-fit: cover;" alt="Intelligence Visual">
-                <div style="position: absolute; bottom: 10px; right: 15px; font-family: monospace; font-size: 0.65rem; color: rgba(255,255,255,0.7); letter-spacing: 2px; background: rgba(15,23,42,0.6); padding: 4px 8px; border-radius: 4px;">SILVIUS // {topic_text.upper()}</div>
-            </div>
-            <div style="font-family: 'Georgia', serif; color: inherit; text-align: justify; margin-bottom: 40px;">
-                <p style="margin-bottom: 20px; font-size: 1.15rem; line-height: 1.8; color: inherit; font-style: normal;">
-                    <span style="color: #10b981; font-weight: bold; text-transform: uppercase; font-size: 0.85rem; letter-spacing: 1px; display: block; margin-bottom: 10px;">Primary Dispatch</span>
-                    {intro_text}
-                </p>
-                <ul style="border-left: 3px solid #10b981; padding-left: 30px; margin: 30px 0; background-color: transparent; padding-top: 10px; padding-bottom: 10px; color: inherit; line-height: 1.6; font-size: 1.05rem; font-style: normal;">
-                    {bullets_html}
-                </ul>
-                <p style="font-size: 1.15rem; line-height: 1.8; color: inherit; font-style: normal;">
-                    <strong>Operator Takeaway:</strong> This synthesized signal suggests a fundamental shift in current operational paradigms. Monitor these vectors closely for actionable opportunities.
-                </p>
-            </div>
-            <div style="border-top: 1px solid rgba(51, 65, 85, 0.3); padding-top: 15px; margin-top: 50px; text-align: left;">
-                <p style="font-family: monospace; font-size: 0.55rem; color: #475569; line-height: 1.4; opacity: 0.35;">
-                    Compliance ID: {int(time.time())}-{i} | Curated under Fair Use parameters. Internal research only. Not a republication.<br>
-                    <span style="word-break: break-all;">src_ref: {lead_link}</span>
-                </p>
-            </div>
-        </div>
-        '''
-        articles.append(master_html)
-        
-    return articles
-=======
         master_html = f'''
         <div class="briefing-document" style="max-width: 800px; margin: 0 auto; margin-bottom: 60px;">
             <p style="font-family: monospace; font-size: 0.75rem; color: #10b981; margin-bottom: 10px; text-transform: uppercase; letter-spacing: 1px;">SECTOR SCAN: VERIFIED TELEMETRY</p>
@@ -268,7 +235,6 @@ def generate_article_batch(topic):
         
     return articles
 
->>>>>>> 236d363f7383349507eb76ae65d361bb37a16ac4
 _DB_PATH = os.environ.get('SILVIUS_DB_PATH') or os.environ.get('DB_PATH') or DB_PATH or os.path.join(os.getcwd(), 'silvius_data.db')
 
 
@@ -463,6 +429,77 @@ except Exception:
     logger.debug('Failed to ensure core tables exist', exc_info=True)
 # Duplicate generate_article_batch implementation removed; single canonical implementation
 # appears earlier in the file to keep the module import ordering consistent.
+
+DB_PATH = os.environ.get('SILVIUS_DB_PATH') or os.environ.get('DB_PATH') or os.path.join(os.getcwd(), 'silvius_data.db')
+MASTER_STATUS = 'active'
+ENGINE_STATE = 'ONLINE'
+FACTORY_ENABLED = True
+OFFICE_THEME = (os.environ.get('OFFICE_THEME') or 'General Market Radar').strip() or 'General Market Radar'
+LAST_UPDATE = {
+    'timestamp': datetime.datetime.now(datetime.timezone.utc).replace(microsecond=0).isoformat().replace('+00:00', 'Z'),
+    'sender': 'system',
+    'message': 'System initialized',
+}
+
+
+def current_admin_api_key():
+    return (os.environ.get('ADMIN_API_KEY') or os.environ.get('ADMIN_KEY') or '').strip()
+
+
+def current_resend_api_key():
+    return (os.environ.get('RESEND_API_KEY') or os.environ.get('RESEND_API') or '').strip()
+
+
+def _delivery_runtime_state():
+    api_key = current_resend_api_key()
+    sender_email = (os.environ.get('SENDER_EMAIL') or '').strip()
+    sender_name = (os.environ.get('SENDER_DISPLAY_NAME') or 'Silvius Empire').strip() or 'Silvius Empire'
+    simulation_allowed = str(
+        os.environ.get('SIMULATE_DELIVERY')
+        or os.environ.get('ALLOW_SIMULATED_SENDS')
+        or os.environ.get('ALLOW_SIMULATION')
+        or ''
+    ).strip().lower() in ('1', 'true', 'yes', 'on')
+    configured = bool(api_key)
+    sender_configured = bool(sender_email)
+    ready = bool((configured and sender_configured) or simulation_allowed)
+    mode = 'live' if (configured and sender_configured) else ('simulated' if simulation_allowed else 'blocked')
+    from_address = f"{sender_name} <{sender_email}>" if sender_email else sender_name
+    return {
+        'ready': ready,
+        'configured': configured,
+        'sender_configured': sender_configured,
+        'simulation_allowed': simulation_allowed,
+        'mode': mode,
+        'provider': 'resend',
+        'sender_email': sender_email,
+        'from_address': from_address,
+    }
+
+
+def _admin_key_valid(req):
+    configured = current_admin_api_key()
+    if not configured:
+        return False
+
+    header_key = (req.headers.get('X-Admin-Key') or '').strip()
+    auth_header = (req.headers.get('Authorization') or '').strip()
+    bearer_key = auth_header.split(' ', 1)[1].strip() if auth_header.lower().startswith('bearer ') else ''
+    return header_key == configured or bearer_key == configured
+
+
+def require_admin_key(func):
+    @functools.wraps(func)
+    def wrapper(*args, **kwargs):
+        if request.method == 'OPTIONS':
+            return make_response('', 200)
+        if session.get('admin_authenticated'):
+            return func(*args, **kwargs)
+        if not _admin_key_valid(request):
+            return jsonify({'error': 'unauthorized'}), 401
+        return func(*args, **kwargs)
+
+    return wrapper
 
 
 def _get_setting(key, default=''):
@@ -1063,7 +1100,6 @@ def _build_unlock_email(email, topic='General Intelligence', article_id='1'):
 def api_health():
     """Compatibility-friendly health probe.
 
-<<<<<<< HEAD
     Many legacy front-end builds expect boolean `ok`, `version`, and `db` keys
     in addition to the newer fields. Return a minimal, backward-compatible
     payload so the admin UI can render properly without requiring front-end
@@ -2430,6 +2466,3 @@ def marketing_metrics():
 if __name__ == '__main__':
     ensure_basic_tables()
     app.run(host='0.0.0.0', port=int(os.environ.get('PORT', '10000')), debug=False)
-=======
-The tool response is truncated due to length limitations.
->>>>>>> 236d363f7383349507eb76ae65d361bb37a16ac4
