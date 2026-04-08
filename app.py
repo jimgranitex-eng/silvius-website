@@ -2146,6 +2146,69 @@ def square_webhook():
         logger.error(f"Square Webhook failed: {e}")
         return jsonify({'error': str(e)}), 500
 
+@app.route('/api/admin/simulate-purchase', methods=['POST'])
+@require_admin_key
+def simulate_purchase():
+    """Instantly simulates a $19.99 Premium upgrade (HARD-LOCKED to admin test email)."""
+    payload = request.get_json(silent=True) or {}
+    email = (payload.get('email') or 'uubjin@gmail.com').strip().lower()
+
+    # --- THE HARD GUARDRAIL ---
+    # Prevent accidental corruption of real customer data
+    if email != "uubjin@gmail.com":
+        import logging
+        logging.getLogger(__name__).warning(f"Simulation blocked for {email}. Restricted to test account.")
+        return jsonify({'error': 'Safety Lock: Simulations are strictly restricted to uubjin@gmail.com.'}), 403
+
+    topic = (payload.get('topic') or 'Food').strip()
+
+    plan_name = "Premium Tier ($19.99/mo)"
+    amount_money = 19.99
+
+    try:
+        # 1. Upgrade User
+        execute_sql(
+            "UPDATE subscribers SET plan = ?, status = 'paid', topic_preference = ? WHERE LOWER(COALESCE(email, '')) = ?",
+            (plan_name, topic, email),
+            commit=True
+        )
+
+        # If the user didn't exist, create them
+        if not scalar("SELECT COUNT(*) FROM subscribers WHERE LOWER(COALESCE(email, '')) = ?", (email,)):
+            execute_sql(
+                'INSERT INTO subscribers (email, plan, status, topic_preference, join_date) VALUES (?, ?, ?, ?, ?)',
+                (email, plan_name, 'paid', topic, str(datetime.date.today())),
+                commit=True
+            )
+
+        # 2. Log Revenue
+        execute_sql(
+            "INSERT INTO revenue_ledger (source, amount) VALUES (?, ?)",
+            ("Simulator (Premium)", amount_money),
+            commit=True
+        )
+
+        # 3. Log Comms
+        log_internal_comms('FINANCE', f'🟢 SIMULATED PURCHASE: Upgraded {email} to {plan_name}.')
+
+        # 4. Trigger Delivery of New Content
+        seed_reservoir_if_empty(topic)
+        article_id = _select_delivery_article_id(topic)
+        subject, body = _build_unlock_email(email, topic, article_id)
+        sent = delivery_agent_send(email, subject, body)
+
+        return jsonify({
+            'ok': True,
+            'message': f'Simulated upgrade for {email}',
+            'revenue_added': amount_money,
+            'delivery_triggered': bool(sent)
+        }), 200
+
+    except Exception as e:
+        import logging
+        logging.getLogger(__name__).error(f"Simulator failed: {e}")
+        return jsonify({'error': str(e)}), 500
+
 @app.route('/api/admin/schedule-board')
 @require_admin_key
 def schedule_board():
