@@ -2318,13 +2318,44 @@ def resend_welcome():
     return jsonify({'ok': bool(ok), 'email': email, 'edition_id': article_id}), 200
 
 
-@app.route('/api/admin/purge-tank', methods=['POST'])
+@app.route('/api/admin/reset-test-account', methods=['POST'])
 @require_admin_key
-def purge_tank():
-    deleted = int(scalar('SELECT COUNT(*) FROM content_reservoir') or 0)
-    execute_sql('DELETE FROM content_reservoir', commit=True)
-    log_internal_comms('SYSTEM', f'Purged reservoir rows={deleted}')
-    return jsonify({'ok': True, 'deleted': deleted}), 200
+def reset_test_account():
+    """Safely empties the delivery history ONLY for the admin test email."""
+    try:
+        ensure_basic_tables()
+        execute_sql(
+            "DELETE FROM subscriber_issues WHERE LOWER(COALESCE(email, '')) = ?",
+            ('uubjin@gmail.com',),
+            commit=True
+        )
+        import logging
+        logging.getLogger(__name__).info("Test account (uubjin) mailbox reset.")
+        return jsonify({'ok': True, 'message': 'Test account reset successfully. Global library untouched.'}), 200
+    except Exception as e:
+        return jsonify({'error': str(e)}), 500
+
+
+@app.route('/api/admin/nuclear-fallout', methods=['POST'])
+@require_admin_key
+def nuclear_fallout():
+    """The Fallout Button. Destroys all content and history. Requires hardcoded auth key."""
+    payload = request.get_json(silent=True) or {}
+    auth_code = str(payload.get('auth_code') or '').strip()
+
+    if auth_code != "FALLOUT-77X":
+        import logging
+        logging.getLogger(__name__).warning("Failed Nuclear Purge attempt. Invalid auth code.")
+        return jsonify({'error': 'ACCESS DENIED: Invalid Nuclear Auth Code.'}), 403
+
+    try:
+        ensure_basic_tables()
+        execute_sql("DELETE FROM content_reservoir", commit=True)
+        execute_sql("DELETE FROM subscriber_issues", commit=True)
+        log_internal_comms('SYSTEM', '☢️ NUCLEAR PURGE EXECUTED. ALL DATABANKS WIPED.')
+        return jsonify({'ok': True, 'message': 'NUCLEAR PURGE COMPLETE. ALL DATA DESTROYED.'}), 200
+    except Exception as e:
+        return jsonify({'error': str(e)}), 500
 
 
 @app.route('/api/admin/engine/toggle', methods=['POST'])

@@ -316,9 +316,19 @@
           <i class="fas fa-layer-group mr-2"></i>Force Fill Tank (Generates 5 New Articles)
         </button>
 
-        <button data-call="purgeTank" class="w-full bg-red-900/50 hover:bg-red-700 text-red-400 border border-red-700 text-sm font-bold py-2 px-4 rounded shadow ml-2 mt-2" title="Deletes ALL unused articles">
-          Emergency Purge (Deletes ALL Unused Articles)
+        <button data-call="resetTestAccount" class="w-full mt-4 bg-slate-700 hover:bg-slate-600 text-white font-bold py-2 px-4 border border-slate-500 rounded transition-colors text-sm">
+          Reset Test Mailbox (uubjin@gmail.com only)
         </button>
+
+        <div class="w-full mt-4 border border-red-900 bg-red-900/20 p-4 rounded-lg">
+          <p class="text-red-500 text-xs font-bold uppercase mb-2 tracking-widest">⚠️ Restricted Action: Legal / Fallout Purge</p>
+          <div class="flex gap-2">
+            <input type="password" id="nuclear-code" placeholder="Enter Auth Code..." class="flex-1 bg-black border border-red-900 text-red-500 px-3 py-2 rounded text-sm outline-none focus:border-red-500 placeholder-red-900/50">
+            <button data-call="triggerNuclearFallout" class="bg-red-900 hover:bg-red-700 text-white font-bold py-2 px-6 rounded transition-colors text-sm">
+              EXECUTE
+            </button>
+          </div>
+        </div>
       </div>
     </div>
 
@@ -2064,19 +2074,47 @@ async function forceFillReservoir(){
   }
 }
 
-async function purgeTank(){
+async function resetTestAccount(){
   if(!hasAdminKey()){
-    setDiag('Set Admin Key before purging the tank.','bad');
+    setDiag('Set Admin Key before resetting the test mailbox.','bad');
     return;
   }
-  if(!confirm('Emergency purge will delete ALL reservoir issues. Continue?')) return;
   try{
-    var j = await api('/api/admin/purge-tank',{method:'POST'},true);
-    setDiag((j && j.message) ? j.message : 'Tank purged successfully.','ok');
-    try{ await refreshTankStatus(); }catch(e){}
-    try{ await runExecutiveAudit(); }catch(e){}
+    var j = await api('/api/admin/reset-test-account',{method:'POST'},true);
+    var msg = (j && j.message) ? j.message : 'Test account reset successfully. Global library untouched.';
+    setDiag(msg,'ok');
+    try{ showToast('Test mailbox wiped. You will now receive fresh articles on the next run.','success'); }catch(e){}
+    await Promise.allSettled([refreshTankStatus(), refreshLiveStats(), updateMetrics(), updateSystemStatus(), refreshLivePanels()]);
   }catch(e){
-    setDiag('Emergency purge failed: '+e.message,'bad');
+    setDiag('Test reset failed: '+e.message,'bad');
+  }
+}
+
+async function triggerNuclearFallout(){
+  if(!hasAdminKey()){
+    setDiag('Set Admin Key before attempting Nuclear Fallout.','bad');
+    return;
+  }
+  var codeInput = document.getElementById('nuclear-code');
+  var code = codeInput ? String(codeInput.value || '').trim() : '';
+  if(!code){
+    setDiag('Auth Code required.','bad');
+    try{ if(codeInput) codeInput.focus(); }catch(e){}
+    return;
+  }
+  if(!confirm('WARNING: This will permanently delete ALL articles and ALL customer histories. Are you absolutely sure?')) return;
+  try{
+    var j = await api('/api/admin/nuclear-fallout',{
+      method:'POST',
+      body: JSON.stringify({ auth_code: code })
+    },true);
+    var msg = (j && j.message) ? j.message : 'NUCLEAR PURGE COMPLETE. ALL DATA DESTROYED.';
+    setDiag(msg,'ok');
+    try{ showToast('NUCLEAR PURGE SUCCESSFUL.','warning',4500); }catch(e){}
+    if(codeInput) codeInput.value = '';
+    await Promise.allSettled([refreshTankStatus(), refreshLiveStats(), updateMetrics(), updateSystemStatus(), refreshLivePanels()]);
+  }catch(e){
+    setDiag('DENIED: '+e.message,'bad');
   }
 }
 
