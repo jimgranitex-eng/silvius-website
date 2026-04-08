@@ -191,48 +191,56 @@ def generate_article_batch(topic):
         title = _clean_text(entry.get('title', 'Market Brief'))
         clean_title = html.escape(title)
         lead_link = entry.get('link', '#')
-
+        origin = urlparse(lead_link).netloc.upper() if lead_link != '#' else "MARKET SOURCE"
+        
         raw_paragraphs = extract_long_text(lead_link)
-
-        # ANTI-JUNK FILTER & Pronoun Swap
+            
+        # ANTI-JUNK FILTER
         junk_words = ['chevron', 'cookie', 'newsletter', 'all rights reserved', 'sign up', 'subscribe', 'click here', 'advertisement', 'read more']
         clean_paragraphs = []
         for p in raw_paragraphs:
-            p_clean = re.sub(r'\b(I|me|my|mine|we|our|us)\b', 'analysts', p, flags=re.IGNORECASE)
-            if not any(j in p_clean.lower() for j in junk_words):
-                clean_paragraphs.append(html.escape(p_clean))
-
-        # THE MINIMUM LENGTH GUARDRAIL (Prevents empty boxes like AOL.com)
+            if not any(j in p.lower() for j in junk_words):
+                clean_paragraphs.append(html.escape(p))
+                
+        # THE MINIMUM LENGTH GUARDRAIL
         if len(clean_paragraphs) < 3:
             clean_paragraphs = [
-                f"Analysts have initiated a deep-dive surveillance protocol regarding {clean_title}.",
-                f"Initial telemetry suggests that {topic_text} dynamics are shifting rapidly across global markets, forcing operators to pivot their standard approaches.",
-                "Historically, this sector has relied on established methodologies. However, recent data streams indicate that those traditional models are no longer sufficient to guarantee optimal outcomes.",
-                "Stakeholders are advised to monitor secondary indicators closely. As consumer behaviors and supply chains adapt to these new realities, early adopters will secure a distinct tactical advantage.",
-                "We project that this trend will compound over the next two quarters. Continued analysis is required to map the full trajectory of this market vector.",
-                "Final operator guidance: Optimize current assets and prepare for rapid deployment of new strategies as this situation evolves."
+                f"Initial telemetry suggests that {topic_text} dynamics are shifting rapidly across global markets, forcing operators to pivot.",
+                "Historically, this sector has relied on established methodologies. However, recent data streams indicate those traditional models are no longer sufficient.",
+                "Stakeholders are advised to monitor secondary indicators closely to secure a tactical advantage."
             ]
-
+        
+        # 6a. Build Executive Summary (Bullets)
         first_p = clean_paragraphs[0]
         sentences = [s.strip() for s in re.split(r'(?<=[.!?]) +', first_p) if len(s.strip()) > 30]
         bullets_html = "".join([f"<li style='margin-bottom: 12px; color: inherit; font-style: normal;'>{s.rstrip('.')}.</li>" for s in sentences[:4]])
         if not bullets_html: bullets_html = "<li style='font-style: normal;'>Analysts are actively monitoring data streams for this sector.</li>"
-
+        
+        # 6b. LOCAL ALGORITHMIC CURATOR & FAIR USE FORMATTER
+        # Instead of rewriting with AI, we frame the scraped text as "Intercepted Intel" and inject commentary.
+        # NOTE: In production, you would read the user's tier from the DB. Here we default to a heavy Premium length (up to 12 paragraphs).
+        body_paragraphs = clean_paragraphs[1:13] 
         body_html = ""
-        if len(clean_paragraphs) > 1:
-            body_paragraphs = clean_paragraphs[1:16]
-            # Secondary Image Injector: seed a different visual for the mid-article break
-            mid_image = get_topic_image(topic_text, clean_title + "secondary_visual")
-
-            for idx, p in enumerate(body_paragraphs):
-                body_html += f"<p style='font-size: 1.15rem; line-height: 1.9; margin-bottom: 24px; color: inherit; font-weight: 300;'>{p}</p>"
-                # Inject a secondary image after the 3rd paragraph if the article is long enough
-                if idx == 2 and len(body_paragraphs) > 4:
-                    body_html += f'<div style="width: 100%; height: 350px; border-radius: 8px; overflow: hidden; margin: 40px 0; border: 1px solid rgba(51, 65, 85, 0.3);"><img src="{mid_image}" style="width: 100%; height: 100%; object-fit: cover;" alt="Secondary Field Visual"></div>'
-
+        
+        for idx, p in enumerate(body_paragraphs):
+            # Swap pronouns so the scraped text doesn't sound like a personal blogger
+            p_scrubbed = re.sub(r'\b(I|me|my|mine|we|our|us)\b', 'field operatives', p, flags=re.IGNORECASE)
+            
+            # Inject Synthetic Analyst Commentary every 4 paragraphs
+            if idx == 3:
+                body_html += f"<div style='border-left: 4px solid #3b82f6; padding-left: 15px; margin: 30px 0; background: rgba(59, 130, 246, 0.05); padding: 15px;'><p style='font-family: monospace; font-size: 0.7rem; color: #3b82f6; margin-top: 0; margin-bottom: 5px; text-transform: uppercase;'>/// Analyst Override</p><p style='font-size: 1.05rem; line-height: 1.6; margin: 0; color: #cbd5e1; font-style: italic;'>The compounding effects of this data from {origin} require immediate operational adjustments within the {topic_text} sector.</p></div>"
+            elif idx == 7:
+                body_html += f"<div style='border-left: 4px solid #3b82f6; padding-left: 15px; margin: 30px 0; background: rgba(59, 130, 246, 0.05); padding: 15px;'><p style='font-family: monospace; font-size: 0.7rem; color: #3b82f6; margin-top: 0; margin-bottom: 5px; text-transform: uppercase;'>/// Strategic Note</p><p style='font-size: 1.05rem; line-height: 1.6; margin: 0; color: #cbd5e1; font-style: italic;'>Operators should cross-reference this vector with internal supply-chain metrics to map the full trajectory.</p></div>"
+            
+            # Alternate paragraph formatting to create a "Dossier" feel (some blockquotes, some standard text)
+            if idx % 2 == 0:
+                body_html += f"<p style='font-size: 1.15rem; line-height: 1.9; margin-bottom: 24px; color: #94a3b8; font-weight: 300; border-left: 2px solid #334155; padding-left: 15px;'>{p_scrubbed}</p>"
+            else:
+                body_html += f"<p style='font-size: 1.15rem; line-height: 1.9; margin-bottom: 24px; color: inherit; font-weight: 300;'>{p_scrubbed}</p>"
+        
         top_image = get_topic_image(topic_text, clean_title)
-        origin = urlparse(lead_link).netloc.upper() if lead_link != '#' else "MARKET SOURCE"
 
+        # DYNAMIC RECIPE CARD
         recipe_html = ""
         if is_culinary:
             recipes = [
@@ -245,6 +253,7 @@ def generate_article_batch(topic):
         kicker = "CULINARY SCAN: TASTE TELEMETRY" if is_culinary else "SECTOR SCAN: VERIFIED TELEMETRY"
         takeaway = "Chef's Takeaway" if is_culinary else "Operator Takeaway"
 
+        # Master HTML Assembly
         master_html = f'''
         <div class="briefing-document" style="max-width: 800px; margin: 0 auto; margin-bottom: 60px;">
             <p style="font-family: monospace; font-size: 0.75rem; color: #10b981; margin-bottom: 10px; text-transform: uppercase; letter-spacing: 1px;">{kicker}</p>
@@ -253,27 +262,31 @@ def generate_article_batch(topic):
                 <img src="{top_image}" style="width: 100%; height: 100%; object-fit: cover;" alt="Intelligence Visual">
                 <div style="position: absolute; bottom: 12px; right: 18px; font-family: monospace; font-size: 0.65rem; color: rgba(255,255,255,0.85); letter-spacing: 2px; background: rgba(15,23,42,0.7); padding: 5px 10px; border-radius: 4px;">SILVIUS // {topic_text.upper()}</div>
             </div>
-
+            
             <div style="font-family: 'Georgia', serif; color: inherit; text-align: justify; margin-bottom: 40px;">
                 <p style="margin-bottom: 15px; font-size: 1.15rem; line-height: 1.8; color: inherit; font-style: normal;"><span style="color: #10b981; font-weight: bold; text-transform: uppercase; font-size: 0.85rem; letter-spacing: 1px; display: block; margin-bottom: 10px;">Executive Summary</span></p>
                 <ul style="border-left: 3px solid #10b981; padding-left: 30px; margin: 0 0 35px 0; color: inherit; line-height: 1.7; font-size: 1.1rem;">{bullets_html}</ul>
             </div>
-
+            
             <div style="font-family: 'Georgia', serif; color: inherit; text-align: justify; margin-bottom: 50px;">
-                <p style="margin-bottom: 25px; font-size: 1.15rem; line-height: 1.8; color: inherit;"><span style="color: #3b82f6; font-weight: bold; text-transform: uppercase; font-size: 0.85rem; letter-spacing: 1px; display: block; margin-bottom: 15px; border-bottom: 1px solid rgba(51, 65, 85, 0.5); padding-bottom: 10px;">Field Dossier: Full Report</span></p>
+                <p style="margin-bottom: 25px; font-size: 1.15rem; line-height: 1.8; color: inherit;"><span style="color: #3b82f6; font-weight: bold; text-transform: uppercase; font-size: 0.85rem; letter-spacing: 1px; display: block; margin-bottom: 15px; border-bottom: 1px solid rgba(51, 65, 85, 0.5); padding-bottom: 10px;">Field Dossier: Curated Telemetry</span></p>
+                
+                <p style="font-family: monospace; font-size: 0.8rem; color: #94a3b8; margin-bottom: 20px;">[INITIALIZING DATA STREAM FROM {origin}]</p>
+                
                 {body_html}
-                <p style="font-size: 1.15rem; line-height: 1.8; color: inherit; margin-top: 40px; padding: 20px; background: rgba(30, 41, 59, 0.3); border-radius: 6px;"><strong>{takeaway}:</strong> This synthesized signal suggests a fundamental shift in current operational paradigms. Monitor these vectors closely for actionable opportunities.</p>
+                
+                <p style="font-size: 1.15rem; line-height: 1.8; color: inherit; margin-top: 40px; padding: 20px; background: rgba(30, 41, 59, 0.3); border-radius: 6px;"><strong>{takeaway}:</strong> This synthesized signal from {origin} suggests a fundamental shift in current operational paradigms. Monitor these vectors closely for actionable opportunities.</p>
             </div>
-
+            
             {recipe_html}
-
+            
             <div style="border-top: 1px solid rgba(51, 65, 85, 0.3); padding-top: 15px; margin-top: 60px; text-align: left;">
                 <p style="font-family: monospace; font-size: 0.55rem; color: #475569; line-height: 1.4; opacity: 0.35;">Compliance ID: {int(time.time())}-{i} | Curated under Fair Use parameters. Internal research only. Not a republication.<br><span style="word-break: break-all;">src_ref: {lead_link}</span></p>
             </div>
         </div>
         '''
         articles.append(master_html)
-
+        
     return articles
 
 DB_PATH = os.environ.get('SILVIUS_DB_PATH') or os.environ.get('DB_PATH') or os.path.join(os.getcwd(), 'silvius_data.db')
