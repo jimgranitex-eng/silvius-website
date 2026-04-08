@@ -111,7 +111,7 @@ def generate_article_batch(topic):
         except Exception as exc:
             logger.debug("Feed fetch failed for %s: %s", url, exc)
 
-    # 3. Dynamic Unsplash Photography
+    # 3. Bulletproof Base64 Image Generator
     def get_topic_image(topic_str, seed_string):
         images = {
             'fashion': ['https://images.unsplash.com/photo-1490481651871-ab68de25d43d?w=800&h=400&fit=crop', 'https://images.unsplash.com/photo-1445205170230-053b83016050?w=800&h=400&fit=crop'],
@@ -121,9 +121,32 @@ def generate_article_batch(topic):
             'home renovation': ['https://images.unsplash.com/photo-1581094794329-c8112a89af12?w=800&h=400&fit=crop']
         }
         defaults = ['https://images.unsplash.com/photo-1451187580459-43490279c0fa?w=800&h=400&fit=crop']
-        pool = images.get(topic_str.lower().strip(), defaults)
+
+        t_key = topic_str.lower().strip()
+        pool = images.get(t_key, defaults)
         seed = sum(ord(c) for c in seed_string) if seed_string else 0
-        return pool[seed % len(pool)]
+        img_url = pool[seed % len(pool)]
+
+        try:
+            resp = requests.get(img_url, timeout=5)
+            if resp.status_code == 200:
+                b64 = base64.b64encode(resp.content).decode('utf-8')
+                return f"data:image/jpeg;base64,{b64}"
+        except Exception as e:
+            logger.debug(f"Image fetch failed: {e}")
+            pass
+
+        safe_label = html.escape(topic_str.upper())
+        palettes = [
+            ('#0f172a', '#1e293b', '#10b981', '#3b82f6'),
+            ('#0f172a', '#1e293b', '#f59e0b', '#8b5cf6'),
+            ('#0f172a', '#1e293b', '#ec4899', '#3b82f6')
+        ]
+        bg, stroke, acc1, acc2 = palettes[seed % len(palettes)]
+        rot = (seed * 47) % 360
+        svg_str = f'<svg xmlns="http://www.w3.org/2000/svg" width="800" height="400" viewBox="0 0 800 400"><rect width="100%" height="100%" fill="{bg}"/><g transform="rotate({rot} 400 200)"><circle cx="400" cy="200" r="150" fill="none" stroke="{stroke}" stroke-width="2"/><circle cx="400" cy="200" r="100" fill="none" stroke="{stroke}" stroke-width="2"/><circle cx="400" cy="200" r="50" fill="none" stroke="{stroke}" stroke-width="2"/><line x1="240" y1="200" x2="560" y2="200" stroke="{stroke}" stroke-width="2"/><line x1="400" y1="40" x2="400" y2="360" stroke="{stroke}" stroke-width="2"/><path d="M400,200 L506,94 A150,150 0 0,0 400,50 Z" fill="{acc1}" opacity="0.15"/></g><text x="400" y="380" font-family="monospace" font-size="14" fill="#64748b" text-anchor="middle" letter-spacing="2px">SILVIUS SENSOR ARRAY // {safe_label}</text></svg>'
+        b64 = base64.b64encode(svg_str.encode('utf-8')).decode('utf-8')
+        return f"data:image/svg+xml;base64,{b64}"
 
     # 4. Fallback
     if not all_entries:
@@ -712,7 +735,7 @@ def sanitize_newsletter_html(html_content):
             '*': ['class', 'style', 'id'],
             'div': ['class', 'style', 'id', 'data-src'],
             'span': ['class', 'style'],
-            'img': ['src', 'alt', 'title', 'width', 'height'],
+            'img': ['src', 'alt', 'title', 'width', 'height', 'style'],
         }
         allowed_protocols = ['http', 'https', 'mailto', 'data']
         try:
