@@ -2146,6 +2146,32 @@ def square_webhook():
         logger.error(f"Square Webhook failed: {e}")
         return jsonify({'error': str(e)}), 500
 
+@app.route('/api/billing/check-eligibility', methods=['POST'])
+def check_eligibility():
+    """Anti-Freeloader Guardrail: Prevents repeat trials for canceled users."""
+    payload = request.get_json(silent=True) or {}
+    email = str(payload.get('email') or '').strip().lower()
+    checkout_url = str(payload.get('checkout_url') or '#').strip() or '#'
+
+    if not email:
+        return jsonify({'eligible': True, 'checkout_url': checkout_url}), 200
+
+    try:
+        status = scalar("SELECT status FROM subscribers WHERE LOWER(COALESCE(email, '')) = ?", (email,))
+        status = str(status or '').strip().lower()
+
+        if status in ['canceled', 'banned', 'freeloader']:
+            import logging
+            logging.getLogger(__name__).warning(f"Freeloader blocked: {email} attempted to trigger another trial.")
+            return jsonify({
+                'eligible': False,
+                'message': 'Nice try, bum. You already burned your trial. Go find your free stuff somewhere else (Or contact Support to restore your account).'
+            }), 403
+
+        return jsonify({'eligible': True, 'checkout_url': checkout_url}), 200
+    except Exception:
+        return jsonify({'eligible': True, 'checkout_url': checkout_url}), 200
+
 @app.route('/api/admin/simulate-purchase', methods=['POST'])
 @require_admin_key
 def simulate_purchase():
