@@ -65,12 +65,13 @@ except Exception:
         raise
 
 def generate_article_batch(topic):
-    """Build rights-safe issues using Unsplash photography and anti-breadcrumb filtering."""
+    """Build rights-safe long-form dossiers with full article extraction and culinary modules."""
     import requests
     import feedparser
     import html
     import re
     import logging
+    import time
     from urllib.parse import quote_plus, urlparse
 
     logger = logging.getLogger(__name__)
@@ -107,42 +108,20 @@ def generate_article_batch(topic):
                 norm = dict(entry)
                 norm['silvius_source'] = url
                 all_entries.append(norm)
-        except:
-            pass
+        except Exception as exc:
+            logger.debug("Feed fetch failed for %s: %s", url, exc)
 
-    # 3. Dynamic Unsplash Photography (Rights-Cleared)
+    # 3. Dynamic Unsplash Photography
     def get_topic_image(topic_str, seed_string):
         images = {
-            'fashion': [
-                'https://images.unsplash.com/photo-1490481651871-ab68de25d43d?w=800&h=400&fit=crop',
-                'https://images.unsplash.com/photo-1445205170230-053b83016050?w=800&h=400&fit=crop',
-                'https://images.unsplash.com/photo-1550614000-4b95d4ba5845?w=800&h=400&fit=crop'
-            ],
-            'travel': [
-                'https://images.unsplash.com/photo-1436491865332-7a61a109cc05?w=800&h=400&fit=crop',
-                'https://images.unsplash.com/photo-1476514525535-07fb3b4ae5f1?w=800&h=400&fit=crop',
-                'https://images.unsplash.com/photo-1469854523086-cc02fe5d8800?w=800&h=400&fit=crop'
-            ],
-            'food': [
-                'https://images.unsplash.com/photo-1414235077428-33898dba4e56?w=800&h=400&fit=crop',
-                'https://images.unsplash.com/photo-1499028344343-cd173ffc68a9?w=800&h=400&fit=crop',
-                'https://images.unsplash.com/photo-1504674900247-0877df9cc836?w=800&h=400&fit=crop'
-            ],
-            'kitchen': [
-                'https://images.unsplash.com/photo-1556910103-1c02745aae4d?w=800&h=400&fit=crop',
-                'https://images.unsplash.com/photo-1556911220-e15b29be8c8f?w=800&h=400&fit=crop'
-            ],
-            'home renovation': [
-                'https://images.unsplash.com/photo-1581094794329-c8112a89af12?w=800&h=400&fit=crop',
-                'https://images.unsplash.com/photo-1503387762-592deb58ef4e?w=800&h=400&fit=crop'
-            ]
+            'fashion': ['https://images.unsplash.com/photo-1490481651871-ab68de25d43d?w=800&h=400&fit=crop', 'https://images.unsplash.com/photo-1445205170230-053b83016050?w=800&h=400&fit=crop'],
+            'travel': ['https://images.unsplash.com/photo-1436491865332-7a61a109cc05?w=800&h=400&fit=crop', 'https://images.unsplash.com/photo-1476514525535-07fb3b4ae5f1?w=800&h=400&fit=crop'],
+            'food': ['https://images.unsplash.com/photo-1414235077428-33898dba4e56?w=800&h=400&fit=crop', 'https://images.unsplash.com/photo-1499028344343-cd173ffc68a9?w=800&h=400&fit=crop'],
+            'kitchen': ['https://images.unsplash.com/photo-1556910103-1c02745aae4d?w=800&h=400&fit=crop', 'https://images.unsplash.com/photo-1556911220-e15b29be8c8f?w=800&h=400&fit=crop'],
+            'home renovation': ['https://images.unsplash.com/photo-1581094794329-c8112a89af12?w=800&h=400&fit=crop']
         }
-        defaults = [
-            'https://images.unsplash.com/photo-1451187580459-43490279c0fa?w=800&h=400&fit=crop',
-            'https://images.unsplash.com/photo-1551288049-bebda4e38f71?w=800&h=400&fit=crop'
-        ]
-        t_key = topic_str.lower().strip()
-        pool = images.get(t_key, defaults)
+        defaults = ['https://images.unsplash.com/photo-1451187580459-43490279c0fa?w=800&h=400&fit=crop']
+        pool = images.get(topic_str.lower().strip(), defaults)
         seed = sum(ord(c) for c in seed_string) if seed_string else 0
         return pool[seed % len(pool)]
 
@@ -152,78 +131,126 @@ def generate_article_batch(topic):
         blank = f'<div class="briefing-document" style="max-width:800px;margin:0 auto;margin-bottom:60px;"><p style="font-family:monospace;font-size:0.75rem;color:#10b981;margin-bottom:10px;text-transform:uppercase;">SYSTEM_RECOVERY</p><h2 style="font-size:2.4rem;font-family:\'Georgia\',serif;font-weight:normal;margin-top:0;margin-bottom:20px;color:#f8fafc;line-height:1.2;">SILVIUS BRIEFING: Radar Sweep for {topic_text.upper()}</h2><div style="width:100%;height:350px;border-radius:6px;overflow:hidden;margin-bottom:40px;border:1px solid #334155;position:relative;"><img src="{img}" style="width:100%;height:100%;object-fit:cover;" alt="Intelligence Visual"></div><div style="font-family:\'Georgia\',serif;color:#e2e8f0;text-align:center;padding:40px;">Awaiting fresh intelligence feeds for {topic_text}... Next crawl cycle pending.</div></div>'
         return [blank] * 5
 
-    # 5. Extract Text Helper
+    # 5. Extract Text Helper (Now returns FULL LIST OF PARAGRAPHS)
     def _clean_text(value):
         return re.sub(r'\s+', ' ', html.unescape(str(value or ''))).strip()
 
-    def extract_clean_text(link):
-        if not link: return ''
+    def extract_long_text(link):
+        if not link:
+            return []
         try:
             resp = requests.get(link, headers=headers, timeout=8)
             from bs4 import BeautifulSoup
             soup = BeautifulSoup(resp.content, 'html.parser')
-            for node in soup(['script', 'style', 'nav', 'footer', 'aside']): node.extract()
-            paragraphs = [_clean_text(p.get_text(' ', strip=True)) for p in soup.find_all('p')]
-            return ' '.join([p for p in paragraphs if p])[:2000]
-        except: return ''
+            for node in soup(['script', 'style', 'nav', 'footer', 'aside', 'header']):
+                node.extract()
 
-    # 6. Build Clean Layouts
+            paragraphs = []
+            for p in soup.find_all('p'):
+                txt = _clean_text(p.get_text(' ', strip=True))
+                if len(txt) > 50:
+                    paragraphs.append(txt)
+            return paragraphs
+        except Exception as exc:
+            logger.debug("Long-form extraction failed for %s: %s", link, exc)
+            return []
+
+    # 6. Build Long-Form Layouts
     articles = []
+    is_culinary = any(k in topic_lower for k in ['food', 'kitchen', 'recipe', 'cooking', 'dining', 'restaurant'])
+
     for i in range(min(5, len(all_entries))):
         entry = all_entries[i]
         title = _clean_text(entry.get('title', 'Market Brief'))
         clean_title = html.escape(title)
         lead_link = entry.get('link', '#')
-        
-        # Prioritize RSS Summary over web scraping to avoid breadcrumbs
-        summary_text = re.sub(r'<[^<]+>', '', entry.get('summary', ''))
-        if len(summary_text) > 150:
-            raw_text = summary_text
-        else:
-            raw_text = extract_clean_text(lead_link)
-            
-        clean_text = re.sub(r'\b(I|me|my|mine|we|our|us)\b', 'analysts', raw_text, flags=re.IGNORECASE)
-        sentences = [s.strip() for s in re.split(r'(?<=[.!?]) +', clean_text) if len(s.strip()) > 30]
-        
-        # ANTI-JUNK FILTER (Blocks Breadcrumbs)
-        junk_words = ['chevron', 'cookie', 'newsletter', 'all rights reserved', 'sign up', 'subscribe', 'click here']
-        good_sentences = [s for s in sentences if not any(j in s.lower() for j in junk_words)]
-        
-        # REMOVED ITALICS for readability
-        bullets_html = "".join([f"<li style='margin-bottom: 12px; color: inherit; font-style: normal;'>{html.escape(s.rstrip('.'))}.</li>" for s in good_sentences[:4]])
-        if not bullets_html: bullets_html = "<li style='font-style: normal;'>Analysts are actively monitoring data streams for this sector.</li>"
-        
-        # Grab gorgeous Unsplash photo
-        top_image = get_topic_image(topic_text, clean_title)
 
-        intros = [
-            "Proprietary sensor networks have intercepted and synthesized the following signals. Key vectors include:",
-            "Analysts have decoded recent market transmissions. Critical findings have been extracted below:",
-            "Surveillance of sector activity indicates emerging developments. The expanded narrative is synthesized here:"
-        ]
-        intro_text = intros[i % len(intros)]
+        raw_paragraphs = extract_long_text(lead_link)
+        if not raw_paragraphs:
+            summary_text = re.sub(r'<[^<]+>', '', entry.get('summary', ''))
+            raw_paragraphs = [s.strip() + "." for s in summary_text.split('. ') if len(s) > 30]
+
+        # ANTI-JUNK FILTER & Pronoun Swap
+        junk_words = ['chevron', 'cookie', 'newsletter', 'all rights reserved', 'sign up', 'subscribe', 'click here', 'advertisement', 'read more']
+        clean_paragraphs = []
+        for p in raw_paragraphs:
+            p_clean = re.sub(r'\b(I|me|my|mine|we|our|us)\b', 'analysts', p, flags=re.IGNORECASE)
+            if not any(j in p_clean.lower() for j in junk_words):
+                clean_paragraphs.append(html.escape(p_clean))
+
+        # 6a. Build Executive Summary (Bullets from Paragraph 1)
+        first_p = clean_paragraphs[0] if clean_paragraphs else "Analysts are actively monitoring data streams for this sector."
+        sentences = [s.strip() for s in re.split(r'(?<=[.!?]) +', first_p) if len(s.strip()) > 30]
+        bullets_html = "".join([f"<li style='margin-bottom: 12px; color: inherit; font-style: normal;'>{s.rstrip('.')}.</li>" for s in sentences[:4]])
+        if not bullets_html:
+            bullets_html = "<li style='font-style: normal;'>Analysts are actively monitoring data streams for this sector.</li>"
+
+        # 6b. Build LONG-FORM BODY (Paragraphs 2 through 15)
+        body_html = ""
+        if len(clean_paragraphs) > 1:
+            body_paragraphs = clean_paragraphs[1:16]
+            body_html = "".join([f"<p style='font-size: 1.15rem; line-height: 1.9; margin-bottom: 24px; color: inherit; font-weight: 300;'>{p}</p>" for p in body_paragraphs])
+
+        top_image = get_topic_image(topic_text, clean_title)
+        origin = urlparse(lead_link).netloc.upper() if lead_link != '#' else "MARKET SOURCE"
+
+        # DYNAMIC RECIPE CARD
+        recipe_html = ""
+        if is_culinary:
+            recipes = [
+                {"name": "Espresso-Rubbed Ribeye", "prep": "15m", "cook": "20m", "ing": "2 thick-cut ribeye steaks, 2 tbsp finely ground espresso, 1 tbsp smoked paprika, 1 tbsp brown sugar, coarse sea salt.", "inst": "Mix dry ingredients. Coat steaks heavily. Sear in a screaming hot cast-iron skillet for 4 mins per side. Rest for 10 mins before slicing."},
+                {"name": "Charred Lemon-Garlic Asparagus", "prep": "10m", "cook": "10m", "ing": "1 lb asparagus, 2 tbsp olive oil, 3 cloves garlic (smashed), 1 lemon (halved), sea salt, black pepper.", "inst": "Toss asparagus in oil. Blister in a hot pan until charred (6-8 mins). Squeeze charred lemon halves over the top and toss with smashed garlic off the heat."},
+                {"name": "Brown Butter Miso Scallops", "prep": "5m", "cook": "10m", "ing": "1 lb sea scallops (dry), 3 tbsp unsalted butter, 1 tbsp white miso paste, 1 squeeze fresh lemon.", "inst": "Sear dry scallops in a hot pan for 2 mins per side. Remove. Melt butter until it foams and browns. Whisk in miso and lemon. Pour glaze over scallops."}
+            ]
+            recipe = recipes[i % len(recipes)]
+            recipe_html = f'''
+            <div style="margin-top: 50px; padding: 30px; border: 1px solid #10b981; border-radius: 8px; background: rgba(16, 185, 129, 0.05);">
+                <p style="font-family: monospace; font-size: 0.75rem; color: #10b981; margin-bottom: 10px; text-transform: uppercase; letter-spacing: 1px;">/// OPERATOR BONUS: CULINARY INTEL</p>
+                <h3 style="font-size: 1.6rem; font-family: 'Georgia', serif; margin-top: 0; margin-bottom: 15px; color: inherit;">{recipe['name']}</h3>
+                <div style="display: flex; gap: 15px; margin-bottom: 20px; font-size: 0.8rem; color: #94a3b8; font-family: monospace;">
+                    <span>PREP: {recipe['prep']}</span> <span>|</span> <span>COOK: {recipe['cook']}</span>
+                </div>
+                <p style="font-size: 1rem; line-height: 1.7; margin-bottom: 15px; color: inherit;"><strong>Hardware &amp; Elements:</strong><br>{recipe['ing']}</p>
+                <p style="font-size: 1rem; line-height: 1.7; margin-bottom: 0; color: inherit;"><strong>Execution Protocol:</strong><br>{recipe['inst']}</p>
+            </div>
+            '''
+
+        # Master HTML Assembly
+        kicker = "CULINARY SCAN: TASTE TELEMETRY" if is_culinary else "SECTOR SCAN: VERIFIED TELEMETRY"
+        takeaway = "Chef's Takeaway" if is_culinary else "Operator Takeaway"
 
         master_html = f'''
         <div class="briefing-document" style="max-width: 800px; margin: 0 auto; margin-bottom: 60px;">
-            <p style="font-family: monospace; font-size: 0.75rem; color: #10b981; margin-bottom: 10px; text-transform: uppercase; letter-spacing: 1px;">SECTOR SCAN: VERIFIED TELEMETRY</p>
-            <h2 style="font-size: 2.4rem; font-family: 'Georgia', serif; font-weight: normal; margin-top: 0; margin-bottom: 20px; color: inherit; line-height: 1.2;">{clean_title}</h2>
-            <div style="width: 100%; height: 350px; border-radius: 6px; overflow: hidden; margin-bottom: 40px; border: 1px solid rgba(51, 65, 85, 0.5); position: relative;">
+            <p style="font-family: monospace; font-size: 0.75rem; color: #10b981; margin-bottom: 10px; text-transform: uppercase; letter-spacing: 1px;">{kicker}</p>
+            <h2 style="font-size: 2.6rem; font-family: 'Georgia', serif; font-weight: normal; margin-top: 0; margin-bottom: 25px; color: inherit; line-height: 1.2;">{clean_title}</h2>
+            <div style="width: 100%; height: 400px; border-radius: 8px; overflow: hidden; margin-bottom: 45px; border: 1px solid rgba(51, 65, 85, 0.5); position: relative;">
                 <img src="{top_image}" style="width: 100%; height: 100%; object-fit: cover;" alt="Intelligence Visual">
-                <div style="position: absolute; bottom: 10px; right: 15px; font-family: monospace; font-size: 0.65rem; color: rgba(255,255,255,0.7); letter-spacing: 2px; background: rgba(15,23,42,0.6); padding: 4px 8px; border-radius: 4px;">SILVIUS // {topic_text.upper()}</div>
+                <div style="position: absolute; bottom: 12px; right: 18px; font-family: monospace; font-size: 0.65rem; color: rgba(255,255,255,0.85); letter-spacing: 2px; background: rgba(15,23,42,0.7); padding: 5px 10px; border-radius: 4px;">SILVIUS // {topic_text.upper()}</div>
             </div>
+
             <div style="font-family: 'Georgia', serif; color: inherit; text-align: justify; margin-bottom: 40px;">
-                <p style="margin-bottom: 20px; font-size: 1.15rem; line-height: 1.8; color: inherit; font-style: normal;">
-                    <span style="color: #10b981; font-weight: bold; text-transform: uppercase; font-size: 0.85rem; letter-spacing: 1px; display: block; margin-bottom: 10px;">Primary Dispatch</span>
-                    {intro_text}
+                <p style="margin-bottom: 15px; font-size: 1.15rem; line-height: 1.8; color: inherit; font-style: normal;">
+                    <span style="color: #10b981; font-weight: bold; text-transform: uppercase; font-size: 0.85rem; letter-spacing: 1px; display: block; margin-bottom: 10px;">Executive Summary</span>
                 </p>
-                <ul style="border-left: 3px solid #10b981; padding-left: 30px; margin: 30px 0; background-color: transparent; padding-top: 10px; padding-bottom: 10px; color: inherit; line-height: 1.6; font-size: 1.05rem; font-style: normal;">
+                <ul style="border-left: 3px solid #10b981; padding-left: 30px; margin: 0 0 35px 0; background-color: transparent; padding-top: 5px; padding-bottom: 5px; color: inherit; line-height: 1.7; font-size: 1.1rem; font-style: normal;">
                     {bullets_html}
                 </ul>
-                <p style="font-size: 1.15rem; line-height: 1.8; color: inherit; font-style: normal;">
-                    <strong>Operator Takeaway:</strong> This synthesized signal suggests a fundamental shift in current operational paradigms. Monitor these vectors closely for actionable opportunities.
+            </div>
+
+            <div style="font-family: 'Georgia', serif; color: inherit; text-align: justify; margin-bottom: 50px;">
+                <p style="margin-bottom: 25px; font-size: 1.15rem; line-height: 1.8; color: inherit; font-style: normal;">
+                    <span style="color: #3b82f6; font-weight: bold; text-transform: uppercase; font-size: 0.85rem; letter-spacing: 1px; display: block; margin-bottom: 15px; border-bottom: 1px solid rgba(51, 65, 85, 0.5); padding-bottom: 10px;">Field Dossier: Full Report</span>
+                </p>
+                {body_html}
+
+                <p style="font-size: 1.15rem; line-height: 1.8; color: inherit; font-style: normal; margin-top: 40px; padding: 20px; background: rgba(30, 41, 59, 0.3); border-radius: 6px;">
+                    <strong>{takeaway}:</strong> This synthesized signal suggests a fundamental shift in current operational paradigms. Monitor the source vector from {origin} closely for actionable opportunities.
                 </p>
             </div>
-            <div style="border-top: 1px solid rgba(51, 65, 85, 0.3); padding-top: 15px; margin-top: 50px; text-align: left;">
+
+            {recipe_html}
+
+            <div style="border-top: 1px solid rgba(51, 65, 85, 0.3); padding-top: 15px; margin-top: 60px; text-align: left;">
                 <p style="font-family: monospace; font-size: 0.55rem; color: #475569; line-height: 1.4; opacity: 0.35;">
                     Compliance ID: {int(time.time())}-{i} | Curated under Fair Use parameters. Internal research only. Not a republication.<br>
                     <span style="word-break: break-all;">src_ref: {lead_link}</span>
@@ -232,7 +259,7 @@ def generate_article_batch(topic):
         </div>
         '''
         articles.append(master_html)
-        
+
     return articles
 
 DB_PATH = os.environ.get('SILVIUS_DB_PATH') or os.environ.get('DB_PATH') or os.path.join(os.getcwd(), 'silvius_data.db')
