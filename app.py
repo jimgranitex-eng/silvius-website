@@ -165,7 +165,7 @@ def generate_article_batch(topic):
                 paragraphs = []
                 for p in text.split('\n'):
                     cleaned = _clean_text(p)
-                    if len(cleaned) > 50: paragraphs.append(cleaned)
+                    if len(cleaned) > 30: paragraphs.append(cleaned)
                 if paragraphs: return paragraphs
         except: pass
 
@@ -178,7 +178,7 @@ def generate_article_batch(topic):
             paragraphs = []
             for p in soup.find_all('p'):
                 txt = _clean_text(p.get_text(' ', strip=True))
-                if len(txt) > 50: paragraphs.append(txt)
+                if len(txt) > 30: paragraphs.append(txt)
             return paragraphs
         except: return []
 
@@ -221,7 +221,14 @@ def generate_article_batch(topic):
         body_html = ""
         if len(clean_paragraphs) > 1:
             body_paragraphs = clean_paragraphs[1:16]
-            body_html = "".join([f"<p style='font-size: 1.15rem; line-height: 1.9; margin-bottom: 24px; color: inherit; font-weight: 300;'>{p}</p>" for p in body_paragraphs])
+            # Secondary Image Injector: seed a different visual for the mid-article break
+            mid_image = get_topic_image(topic_text, clean_title + "secondary_visual")
+
+            for idx, p in enumerate(body_paragraphs):
+                body_html += f"<p style='font-size: 1.15rem; line-height: 1.9; margin-bottom: 24px; color: inherit; font-weight: 300;'>{p}</p>"
+                # Inject a secondary image after the 3rd paragraph if the article is long enough
+                if idx == 2 and len(body_paragraphs) > 4:
+                    body_html += f'<div style="width: 100%; height: 350px; border-radius: 8px; overflow: hidden; margin: 40px 0; border: 1px solid rgba(51, 65, 85, 0.3);"><img src="{mid_image}" style="width: 100%; height: 100%; object-fit: cover;" alt="Secondary Field Visual"></div>'
 
         top_image = get_topic_image(topic_text, clean_title)
         origin = urlparse(lead_link).netloc.upper() if lead_link != '#' else "MARKET SOURCE"
@@ -1276,6 +1283,7 @@ def unlock_edition():
             'vip_portal.html',
             email=email,
             user_name=first_name,
+            user_plan=(subscriber['plan'] if (subscriber and hasattr(subscriber, 'keys')) else (subscriber[1] if subscriber and len(subscriber) > 1 else None)),
             article_content=art_html,
             topic=(niche.upper() if isinstance(niche, str) else 'INTELLIGENCE'),
             article_id=article_id,
@@ -2145,6 +2153,32 @@ def square_webhook():
     except Exception as e:
         logger.error(f"Square Webhook failed: {e}")
         return jsonify({'error': str(e)}), 500
+
+
+@app.route('/api/billing/simulate-frontend', methods=['POST'])
+def simulate_frontend_upgrade():
+    """Allows the test account to bypass Square and simulate an upgrade directly from the UI."""
+    payload = request.get_json(silent=True) or {}
+    email = payload.get('email', '').strip().lower()
+    tier = (payload.get('tier') or 'premium').strip().lower()
+
+    # HARD GUARDRAIL: Only the CEO test account can bypass the payment gateway
+    if email != 'uubjin@gmail.com':
+        return jsonify({'error': 'Unauthorized. Real users must use Square.'}), 403
+        
+    plan_name = "Premium Tier ($19.99/mo)"
+    if tier == 'standard': plan_name = "Standard Tier ($9.99/mo)"
+    elif tier == 'starter': plan_name = "Starter Tier ($4.99/mo)"
+    try:
+        execute_sql("UPDATE subscribers SET plan = ?, status = 'paid' WHERE LOWER(COALESCE(email, '')) = ?", (plan_name, email), commit=True)
+    except Exception:
+        # Best-effort: try an insert if update affected nothing
+        try:
+            execute_sql('INSERT OR IGNORE INTO subscribers (email, plan, status, join_date) VALUES (?, ?, ?, ?)', (email, plan_name, 'paid', str(datetime.date.today())), commit=True)
+            execute_sql("UPDATE subscribers SET plan = ?, status = 'paid' WHERE LOWER(COALESCE(email, '')) = ?", (plan_name, email), commit=True)
+        except Exception:
+            pass
+    return jsonify({'ok': True, 'new_plan': plan_name}), 200
 
 @app.route('/api/billing/check-eligibility', methods=['POST'])
 def check_eligibility():

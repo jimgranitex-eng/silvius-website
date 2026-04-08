@@ -163,19 +163,17 @@
             <h1 class="text-xl font-black text-emerald-500 tracking-wider mb-2">SILVIUS EMPIRE</h1>
         </div>
 
-        <div class="mb-10 border border-slate-700 bg-slate-800/50 rounded-lg p-4">
-            <p class="text-xs text-slate-400 font-bold uppercase tracking-wider mb-1">VIP MEMBER</p>
-            <p class="text-lg font-bold text-white mb-1">Hello, <span class="text-emerald-400">{{ user_name|default('JIN') }}</span></p>
-            <p class="text-xs text-slate-400 tracking-wider mb-4">Good morning. Your briefing is ready.</p>
-            
-            <p class="text-sm text-white font-bold mb-1 truncate" id="user-email">{{ email }}</p>
-            <p class="text-xs text-emerald-400 mb-1">Status: Active</p>
-            <p class="text-xs text-slate-400 mb-4">Member for: <span id="member-days-counter" class="font-bold text-white">{{ member_days|default('1') }} Days</span></p>
-
-            <div class="mt-4 pt-4 border-t border-slate-700">
-                <p class="text-xs text-slate-500 font-bold uppercase tracking-wider mb-1">CURRENT DATE</p>
-                <p class="text-xs text-white font-mono bg-slate-700/50 p-2 rounded truncate">📅 <span id="current-date-display">Loading...</span></p>
+        <div style="background: rgba(30, 41, 59, 0.5); padding: 15px; border-radius: 8px; margin-bottom: 20px; border: 1px solid #334155;">
+            <p style="font-size: 0.65rem; color: #10b981; margin: 0 0 5px 0; font-weight: bold; text-transform: uppercase; letter-spacing: 1px;">
+                {{ user_plan if user_plan else 'Trial Operator' }}
+            </p>
+            <h3 style="color: #f8fafc; margin: 0 0 10px 0; font-size: 1.1rem;">Hello, <span style="color: #10b981;">{{ email.split('@')[0] | upper }}</span></h3>
+            <p style="font-size: 0.75rem; color: #94a3b8; margin: 0 0 10px 0; line-height: 1.4;">Good morning. Your briefing is ready.</p>
+            <div style="font-size: 0.7rem; color: #cbd5e1; border-top: 1px solid rgba(255,255,255,0.1); padding-top: 10px;">
+                <strong>{{ email }}</strong><br>
+                <span style="color: #10b981;">Status: Active</span><br>
             </div>
+        </div>
 
             <div class="mt-4 pt-4 border-t border-slate-700">
                 <p class="text-xs text-slate-500 font-bold uppercase tracking-wider mb-1">AGENT LOCATOR: TONIO</p>
@@ -299,9 +297,30 @@
 
             async function handleCheckout(tier) {
                 const btn = document.getElementById('btn-' + tier);
-                const targetUrl = btn ? btn.getAttribute('data-url') : '#';
-                const userEmail = "{{ email|default('') }}";
+                const targetUrl = btn.getAttribute('data-url');
+                const userEmail = "{{ email }}"; 
+                
+                // FRONTEND TEST SIMULATOR: Intercept for CEO testing
+                if (userEmail === 'uubjin@gmail.com') {
+                    if(!confirm(`TEST MODE: Bypass Square and instantly simulate an upgrade to the ${tier.toUpperCase()} tier?`)) return;
+                    try {
+                        const res = await fetch('/api/billing/simulate-frontend', {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({ email: userEmail, tier: tier })
+                        });
+                        const data = await res.json();
+                        if (data.ok) {
+                            alert(`Success! Account upgraded to: ${data.new_plan}`);
+                            window.location.reload(); // Reload to update the top-left status!
+                        } else {
+                            alert("Error: " + data.error);
+                        }
+                    } catch(e) { alert("Simulation failed."); }
+                    return; // Stop execution so we don't go to Square
+                }
 
+                // STANDARD FLOW FOR REAL CUSTOMERS
                 try {
                     const res = await fetch('/api/billing/check-eligibility', {
                         method: 'POST',
@@ -309,12 +328,9 @@
                         body: JSON.stringify({ email: userEmail, checkout_url: targetUrl })
                     });
                     const data = await res.json();
-
-                    if (data.eligible) {
-                        window.open(data.checkout_url, '_blank');
-                    } else {
-                        alert("🚨 SECURITY ALERT:\n\n" + data.message);
-                    }
+                    
+                    if (data.eligible) { window.open(data.checkout_url, '_blank'); } 
+                    else { alert("🚨 SECURITY ALERT:\n\n" + data.message); }
                 } catch(e) {
                     window.open(targetUrl, '_blank');
                 }
