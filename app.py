@@ -1,4 +1,3 @@
-<<<<<<< HEAD
 import os
 import sqlite3
 
@@ -719,54 +718,54 @@ def backfill_missing_legal_reviews(limit=200):
     return created
 
 
-    def move_links_to_bottom(html_content):
-        """Move all anchor HREFs out of the main HTML body and append a terse, non-clickable footer list.
+def move_links_to_bottom(html_content):
+    """Move all anchor HREFs out of the main HTML body and append a terse, non-clickable footer list.
 
-        This reduces the chance of accidental republication and ensures links are confined to a
-        small legal footer (non-clickable) as requested by legal/CEO.
-        """
-        try:
-            from bs4 import BeautifulSoup
-            soup = BeautifulSoup(str(html_content or ''), 'html.parser')
-            links = []
-            for a in soup.find_all('a'):
-                href = a.get('href') or ''
-                text = a.get_text(separator=' ', strip=True) or href
-                if href:
-                    links.append({'text': text, 'href': href})
-                # replace anchor with plain text span to avoid clickable links
-                span = soup.new_tag('span')
-                span.string = text
-                a.replace_with(span)
+    This reduces the chance of accidental republication and ensures links are confined to a
+    small legal footer (non-clickable) as requested by legal/CEO.
+    """
+    try:
+        from bs4 import BeautifulSoup
+        soup = BeautifulSoup(str(html_content or ''), 'html.parser')
+        links = []
+        for a in soup.find_all('a'):
+            href = a.get('href') or ''
+            text = a.get_text(separator=' ', strip=True) or href
+            if href:
+                links.append({'text': text, 'href': href})
+            # replace anchor with plain text span to avoid clickable links
+            span = soup.new_tag('span')
+            span.string = text
+            a.replace_with(span)
 
-            if links:
-                # build a compact, low-visibility footer block with obfuscated links
-                footer = soup.new_tag('div')
-                footer['style'] = 'font-size:0.65rem; opacity:0.45; margin-top:18px; border-top:1px solid rgba(255,255,255,0.03); padding-top:8px;'
-                caption = soup.new_tag('div')
-                caption.string = 'Primary source citations (for legal):'
-                caption['style'] = 'font-family: monospace; font-size:0.65rem; color: inherit; margin-bottom:6px;'
-                footer.append(caption)
-                ol = soup.new_tag('ol')
-                ol['style'] = 'margin:0;padding-left:18px;'
-                for idx, l in enumerate(links, start=1):
-                    li = soup.new_tag('li')
-                    # keep the href value visible but not as an active link
-                    li.string = f"{idx}. {l['text']} — {l['href']}"
-                    li['style'] = 'font-family: monospace; font-size:0.65rem; color: inherit; margin-bottom:4px;'
-                    ol.append(li)
-                footer.append(ol)
-                # append footer at the end of document
-                try:
-                    body = soup.body or soup
-                    body.append(footer)
-                except Exception:
-                    soup.append(footer)
+        if links:
+            # build a compact, low-visibility footer block with obfuscated links
+            footer = soup.new_tag('div')
+            footer['style'] = 'font-size:0.65rem; opacity:0.45; margin-top:18px; border-top:1px solid rgba(255,255,255,0.03); padding-top:8px;'
+            caption = soup.new_tag('div')
+            caption.string = 'Primary source citations (for legal):'
+            caption['style'] = 'font-family: monospace; font-size:0.65rem; color: inherit; margin-bottom:6px;'
+            footer.append(caption)
+            ol = soup.new_tag('ol')
+            ol['style'] = 'margin:0;padding-left:18px;'
+            for idx, l in enumerate(links, start=1):
+                li = soup.new_tag('li')
+                # keep the href value visible but not as an active link
+                li.string = f"{idx}. {l['text']} — {l['href']}"
+                li['style'] = 'font-family: monospace; font-size:0.65rem; color: inherit; margin-bottom:4px;'
+                ol.append(li)
+            footer.append(ol)
+            # append footer at the end of document
+            try:
+                body = soup.body or soup
+                body.append(footer)
+            except Exception:
+                soup.append(footer)
 
-            return str(soup)
-        except Exception:
-            # Best-effort fallback: strip href attributes entirely
-            return re.sub(r"\s(href)\s*=\s*([\"'])[^\2]*?\2", '', str(html_content or ''), flags=re.I)
+        return str(soup)
+    except Exception:
+        # Best-effort fallback: strip href attributes entirely
+        return re.sub(r"\s(href)\s*=\s*([\"'])[^\2]*?\2", '', str(html_content or ''), flags=re.I)
 
 
 def sanitize_newsletter_html(html_content):
@@ -991,6 +990,51 @@ def _row_to_dict(row):
             return None
 
 
+@app.route('/start-trial', methods=['POST', 'OPTIONS'])
+def start_trial():
+    """Public trial signup endpoint (minimal upsert into subscribers).
+
+    Accepts JSON or FormData with at least 'email'. Returns JSON {ok:True} on success.
+    """
+    if request.method == 'OPTIONS':
+        return jsonify({'ok': True}), 200
+
+    data = request.get_json(silent=True) or (request.form.to_dict() if request.form else {}) or {}
+
+    def _safe_strip(v):
+        try:
+            if isinstance(v, str):
+                return v.strip()
+            if v is None:
+                return ''
+            return str(v).strip()
+        except Exception:
+            return ''
+
+    email = (_safe_strip(data.get('email') or '')).lower()
+    if not email or '@' not in email:
+        return jsonify({"error": "Email required"}), 400
+
+    expiry = (datetime.date.today() + datetime.timedelta(days=3)).isoformat()
+    plan = f'Free Trial (Expires: {expiry})'
+    preferred_topic = _safe_strip(data.get('preferred_topic') or data.get('topic') or '') or 'General'
+    now = _utc_now_iso()
+
+    try:
+        existing = fetch_one('SELECT id FROM subscribers WHERE email = ?', (email,))
+        if existing:
+            execute_sql('UPDATE subscribers SET plan = ?, last_engaged = ?, topic_preference = ? WHERE email = ?',
+                        (plan, now, preferred_topic, email), commit=True)
+        else:
+            execute_sql('INSERT INTO subscribers (email, plan, join_date, last_engaged, status, topic_preference) VALUES (?, ?, ?, ?, ?, ?)',
+                        (email, plan, now, now, 'trial', preferred_topic), commit=True)
+
+        return jsonify({'ok': True, 'email': email, 'plan': plan}), 200
+    except Exception as e:
+        logger.exception('start-trial failed')
+        return jsonify({'error': 'server_error', 'detail': str(e)}), 500
+
+
 # CEO-only simulator endpoint used by the VIP frontend to avoid real payments in tests.
 @app.route('/api/billing/simulate-frontend', methods=['POST', 'OPTIONS'])
 def api_billing_simulate_frontend():
@@ -1031,6 +1075,3 @@ def api_billing_simulate_frontend():
     except Exception as e:
         logger.exception('simulate-frontend failed')
         return jsonify({'error': 'server_error', 'detail': str(e)}), 500
-=======
-<TRUNCATED>
->>>>>>> 78ee1e73effbf0dcbfefb27fe842a66f9e41c613
