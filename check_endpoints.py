@@ -26,7 +26,7 @@ except Exception as e:
 
 # Use Flask test client to request endpoints
 client = silvius_app.app.test_client()
-for path in ['/', '/signup', '/admin?key=empire_master_key_2026', '/command-center?key=empire_master_key_2026']:
+for path in ['/', '/signup', '/admin', '/command-center']:
     try:
         res = client.get(path)
         print('PATH', path, 'STATUS', res.status_code, 'LENGTH', len(res.get_data(as_text=False) or b''))
