@@ -489,9 +489,7 @@ def index_html():
 @app.route('/admin')
 @app.route('/command-center')
 def serve_admin_dashboard():
-    key = request.args.get('key')
-    if key != 'empire_master_key_2026':
-        return "Unauthorized. Invalid Admin Key.", 403
+    # Public admin UI: the admin API endpoints are protected with @require_admin_key
     # Prefer template admin.html when present
     tpl = os.path.join(app.template_folder or 'templates', 'admin.html')
     if os.path.exists(tpl):
@@ -542,82 +540,3 @@ def signup():
         }
         return redirect(square_links.get(tier, square_links['premium']))
     return render_template('signup.html')
-
-
-@app.route('/start-trial', methods=['POST', 'OPTIONS'])
-def start_trial():
-    if request.method == 'OPTIONS':
-        return jsonify({'ok': True}), 200
-    data = request.get_json(silent=True) or (request.form.to_dict() if request.form else {}) or {}
-    def _safe_strip(v):
-        try:
-            if isinstance(v, str):
-                return v.strip()
-            if v is None:
-                return ''
-            return str(v).strip()
-        except Exception:
-            return ''
-    email = (_safe_strip(data.get('email') or '')).lower()
-    if not email or '@' not in email:
-        return jsonify({"error": "Email required"}), 400
-    expiry = (datetime.date.today() + datetime.timedelta(days=3)).isoformat()
-    plan = f'Free Trial (Expires: {expiry})'
-    preferred_topic = _safe_strip(data.get('preferred_topic') or data.get('topic') or '') or 'General'
-    now = _utc_now_iso()
-    try:
-        existing = fetch_one('SELECT id FROM subscribers WHERE email = ?', (email,))
-        if existing:
-            execute_sql('UPDATE subscribers SET plan = ?, last_engaged = ?, topic_preference = ? WHERE email = ?', (plan, now, preferred_topic, email), commit=True)
-        else:
-            execute_sql('INSERT INTO subscribers (email, plan, join_date, last_engaged, status, topic_preference) VALUES (?, ?, ?, ?, ?, ?)', (email, plan, now, now, 'trial', preferred_topic), commit=True)
-        return jsonify({'ok': True, 'email': email, 'plan': plan}), 200
-    except Exception as e:
-        logger.exception('start-trial failed')
-        return jsonify({'error': 'server_error', 'detail': str(e)}), 500
-
-
-@app.route('/api/billing/simulate-frontend', methods=['POST', 'OPTIONS'])
-def api_billing_simulate_frontend():
-    if request.method == 'OPTIONS':
-        return make_response('', 200)
-    try:
-        payload = request.get_json(silent=True) or {}
-    except Exception:
-        payload = {}
-    email = (payload.get('email') or '').strip().lower()
-    tier = (payload.get('tier') or payload.get('plan') or 'premium').strip().lower()
-    if email != 'uubjin@gmail.com':
-        return jsonify({'error': 'unauthorized', 'reason': 'simulator restricted'}), 403
-    plan = tier
-    now = _utc_now_iso()
-    try:
-        existing = fetch_one('SELECT id FROM subscribers WHERE email = ?', (email,))
-        if existing:
-            execute_sql('UPDATE subscribers SET plan = ?, status = ?, last_engaged = ?, verified_at = ? WHERE email = ?', (plan, 'active', now, now, email), commit=True)
-        else:
-            execute_sql('INSERT INTO subscribers (email, plan, join_date, last_engaged, status, verified_at) VALUES (?, ?, ?, ?, ?, ?)', (email, plan, now, now, 'active', now), commit=True)
-        return jsonify({'ok': True, 'simulated': True, 'email': email, 'plan': plan, 'new_plan': plan}), 200
-    except Exception as e:
-        logger.exception('simulate-frontend failed')
-        return jsonify({'error': 'server_error', 'detail': str(e)}), 500
-
-
-@app.route('/<path:filename>')
-def serve_top_level_html(filename):
-    # Serve only requests that look like top-level HTML files
-    if not filename.lower().endswith('.html'):
-        return jsonify({'error': 'not_found'}), 404
-    safe_root = os.path.join(app.root_path, filename)
-    if os.path.exists(safe_root):
-        return send_from_directory(app.root_path, filename)
-    tpl_candidate = os.path.join(app.template_folder or 'templates', filename)
-    if os.path.exists(tpl_candidate):
-        return render_template(filename)
-    logger.warning('Requested HTML not found: %s', filename)
-    return "Not Found", 404
-
-
-if __name__ == '__main__':
-    ensure_basic_tables()
-    app.run(host='0.0.0.0', port=int(os.environ.get('PORT', 5000)), debug=os.environ.get('FLASK_DEBUG', '0') in ('1', 'true', 'True'))
