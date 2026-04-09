@@ -938,3 +938,43 @@ def _row_to_dict(row):
             return dict(row)
         except Exception:
             return None
+
+
+# CEO-only simulator endpoint used by the VIP frontend to avoid real payments in tests.
+@app.route('/api/billing/simulate-frontend', methods=['POST', 'OPTIONS'])
+def api_billing_simulate_frontend():
+    """Simulate a billing/upgrade action in-page for the CEO test account only.
+
+    Expected JSON payload: { "email": "uubjin@gmail.com", "tier": "premium" }
+    This endpoint is intentionally restrictive and will return 403 for non-CEO emails.
+    """
+    if request.method == 'OPTIONS':
+        return make_response('', 200)
+
+    try:
+        payload = request.get_json(silent=True) or {}
+    except Exception:
+        payload = {}
+
+    email = (payload.get('email') or '').strip().lower()
+    tier = (payload.get('tier') or payload.get('plan') or 'premium').strip().lower()
+
+    # Only allow the designated CEO test email to exercise the simulator.
+    if email != 'uubjin@gmail.com':
+        return jsonify({'error': 'unauthorized', 'reason': 'simulator restricted'}), 403
+
+    plan = tier
+    now = _utc_now_iso()
+    try:
+        existing = fetch_one('SELECT id FROM subscribers WHERE email = ?', (email,))
+        if existing:
+            execute_sql('UPDATE subscribers SET plan = ?, status = ?, last_engaged = ?, verified_at = ? WHERE email = ?',
+                        (plan, 'active', now, now, email), commit=True)
+        else:
+            execute_sql('INSERT INTO subscribers (email, plan, join_date, last_engaged, status, verified_at) VALUES (?, ?, ?, ?, ?, ?)',
+                        (email, plan, now, now, 'active', now), commit=True)
+
+        return jsonify({'ok': True, 'simulated': True, 'email': email, 'plan': plan}), 200
+    except Exception as e:
+        logger.exception('simulate-frontend failed')
+        return jsonify({'error': 'server_error', 'detail': str(e)}), 500
