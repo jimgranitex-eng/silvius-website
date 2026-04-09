@@ -570,8 +570,55 @@ def generate_article_batch(topic):
         if is_culinary:
             recipe_html = f'''<div style="margin-top:50px;padding:30px;border:1px solid #10b981;border-radius:8px;background:rgba(16,185,129,0.05);"><p style="font-family:monospace;font-size:0.75rem;color:#10b981;margin-bottom:10px;">/// OPERATOR BONUS: CULINARY INTEL</p><h3 style="font-size:1.6rem;font-family:'Georgia',serif;margin:0 0 15px 0;">Charred Lemon-Garlic Asparagus</h3><p style="font-size:1rem;line-height:1.7;margin-bottom:15px;"><strong>Hardware & Elements:</strong><br>1 lb asparagus, 2 tbsp olive oil, 3 cloves garlic (smashed), 1 lemon.</p><p style="font-size:1rem;line-height:1.7;margin:0;"><strong>Execution Protocol:</strong><br>Toss asparagus in oil. Blister in hot pan (6-8 mins). Squeeze charred lemon halves over top, toss with garlic off heat.</p></div>'''
 
-        takeaway_label = "Chef's Takeaway" if is_culinary else 'Operator Takeaway'
-        master_html = f'''<div class="briefing-document" style="max-width:800px;margin:0 auto;margin-bottom:60px;color:#e2e8f0;"><p style="font-family:monospace;font-size:0.75rem;color:#10b981;margin-bottom:10px;text-transform:uppercase;">{'CULINARY SCAN' if is_culinary else 'SECTOR SCAN'}</p><h2 style="font-size:2.6rem;font-family:'Georgia',serif;margin:0 0 25px 0;line-height:1.2;">{title}</h2><div style="width:100%;height:400px;border-radius:8px;overflow:hidden;margin-bottom:45px;border:1px solid rgba(51,65,85,0.5);position:relative;">{img_tag}<div style="position:absolute;bottom:12px;right:18px;font-family:monospace;font-size:0.65rem;color:rgba(255,255,255,0.85);background:rgba(15,23,42,0.7);padding:5px 10px;border-radius:4px;">SILVIUS // {topic_text.upper()}</div></div><div style="font-family:'Georgia',serif;text-align:justify;margin-bottom:40px;"><p style="margin-bottom:15px;font-size:1.15rem;line-height:1.8;"><span style="color:#10b981;font-weight:bold;text-transform:uppercase;font-size:0.85rem;display:block;margin-bottom:10px;">Executive Summary</span></p><ul style="border-left:3px solid #10b981;padding-left:30px;margin:0 0 35px 0;line-height:1.7;font-size:1.1rem;">{bullets}</ul></div><div style="font-family:'Georgia',serif;text-align:justify;margin-bottom:50px;"><p style="margin-bottom:25px;font-size:1.15rem;"><span style="color:#3b82f6;font-weight:bold;text-transform:uppercase;font-size:0.85rem;display:block;margin-bottom:15px;border-bottom:1px solid rgba(51,65,85,0.5);padding-bottom:10px;">Field Dossier: Curated Telemetry</span></p><p style="font-family:monospace;font-size:0.8rem;color:#94a3b8;margin-bottom:20px;">[INITIALIZING ENCRYPTED DATA STREAM]</p>{body_html}<p style="font-size:1.15rem;line-height:1.8;margin-top:40px;padding:20px;background:rgba(30,41,59,0.3);border-radius:6px;"><strong>{takeaway_label}:</strong> This synthesized signal suggests a fundamental shift in operational paradigms. Monitor vectors closely.</p></div>{recipe_html}<div style="border-top:1px solid rgba(51,65,85,0.3);padding-top:15px;margin-top:60px;"><p style="font-family:monospace;font-size:0.55rem;color:#475569;line-height:1.4;opacity:0.35;">Compliance ID: {int(time.time())}-{i} | Curated under Fair Use.<br>src_ref: {lead_link}</p></div></div>'''
+        clean_title = html.escape(title or f'Radar Sweep: {topic_text}')
+        kicker = 'CULINARY SCAN' if is_culinary else 'SECTOR SCAN'
+        takeaway = "Chef's Takeaway" if is_culinary else 'Operator Takeaway'
+        master_html = f'''<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="UTF-8">
+    <title>{clean_title}</title>
+</head>
+<body style="background-color: #0f172a; color: #e2e8f0; font-family: sans-serif;">
+    <div class="briefing-document" style="max-width: 800px; margin: 0 auto; padding: 20px;">
+        <p style="font-family: monospace; font-size: 0.75rem; color: #10b981; margin-bottom: 10px; text-transform: uppercase; letter-spacing: 1px;">{kicker}</p>
+        <h2 style="font-size: 2.6rem; font-family: 'Georgia', serif; font-weight: normal; margin-top: 0; margin-bottom: 25px; color: inherit; line-height: 1.2;">{clean_title}</h2>
+        <div style="width: 100%; height: 400px; border-radius: 8px; overflow: hidden; margin-bottom: 45px; border: 1px solid rgba(51, 65, 85, 0.5); position: relative;">
+            {img_tag}
+            <div style="position: absolute; bottom: 12px; right: 18px; font-family: monospace; font-size: 0.65rem; color: rgba(255,255,255,0.85); letter-spacing: 2px; background: rgba(15,23,42,0.7); padding: 5px 10px; border-radius: 4px;">SILVIUS // {topic_text.upper()}</div>
+        </div>
+
+        <div style="font-family: 'Georgia', serif; color: inherit; text-align: justify; margin-bottom: 40px;">
+            <p style="margin-bottom: 15px; font-size: 1.15rem; line-height: 1.8; color: inherit; font-style: normal;">
+                <span style="color: #10b981; font-weight: bold; text-transform: uppercase; font-size: 0.85rem; letter-spacing: 1px; display: block; margin-bottom: 10px;">Executive Summary</span>
+            </p>
+            <ul style="border-left: 3px solid #10b981; padding-left: 30px; margin: 0 0 35px 0; background-color: transparent; padding-top: 5px; padding-bottom: 5px; color: inherit; line-height: 1.7; font-size: 1.1rem; font-style: normal;">
+                {bullets}
+            </ul>
+        </div>
+
+        <div style="font-family: 'Georgia', serif; color: inherit; text-align: justify; margin-bottom: 50px;">
+            <p style="margin-bottom: 25px; font-size: 1.15rem; line-height: 1.8; color: inherit; font-style: normal;">
+                <span style="color: #3b82f6; font-weight: bold; text-transform: uppercase; font-size: 0.85rem; letter-spacing: 1px; display: block; margin-bottom: 15px; border-bottom: 1px solid rgba(51, 65, 85, 0.5); padding-bottom: 10px;">Field Dossier: Curated Telemetry</span>
+            </p>
+            <p style="font-family: monospace; font-size: 0.8rem; color: #94a3b8; margin-bottom: 20px;">[INITIALIZING ENCRYPTED DATA STREAM]</p>
+            {body_html}
+            <p style="font-size: 1.15rem; line-height: 1.8; color: inherit; font-style: normal; margin-top: 40px; padding: 20px; background: rgba(30, 41, 59, 0.3); border-radius: 6px;">
+                <strong>{takeaway}:</strong> This synthesized signal suggests a fundamental shift in current operational paradigms. Monitor primary sector vectors closely for actionable opportunities.
+            </p>
+        </div>
+
+        {recipe_html}
+
+        <div style="border-top: 1px solid rgba(51, 65, 85, 0.3); padding-top: 15px; margin-top: 60px; text-align: left;">
+            <p style="font-family: monospace; font-size: 0.55rem; color: #475569; line-height: 1.4; opacity: 0.35;">
+                Compliance ID: {int(time.time())}-{i} | Curated under Fair Use parameters. Internal research only. Not a republication.<br>
+                <span style="word-break: break-all;">src_ref: {lead_link}</span>
+            </p>
+        </div>
+    </div>
+</body>
+</html>'''
         articles.append(master_html)
     return articles
 
@@ -1022,7 +1069,13 @@ def unlock_edition():
     )
     greeting = _first_name_from_email(email)
     page = f"""
-    <html>
+    <!DOCTYPE html>
+    <html lang="en">
+      <head>
+        <meta charset="UTF-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+        <title>Welcome aboard — {html.escape(greeting)}</title>
+      </head>
       <body style="font-family:Arial,Helvetica,sans-serif;background:#020617;color:#e2e8f0;padding:24px;">
         <div style="max-width:880px;margin:0 auto;">
           <p style="font-size:12px;color:#34d399;letter-spacing:0.12em;text-transform:uppercase;">Private edition unlocked</p>
@@ -1669,4 +1722,13 @@ def api_admin_delete_subscriber():
 
 
 if __name__ == '__main__':
-    app.run(host='0.0.0.0', port=int(os.environ.get('PORT', '5000')), debug=False)
+    # Render.com passes the PORT environment variable.
+    port = int(os.environ.get('PORT', 10000))
+
+    # In production, do not use app.run(). Use Waitress to prevent file descriptor crashes.
+    from waitress import serve
+
+    logger.info(f"Starting optimized Waitress server on port {port}...")
+
+    # Reduce threads and cap connections to lower the risk of file-descriptor exhaustion.
+    serve(app, host='0.0.0.0', port=port, threads=4, connection_limit=100, channel_timeout=30)
