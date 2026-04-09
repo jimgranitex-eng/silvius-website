@@ -772,7 +772,6 @@ def sanitize_newsletter_html(html_content):
 
 
 
-
 def seed_reservoir_if_empty(topic="General Intelligence"):
     ensure_basic_tables()
     count = scalar("SELECT COUNT(*) FROM content_reservoir WHERE niche_topic = ? AND is_used = 0", (topic,)) or 0
@@ -934,4 +933,8 @@ def _row_to_dict(row):
         return None
     try:
         return {key: row[key] for key in row.keys()}
-        ... (truncated for brevity) ...
+    except Exception:
+        try:
+            return dict(row)
+        except Exception:
+            return None
