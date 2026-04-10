@@ -297,43 +297,12 @@
 
             async function handleCheckout(tier) {
                 const btn = document.getElementById('btn-' + tier);
-                const targetUrl = btn.getAttribute('data-url');
-                const userEmail = "{{ email }}"; 
-                
-                // FRONTEND TEST SIMULATOR: Intercept for CEO testing
-                if (userEmail === 'uubjin@gmail.com') {
-                    if(!confirm(`TEST MODE: Bypass Square and instantly simulate an upgrade to the ${tier.toUpperCase()} tier?`)) return;
-                    try {
-                        const res = await fetch('/api/billing/simulate-frontend', {
-                            method: 'POST',
-                            headers: { 'Content-Type': 'application/json' },
-                            body: JSON.stringify({ email: userEmail, tier: tier })
-                        });
-                        const data = await res.json();
-                        if (data.ok) {
-                            alert(`Success! Account upgraded to: ${data.new_plan}`);
-                            window.location.reload(); // Reload to update the top-left status!
-                        } else {
-                            alert("Error: " + data.error);
-                        }
-                    } catch(e) { alert("Simulation failed."); }
-                    return; // Stop execution so we don't go to Square
+                const targetUrl = btn ? btn.getAttribute('data-url') : '';
+                if (!targetUrl) {
+                    alert('Checkout link unavailable right now. Please try again shortly.');
+                    return;
                 }
-
-                // STANDARD FLOW FOR REAL CUSTOMERS
-                try {
-                    const res = await fetch('/api/billing/check-eligibility', {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({ email: userEmail, checkout_url: targetUrl })
-                    });
-                    const data = await res.json();
-                    
-                    if (data.eligible) { window.open(data.checkout_url, '_blank'); } 
-                    else { alert("🚨 SECURITY ALERT:\n\n" + data.message); }
-                } catch(e) {
-                    window.open(targetUrl, '_blank');
-                }
+                window.open(targetUrl, '_blank', 'noopener');
             }
             </script>
         </div>
@@ -405,7 +374,7 @@
             }
         })();
 
-        // Visual Rating System & Server Sync
+        // Visual Rating System (local-only in lean mode)
         let hasRated = false;
         async function submitRating(stars) {
             if (hasRated) return;
@@ -416,25 +385,7 @@
                 starsHtml[i].className = i < stars ? "text-yellow-400" : "text-slate-600";
             }
             document.getElementById('total-ratings').innerText = "1";
-
-            try {
-                const response = await fetch('/api/rate-issue', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    credentials: 'same-origin',
-                    body: JSON.stringify({
-                        email: "{{ email }}",
-                        article_id: "{{ article_id }}",
-                        rating: stars
-                    })
-                });
-                const payload = await response.json().catch(() => ({}));
-                if (payload && typeof payload.count !== 'undefined') {
-                    document.getElementById('total-ratings').innerText = String(payload.count);
-                }
-            } catch (err) {
-                console.warn('Rating sync failed', err);
-            }
+            console.info('Rating saved locally in lean mode.');
         }
 
         function requestCancellation() {
@@ -480,40 +431,8 @@
             }
         }
 
-        async function requestFreshBriefing() {
-            const btn = document.getElementById('fresh-briefing-btn');
-            const userEmail = (document.getElementById('user-email') || {}).innerText || '';
-            if (!userEmail) {
-                alert('Please ensure your account email is available in the VIP panel.');
-                return;
-            }
-            btn.innerText = "Compiling...";
-            btn.disabled = true;
-            btn.classList.add('opacity-50', 'cursor-not-allowed');
-
-            try {
-                const response = await fetch('/api/request-fresh-briefing', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ email: userEmail })
-                });
-
-                const result = await response.json();
-                if (response.ok && result.redirect_url) {
-                    window.location.href = result.redirect_url;
-                } else {
-                    alert("Notice: " + (result.error || "Unable to compile new intelligence at this time."));
-                    btn.innerText = "Request Fresh Briefing";
-                    btn.disabled = false;
-                    btn.classList.remove('opacity-50', 'cursor-not-allowed');
-                }
-            } catch (error) {
-                console.error("Error requesting briefing:", error);
-                alert("System Error: Could not reach the Silvius aggregator.");
-                btn.innerText = "Request Fresh Briefing";
-                btn.disabled = false;
-                btn.classList.remove('opacity-50', 'cursor-not-allowed');
-            }
+        function requestFreshBriefing() {
+            alert('Fresh briefing requests are currently paused while the lean backend remains in effect.');
         }
 
         (function applyImageGrading() {
