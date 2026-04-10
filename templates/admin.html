@@ -733,31 +733,13 @@
         }
 
         async function refreshRoster() {
-          const res = await fetch((typeof getBackendBase === 'function' ? getBackendBase() : (typeof BACKEND_URL !== 'undefined' && BACKEND_URL ? BACKEND_URL : '')) + '/api/fleet/roster', {headers: {'X-Admin-Key': getAdminKey()}});
-          const data = await res.json().catch(function(){ return {agents: [], active_agents: 0, queue_depth: 0}; });
-          const agents = Array.isArray(data.agents) ? data.agents : [];
-          document.getElementById('active-agents').textContent = data.active_agents || 0;
-          document.getElementById('queue-count').textContent = data.queue_depth || 0;
-          document.getElementById('conversion-count').textContent = agents.reduce((acc, a) => acc + (parseInt(a.conversions || 0, 10) || 0), 0);
-
+          document.getElementById('active-agents').textContent = '0';
+          document.getElementById('queue-count').textContent = '0';
+          document.getElementById('conversion-count').textContent = '0';
           const tbody = document.getElementById('roster-body');
-                  const esc = s => String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-                  // sanitize division to digits-only for use in CSS class names
-                  tbody.innerHTML = agents.map(a => {
-                    const div = String(a.division || '').replace(/\D/g, '') || '0';
-                    const isDiv6 = div === '6';
-                    const clockStr = a.clocked_in ? new Date(a.clocked_in).toLocaleTimeString() : '';
-                    const statusClass = a.status === 'active' ? 'bg-emerald-500' : 'bg-gray-500';
-                    return `<tr class="hover:bg-gray-900/50">
-                      <td class="px-3 py-2 font-mono text-[10px] text-gray-400">${esc(a.id)}</td>
-                      <td class="px-3 py-2"><span class="px-2 py-0.5 rounded bg-${isDiv6 ? 'orange' : 'blue'}-900/30 text-${isDiv6 ? 'orange' : 'blue'}-400 text-[10px]">Div ${esc(div)}</span></td>
-                      <td class="px-3 py-2 text-gray-300">${esc(a.specialty)}</td>
-                      <td class="px-3 py-2 text-gray-500">${esc(clockStr)}</td>
-                      <td class="px-3 py-2 text-gray-400">${parseInt(a.tasks || 0, 10)}</td>
-                      <td class="px-3 py-2 text-emerald-400">${parseInt(a.conversions || 0, 10)}</td>
-                      <td class="px-3 py-2"><span class="w-2 h-2 rounded-full ${statusClass} inline-block"></span></td>
-                    </tr>`;
-                  }).join('');
+          if (tbody) {
+            tbody.innerHTML = '<tr><td colspan="7" class="px-3 py-4 text-slate-500">Fleet roster polling has been disabled in lean mode.</td></tr>';
+          }
         }
 
         function addToKillLog(msg) {
@@ -773,7 +755,6 @@
         }
 
         refreshRoster();
-        setInterval(refreshRoster, 10000);
         </script>
 
         <!-- END MASTER / WORKFORCE INSERT -->
@@ -2339,43 +2320,10 @@ function getActivityColor(type){
 }
 
 async function fetchLiveActivity(){
-  if(!hasAdminKey()) return;
   try{
-    var q = lastTimestamp ? ('?since=' + encodeURIComponent(lastTimestamp)) : '';
-    var data = await api('/api/live-activity' + q, {}, true);
-    var items = Array.isArray(data.activities) ? data.activities : [];
     var feed = document.getElementById('live-radio-feed');
     if(!feed) return;
-
-    if(items.length===0 && feed.children.length===0){
-      feed.innerHTML = '<div class="text-gray-600 italic">Waiting for agent activity...</div>';
-      return;
-    }
-
-    if(feed.children[0] && feed.children[0].classList.contains('italic')){
-      feed.innerHTML='';
-    }
-
-    items.forEach(function(activity){
-      var entry = document.createElement('div');
-      entry.className = 'flex items-start gap-3 border-l-2 pl-3 py-1 ' + getActivityColor(activity.type);
-      entry.innerHTML =
-        '<div class="flex-1">'
-        +'<div class="flex justify-between items-start">'
-        +'<span class="font-bold text-white">'+(activity.agent_name||'SYSTEM')+'</span>'
-        +'<span class="text-xs text-gray-500">'+formatESTTime(activity.timestamp)+'</span>'
-        +'</div>'
-        +'<div class="text-gray-300">'+(activity.description||'')+'</div>'
-        +'<div class="text-xs text-gray-500 mt-1">Target: '+(activity.target||'N/A')+' | Method: '+(activity.method||'N/A')+' | Result: <span class="'+(activity.result==='success'?'text-emerald-400':'text-yellow-400')+'">'+(activity.result||'pending')+'</span></div>'
-        +'</div>'
-        +(activity.clickable ? ('<button data-call="viewAgentProfile" data-call-arg=\'["'+(activity.agent_id||'')+'"]\' class="text-xs bg-blue-600 hover:bg-blue-500 px-2 py-1 rounded text-white">View Profile</button>') : '');
-      feed.prepend(entry);
-      lastTimestamp = activity.timestamp || lastTimestamp;
-    });
-
-    while(feed.children.length > 50){
-      feed.removeChild(feed.lastChild);
-    }
+    feed.innerHTML = '<div class="text-slate-500 text-sm">Live activity polling has been disabled in lean mode.</div>';
   }catch(e){
     // silent; radio feed should not crash dashboard
   }
@@ -2411,25 +2359,20 @@ function toggleLiveFeed(){
   if(liveInterval){
     clearInterval(liveInterval);
     liveInterval = null;
-    btn.innerHTML = '<i class="fas fa-pause mr-1"></i> PAUSED';
-    btn.classList.replace('bg-emerald-600','bg-yellow-600');
-    indicator.classList.remove('animate-pulse');
-    indicator.classList.replace('bg-red-500','bg-gray-500');
-  }else{
-    liveInterval = setInterval(fetchLiveActivity, 3000);
-    btn.innerHTML = '<i class="fas fa-broadcast-tower mr-1"></i> LIVE';
-    btn.classList.replace('bg-yellow-600','bg-emerald-600');
-    indicator.classList.add('animate-pulse');
-    indicator.classList.replace('bg-gray-500','bg-red-500');
-    fetchLiveActivity();
   }
+  btn.innerHTML = '<i class="fas fa-broadcast-tower mr-1"></i> LEAN MODE';
+  btn.classList.remove('bg-emerald-600');
+  btn.classList.add('bg-yellow-600');
+  indicator.classList.remove('animate-pulse');
+  indicator.classList.remove('bg-red-500');
+  indicator.classList.add('bg-gray-500');
+  fetchLiveActivity();
 }
 
 function refreshFeed(){
   lastTimestamp = null;
   var feed = document.getElementById('live-radio-feed');
-  if(feed) feed.innerHTML = '';
-  fetchLiveActivity();
+  if(feed) feed.innerHTML = '<div class="text-slate-500 text-sm">Live activity is unavailable in lean mode.</div>';
 }
 
 async function updateWorkforceStats(){
@@ -2448,28 +2391,22 @@ async function updateWorkforceStats(){
 }
 
 async function updatePipelineStats(){
-  if(!hasAdminKey()) return;
-  try{
-    var data = await api('/api/pipeline/stats', {}, true);
-    var discovered = Number(data.discovered || 0);
-    var engaged = Number(data.engaged || 0);
-    var trial = Number(data.trial || 0);
-    var converted = Number(data.converted_today || 0);
-    var revenueMonth = Number(data.revenue_month || 0);
-    var conversionRate = Number(data.conversion_rate || 0);
-
-    document.getElementById('pipe-discovered').textContent = discovered.toLocaleString();
-    document.getElementById('pipe-engaged').textContent = engaged.toLocaleString();
-    document.getElementById('pipe-trial').textContent = trial.toLocaleString();
-    document.getElementById('pipe-converted').textContent = converted.toLocaleString();
-
-    document.getElementById('progress-revenue').style.width = Math.min((revenueMonth / 5000) * 100, 100) + '%';
-    document.getElementById('revenue-current').textContent = '$' + revenueMonth.toFixed(2);
-    document.getElementById('progress-conversion').style.width = Math.min((conversionRate / 5) * 100, 100) + '%';
-    document.getElementById('conversion-current').textContent = conversionRate.toFixed(2) + '%';
-  }catch(e){
-    // keep panel passive when endpoint is unavailable
-  }
+  var discoveredEl = document.getElementById('pipe-discovered');
+  var engagedEl = document.getElementById('pipe-engaged');
+  var trialEl = document.getElementById('pipe-trial');
+  var convertedEl = document.getElementById('pipe-converted');
+  var revenueEl = document.getElementById('revenue-current');
+  var conversionEl = document.getElementById('conversion-current');
+  var revenueBar = document.getElementById('progress-revenue');
+  var conversionBar = document.getElementById('progress-conversion');
+  if (discoveredEl) discoveredEl.textContent = '—';
+  if (engagedEl) engagedEl.textContent = '—';
+  if (trialEl) trialEl.textContent = '—';
+  if (convertedEl) convertedEl.textContent = '—';
+  if (revenueEl) revenueEl.textContent = 'Lean mode';
+  if (conversionEl) conversionEl.textContent = 'Lean mode';
+  if (revenueBar) revenueBar.style.width = '0%';
+  if (conversionBar) conversionBar.style.width = '0%';
 }
 
 async function hireAgents(type, btn){
@@ -3157,19 +3094,14 @@ async function killSelectedAgent(){
 }
 
 async function loadMarketingMetrics(){
-  try{
-    var d=await api('/api/marketing/metrics',{},true);
-    var leads = Number((d && (d.leads_acquired ?? d.leads)) || 0);
-    var conv = Number((d && (d.conversion_rate ?? d.conversion)) || 0);
-    var rev = Number((d && (d.total_revenue ?? d.revenue)) || 0);
-    var comp = Number((d && (d.avg_compliance ?? d.compliance)) || 0);
-    document.getElementById('m-leads').textContent = leads.toLocaleString();
-    document.getElementById('m-conversion').textContent = conv.toFixed(2) + '%';
-    document.getElementById('m-revenue').textContent = '$' + rev.toFixed(2);
-    document.getElementById('m-compliance').textContent = comp.toFixed(0) + '%';
-  }catch(e){
-    document.getElementById('m-leads').textContent='err';
-  }
+  var leadsEl = document.getElementById('m-leads');
+  var conversionEl = document.getElementById('m-conversion');
+  var revenueEl = document.getElementById('m-revenue');
+  var complianceEl = document.getElementById('m-compliance');
+  if (leadsEl) leadsEl.textContent = '—';
+  if (conversionEl) conversionEl.textContent = 'Lean mode';
+  if (revenueEl) revenueEl.textContent = 'Lean mode';
+  if (complianceEl) complianceEl.textContent = '—';
 }
 
 function renderAgentPersonnel(agents){
@@ -3234,26 +3166,12 @@ async function loadAgentPersonnel(){
 }
 
 async function loadWorkforce(){
-  try{
-    var d = await api('/api/fleet/roster', {}, true);
-    var grid = document.getElementById('workforce-grid');
-    var empty = document.getElementById('workforce-empty');
-    if(!grid) return;
-    if(!d || !d.agents || !d.agents.length){
-      grid.innerHTML = '';
-      if(empty) empty.style.display = 'block';
-      return;
-    }
-    if(empty) empty.style.display = 'none';
-    grid.innerHTML = d.agents.map(function(a){
-      return '<div class="border border-slate-700 rounded-xl p-4 bg-slate-900/70">'
-        +'<div class="flex items-start justify-between mb-2"><div><h4 class="font-bold text-white">'+(a.id||'Agent')+'</h4><p class="text-xs text-slate-500 mt-1">Div '+(a.division||'')+' · '+(a.specialty||'')+'</p></div><span class="text-xs px-2 py-1 rounded-full bg-slate-800 text-fuchsia-300">'+(a.status||'active')+'</span></div>'
-        +'<div class="text-sm text-slate-300">Tasks: '+(a.tasks||0)+' · Sales: $'+(a.conversions||0)+'</div>'
-      +'</div>';
-    }).join('');
-  }catch(e){
-    var empty = document.getElementById('workforce-empty');
-    if(empty) empty.textContent = (e && e.message) ? e.message : 'Unable to load workforce';
+  var grid = document.getElementById('workforce-grid');
+  var empty = document.getElementById('workforce-empty');
+  if(grid) grid.innerHTML = '';
+  if(empty){
+    empty.style.display = 'block';
+    empty.textContent = 'Fleet roster is hidden in lean mode.';
   }
 }
 
@@ -3290,11 +3208,9 @@ async function loadWorkforce(){
   setInterval(function(){if(hasAdminKey()) refreshAgentStatus();},30000);
   setInterval(function(){if(hasAdminKey()) updateMetrics();},30000);
   setInterval(function(){if(hasAdminKey()) updateWorkforceStats();},10000);
-  setInterval(function(){if(hasAdminKey()) updatePipelineStats();},10000);
   setInterval(function(){if(hasAdminKey()&&!document.getElementById('tab-audit').classList.contains('hidden'))loadAuditLog();},30000);
   setInterval(function(){if(hasAdminKey()&&!document.getElementById('tab-pass').classList.contains('hidden'))loadPassQaFeed();},20000);
   setInterval(function(){if(hasAdminKey()&&!document.getElementById('tab-service').classList.contains('hidden'))loadCustomerService();},10000);
-  setInterval(function(){if(hasAdminKey()&&!document.getElementById('tab-marketing').classList.contains('hidden'))loadMarketingMetrics();},10000);
   setInterval(function(){if(hasAdminKey()&&!document.getElementById('tab-personnel').classList.contains('hidden'))loadAgentPersonnel();},20000);
 })();
 
