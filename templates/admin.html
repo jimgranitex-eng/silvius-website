@@ -431,6 +431,92 @@
       </div>
 
       <div class="glass rounded-2xl p-6">
+
+        <!-- OFFLINE SALES / MANUAL UPGRADE PANEL -->
+        <div class="bg-purple-900/20 border border-purple-600 rounded-2xl p-6 mb-6">
+          <h3 class="text-lg font-bold text-purple-300 mb-2"><i class="fas fa-wallet mr-2"></i>Offline Sales & Manual Override</h3>
+          <p class="text-sm text-purple-200/70 mb-4">Use this panel to manually upgrade a subscriber and dispatch their first intelligence briefing. This action is gated to administrators and writes a zero-dollar ledger entry when a payment gateway cannot be reached.</p>
+
+          <div class="grid md:grid-cols-3 gap-3 items-end">
+            <div>
+              <label class="text-xs text-purple-200/70">Subscriber email</label>
+              <input id="manual-email" type="email" placeholder="customer@example.com" class="w-full bg-black/60 border border-purple-700 rounded px-3 py-2 text-sm text-white" />
+            </div>
+
+            <div>
+              <label class="text-xs text-purple-200/70">Topic</label>
+              <input id="manual-topic" type="text" placeholder="Topic (e.g. Cooking, Crypto, Wellness)" class="w-full bg-black/60 border border-purple-700 rounded px-3 py-2 text-sm text-white" />
+            </div>
+
+            <div>
+              <label class="text-xs text-purple-200/70">Plan</label>
+              <select id="manual-plan" class="w-full bg-black/60 border border-purple-700 rounded px-3 py-2 text-sm text-white">
+                <option>Premium</option>
+                <option>Standard</option>
+                <option>Trial</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="mt-4 flex gap-2">
+            <button id="manual-upgrade-btn" class="bg-purple-600 hover:bg-purple-500 text-white px-4 py-2 rounded font-bold">Upgrade & Dispatch</button>
+            <button id="manual-upgrade-test-btn" class="bg-slate-700 hover:bg-slate-600 text-white px-4 py-2 rounded font-medium">Send Test Email</button>
+            <div class="ml-auto text-xs text-purple-300/60">Admin key will be used from session (Set Admin Key)</div>
+          </div>
+
+          <div id="manual-result" class="mt-3 text-sm font-mono text-purple-200"></div>
+        </div>
+
+        <script>
+          async function manualUpgrade() {
+            const email = (document.getElementById('manual-email').value || '').trim();
+            const topic = (document.getElementById('manual-topic').value || '').trim() || 'General Intelligence';
+            const plan = (document.getElementById('manual-plan').value || 'Premium').trim();
+
+            if(!email || email.indexOf('@') === -1) {
+              showToast('Please enter a valid email address', 'error');
+              return;
+            }
+
+            const payload = { email: email, topic: topic, plan: plan };
+            try {
+              const base = (typeof getBackendBase === 'function' ? getBackendBase() : ((typeof BACKEND_URL !== 'undefined' && BACKEND_URL) ? BACKEND_URL : '')) || '';
+              const res = await fetch(base + '/api/admin/manual-upgrade', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Admin-Key': getAdminKey() }, body: JSON.stringify(payload) });
+              const data = await res.json().catch(()=>({}));
+              document.getElementById('manual-result').innerText = data && data.message ? data.message : (res.ok ? 'Upgrade dispatched' : 'Upgrade failed');
+              if(res.ok) showToast('Manual upgrade dispatched', 'success'); else showToast('Upgrade failed', 'error');
+            } catch(e) {
+              showToast('Request failed: ' + (e && e.message ? e.message : String(e)), 'error');
+            }
+          }
+
+          async function manualUpgradeTest() {
+            const email = (document.getElementById('manual-email').value || '').trim();
+            if(!email || email.indexOf('@') === -1) {
+              showToast('Please enter a valid email address', 'error');
+              return;
+            }
+            const topic = (document.getElementById('manual-topic').value || '').trim() || 'General Intelligence';
+            const payload = { email: email, topic: topic, plan: 'Trial' };
+            try {
+              const base = (typeof getBackendBase === 'function' ? getBackendBase() : ((typeof BACKEND_URL !== 'undefined' && BACKEND_URL) ? BACKEND_URL : '')) || '';
+              const res = await fetch(base + '/api/admin/manual-upgrade?key=' + encodeURIComponent(getAdminKey()), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+              const data = await res.json().catch(()=>({}));
+              document.getElementById('manual-result').innerText = data && data.message ? data.message : (res.ok ? 'Test dispatch attempted' : 'Test failed');
+              if(res.ok) showToast('Test dispatch attempted', 'success'); else showToast('Test failed', 'error');
+            } catch(e) {
+              showToast('Request failed: ' + (e && e.message ? e.message : String(e)), 'error');
+            }
+          }
+
+          document.addEventListener('DOMContentLoaded', function(){
+            try{
+              var btn = document.getElementById('manual-upgrade-btn'); if(btn) btn.addEventListener('click', manualUpgrade);
+              var tbtn = document.getElementById('manual-upgrade-test-btn'); if(tbtn) tbtn.addEventListener('click', manualUpgradeTest);
+            }catch(e){}
+          });
+        </script>
+
         <!-- MASTER POWER CONTROL - inserted by assistant -->
         <!-- MASTER POWER CONTROL - Nuclear Option -->
         <div class="bg-red-950/30 border-2 border-red-500 rounded-2xl p-6 mb-6 relative overflow-hidden">
