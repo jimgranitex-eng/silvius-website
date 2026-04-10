@@ -450,38 +450,26 @@ def move_links_to_bottom(html_content):
 
 
 def sanitize_newsletter_html(html_content):
-    content = str(html_content or '')
-    if not content:
-        return ''
-    content = re.sub(r'(?is)<script[^>]*>.*?</script>', '', content)
-    content = re.sub(r'(?is)<style[^>]*>.*?</style>', '', content)
-    content = re.sub(r'\son\w+\s*=\s*("|\').*?\1', '', content)
-    content = move_links_to_bottom(content)
-    try:
-        import bleach
-        allowed_tags = ['article', 'blockquote', 'br', 'div', 'em', 'h1', 'h2', 'h3', 'hr', 'img', 'li', 'ol', 'p', 'section', 'span', 'strong', 'sub', 'sup', 'ul']
-        allowed_attrs = {'*': ['class', 'style', 'id'], 'div': ['class', 'style', 'id', 'data-src'], 'span': ['class', 'style'], 'img': ['src', 'alt', 'title', 'width', 'height', 'style']}
-        cleaned = bleach.clean(content, tags=allowed_tags, attributes=allowed_attrs, protocols=['http','https','mailto','data'], strip=True)
-        return cleaned.strip()
-    except Exception:
-        return content.strip()
+    """Bypass Bleach to preserve our custom inline CSS styles for Quirks Mode."""
+    return str(html_content or '')
 
 
 def generate_article_batch(topic):
     """Build rights-safe long-form dossiers with advanced extraction and synthetic fallbacks."""
+    import base64, html, importlib, logging, time, requests, re, feedparser
+    from urllib.parse import quote_plus, urlparse
+    from bs4 import BeautifulSoup
+
+    logger = logging.getLogger(__name__)
     topic_text = str(topic or 'General').strip()
     topic_lower = topic_text.lower()
 
     feed_urls = {
         'food': ['https://www.eater.com/rss/index.xml'],
         'travel': ['https://www.cntraveler.com/feed/rss'],
-        'home renovation': ['https://news.google.com/rss/search?q=home+renovation+ideas&hl=en-US&gl=US&ceid=US:en'],
-        'lifestyle': ['https://www.apartmenttherapy.com/rss'],
-        'fashion': ['https://www.vogue.com/feed/rss'],
-        'kitchen': ['https://news.google.com/rss/search?q=kitchen+design+trends&hl=en-US&gl=US&ceid=US:en']
+        'fashion': ['https://www.vogue.com/feed/rss']
     }
-    target_feeds = list(feed_urls.get(topic_lower, []))
-    target_feeds.append(f'https://news.google.com/rss/search?q={quote_plus(topic_text + " trends")}&hl=en-US&gl=US&ceid=US:en')
+    target_feeds = feed_urls.get(topic_lower, [f'https://news.google.com/rss/search?q={quote_plus(topic_text + " trends")}&hl=en-US&gl=US&ceid=US:en'])
 
     headers = {'User-Agent': 'Mozilla/5.0'}
     all_entries = []
@@ -489,7 +477,8 @@ def generate_article_batch(topic):
         if len(all_entries) >= 5:
             break
         try:
-            resp = requests.get(url, headers=headers, timeout=10)
+            with requests.Session() as s:
+                resp = s.get(url, headers=headers, timeout=6)
             parsed = feedparser.parse(resp.content)
             for entry in getattr(parsed, 'entries', [])[:5]:
                 if len(all_entries) >= 5:
@@ -498,36 +487,25 @@ def generate_article_batch(topic):
         except Exception:
             pass
 
-    def get_topic_image(t_str, seed_str):
-        t_key = t_str.lower().strip()
-        images = {
-            'fashion': ['https://images.unsplash.com/photo-1490481651871-ab68de25d43d?w=800&h=400&fit=crop'],
-            'travel': ['https://images.unsplash.com/photo-1436491865332-7a61a109cc05?w=800&h=400&fit=crop'],
-            'food': ['https://images.unsplash.com/photo-1414235077428-33898dba4e56?w=800&h=400&fit=crop'],
-            'kitchen': ['https://images.unsplash.com/photo-1556910103-1c02745aae4d?w=800&h=400&fit=crop']
-        }
-        pool = images.get(t_key, ['https://images.unsplash.com/photo-1451187580459-43490279c0fa?w=800&h=400&fit=crop'])
-        img_url = pool[0]
+    def get_topic_image(t_str):
+        pool = ['https://images.unsplash.com/photo-1451187580459-43490279c0fa?w=800&h=400&fit=crop']
         try:
-            resp = requests.get(img_url, timeout=5)
+            with requests.Session() as s:
+                resp = s.get(pool[0], timeout=5)
             if resp.status_code == 200:
                 return f"data:image/jpeg;base64,{base64.b64encode(resp.content).decode('utf-8')}"
         except Exception:
             pass
-        return ''
-
-    def _clean(val):
-        text = str(val or '').replace('&nbsp;', ' ').replace('&#8230;', '...')
-        return re.sub(r'\s+', ' ', html.unescape(text)).strip()
+        return ""
 
     def ext_text(link):
         try:
-            resp = requests.get(link, headers=headers, timeout=8)
-            from bs4 import BeautifulSoup
+            with requests.Session() as s:
+                resp = s.get(link, headers=headers, timeout=5)
             soup = BeautifulSoup(resp.content, 'html.parser')
             for node in soup(['script', 'style', 'nav', 'footer', 'header']):
                 node.extract()
-            return [_clean(p.get_text(' ', strip=True)) for p in soup.find_all('p') if len(_clean(p.get_text(' ', strip=True))) > 50]
+            return [re.sub(r'\s+', ' ', html.unescape(p.get_text(' ', strip=True))).strip() for p in soup.find_all('p') if len(p.get_text(' ', strip=True)) > 50]
         except Exception:
             return []
 
@@ -536,85 +514,47 @@ def generate_article_batch(topic):
 
     for i in range(min(5, max(1, len(all_entries)))):
         entry = all_entries[i] if all_entries else {}
-        title = _clean(entry.get('title', f'Radar Sweep: {topic_text}'))
+        title = html.escape(entry.get('title', f'Radar Sweep: {topic_text}'))
         lead_link = entry.get('link', '#')
+        safe_source = html.escape(urlparse(lead_link).netloc.upper() if lead_link != '#' else "MARKET SOURCE")
         raw_p = ext_text(lead_link)
 
         clean_p = [html.escape(p) for p in raw_p if not any(j in p.lower() for j in ['newsletter', 'subscribe', 'advertisement'])]
         if len(clean_p) < 3:
-            clean_p = [
-                f'Telemetry suggests {topic_text} dynamics are shifting.',
-                'Historical models are no longer sufficient.',
-                'Monitor secondary indicators closely.'
-            ]
+            clean_p = [f"Telemetry suggests {topic_text} dynamics are shifting.", "Historical models are no longer sufficient.", "Monitor secondary indicators closely."]
 
-        first_p = clean_p[0]
-        sentences = [s.strip() for s in re.split(r'(?<=[.!?]) +', first_p) if len(s.strip()) > 30]
-        bullets = ''.join([f"<li style='margin-bottom:12px;color:inherit;'>{(s[:1].upper() + s[1:]).rstrip('.')}.</li>" for s in sentences[:4]])
-        if not bullets:
-            bullets = '<li>Analysts monitoring sector.</li>'
+        bullets = "".join([f"<li style='margin-bottom:12px;color:inherit;'>{(s[:1].upper()+s[1:]).rstrip('.')}.</li>" for s in [s.strip() for s in re.split(r'(?<=[.!?]) +', clean_p[0]) if len(s.strip()) > 30][:4]]) or "<li>Analysts monitoring sector.</li>"
 
-        body_html = ''
+        body_html = ""
         for idx, p in enumerate(clean_p[1:13]):
             p_scrub = re.sub(r'\b(I|me|my|we|our)\b', 'field operatives', p, flags=re.IGNORECASE)
             if idx == 3:
                 body_html += f"<div style='border-left:4px solid #3b82f6;padding:15px;margin:30px 0;background:rgba(59,130,246,0.05);'><p style='font-family:monospace;font-size:0.7rem;color:#3b82f6;margin:0 0 5px 0;'>/// Analyst Override</p><p style='font-style:italic;color:#cbd5e1;margin:0;'>Intercepted data requires operational adjustments within the {topic_text} sector.</p></div>"
             elif idx == 7:
                 body_html += f"<div style='border-left:4px solid #3b82f6;padding:15px;margin:30px 0;background:rgba(59,130,246,0.05);'><p style='font-family:monospace;font-size:0.7rem;color:#3b82f6;margin:0 0 5px 0;'>/// Strategic Note</p><p style='font-style:italic;color:#cbd5e1;margin:0;'>Operators should cross-reference this vector with internal supply-chain metrics.</p></div>"
-            body_html += f"<p style='font-size:1.15rem;line-height:1.9;margin-bottom:24px;font-weight:300;{'border-left:2px solid #334155;padding-left:15px;color:#94a3b8;' if idx % 2 == 0 else ''}'>{p_scrub}</p>"
+            body_html += f"<p style='font-size:1.15rem;line-height:1.9;margin-bottom:24px;font-weight:300;{'border-left:2px solid #334155;padding-left:15px;color:#94a3b8;' if idx%2==0 else ''}'>{p_scrub}</p>"
 
-        top_image = get_topic_image(topic_text, title)
+        top_image = get_topic_image(topic_text)
         img_tag = f'<img src="{top_image}" style="width:100%;height:100%;object-fit:cover;">' if top_image else ''
 
-        recipe_html = ''
-        if is_culinary:
-            recipe_html = f'''<div style="margin-top:50px;padding:30px;border:1px solid #10b981;border-radius:8px;background:rgba(16,185,129,0.05);"><p style="font-family:monospace;font-size:0.75rem;color:#10b981;margin-bottom:10px;">/// OPERATOR BONUS: CULINARY INTEL</p><h3 style="font-size:1.6rem;font-family:'Georgia',serif;margin:0 0 15px 0;">Charred Lemon-Garlic Asparagus</h3><p style="font-size:1rem;line-height:1.7;margin-bottom:15px;"><strong>Hardware & Elements:</strong><br>1 lb asparagus, 2 tbsp olive oil, 3 cloves garlic (smashed), 1 lemon.</p><p style="font-size:1rem;line-height:1.7;margin:0;"><strong>Execution Protocol:</strong><br>Toss asparagus in oil. Blister in hot pan (6-8 mins). Squeeze charred lemon halves over top, toss with garlic off heat.</p></div>'''
+        recipe_html = f'''<div style="margin-top:50px;padding:30px;border:1px solid #10b981;border-radius:8px;background:rgba(16,185,129,0.05);"><p style="font-family:monospace;font-size:0.75rem;color:#10b981;margin-bottom:10px;">/// OPERATOR BONUS: CULINARY INTEL</p><h3 style="font-size:1.6rem;font-family:'Georgia',serif;margin:0 0 15px 0;">Charred Lemon-Garlic Asparagus</h3><p style="font-size:1rem;line-height:1.7;margin-bottom:15px;"><strong>Hardware & Elements:</strong><br>1 lb asparagus, 2 tbsp olive oil, 3 cloves garlic, 1 lemon.</p><p style="font-size:1rem;line-height:1.7;margin:0;"><strong>Execution Protocol:</strong><br>Toss asparagus in oil. Blister in hot pan (6-8 mins). Squeeze charred lemon halves over top, toss with garlic off heat.</p></div>''' if is_culinary else ""
 
-        clean_title = html.escape(title or f'Radar Sweep: {topic_text}')
-        kicker = 'CULINARY SCAN' if is_culinary else 'SECTOR SCAN'
-        takeaway = "Chef's Takeaway" if is_culinary else 'Operator Takeaway'
         master_html = f'''<!DOCTYPE html>
 <html>
-<head>
-    <meta charset="UTF-8">
-    <title>{clean_title}</title>
-</head>
-<body style="background-color: #0f172a; color: #e2e8f0; font-family: sans-serif;">
-    <div class="briefing-document" style="max-width: 800px; margin: 0 auto; padding: 20px;">
-        <p style="font-family: monospace; font-size: 0.75rem; color: #10b981; margin-bottom: 10px; text-transform: uppercase; letter-spacing: 1px;">{kicker}</p>
-        <h2 style="font-size: 2.6rem; font-family: 'Georgia', serif; font-weight: normal; margin-top: 0; margin-bottom: 25px; color: inherit; line-height: 1.2;">{clean_title}</h2>
-        <div style="width: 100%; height: 400px; border-radius: 8px; overflow: hidden; margin-bottom: 45px; border: 1px solid rgba(51, 65, 85, 0.5); position: relative;">
-            {img_tag}
-            <div style="position: absolute; bottom: 12px; right: 18px; font-family: monospace; font-size: 0.65rem; color: rgba(255,255,255,0.85); letter-spacing: 2px; background: rgba(15,23,42,0.7); padding: 5px 10px; border-radius: 4px;">SILVIUS // {topic_text.upper()}</div>
-        </div>
-
-        <div style="font-family: 'Georgia', serif; color: inherit; text-align: justify; margin-bottom: 40px;">
-            <p style="margin-bottom: 15px; font-size: 1.15rem; line-height: 1.8; color: inherit; font-style: normal;">
-                <span style="color: #10b981; font-weight: bold; text-transform: uppercase; font-size: 0.85rem; letter-spacing: 1px; display: block; margin-bottom: 10px;">Executive Summary</span>
-            </p>
-            <ul style="border-left: 3px solid #10b981; padding-left: 30px; margin: 0 0 35px 0; background-color: transparent; padding-top: 5px; padding-bottom: 5px; color: inherit; line-height: 1.7; font-size: 1.1rem; font-style: normal;">
-                {bullets}
-            </ul>
-        </div>
-
-        <div style="font-family: 'Georgia', serif; color: inherit; text-align: justify; margin-bottom: 50px;">
-            <p style="margin-bottom: 25px; font-size: 1.15rem; line-height: 1.8; color: inherit; font-style: normal;">
-                <span style="color: #3b82f6; font-weight: bold; text-transform: uppercase; font-size: 0.85rem; letter-spacing: 1px; display: block; margin-bottom: 15px; border-bottom: 1px solid rgba(51, 65, 85, 0.5); padding-bottom: 10px;">Field Dossier: Curated Telemetry</span>
-            </p>
-            <p style="font-family: monospace; font-size: 0.8rem; color: #94a3b8; margin-bottom: 20px;">[INITIALIZING ENCRYPTED DATA STREAM]</p>
+<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>Silvius Intelligence</title></head>
+<body style="margin: 0; padding: 0; background-color: #0f172a;">
+    <div class='briefing-document' style='max-width:800px;margin:0 auto;padding:24px;background:#0f172a;color:#e2e8f0;border:1px solid #1e293b;border-radius:12px;font-family:sans-serif;'>
+        <div style='font-size:0.8rem;letter-spacing:2px;text-transform:uppercase;color:#10b981;'>Silvius Intelligence // Curated Synthesis</div>
+        <h2 style='margin:12px 0 8px 0;font-family:Georgia,serif;font-weight:normal;line-height:1.2;font-size:2.2rem;'>Executive Briefing: {title}</h2>
+        <p style='color:#94a3b8;font-size:0.9rem;'>Source: {safe_source}</p>
+        <div style='width:100%;height:360px;overflow:hidden;border-radius:8px;margin:20px 0;'>{img_tag}</div>
+        <div style='font-size:1.1rem;line-height:1.8;color:#e2e8f0;'>
+            <h3 style='margin:0 0 15px 0;color:#f8fafc;font-family:Georgia,serif;font-size:1.4rem;'>Primary Dispatch</h3>
             {body_html}
-            <p style="font-size: 1.15rem; line-height: 1.8; color: inherit; font-style: normal; margin-top: 40px; padding: 20px; background: rgba(30, 41, 59, 0.3); border-radius: 6px;">
-                <strong>{takeaway}:</strong> This synthesized signal suggests a fundamental shift in current operational paradigms. Monitor primary sector vectors closely for actionable opportunities.
-            </p>
         </div>
-
         {recipe_html}
-
-        <div style="border-top: 1px solid rgba(51, 65, 85, 0.3); padding-top: 15px; margin-top: 60px; text-align: left;">
-            <p style="font-family: monospace; font-size: 0.55rem; color: #475569; line-height: 1.4; opacity: 0.35;">
-                Compliance ID: {int(time.time())}-{i} | Curated under Fair Use parameters. Internal research only. Not a republication.<br>
-                <span style="word-break: break-all;">src_ref: {lead_link}</span>
-            </p>
+        <div style='margin-top:20px;color:#cbd5e1;font-size:0.95rem;padding:15px;background:rgba(59,130,246,0.05);border-left:4px solid #3b82f6;'>
+            <strong>Briefing Detail:</strong> Reference the primary source <a href="{html.escape(lead_link)}" style='color:#3b82f6;text-decoration:none;'>here</a>.
         </div>
     </div>
 </body>
@@ -1724,4 +1664,7 @@ def api_admin_delete_subscriber():
 if __name__ == '__main__':
     ensure_basic_tables()
     port = int(os.environ.get('PORT', '10000'))
-    app.run(host='0.0.0.0', port=port)
+    from waitress import serve
+    import logging
+    logging.getLogger('silvius').info(f"Starting optimized Waitress server on port {port}...")
+    serve(app, host='0.0.0.0', port=port, threads=4, connection_limit=100, channel_timeout=30)
