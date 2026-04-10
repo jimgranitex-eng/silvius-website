@@ -958,3 +958,337 @@ def _row_to_dict(row):
             return dict(row)
         except Exception:
             return None
+
+
+# --- Restored core onboarding and access routes ---
+def _encode_unlock_token(email, article_id):
+    raw = f"{str(email or '').strip().lower()}|{int(article_id)}"
+    return base64.urlsafe_b64encode(raw.encode('utf-8')).decode('utf-8')
+
+
+def _decode_unlock_token(token):
+    padded = str(token or '') + ('=' * (-len(str(token or '')) % 4))
+    decoded = base64.urlsafe_b64decode(padded.encode('utf-8')).decode('utf-8')
+    email, article_id_text = decoded.split('|', 1)
+    return email.strip().lower(), int(article_id_text)
+
+
+@app.route('/start-trial', methods=['POST', 'OPTIONS'])
+def start_trial():
+    if request.method == 'OPTIONS':
+        response = make_response('', 200)
+        response.headers['Access-Control-Allow-Methods'] = 'POST, OPTIONS'
+        response.headers['Access-Control-Allow-Headers'] = 'Content-Type, X-Admin-Key, Authorization'
+        return response
+
+    ensure_basic_tables()
+    data = request.get_json(silent=True) or {}
+    email = str(data.get('email') or '').strip().lower()
+    topic = str(
+        data.get('topic')
+        or data.get('preferred_topic')
+        or data.get('topic_preference')
+        or 'General Intelligence'
+    ).strip() or 'General Intelligence'
+
+    if not email or '@' not in email:
+        return jsonify({'error': 'Email required'}), 400
+
+    joined_at = _utc_now_iso()
+    today_text = str(datetime.date.today())
+
+    try:
+        execute_sql(
+            '''
+            INSERT OR IGNORE INTO subscribers (email, plan, join_date, last_engaged, status, topic_preference)
+            VALUES (?, ?, ?, ?, ?, ?)
+            ''',
+            (email, 'Free Trial', joined_at, joined_at, 'active', topic),
+            commit=True,
+        )
+        execute_sql(
+            '''
+            UPDATE subscribers
+            SET plan = ?, status = ?, topic_preference = ?, last_engaged = COALESCE(last_engaged, ?)
+            WHERE lower(email) = lower(?)
+            ''',
+            ('Free Trial', 'active', topic, joined_at, email),
+            commit=True,
+        )
+    except Exception:
+        logger.exception('Unable to store trial subscriber for %s', email)
+
+    try:
+        seed_reservoir_if_empty(topic)
+    except Exception:
+        logger.exception('Reservoir seed failed for topic %s', topic)
+
+    selected = None
+    try:
+        selected = fetch_one(
+            '''
+            SELECT id, niche_topic, finished_newsletter
+            FROM content_reservoir
+            WHERE niche_topic = ? AND is_used = 0
+            ORDER BY id ASC
+            LIMIT 1
+            ''',
+            (topic,),
+        )
+        if not selected:
+            selected = fetch_one(
+                '''
+                SELECT id, niche_topic, finished_newsletter
+                FROM content_reservoir
+                WHERE is_used = 0
+                ORDER BY id ASC
+                LIMIT 1
+                '''
+            )
+    except Exception:
+        logger.exception('Unable to select an unused issue for %s', email)
+
+    article_id = 1
+    article_topic = topic
+    if selected is not None:
+        article_id = int(selected['id'] if hasattr(selected, 'keys') else selected[0])
+        article_topic = str(selected['niche_topic'] if hasattr(selected, 'keys') else selected[1] or topic)
+        try:
+            execute_sql('UPDATE content_reservoir SET is_used = 1 WHERE id = ?', (article_id,), commit=True)
+            execute_sql(
+                'INSERT OR IGNORE INTO subscriber_issues (email, article_id, sent_at) VALUES (?, ?, ?)',
+                (email, article_id, joined_at),
+                commit=True,
+            )
+        except Exception:
+            logger.debug('Failed to reserve article %s for %s', article_id, email, exc_info=True)
+
+    token = _encode_unlock_token(email, article_id)
+    public_base = (
+        os.environ.get('FRONTEND_URL')
+        or os.environ.get('PUBLIC_BASE_URL')
+        or request.host_url.rstrip('/')
+    ).rstrip('/')
+    portal_link = f"{public_base}/api/unlock-edition?token={token}&accepted_terms=true"
+
+    subject = f"Action Required: Your {article_topic} Edition is Ready"
+    html_body = f"""
+    <div style="background-color:#0f172a;color:#f8fafc;padding:40px;text-align:center;font-family:sans-serif;">
+        <h2 style="color:#10b981;letter-spacing:1px;">SILVIUS EMPIRE</h2>
+        <p>Your <strong>{article_topic}</strong> intelligence briefing is staged and ready for review.</p>
+        <p style="color:#94a3b8;">Operator: {email}</p>
+        <a href="{portal_link}" style="display:inline-block;background:#3b82f6;color:#fff;padding:12px 24px;text-decoration:none;border-radius:6px;font-weight:bold;margin-top:20px;">Unlock My Edition</a>
+        <p style="font-size:12px;color:#94a3b8;margin-top:18px;">If the button does not open, copy this secure link:<br>{portal_link}</p>
+    </div>
+    """.strip()
+
+    email_sent = False
+    try:
+        email_sent = bool(delivery_agent_send(email, subject, html_body))
+    except Exception:
+        logger.exception('Delivery error while sending trial email to %s', email)
+
+    return jsonify({
+        'status': 'success',
+        'message': 'Trial activated! Check your inbox.' if email_sent else 'Trial activated! Your secure edition has been staged.',
+        'email_sent': email_sent,
+        'token': token,
+        'portal_link': portal_link,
+        'article_id': article_id,
+        'topic': article_topic,
+        'activated_at': today_text,
+    }), 200
+
+
+@app.route('/api/rate-issue', methods=['POST', 'OPTIONS'])
+def rate_issue():
+    if request.method == 'OPTIONS':
+        response = make_response('', 200)
+        response.headers['Access-Control-Allow-Methods'] = 'POST, OPTIONS'
+        response.headers['Access-Control-Allow-Headers'] = 'Content-Type'
+        return response
+
+    ensure_basic_tables()
+    data = request.get_json(silent=True) or {}
+    email = str(data.get('email') or '').strip().lower()
+    article_id = data.get('article_id')
+    rating = data.get('rating')
+
+    if not email or '@' not in email:
+        return jsonify({'ok': False, 'error': 'Valid email required'}), 400
+
+    try:
+        article_id = int(article_id)
+        rating = max(1, min(5, int(rating)))
+    except Exception:
+        return jsonify({'ok': False, 'error': 'article_id and rating are required'}), 400
+
+    stamped_at = _utc_now_iso()
+    execute_sql(
+        '''
+        INSERT INTO issue_ratings (email, article_id, rating, created_at)
+        VALUES (?, ?, ?, ?)
+        ON CONFLICT(email, article_id)
+        DO UPDATE SET rating = excluded.rating, created_at = excluded.created_at
+        ''',
+        (email, article_id, rating, stamped_at),
+        commit=True,
+    )
+    count = int(scalar('SELECT COUNT(*) FROM issue_ratings WHERE article_id = ?', (article_id,)) or 0)
+    avg_rating = float(scalar('SELECT AVG(rating) FROM issue_ratings WHERE article_id = ?', (article_id,)) or rating)
+    return jsonify({'ok': True, 'count': count, 'average': round(avg_rating, 2), 'rating': rating}), 200
+
+
+@app.route('/api/unlock-edition')
+def unlock_edition():
+    ensure_basic_tables()
+    token = request.args.get('token', '')
+    if not token:
+        return make_response('Missing token', 400)
+
+    try:
+        email, article_id = _decode_unlock_token(token)
+    except Exception:
+        return make_response('Invalid token format', 400)
+
+    selected = fetch_one(
+        'SELECT id, niche_topic, finished_newsletter, created_at FROM content_reservoir WHERE id = ?',
+        (article_id,),
+    )
+    if not selected:
+        return make_response('Edition not found in reservoir.', 404)
+
+    subscriber = fetch_one(
+        'SELECT email, plan, join_date, topic_preference, status FROM subscribers WHERE lower(email) = lower(?)',
+        (email,),
+    )
+    join_date = ''
+    user_plan = 'Free Trial'
+    if subscriber is not None:
+        join_date = str((subscriber['join_date'] if hasattr(subscriber, 'keys') else subscriber[2]) or '')
+        user_plan = str((subscriber['plan'] if hasattr(subscriber, 'keys') else subscriber[1]) or 'Free Trial')
+
+    current_html = str(selected['finished_newsletter'] if hasattr(selected, 'keys') else selected[2] or '')
+    article_topic = str(selected['niche_topic'] if hasattr(selected, 'keys') else selected[1] or 'General Intelligence')
+
+    archive_rows = execute_sql(
+        '''
+        SELECT id, created_at, finished_newsletter
+        FROM content_reservoir
+        WHERE is_used = 1
+          AND (? = '' OR COALESCE(created_at, '') >= ?)
+        ORDER BY id DESC
+        LIMIT 12
+        ''',
+        (join_date, join_date),
+    ) or []
+
+    archive = []
+    seen_ids = set()
+    for row in archive_rows:
+        row_id = int(row['id'] if hasattr(row, 'keys') else row[0])
+        seen_ids.add(row_id)
+        row_html = str(row['finished_newsletter'] if hasattr(row, 'keys') else row[2] or '')
+        row_created = str(row['created_at'] if hasattr(row, 'keys') else row[1] or '')
+        archive.append({
+            'id': row_id,
+            'created_at': row_created,
+            'date': row_created[:10] if row_created else '',
+            'title': _extract_title_from_html(row_html),
+            'token': _encode_unlock_token(email, row_id),
+        })
+
+    if article_id not in seen_ids:
+        created_at = str(selected['created_at'] if hasattr(selected, 'keys') else selected[3] or '')
+        archive.insert(0, {
+            'id': int(article_id),
+            'created_at': created_at,
+            'date': created_at[:10] if created_at else '',
+            'title': _extract_title_from_html(current_html),
+            'token': _encode_unlock_token(email, article_id),
+        })
+
+    accepted_terms = str(request.args.get('accepted_terms', '')).strip().lower() in ('1', 'true', 'yes', 'on')
+    if not accepted_terms:
+        try:
+            return render_template('legal_gateway.html', token=token)
+        except Exception:
+            pass
+
+    display_date = _dt.utcnow().strftime('%b %d, %Y')
+    return make_response(render_template(
+        'vip_portal.html',
+        email=email,
+        user_plan=user_plan,
+        token=token,
+        archive=archive,
+        article_id=article_id,
+        topic=article_topic,
+        article_topic=article_topic,
+        current_date=display_date,
+        display_date=display_date,
+        article_content=current_html,
+        tonio_location='Clearwater Intelligence Hub',
+    ), 200)
+
+
+@app.route('/api/health')
+def api_health():
+    ensure_basic_tables()
+    db_ok = True
+    try:
+        scalar('SELECT 1')
+    except Exception:
+        db_ok = False
+    return jsonify({
+        'ok': db_ok,
+        'status': 'online' if db_ok else 'degraded',
+        'engine_state': ENGINE_STATE,
+        'db': 'sqlite',
+        'timestamp': _utc_now_iso(),
+        'version': '2026.04.10',
+    }), (200 if db_ok else 500)
+
+
+@app.route('/api/admin/system-status')
+def admin_system_status():
+    ensure_basic_tables()
+    active = int(scalar("SELECT COUNT(*) FROM subscribers WHERE COALESCE(status, 'active') = 'active'") or 0)
+    trial = int(scalar("SELECT COUNT(*) FROM subscribers WHERE COALESCE(plan, '') LIKE '%Trial%'") or 0)
+    paid = max(0, active - trial)
+    return jsonify({
+        'ok': True,
+        'status': MASTER_STATUS,
+        'engine_state': ENGINE_STATE,
+        'active_subscribers': active,
+        'trial_subscribers': trial,
+        'paid_subscribers': paid,
+        'office_theme': OFFICE_THEME,
+        'updated_at': LAST_UPDATE.get('timestamp'),
+    }), 200
+
+
+@app.route('/api/stats')
+def api_stats():
+    ensure_basic_tables()
+    active = int(scalar("SELECT COUNT(*) FROM subscribers WHERE COALESCE(status, 'active') = 'active'") or 0)
+    trial = int(scalar("SELECT COUNT(*) FROM subscribers WHERE COALESCE(plan, '') LIKE '%Trial%'") or 0)
+    paid = max(0, active - trial)
+    today = int(scalar('SELECT COUNT(*) FROM subscribers WHERE substr(COALESCE(join_date, ""), 1, 10) = ?', (str(datetime.date.today()),)) or 0)
+    revenue = float(scalar('SELECT COALESCE(SUM(amount), 0) FROM revenue_ledger') or 0.0)
+    return jsonify({
+        'ok': True,
+        'subscribers': active,
+        'active_subscribers': active,
+        'trial_subscribers': trial,
+        'paid_subscribers': paid,
+        'today_signups': today,
+        'revenue': revenue,
+        'status': 'online',
+        'engine_state': ENGINE_STATE,
+    }), 200
+
+
+if __name__ == '__main__':
+    port = int(os.environ.get('PORT', '5000'))
+    app.run(host='0.0.0.0', port=port, debug=os.environ.get('DEBUG', 'false').lower() in ('1', 'true', 'yes'))
