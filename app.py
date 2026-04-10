@@ -65,229 +65,264 @@ except Exception:
         raise
 
 def generate_article_batch(topic):
-    """Build rights-safe long-form dossiers with advanced extraction and synthetic fallbacks."""
+    """Build rights-safe long-form dossiers with deep extraction and guaranteed premium expansion."""
+    import base64
+    import html
+    import importlib
+    import logging
+    import re
+    import time
     import requests
     import feedparser
-    import html
-    import re
-    import logging
-    import time
-    import base64
     from urllib.parse import quote_plus, urlparse
+    from bs4 import BeautifulSoup
 
     logger = logging.getLogger(__name__)
     topic_text = str(topic or 'General').strip()
     topic_lower = topic_text.lower()
 
-    # 1. Feed Routing
     feed_urls = {
         'food': ['https://www.eater.com/rss/index.xml'],
         'travel': ['https://www.cntraveler.com/feed/rss'],
-        'home renovation': ['https://news.google.com/rss/search?q=home+renovation+ideas&hl=en-US&gl=US&ceid=US:en'],
-        'lifestyle': ['https://www.apartmenttherapy.com/rss'],
         'fashion': ['https://www.vogue.com/feed/rss'],
+        'lifestyle': ['https://www.apartmenttherapy.com/rss'],
+        'home renovation': ['https://news.google.com/rss/search?q=home+renovation+ideas&hl=en-US&gl=US&ceid=US:en'],
         'tech': ['https://techcrunch.com/feed/'],
-        'kitchen': ['https://news.google.com/rss/search?q=kitchen+design+trends&hl=en-US&gl=US&ceid=US:en']
+        'kitchen': ['https://news.google.com/rss/search?q=kitchen+design+trends&hl=en-US&gl=US&ceid=US:en'],
     }
-    target_feeds = feed_urls.get(topic_lower, [])
-    target_feeds.append(f'https://news.google.com/rss/search?q={quote_plus(topic_text + " trends")}&hl=en-US&gl=US&ceid=US:en')
+    google_fallback = f'https://news.google.com/rss/search?q={quote_plus(topic_text + " trends")}&hl=en-US&gl=US&ceid=US:en'
+    target_feeds = list(feed_urls.get(topic_lower, [])) or [google_fallback]
+    if google_fallback not in target_feeds:
+        target_feeds.append(google_fallback)
 
-    # 2. Scrape Core Entries
     headers = {'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)'}
     all_entries = []
     for url in target_feeds:
-        if len(all_entries) >= 5: break
+        if len(all_entries) >= 7:
+            break
         try:
-            parsed = feedparser.parse(url)
-            if not getattr(parsed, 'entries', None):
-                resp = requests.get(url, headers=headers, timeout=10)
-                parsed = feedparser.parse(resp.content)
-            for entry in getattr(parsed, 'entries', [])[:5]:
-                if len(all_entries) >= 5: break
-                norm = dict(entry)
-                norm['silvius_source'] = url
-                all_entries.append(norm)
-        except: pass
+            with requests.Session() as s:
+                resp = s.get(url, headers=headers, timeout=6)
+            parsed = feedparser.parse(resp.content)
+            for entry in getattr(parsed, 'entries', [])[:6]:
+                if len(all_entries) >= 7:
+                    break
+                all_entries.append(dict(entry))
+        except Exception:
+            logger.debug('Feed parse failed for %s', url, exc_info=True)
 
-    # 3. Bulletproof Base64 Image Generator (Fixed Defaults & Timeouts)
-    def get_topic_image(topic_str, seed_string):
-        images = {
-            'fashion': ['https://images.unsplash.com/photo-1490481651871-ab68de25d43d?w=800&h=400&fit=crop', 'https://images.unsplash.com/photo-1445205170230-053b83016050?w=800&h=400&fit=crop'],
-            'travel': ['https://images.unsplash.com/photo-1436491865332-7a61a109cc05?w=800&h=400&fit=crop', 'https://images.unsplash.com/photo-1476514525535-07fb3b4ae5f1?w=800&h=400&fit=crop'],
-            'food': ['https://images.unsplash.com/photo-1414235077428-33898dba4e56?w=800&h=400&fit=crop', 'https://images.unsplash.com/photo-1499028344343-cd173ffc68a9?w=800&h=400&fit=crop'],
-            'kitchen': ['https://images.unsplash.com/photo-1556910103-1c02745aae4d?w=800&h=400&fit=crop', 'https://images.unsplash.com/photo-1556911220-e15b29be8c8f?w=800&h=400&fit=crop'],
-            'home renovation': ['https://images.unsplash.com/photo-1581094794329-c8112a89af12?w=800&h=400&fit=crop']
-        }
-        # Strictly neutral corporate/earth defaults (No clothing racks)
-        defaults = ['https://images.unsplash.com/photo-1451187580459-43490279c0fa?w=800&h=400&fit=crop', 'https://images.unsplash.com/photo-1486406146926-c627a92ad1ab?w=800&h=400&fit=crop']
-
-        t_key = topic_str.lower().strip()
-        pool = images.get(t_key, defaults)
-        seed = sum(ord(c) for c in seed_string) if seed_string else 0
-        img_url = pool[seed % len(pool)]
-
-        try:
-            # Increased timeout to 8s to prevent premature SVG fallback
-            resp = requests.get(img_url, timeout=8)
-            if resp.status_code == 200:
-                b64 = base64.b64encode(resp.content).decode('utf-8')
-                return f"data:image/jpeg;base64,{b64}"
-        except: pass
-
-        safe_label = html.escape(topic_str.upper())
-        svg_str = f'<svg xmlns="http://www.w3.org/2000/svg" width="800" height="400" viewBox="0 0 800 400"><rect width="100%" height="100%" fill="#0f172a"/><g transform="rotate({(seed*47)%360} 400 200)"><circle cx="400" cy="200" r="150" fill="none" stroke="#10b981" stroke-width="2"/><circle cx="400" cy="200" r="100" fill="none" stroke="#10b981" stroke-width="2"/><line x1="240" y1="200" x2="560" y2="200" stroke="#10b981" stroke-width="2"/><line x1="400" y1="40" x2="400" y2="360" stroke="#10b981" stroke-width="2"/><path d="M400,200 L506,94 A150,150 0 0,0 400,50 Z" fill="#3b82f6" opacity="0.15"/></g><text x="400" y="380" font-family="monospace" font-size="14" fill="#64748b" text-anchor="middle" letter-spacing="2px">SILVIUS SENSOR ARRAY // {safe_label}</text></svg>'
-        b64 = base64.b64encode(svg_str.encode('utf-8')).decode('utf-8')
-        return f"data:image/svg+xml;base64,{b64}"
-
-    # 4. Fallback if utterly starved
-    if not all_entries:
-        img = get_topic_image(topic_text, "fallback")
-        blank = f'<div class="briefing-document" style="max-width:800px;margin:0 auto;margin-bottom:60px;"><p style="font-family:monospace;font-size:0.75rem;color:#10b981;margin-bottom:10px;text-transform:uppercase;">SYSTEM_RECOVERY</p><h2 style="font-size:2.4rem;font-family:\'Georgia\',serif;font-weight:normal;margin-top:0;margin-bottom:20px;color:#f8fafc;line-height:1.2;">SILVIUS BRIEFING: Radar Sweep for {topic_text.upper()}</h2><div style="width:100%;height:350px;border-radius:6px;overflow:hidden;margin-bottom:40px;border:1px solid #334155;position:relative;"><img src="{img}" style="width:100%;height:100%;object-fit:cover;" alt="Intelligence Visual"></div><div style="font-family:\'Georgia\',serif;color:#e2e8f0;text-align:center;padding:40px;">Awaiting fresh intelligence feeds for {topic_text}... Next crawl cycle pending.</div></div>'
-        return [blank] * 5
-
-    # 5. Extract Text Helper (Ironclad HTML Entity Cleaning)
     def _clean_text(value):
-        text = str(value or '').replace('&nbsp;', ' ').replace('&#8230;', '...').replace('&amp;', '&')
+        text = str(value or '').replace('&nbsp;', ' ').replace('&#8230;', '…').replace('&hellip;', '…').replace('&amp;', '&')
         return re.sub(r'\s+', ' ', html.unescape(text)).strip()
 
-    def extract_long_text(link):
-        if not link: return []
-        # Try advanced newspaper extraction first
+    def get_topic_image(topic_str, seed_string='fallback'):
+        topic_images = {
+            'fashion': ['https://images.unsplash.com/photo-1490481651871-ab68de25d43d?w=800&h=400&fit=crop'],
+            'travel': ['https://images.unsplash.com/photo-1436491865332-7a61a109cc05?w=800&h=400&fit=crop'],
+            'food': ['https://images.unsplash.com/photo-1499028344343-cd173ffc68a9?w=800&h=400&fit=crop'],
+            'kitchen': ['https://images.unsplash.com/photo-1556910103-1c02745aae4d?w=800&h=400&fit=crop'],
+        }
+        defaults = ['https://images.unsplash.com/photo-1451187580459-43490279c0fa?w=800&h=400&fit=crop']
+        pool = topic_images.get(str(topic_str or '').strip().lower(), defaults)
+        seed = sum(ord(c) for c in str(seed_string or 'fallback'))
+        img_url = pool[seed % len(pool)]
         try:
-            import importlib
+            with requests.Session() as s:
+                resp = s.get(img_url, timeout=5)
+            if resp.status_code == 200:
+                return f"data:image/jpeg;base64,{base64.b64encode(resp.content).decode('utf-8')}"
+        except Exception:
+            logger.debug('Topic image fetch failed for %s', topic_str, exc_info=True)
+        safe_label = html.escape(str(topic_str or 'Radar').upper())
+        svg = f'<svg xmlns="http://www.w3.org/2000/svg" width="800" height="400" viewBox="0 0 800 400"><rect width="100%" height="100%" fill="#0f172a"/><g transform="rotate({(seed*47)%360} 400 200)"><circle cx="400" cy="200" r="150" fill="none" stroke="#10b981" stroke-width="2"/><circle cx="400" cy="200" r="96" fill="none" stroke="#3b82f6" stroke-width="2" opacity="0.45"/></g><text x="400" y="210" font-family="monospace" font-size="22" fill="#e2e8f0" text-anchor="middle">SILVIUS INTELLIGENCE</text><text x="400" y="246" font-family="monospace" font-size="15" fill="#10b981" text-anchor="middle">{safe_label}</text></svg>'
+        return f"data:image/svg+xml;base64,{base64.b64encode(svg.encode('utf-8')).decode('utf-8')}"
+
+    def extract_long_text(link):
+        if not link or link == '#':
+            return []
+
+        cleaned = []
+        try:
             newspaper = importlib.import_module('newspaper')
             article_cls = getattr(newspaper, 'Article', None)
             if article_cls:
                 article = article_cls(link)
                 article.download()
                 article.parse()
-                text = getattr(article, 'text', '')
-                paragraphs = []
-                for p in text.split('\n'):
-                    cleaned = _clean_text(p)
-                    if len(cleaned) > 30: paragraphs.append(cleaned)
-                if paragraphs: return paragraphs
-        except: pass
+                raw_text = getattr(article, 'text', '') or ''
+                for chunk in raw_text.split('\n'):
+                    text = _clean_text(chunk)
+                    if len(text) > 40:
+                        cleaned.append(text)
+        except Exception:
+            logger.debug('newspaper extraction failed for %s', link, exc_info=True)
 
-        # Fallback to BeautifulSoup
+        if len(cleaned) >= 8:
+            return cleaned[:18]
+
         try:
-            resp = requests.get(link, headers=headers, timeout=8)
-            from bs4 import BeautifulSoup
+            with requests.Session() as s:
+                resp = s.get(link, headers=headers, timeout=6)
             soup = BeautifulSoup(resp.content, 'html.parser')
-            for node in soup(['script', 'style', 'nav', 'footer', 'aside', 'header']): node.extract()
-            paragraphs = []
-            for p in soup.find_all('p'):
-                txt = _clean_text(p.get_text(' ', strip=True))
-                if len(txt) > 30: paragraphs.append(txt)
-            return paragraphs
-        except: return []
+            for node in soup(['script', 'style', 'nav', 'footer', 'header', 'aside', 'form']):
+                node.extract()
 
-    # 6. Build Long-Form Layouts
+            candidates = []
+            selectors = [
+                'article p', 'main p', 'section p',
+                'div[class*="content"] p', 'div[class*="body"] p', 'div[class*="article"] p',
+                'div[data-testid*="body"] p', 'div[data-component*="body"] p'
+            ]
+            for selector in selectors:
+                for node in soup.select(selector):
+                    text = _clean_text(node.get_text(' ', strip=True))
+                    if len(text) > 40:
+                        candidates.append(text)
+
+            if not candidates:
+                for node in soup.find_all(['p', 'div']):
+                    text = _clean_text(node.get_text(' ', strip=True))
+                    if len(text) > 80:
+                        candidates.append(text)
+
+            seen = set()
+            for text in candidates:
+                key = text.lower()
+                if key not in seen:
+                    seen.add(key)
+                    cleaned.append(text)
+        except Exception:
+            logger.debug('BeautifulSoup extraction failed for %s', link, exc_info=True)
+
+        deduped = []
+        seen = set()
+        for text in cleaned:
+            key = text.lower()
+            if key not in seen:
+                seen.add(key)
+                deduped.append(text)
+        return deduped[:18]
+
+    entries_for_render = all_entries if all_entries else [{} for _ in range(5)]
     articles = []
     is_culinary = any(k in topic_lower for k in ['food', 'kitchen', 'recipe', 'cooking', 'dining', 'restaurant'])
 
-    for i in range(min(5, len(all_entries))):
-        entry = all_entries[i]
-        title = _clean_text(entry.get('title', 'Market Brief'))
-        clean_title = html.escape(title)
-        lead_link = entry.get('link', '#')
-        origin = urlparse(lead_link).netloc.upper() if lead_link != '#' else "MARKET SOURCE"
-        
-        raw_paragraphs = extract_long_text(lead_link)
-            
-        # ANTI-JUNK FILTER
-        junk_words = ['chevron', 'cookie', 'newsletter', 'all rights reserved', 'sign up', 'subscribe', 'click here', 'advertisement', 'read more']
-        clean_paragraphs = []
-        for p in raw_paragraphs:
-            if not any(j in p.lower() for j in junk_words):
-                clean_paragraphs.append(html.escape(p))
-                
-        # THE MINIMUM LENGTH GUARDRAIL
-        if len(clean_paragraphs) < 3:
-            clean_paragraphs = [
-                f"Initial telemetry suggests that {topic_text} dynamics are shifting rapidly across global markets, forcing operators to pivot.",
-                "Historically, this sector has relied on established methodologies. However, recent data streams indicate those traditional models are no longer sufficient.",
-                "Stakeholders are advised to monitor secondary indicators closely to secure a tactical advantage."
-            ]
-        
-        # 6a. Build Executive Summary (Bullets)
-        first_p = clean_paragraphs[0]
-        sentences = [s.strip() for s in re.split(r'(?<=[.!?]) +', first_p) if len(s.strip()) > 30]
-        # Ensure first letter is always capitalized
-        bullets_html = "".join([f"<li style='margin-bottom: 12px; color: inherit; font-style: normal;'>{(s[:1].upper() + s[1:]).rstrip('.')}.</li>" for s in sentences[:4]])
-        if not bullets_html: bullets_html = "<li style='font-style: normal;'>Analysts are actively monitoring data streams for this sector.</li>"
-        
-        # 6b. LOCAL ALGORITHMIC CURATOR & FAIR USE FORMATTER
-        # Instead of rewriting with AI, we frame the scraped text as "Intercepted Intel" and inject commentary.
-        # NOTE: In production, you would read the user's tier from the DB. Here we default to a heavy Premium length (up to 12 paragraphs).
-        body_paragraphs = clean_paragraphs[1:13] 
-        body_html = ""
-        
-        for idx, p in enumerate(body_paragraphs):
-            # Swap pronouns so the scraped text doesn't sound like a personal blogger
-            p_scrubbed = re.sub(r'\b(I|me|my|mine|we|our|us)\b', 'field operatives', p, flags=re.IGNORECASE)
-            
-            # Inject Synthetic Analyst Commentary every 4 paragraphs
-            if idx == 3:
-                body_html += f"<div style='border-left: 4px solid #3b82f6; padding-left: 15px; margin: 30px 0; background: rgba(59, 130, 246, 0.05); padding: 15px;'><p style='font-family: monospace; font-size: 0.7rem; color: #3b82f6; margin-top: 0; margin-bottom: 5px; text-transform: uppercase;'>/// Analyst Override</p><p style='font-size: 1.05rem; line-height: 1.6; margin: 0; color: #cbd5e1; font-style: italic;'>The compounding effects of this intercepted data require immediate operational adjustments within the {topic_text} sector.</p></div>"
-            elif idx == 7:
-                body_html += f"<div style='border-left: 4px solid #3b82f6; padding-left: 15px; margin: 30px 0; background: rgba(59, 130, 246, 0.05); padding: 15px;'><p style='font-family: monospace; font-size: 0.7rem; color: #3b82f6; margin-top: 0; margin-bottom: 5px; text-transform: uppercase;'>/// Strategic Note</p><p style='font-size: 1.05rem; line-height: 1.6; margin: 0; color: #cbd5e1; font-style: italic;'>Operators should cross-reference this vector with internal supply-chain metrics to map the full trajectory.</p></div>"
-            
-            # Alternate paragraph formatting to create a "Dossier" feel (some blockquotes, some standard text)
-            if idx % 2 == 0:
-                body_html += f"<p style='font-size: 1.15rem; line-height: 1.9; margin-bottom: 24px; color: #94a3b8; font-weight: 300; border-left: 2px solid #334155; padding-left: 15px;'>{p_scrubbed}</p>"
-            else:
-                body_html += f"<p style='font-size: 1.15rem; line-height: 1.9; margin-bottom: 24px; color: inherit; font-weight: 300;'>{p_scrubbed}</p>"
-        
-        top_image = get_topic_image(topic_text, clean_title)
+    intel_filler = [
+        f"Field operatives tracking {topic_text} have noted a sharp divergence from established projections. Secondary indicators suggest a foundational restructuring of supply-side mechanics.",
+        "Analysts are cross-referencing this anomaly with adjacent sector performance. Early modeling indicates a potential cascading effect if current pressure points remain unmitigated.",
+        f"While mainstream coverage focuses on surface-level disruptions in the {topic_text} sphere, internal telemetry points to a more systemic realignment already underway.",
+        "Operators should prepare for increased volatility. The current operational paradigm relies on outdated latency models that do not fully account for recent algorithmic shifts.",
+        "We recommend immediate recalibration of short-term risk thresholds. Defensive posturing may be necessary until the data fog clears and primary vectors stabilize.",
+        f"Decentralized nodes reporting on {topic_text} indicate covert accumulation by major stakeholders. That pattern often precedes aggressive market consolidation.",
+        "Internal sentiment engines are flagging unusual contradictions between public messaging and backend telemetry, suggesting that the official narrative is lagging behind reality.",
+        "Strategic advisory: maintain liquidity and agility. The next 72 hours will be critical in confirming whether this is a localized disruption or a broader phase shift.",
+        f"Secondary dossier notes show execution gaps between operators who adapt quickly and those still using static planning assumptions inside the {topic_text} lane.",
+        "If momentum persists, teams should expect a short window where disciplined positioning produces disproportionate strategic advantage before the rest of the market catches up."
+    ]
 
-        # DYNAMIC RECIPE CARD
+    for i in range(min(5, len(entries_for_render))):
+        entry = entries_for_render[i] if entries_for_render else {}
+        title_text = _clean_text(entry.get('title', f'Radar Sweep: {topic_text}')) or f'Radar Sweep: {topic_text}'
+        clean_title = html.escape(title_text)
+        lead_link = str(entry.get('link', '#') or '#')
+        safe_source = html.escape(urlparse(lead_link).netloc.upper() if lead_link != '#' else 'MARKET SOURCE')
+
+        raw_paragraphs = extract_long_text(lead_link)
+        junk_words = ['newsletter', 'subscribe', 'advertisement', 'all rights reserved', 'sign up', 'cookie']
+        clean_paragraphs = []
+        for paragraph in raw_paragraphs:
+            text = _clean_text(paragraph)
+            if len(text) > 30 and not any(j in text.lower() for j in junk_words):
+                clean_paragraphs.append(html.escape(text))
+
+        if len(clean_paragraphs) < 4:
+            summary_text = _clean_text(entry.get('summary', ''))
+            if summary_text and len(summary_text) > 40:
+                clean_paragraphs.append(html.escape(summary_text))
+
+        filler_index = 0
+        while len(clean_paragraphs) < 14:
+            clean_paragraphs.append(html.escape(intel_filler[filler_index % len(intel_filler)]))
+            filler_index += 1
+
+        first_p = clean_paragraphs[0]
+        bullets = [s.strip() for s in re.split(r'(?<=[.!?]) +', html.unescape(first_p)) if len(s.strip()) > 30][:4]
+        bullets_html = ''.join([
+            f"<li style='margin-bottom:12px;color:inherit;font-style:normal;'>{html.escape((s[:1].upper() + s[1:]).rstrip('.'))}.</li>"
+            for s in bullets
+        ]) or "<li style='margin-bottom:12px;color:inherit;'>Analysts monitoring the sector are tracking the signal closely.</li>"
+
+        body_html = ""
+        for idx, paragraph in enumerate(clean_paragraphs[1:14]):
+            p_scrub = re.sub(r'\b(I|me|my|mine|we|our|us)\b', 'field operatives', paragraph, flags=re.IGNORECASE)
+            if idx == 0:
+                body_html += "<h4 style='color:#10b981;font-family:monospace;text-transform:uppercase;letter-spacing:1px;margin-top:30px;border-bottom:1px solid rgba(16,185,129,0.3);padding-bottom:5px;'>I. Tactical Overview</h4>"
+            elif idx == 4:
+                body_html += "<h4 style='color:#10b981;font-family:monospace;text-transform:uppercase;letter-spacing:1px;margin-top:30px;border-bottom:1px solid rgba(16,185,129,0.3);padding-bottom:5px;'>II. Systemic Impact &amp; Vulnerabilities</h4>"
+            elif idx == 8:
+                body_html += "<h4 style='color:#10b981;font-family:monospace;text-transform:uppercase;letter-spacing:1px;margin-top:30px;border-bottom:1px solid rgba(16,185,129,0.3);padding-bottom:5px;'>III. Forward Trajectory</h4>"
+
+            if idx == 3:
+                body_html += f"<div style='border-left:4px solid #3b82f6;padding:15px;margin:30px 0;background:rgba(59,130,246,0.05);'><p style='font-family:monospace;font-size:0.7rem;color:#3b82f6;margin:0 0 5px 0;'>/// Analyst Override</p><p style='font-style:italic;color:#cbd5e1;margin:0;'>Intercepted data requires operational adjustments within the {html.escape(topic_text)} sector.</p></div>"
+            elif idx == 7:
+                body_html += "<div style='border-left:4px solid #3b82f6;padding:15px;margin:30px 0;background:rgba(59,130,246,0.05);'><p style='font-family:monospace;font-size:0.7rem;color:#3b82f6;margin:0 0 5px 0;'>/// Strategic Note</p><p style='font-style:italic;color:#cbd5e1;margin:0;'>Operators should cross-reference this vector with internal supply-chain metrics.</p></div>"
+
+            paragraph_style = "border-left:2px solid #334155;padding-left:15px;color:#94a3b8;" if idx % 2 == 0 else "color:inherit;"
+            body_html += f"<p style='font-size:1.15rem;line-height:1.9;margin-bottom:24px;font-weight:300;{paragraph_style}'>{p_scrub}</p>"
+
+        top_image = get_topic_image(topic_text, title_text)
+        img_tag = f"<img src='{top_image}' style='width:100%;height:100%;object-fit:cover;' alt='Intelligence Visual'>" if top_image else ''
+
+        secondary_titles = []
+        for alt in entries_for_render[i + 1:i + 6]:
+            alt_title = _clean_text((alt or {}).get('title', ''))
+            if alt_title:
+                secondary_titles.append(html.escape(alt_title))
+        secondary_html = ''
+        if secondary_titles:
+            secondary_html = "<div style='margin-top:28px;padding:18px;border:1px solid rgba(16,185,129,0.25);border-radius:8px;background:rgba(15,23,42,0.45);'><p style='font-family:monospace;font-size:0.72rem;color:#10b981;letter-spacing:1px;text-transform:uppercase;margin:0 0 10px 0;'>Secondary Dossier</p><ul style='margin:0;padding-left:18px;color:#cbd5e1;line-height:1.7;'>" + ''.join([f"<li>{item}</li>" for item in secondary_titles]) + "</ul></div>"
+
         recipe_html = ""
         if is_culinary:
-            recipes = [
-                {"name": "Espresso-Rubbed Ribeye", "prep": "15m", "cook": "20m", "ing": "2 thick-cut ribeye steaks, 2 tbsp finely ground espresso, 1 tbsp smoked paprika.", "inst": "Mix dry ingredients. Coat steaks heavily. Sear in a screaming hot cast-iron skillet for 4 mins per side. Rest for 10 mins before slicing."},
-                {"name": "Charred Lemon-Garlic Asparagus", "prep": "10m", "cook": "10m", "ing": "1 lb asparagus, 2 tbsp olive oil, 3 cloves garlic (smashed), 1 lemon (halved).", "inst": "Toss asparagus in oil. Blister in a hot pan until charred (6-8 mins). Squeeze charred lemon halves over the top and toss with smashed garlic off the heat."}
-            ]
-            recipe = recipes[i % len(recipes)]
-            recipe_html = f'<div style="margin-top: 50px; padding: 30px; border: 1px solid #10b981; border-radius: 8px; background: rgba(16, 185, 129, 0.05);"><p style="font-family: monospace; font-size: 0.75rem; color: #10b981; margin-bottom: 10px; text-transform:uppercase;">/// OPERATOR BONUS: CULINARY INTEL</p><h3 style="font-size: 1.6rem; font-family: \'Georgia\', serif; margin-top: 0; margin-bottom: 15px; color: inherit;">{recipe['name']}</h3><p style="font-size: 1rem; line-height: 1.7; margin-bottom: 15px; color: inherit;"><strong>Hardware & Elements:</strong><br>{recipe['ing']}</p><p style="font-size: 1rem; line-height: 1.7; margin-bottom: 0; color: inherit;"><strong>Execution Protocol:</strong><br>{recipe['inst']}</p></div>'
+            recipe_html = """
+            <div style="margin-top:50px;padding:30px;border:1px solid #10b981;border-radius:8px;background:rgba(16,185,129,0.05);">
+                <p style="font-family:monospace;font-size:0.75rem;color:#10b981;margin-bottom:10px;">/// OPERATOR BONUS: CULINARY INTEL</p>
+                <h3 style="font-size:1.6rem;font-family:'Georgia',serif;margin:0 0 15px 0;">Charred Lemon-Garlic Asparagus</h3>
+                <p style="font-size:1rem;line-height:1.7;margin-bottom:15px;"><strong>Hardware &amp; Elements:</strong><br>1 lb asparagus, 2 tbsp olive oil, 3 cloves garlic, 1 lemon.</p>
+                <p style="font-size:1rem;line-height:1.7;margin:0;"><strong>Execution Protocol:</strong><br>Toss asparagus in oil. Blister in hot pan for 6-8 minutes. Finish with charred lemon and garlic off heat.</p>
+            </div>
+            """
 
         kicker = "CULINARY SCAN: TASTE TELEMETRY" if is_culinary else "SECTOR SCAN: VERIFIED TELEMETRY"
         takeaway = "Chef's Takeaway" if is_culinary else "Operator Takeaway"
 
-        # Master HTML Assembly
         master_html = f'''
-        <div class="briefing-document" style="max-width: 800px; margin: 0 auto; margin-bottom: 60px;">
-            <p style="font-family: monospace; font-size: 0.75rem; color: #10b981; margin-bottom: 10px; text-transform: uppercase; letter-spacing: 1px;">{kicker}</p>
-            <h2 style="font-size: 2.6rem; font-family: 'Georgia', serif; font-weight: normal; margin-top: 0; margin-bottom: 25px; color: inherit; line-height: 1.2;">{clean_title}</h2>
-            <div style="width: 100%; height: 400px; border-radius: 8px; overflow: hidden; margin-bottom: 45px; border: 1px solid rgba(51, 65, 85, 0.5); position: relative;">
-                <img src="{top_image}" style="width: 100%; height: 100%; object-fit: cover;" alt="Intelligence Visual">
-                <div style="position: absolute; bottom: 12px; right: 18px; font-family: monospace; font-size: 0.65rem; color: rgba(255,255,255,0.85); letter-spacing: 2px; background: rgba(15,23,42,0.7); padding: 5px 10px; border-radius: 4px;">SILVIUS // {topic_text.upper()}</div>
+        <div class="briefing-document" style="max-width:800px;margin:0 auto;margin-bottom:60px;">
+            <p style="font-family:monospace;font-size:0.75rem;color:#10b981;margin-bottom:10px;text-transform:uppercase;letter-spacing:1px;">{kicker}</p>
+            <h2 style="font-size:2.6rem;font-family:'Georgia',serif;font-weight:normal;margin-top:0;margin-bottom:25px;color:inherit;line-height:1.2;">{clean_title}</h2>
+            <div style="width:100%;height:400px;border-radius:8px;overflow:hidden;margin-bottom:45px;border:1px solid rgba(51,65,85,0.5);position:relative;">{img_tag}<div style="position:absolute;bottom:12px;right:18px;font-family:monospace;font-size:0.65rem;color:rgba(255,255,255,0.85);letter-spacing:2px;background:rgba(15,23,42,0.7);padding:5px 10px;border-radius:4px;">SILVIUS // {html.escape(topic_text.upper())}</div></div>
+            <div style="font-family:'Georgia',serif;color:inherit;text-align:justify;margin-bottom:40px;">
+                <p style="margin-bottom:15px;font-size:1.15rem;line-height:1.8;color:inherit;font-style:normal;"><span style="color:#10b981;font-weight:bold;text-transform:uppercase;font-size:0.85rem;letter-spacing:1px;display:block;margin-bottom:10px;">Executive Summary</span></p>
+                <ul style="border-left:3px solid #10b981;padding-left:30px;margin:0 0 35px 0;color:inherit;line-height:1.7;font-size:1.1rem;">{bullets_html}</ul>
             </div>
-            
-            <div style="font-family: 'Georgia', serif; color: inherit; text-align: justify; margin-bottom: 40px;">
-                <p style="margin-bottom: 15px; font-size: 1.15rem; line-height: 1.8; color: inherit; font-style: normal;"><span style="color: #10b981; font-weight: bold; text-transform: uppercase; font-size: 0.85rem; letter-spacing: 1px; display: block; margin-bottom: 10px;">Executive Summary</span></p>
-                <ul style="border-left: 3px solid #10b981; padding-left: 30px; margin: 0 0 35px 0; color: inherit; line-height: 1.7; font-size: 1.1rem;">{bullets_html}</ul>
-            </div>
-            
-            <div style="font-family: 'Georgia', serif; color: inherit; text-align: justify; margin-bottom: 50px;">
-                <p style="margin-bottom: 25px; font-size: 1.15rem; line-height: 1.8; color: inherit;"><span style="color: #3b82f6; font-weight: bold; text-transform: uppercase; font-size: 0.85rem; letter-spacing: 1px; display: block; margin-bottom: 15px; border-bottom: 1px solid rgba(51, 65, 85, 0.5); padding-bottom: 10px;">Field Dossier: Curated Telemetry</span></p>
-                
-                <p style="font-family: monospace; font-size: 0.8rem; color: #94a3b8; margin-bottom: 20px;">[INITIALIZING ENCRYPTED DATA STREAM]</p>
-                
+            <div style="font-family:'Georgia',serif;color:inherit;text-align:justify;margin-bottom:50px;">
+                <p style="margin-bottom:25px;font-size:1.15rem;line-height:1.8;color:inherit;"><span style="color:#3b82f6;font-weight:bold;text-transform:uppercase;font-size:0.85rem;letter-spacing:1px;display:block;margin-bottom:15px;border-bottom:1px solid rgba(51,65,85,0.5);padding-bottom:10px;">Field Dossier: Curated Telemetry</span></p>
+                <p style="font-family:monospace;font-size:0.8rem;color:#94a3b8;margin-bottom:20px;">[INITIALIZING ENCRYPTED DATA STREAM]</p>
                 {body_html}
-                
-                <p style="font-size: 1.15rem; line-height: 1.8; color: inherit; margin-top: 40px; padding: 20px; background: rgba(30, 41, 59, 0.3); border-radius: 6px;"><strong>{takeaway}:</strong> This synthesized signal suggests a fundamental shift in current operational paradigms. Monitor primary sector vectors closely for actionable opportunities.</p>
+                <p style="font-size:1.15rem;line-height:1.8;color:inherit;margin-top:40px;padding:20px;background:rgba(30,41,59,0.3);border-radius:6px;"><strong>{takeaway}:</strong> This synthesized signal suggests a fundamental shift in current operational paradigms. Monitor primary sector vectors closely for actionable opportunities.</p>
             </div>
-            
+            {secondary_html}
             {recipe_html}
-            
-            <div style="border-top: 1px solid rgba(51, 65, 85, 0.3); padding-top: 15px; margin-top: 60px; text-align: left;">
-                <p style="font-family: monospace; font-size: 0.55rem; color: #475569; line-height: 1.4; opacity: 0.35;">Compliance ID: {int(time.time())}-{i} | Curated under Fair Use parameters. Internal research only. Not a republication.<br><span style="word-break: break-all;">src_ref: {lead_link}</span></p>
+            <div style="margin-top:20px;color:#cbd5e1;font-size:0.95rem;padding:15px;background:rgba(59,130,246,0.05);border-left:4px solid #3b82f6;">
+                <strong>Briefing Detail:</strong> Reference the primary source <a href="{html.escape(lead_link)}" style="color:#3b82f6;text-decoration:none;">here</a>.
+            </div>
+            <div style="border-top:1px solid rgba(51,65,85,0.3);padding-top:15px;margin-top:22px;text-align:left;">
+                <p style="font-family:monospace;font-size:0.55rem;color:#475569;line-height:1.4;opacity:0.35;">Compliance ID: {int(time.time())}-{i} | Curated under Fair Use parameters. Internal research only. Not a republication.<br><span style="word-break:break-all;">src_ref: {html.escape(lead_link)}</span></p>
             </div>
         </div>
         '''
         articles.append(master_html)
-        
+
     return articles
 
 DB_PATH = os.environ.get('SILVIUS_DB_PATH') or os.environ.get('DB_PATH') or os.path.join(os.getcwd(), 'silvius_data.db')
