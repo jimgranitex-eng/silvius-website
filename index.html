@@ -311,27 +311,12 @@
         }
 
         async function loadStorefront() {
-            try {
-                const params = new URLSearchParams(window.location.search);
-                const topic = params.get('topic') || 'AI Intelligence';
-                const resp = await fetchWithFailover(`/api/storefront-preview?topic=${encodeURIComponent(topic)}`, { cache: 'no-store' });
-                if (!resp.ok) return;
-                const data = await resp.json();
-                const headline = document.getElementById('storefront-headline');
-                const subheadline = document.getElementById('storefront-subheadline');
-                const cta = document.getElementById('storefront-cta');
-                if (headline && data.headline) headline.innerText = data.headline;
-                if (subheadline && data.subheadline) subheadline.innerText = data.subheadline || data.preview || '';
-                if (cta && data.cta) cta.innerText = data.cta;
-            } catch (e) {
-                const headline = document.getElementById('storefront-headline');
-                const subheadline = document.getElementById('storefront-subheadline');
-                const cta = document.getElementById('storefront-cta');
-                if (headline) headline.innerText = 'Your unfair edge starts here.';
-                if (subheadline) subheadline.innerText = 'Live positioning will appear here as soon as the backend is awake.';
-                if (cta) cta.innerText = 'Start My 3-Day Trial';
-                console.log('Storefront offline.');
-            }
+            const headline = document.getElementById('storefront-headline');
+            const subheadline = document.getElementById('storefront-subheadline');
+            const cta = document.getElementById('storefront-cta');
+            if (headline) headline.innerText = 'Your unfair edge starts here.';
+            if (subheadline) subheadline.innerText = 'Live positioning will appear here as soon as the backend is awake.';
+            if (cta) cta.innerText = 'Start My 3-Day Trial';
         }
 
         async function loadSocialProof() {

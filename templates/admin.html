@@ -2688,43 +2688,19 @@ async function loadCustomerProfile(email){
 }
 
 async function loadScheduleBoard(){
-  if(!hasAdminKey()) return;
   var dateInput = document.getElementById('schedule-date');
   if(dateInput && !dateInput.value){
     dateInput.value = new Date().toISOString().slice(0,10);
   }
   var selected = dateInput && dateInput.value ? dateInput.value : new Date().toISOString().slice(0,10);
   try{
-    var data = await api('/api/admin/schedule-board?date='+encodeURIComponent(selected)+'&days=14',{},true);
-    document.getElementById('schedule-count').textContent = Number(data.scheduled_count||0).toLocaleString();
-    document.getElementById('schedule-revenue').textContent = '$'+Number(data.estimated_revenue||0).toFixed(2);
-    document.getElementById('schedule-date-label').textContent = data.selected_date || selected;
-
-    var timeline = Array.isArray(data.timeline) ? data.timeline : [];
-    document.getElementById('schedule-timeline').innerHTML = timeline.map(function(d){
-      return '<button class="text-left bg-slate-800 hover:bg-slate-700 border border-slate-700 rounded p-2" data-call="pickScheduleDate" data-call-arg="'+(d.date||'')+'">'
-        +'<div class="text-[11px] text-slate-400">'+(d.date||'')+'</div>'
-        +'<div class="text-emerald-300 font-bold">'+Number(d.count||0).toLocaleString()+' sends</div>'
-        +'<div class="text-yellow-300 text-xs">$'+Number(d.estimated_revenue||0).toFixed(2)+'</div>'
-        +'</button>';
-    }).join('');
-
-    var rows = Array.isArray(data.scheduled) ? data.scheduled : [];
-    // Small HTML-escape helper for cell text
-    var esc = function(s){ return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;'); };
-    document.getElementById('schedule-list').innerHTML = rows.length ? rows.map(function(r){
-      var emailAttr = String(r.email || '').replace(/"/g, '&quot;');
-      return '<tr class="border-b border-slate-800">'
-        + '<td class="py-2">' + esc(r.send_time || '07:30') + '</td>'
-        + '<td class="py-2"><button class="text-cyan-300 hover:underline" data-call="loadCustomerProfile" data-call-arg="' + emailAttr + '">' + esc(r.email || '') + '</button></td>'
-        + '<td class="py-2">' + esc(r.plan || '') + '</td>'
-        + '<td class="py-2">$' + Number(r.price || 0).toFixed(2) + '</td>'
-        + '<td class="py-2">' + esc(r.topic || 'Lifestyle') + '</td>'
-        + '<td class="py-2">' + esc(r.frequency || 'daily') + '</td>'
-        + '</tr>';
-    }).join('') : '<tr><td colspan="6" class="py-3 text-slate-500">No scheduled recipients for this date.</td></tr>';
+    document.getElementById('schedule-count').textContent = '0';
+    document.getElementById('schedule-revenue').textContent = '$0.00';
+    document.getElementById('schedule-date-label').textContent = selected;
+    document.getElementById('schedule-timeline').innerHTML = '<div class="text-slate-500 text-sm">Schedule board removed in lean mode.</div>';
+    document.getElementById('schedule-list').innerHTML = '<tr><td colspan="6" class="py-3 text-slate-500">Schedule board removed in lean mode.</td></tr>';
   }catch(e){
-    setDiag('Schedule board failed: '+e.message,'bad');
+    setDiag('Schedule board hidden for lean mode.','ok');
   }
 }
 
@@ -2992,19 +2968,10 @@ async function approveTopicLegal(){
 
 async function loadBatches(){
   try{
-    var j = await api('/api/admin/delivery-batches',{},true);
     var el = document.getElementById('batches-list');
     if(!el) return;
-    var batches = Array.isArray(j) ? j : (Array.isArray(j.batches) ? j.batches : []);
-    if(!batches.length){ el.innerHTML = '<em>No batches yet.</em>'; return; }
-    el.innerHTML = batches.map(function(b){
-      return '<div class="glass rounded p-2 mb-2 flex justify-between items-center">'
-        + '<div><div class="text-sm font-semibold">Batch @ '+(b.created_at||'N/A')+'</div>'
-        + '<div class="text-xs text-slate-400">'+(b.count||0)+' deliveries</div></div>'
-        + '<div class="text-right text-xs text-slate-400">'+(b.created_at||'')+'</div>'
-        + '</div>';
-    }).join('');
-  }catch(e){ try{ document.getElementById('batches-list').innerText = 'Error loading batches'; }catch(_){} }
+    el.innerHTML = '<em>Delivery batches removed in lean mode.</em>';
+  }catch(e){ try{ document.getElementById('batches-list').innerText = 'Delivery batches removed in lean mode.'; }catch(_){} }
 }
 
 document.getElementById('refresh-batches')?.addEventListener('click', function(){ loadBatches(); });
