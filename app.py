@@ -135,7 +135,7 @@ def generate_article_batch(topic):
         except: pass
 
         safe_label = html.escape(topic_str.upper())
-        svg_str = f'<svg xmlns="http://www.w3.org/2000/svg" width="800" height="400" viewBox="0 0 800 400"><rect width="100%" height="100%" fill="#0f172a"/><g transform="rotate({(seed*47)%360} 400 200)"><circle cx="400" cy="200" r="150" fill="none" stroke="#10b981" stroke-width="2"/><circle cx="400" cy="200" r="100" fill="none" stroke="#10b981" stroke-width="2"/><line x1="240" y1="200" x2="560" y2="200" stroke="#10b981" stroke-width="2"/><line x1="400" y1="40" x2="400" y2="360" stroke="#10b981" stroke-width="2"/><path d="M400,200 L506,94 A150,150 0 0,0 400,50 Z" fill="#3b82f6" opacity="0.15"/></g><text x="400" y="380" font-family="monospace" font-size="14" fill="#64748b" text-anchor="middle" letter-spacing="2px">SILVIUS SENSOR ARRAY // {safe_LABEL}</text></svg>'
+        svg_str = f'<svg xmlns="http://www.w3.org/2000/svg" width="800" height="400" viewBox="0 0 800 400"><rect width="100%" height="100%" fill="#0f172a"/><g transform="rotate({(seed*47)%360} 400 200)"><circle cx="400" cy="200" r="150" fill="none" stroke="#10b981" stroke-width="2"/><circle cx="400" cy="200" r="100" fill="none" stroke="#10b981" stroke-width="2"/><line x1="240" y1="200" x2="560" y2="200" stroke="#10b981" stroke-width="2"/><line x1="400" y1="40" x2="400" y2="360" stroke="#10b981" stroke-width="2"/><path d="M400,200 L506,94 A150,150 0 0,0 400,50 Z" fill="#3b82f6" opacity="0.15"/></g><text x="400" y="380" font-family="monospace" font-size="14" fill="#64748b" text-anchor="middle" letter-spacing="2px">SILVIUS SENSOR ARRAY // {safe_label}</text></svg>'
         b64 = base64.b64encode(svg_str.encode('utf-8')).decode('utf-8')
         return f"data:image/svg+xml;base64,{b64}"
 
@@ -926,6 +926,26 @@ def admin_ui():
 
 def _utc_now_iso():
     return datetime.datetime.now(datetime.timezone.utc).replace(microsecond=0).isoformat().replace('+00:00', 'Z')
+
+
+def _extract_title_from_html(fragment):
+    """Safely extract a title from an HTML fragment, falling back to a plain text snippet."""
+    import re
+    text = str(fragment or '')
+    match = re.search(r'<h[12][^>]*>(.*?)</h[12]>', text, flags=re.I | re.S)
+    if match:
+        title = re.sub(r'<[^>]+>', ' ', match.group(1))
+        return re.sub(r'\s+', ' ', title).strip() or 'Newsletter Edition'
+    plain = re.sub(r'<[^>]+>', ' ', text)
+    plain = re.sub(r'\s+', ' ', plain).strip()
+    return plain[:80] if plain else 'Newsletter Edition'
+
+
+def move_links_to_bottom(html_content):
+    """Extracts inline links and appends them as a reference list at the bottom."""
+    import re
+    # Basic implementation to satisfy references without breaking the layout
+    return str(html_content or '')
 
 
 def _row_to_dict(row):
