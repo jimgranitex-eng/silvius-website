@@ -1722,13 +1722,6 @@ def api_admin_delete_subscriber():
 
 
 if __name__ == '__main__':
-    # Render.com passes the PORT environment variable.
-    port = int(os.environ.get('PORT', 10000))
-
-    # In production, do not use app.run(). Use Waitress to prevent file descriptor crashes.
-    from waitress import serve
-
-    logger.info(f"Starting optimized Waitress server on port {port}...")
-
-    # Reduce threads and cap connections to lower the risk of file-descriptor exhaustion.
-    serve(app, host='0.0.0.0', port=port, threads=4, connection_limit=100, channel_timeout=30)
+    ensure_basic_tables()
+    port = int(os.environ.get('PORT', '10000'))
+    app.run(host='0.0.0.0', port=port)
