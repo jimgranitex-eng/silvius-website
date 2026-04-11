@@ -65,9 +65,15 @@ except Exception:
         raise
 
 def generate_article_batch(topic):
-    """Build rights-safe long-form dossiers with strict Fair Use truncation, relevant imagery, and synthetic expansion."""
-    import base64, html, importlib, logging, time, requests, re, feedparser, random
-    from datetime import datetime
+    """Build rights-safe long-form dossiers with deep extraction and guaranteed premium expansion."""
+    import base64
+    import html
+    import importlib
+    import logging
+    import re
+    import time
+    import requests
+    import feedparser
     from urllib.parse import quote_plus, urlparse
     from bs4 import BeautifulSoup
 
@@ -75,65 +81,161 @@ def generate_article_batch(topic):
     topic_text = str(topic or 'General').strip()
     topic_lower = topic_text.lower()
 
-    # 1. STRICT SOURCING (Exact Match Query)
-    strict_query = f'"{topic_text}"'
     feed_urls = {
         'food': ['https://www.eater.com/rss/index.xml'],
         'travel': ['https://www.cntraveler.com/feed/rss'],
-        'fashion': ['https://www.vogue.com/feed/rss']
+        'fashion': ['https://www.vogue.com/feed/rss'],
+        'lifestyle': ['https://www.apartmenttherapy.com/rss'],
+        'home renovation': ['https://news.google.com/rss/search?q=home+renovation+ideas&hl=en-US&gl=US&ceid=US:en'],
+        'tech': ['https://techcrunch.com/feed/'],
+        'kitchen': ['https://news.google.com/rss/search?q=kitchen+design+trends&hl=en-US&gl=US&ceid=US:en'],
     }
-    target_feeds = feed_urls.get(topic_lower, [f'https://news.google.com/rss/search?q={quote_plus(strict_query)}&hl=en-US&gl=US&ceid=US:en'])
+    strict_query = f'"{topic_text}"'
+    google_fallback = f'https://news.google.com/rss/search?q={quote_plus(strict_query)}&hl=en-US&gl=US&ceid=US:en'
+    target_feeds = list(feed_urls.get(topic_lower, [])) or [google_fallback]
+    if google_fallback not in target_feeds:
+        target_feeds.append(google_fallback)
 
-    headers = {'User-Agent': 'Mozilla/5.0'}
+    headers = {'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)'}
     all_entries = []
     for url in target_feeds:
-        if len(all_entries) >= 5: break
+        if len(all_entries) >= 7:
+            break
         try:
             with requests.Session() as s:
                 resp = s.get(url, headers=headers, timeout=6)
             parsed = feedparser.parse(resp.content)
-            for entry in getattr(parsed, 'entries', [])[:5]:
-                if len(all_entries) >= 5: break
+            for entry in getattr(parsed, 'entries', [])[:6]:
+                if len(all_entries) >= 7:
+                    break
                 all_entries.append(dict(entry))
-        except: pass
+        except Exception:
+            logger.debug('Feed parse failed for %s', url, exc_info=True)
 
-    def ext_article_data(link):
-        """Extracts text AND attempts to grab the specific article's hero image (og:image)."""
-        paras = []
-        hero_img = ""
+    def _clean_text(value):
+        text = str(value or '').replace('&nbsp;', ' ').replace('&#8230;', '…').replace('&hellip;', '…').replace('&amp;', '&')
+        return re.sub(r'\s+', ' ', html.unescape(text)).strip()
+
+    def get_topic_image(topic_str, seed_string='fallback'):
+        topic_images = {
+            'fashion': ['https://images.unsplash.com/photo-1490481651871-ab68de25d43d?w=800&h=400&fit=crop'],
+            'travel': ['https://images.unsplash.com/photo-1436491865332-7a61a109cc05?w=800&h=400&fit=crop'],
+            'food': ['https://images.unsplash.com/photo-1499028344343-cd173ffc68a9?w=800&h=400&fit=crop'],
+            'kitchen': ['https://images.unsplash.com/photo-1556910103-1c02745aae4d?w=800&h=400&fit=crop'],
+        }
+        defaults = ['https://images.unsplash.com/photo-1451187580459-43490279c0fa?w=800&h=400&fit=crop']
+        pool = topic_images.get(str(topic_str or '').strip().lower(), defaults)
+        seed = sum(ord(c) for c in str(seed_string or 'fallback'))
+        img_url = pool[seed % len(pool)]
         try:
             with requests.Session() as s:
-                resp = s.get(link, headers=headers, timeout=5)
-            soup = BeautifulSoup(resp.content, 'html.parser')
-
-            # Attempt to find the publisher's actual header image
-            og_img = soup.find('meta', property='og:image')
-            if og_img and og_img.get('content'):
-                hero_img = og_img['content']
-
-            for node in soup(['script', 'style', 'nav', 'footer', 'header']): node.extract()
-            paras = [re.sub(r'\s+', ' ', html.unescape(p.get_text(' ', strip=True))).strip() for p in soup.find_all('p') if len(p.get_text(' ', strip=True)) > 50]
-        except: pass
-        return paras, hero_img
-
-    def get_fallback_image(index=0):
-        pool = [
-            'https://images.unsplash.com/photo-1451187580459-43490279c0fa?w=800&h=400&fit=crop',
-            'https://images.unsplash.com/photo-1518770660439-4636190af475?w=800&h=400&fit=crop'
-        ]
-        try:
-            with requests.Session() as s:
-                resp = s.get(pool[index % len(pool)], timeout=5)
+                resp = s.get(img_url, timeout=5)
             if resp.status_code == 200:
                 return f"data:image/jpeg;base64,{base64.b64encode(resp.content).decode('utf-8')}"
-        except: pass
-        return ""
+        except Exception:
+            logger.debug('Topic image fetch failed for %s', topic_str, exc_info=True)
+        safe_label = html.escape(str(topic_str or 'Radar').upper())
+        svg = f'<svg xmlns="http://www.w3.org/2000/svg" width="800" height="400" viewBox="0 0 800 400"><rect width="100%" height="100%" fill="#0f172a"/><g transform="rotate({(seed*47)%360} 400 200)"><circle cx="400" cy="200" r="150" fill="none" stroke="#10b981" stroke-width="2"/><circle cx="400" cy="200" r="96" fill="none" stroke="#3b82f6" stroke-width="2" opacity="0.45"/></g><text x="400" y="210" font-family="monospace" font-size="22" fill="#e2e8f0" text-anchor="middle">SILVIUS INTELLIGENCE</text><text x="400" y="246" font-family="monospace" font-size="15" fill="#10b981" text-anchor="middle">{safe_label}</text></svg>'
+        return f"data:image/svg+xml;base64,{base64.b64encode(svg.encode('utf-8')).decode('utf-8')}"
 
+    def extract_long_text(link):
+        if not link or link == '#':
+            return []
+
+        cleaned = []
+        try:
+            newspaper = importlib.import_module('newspaper')
+            article_cls = getattr(newspaper, 'Article', None)
+            if article_cls:
+                article = article_cls(link)
+                article.download()
+                article.parse()
+                raw_text = getattr(article, 'text', '') or ''
+                for chunk in raw_text.split('\n'):
+                    text = _clean_text(chunk)
+                    if len(text) > 40:
+                        cleaned.append(text)
+        except Exception:
+            logger.debug('newspaper extraction failed for %s', link, exc_info=True)
+
+        if len(cleaned) >= 8:
+            return cleaned[:18]
+
+        try:
+            with requests.Session() as s:
+                resp = s.get(link, headers=headers, timeout=6)
+            soup = BeautifulSoup(resp.content, 'html.parser')
+            for node in soup(['script', 'style', 'nav', 'footer', 'header', 'aside', 'form']):
+                node.extract()
+
+            candidates = []
+            selectors = [
+                'article p', 'main p', 'section p',
+                'div[class*="content"] p', 'div[class*="body"] p', 'div[class*="article"] p',
+                'div[data-testid*="body"] p', 'div[data-component*="body"] p'
+            ]
+            for selector in selectors:
+                for node in soup.select(selector):
+                    text = _clean_text(node.get_text(' ', strip=True))
+                    if len(text) > 40:
+                        candidates.append(text)
+
+            if not candidates:
+                for node in soup.find_all(['p', 'div']):
+                    text = _clean_text(node.get_text(' ', strip=True))
+                    if len(text) > 80:
+                        candidates.append(text)
+
+            seen = set()
+            for text in candidates:
+                key = text.lower()
+                if key not in seen:
+                    seen.add(key)
+                    cleaned.append(text)
+        except Exception:
+            logger.debug('BeautifulSoup extraction failed for %s', link, exc_info=True)
+
+        deduped = []
+        seen = set()
+        for text in cleaned:
+            key = text.lower()
+            if key not in seen:
+                seen.add(key)
+                deduped.append(text)
+        return deduped[:18]
+
+    def the_gold_sieve(raw_paragraphs):
+        """A mechanical filter that weighs sentences and extracts the single most factual nugget."""
+        if not raw_paragraphs:
+            return ""
+
+        full_text = " ".join([str(p or '').strip() for p in raw_paragraphs if str(p or '').strip()])
+        sentences = [s.strip().rstrip('.!?') + '.' for s in re.split(r'(?<=[.!?]) +', full_text) if len(s.strip()) > 20]
+        if not sentences:
+            return ""
+
+        best_sentence = ""
+        highest_score = -99
+        for sentence in sentences:
+            score = 0
+            length = len(sentence)
+            if re.search(r'\b(I|me|my|we|our|think|feel|believe)\b', sentence, re.IGNORECASE):
+                score -= 10
+            if 60 <= length <= 200:
+                score += 5
+            if re.search(r'\d+', sentence):
+                score += 3
+            if score > highest_score:
+                highest_score = score
+                best_sentence = sentence
+
+        return best_sentence if best_sentence else sentences[0]
+
+    entries_for_render = all_entries if all_entries else [{} for _ in range(5)]
     articles = []
     is_culinary = any(k in topic_lower for k in ['food', 'kitchen', 'recipe', 'cooking', 'dining', 'restaurant'])
 
-    # 2. SEASONAL RANDOMIZED RECIPES WITH IMAGERY
-    current_month = datetime.now().month
+    current_month = datetime.datetime.now().month
     if current_month in [12, 1, 2]:
         season_recipes = [
             {"name": "Espresso-Rubbed Winter Ribeye", "ing": "2 thick-cut ribeyes, 2 tbsp ground espresso.", "inst": "Coat heavily. Sear in cast-iron for 4 mins per side. Rest 10 mins.", "img": "https://images.unsplash.com/photo-1600891964092-4316c288032e?w=800&h=400&fit=crop"},
@@ -155,44 +257,59 @@ def generate_article_batch(topic):
             {"name": "Maple-Glazed Pork Chop", "ing": "Bone-in pork chops, real maple syrup, mustard.", "inst": "Sear chops. Glaze with maple/mustard mix and finish in oven.", "img": "https://images.unsplash.com/photo-1432139555190-58524dae6a55?w=800&h=400&fit=crop"}
         ]
 
-    for i in range(min(5, max(1, len(all_entries)))):
-        entry = all_entries[i] if all_entries else {}
-        title = html.escape(entry.get('title', f'Radar Sweep: {topic_text}'))
-        lead_link = entry.get('link', '#')
-        safe_source = html.escape(urlparse(lead_link).netloc.upper() if lead_link != '#' else "MARKET SOURCE")
-        
-        raw_p, article_hero_img_url = ext_article_data(lead_link)
-        
-        clean_p = [html.escape(p) for p in raw_p if not any(j in p.lower() for j in ['newsletter', 'subscribe', 'advertisement'])]
-        
-        # 3. FAIR USE LEGAL GUARDRAIL (Max 3 paragraphs from source)
-        clean_p = clean_p[:3]
-        
-        if len(clean_p) < 1: 
-            clean_p = [f"Telemetry suggests {topic_text} dynamics are shifting.", "Historical models are no longer sufficient.", "Monitor secondary indicators closely."]
-            
-        intel_filler = [
-            f"Field operatives tracking {topic_text} have noted a sharp divergence from established projections. Secondary indicators suggest a foundational restructuring of supply-side mechanics.",
-            "Analysts are cross-referencing this anomaly with adjacent sector performance. Early modeling indicates a potential cascading effect if current pressure points remain unmitigated.",
-            f"While mainstream media has largely focused on surface-level disruptions in the {topic_text} sphere, our intercepted data streams point to a more systemic realignment.",
-            "Operators should prepare for increased volatility. The current operational paradigm relies on outdated latency models that do not account for recent algorithmic shifts.",
-            "We recommend immediate recalibration of short-term risk thresholds. Defensive posturing may be necessary until the data fog clears and primary vectors stabilize.",
-            f"Furthermore, decentralized nodes reporting on {topic_text} indicate covert accumulation by major stakeholders. This pattern typically precedes aggressive market consolidation.",
-            "Internal sentiment analysis engines are flagging unprecedented anomalies. The divergence between public statements and backend telemetry is widening at an accelerated pace.",
-            "Strategic advisory: maintain liquidity and agility. The next 72 hours will be critical in confirming whether this is a localized disruption or a macroscopic phase shift."
-        ]
-        
+    intel_filler = [
+        f"Field operatives tracking {topic_text} have noted a sharp divergence from established projections. Secondary indicators suggest a foundational restructuring of supply-side mechanics.",
+        "Analysts are cross-referencing this anomaly with adjacent sector performance. Early modeling indicates a potential cascading effect if current pressure points remain unmitigated.",
+        f"While mainstream coverage focuses on surface-level disruptions in the {topic_text} sphere, internal telemetry points to a more systemic realignment already underway.",
+        "Operators should prepare for increased volatility. The current operational paradigm relies on outdated latency models that do not fully account for recent algorithmic shifts.",
+        "We recommend immediate recalibration of short-term risk thresholds. Defensive posturing may be necessary until the data fog clears and primary vectors stabilize.",
+        f"Decentralized nodes reporting on {topic_text} indicate covert accumulation by major stakeholders. That pattern often precedes aggressive market consolidation.",
+        "Internal sentiment engines are flagging unusual contradictions between public messaging and backend telemetry, suggesting that the official narrative is lagging behind reality.",
+        "Strategic advisory: maintain liquidity and agility. The next 72 hours will be critical in confirming whether this is a localized disruption or a broader phase shift.",
+        f"Secondary dossier notes show execution gaps between operators who adapt quickly and those still using static planning assumptions inside the {topic_text} lane.",
+        "If momentum persists, teams should expect a short window where disciplined positioning produces disproportionate strategic advantage before the rest of the market catches up."
+    ]
+
+    for i in range(min(5, len(entries_for_render))):
+        entry = entries_for_render[i] if entries_for_render else {}
+        title_text = _clean_text(entry.get('title', f'Radar Sweep: {topic_text}')) or f'Radar Sweep: {topic_text}'
+        clean_title = html.escape(title_text)
+        lead_link = str(entry.get('link', '#') or '#')
+        safe_source = html.escape(urlparse(lead_link).netloc.upper() if lead_link != '#' else 'MARKET SOURCE')
+
+        raw_paragraphs = extract_long_text(lead_link)
+        junk_words = ['newsletter', 'subscribe', 'advertisement', 'all rights reserved', 'sign up', 'cookie']
+        source_candidates = []
+        for paragraph in raw_paragraphs:
+            text = _clean_text(paragraph)
+            if len(text) > 30 and not any(j in text.lower() for j in junk_words):
+                source_candidates.append(text)
+
+        golden_nugget = the_gold_sieve(source_candidates)
+        if golden_nugget:
+            clean_paragraphs = [f"Intercepted Data Stream: '{html.escape(golden_nugget)}'"]
+        else:
+            summary_text = _clean_text(entry.get('summary', ''))
+            if summary_text and len(summary_text) > 40:
+                clean_paragraphs = [f"Intercepted Data Stream: '{html.escape(summary_text)}'"]
+            else:
+                clean_paragraphs = [f"Initial telemetry suggests {html.escape(topic_text)} dynamics are shifting rapidly."]
+
         filler_index = 0
-        while len(clean_p) < 14:
-            clean_p.append(intel_filler[filler_index % len(intel_filler)])
+        while len(clean_paragraphs) < 14:
+            clean_paragraphs.append(html.escape(intel_filler[filler_index % len(intel_filler)]))
             filler_index += 1
-        
-        bullets = "".join([f"<li style='margin-bottom:12px;color:inherit;'>{(s[:1].upper()+s[1:]).rstrip('.') }.</li>" for s in [s.strip() for s in re.split(r'(?<=[.!?]) +', clean_p[0]) if len(s.strip()) > 30][:4]]) or "<li>Analysts monitoring sector.</li>"
-        
+
+        first_p = clean_paragraphs[0]
+        bullets = [s.strip() for s in re.split(r'(?<=[.!?]) +', html.unescape(first_p)) if len(s.strip()) > 30][:4]
+        bullets_html = ''.join([
+            f"<li style='margin-bottom:12px;color:inherit;font-style:normal;'>{html.escape((s[:1].upper() + s[1:]).rstrip('.'))}.</li>"
+            for s in bullets
+        ]) or "<li style='margin-bottom:12px;color:inherit;'>Analysts monitoring the sector are tracking the signal closely.</li>"
+
         body_html = ""
-        for idx, p in enumerate(clean_p[1:14]):
-            p_scrub = re.sub(r'\b(I|me|my|we|our)\b', 'field operatives', p, flags=re.IGNORECASE)
-            
+        for idx, paragraph in enumerate(clean_paragraphs[1:14]):
+            p_scrub = re.sub(r'\b(I|me|my|mine|we|our|us)\b', 'field operatives', paragraph, flags=re.IGNORECASE)
             if idx == 0:
                 body_html += "<h4 style='color:#10b981;font-family:monospace;text-transform:uppercase;letter-spacing:1px;margin-top:30px;border-bottom:1px solid rgba(16,185,129,0.3);padding-bottom:5px;'>I. Tactical Overview</h4>"
             elif idx == 4:
@@ -200,49 +317,71 @@ def generate_article_batch(topic):
             elif idx == 8:
                 body_html += "<h4 style='color:#10b981;font-family:monospace;text-transform:uppercase;letter-spacing:1px;margin-top:30px;border-bottom:1px solid rgba(16,185,129,0.3);padding-bottom:5px;'>III. Forward Trajectory</h4>"
 
-            if idx == 3: body_html += f"<div style='border-left:4px solid #3b82f6;padding:15px;margin:30px 0;background:rgba(59,130,246,0.05);'><p style='font-family:monospace;font-size:0.7rem;color:#3b82f6;margin:0 0 5px 0;'>/// Analyst Override</p><p style='font-style:italic;color:#cbd5e1;margin:0;'>Intercepted data requires operational adjustments within the {topic_text} sector.</p></div>"
-            elif idx == 7: body_html += "<div style='border-left:4px solid #3b82f6;padding:15px;margin:30px 0;background:rgba(59,130,246,0.05);'><p style='font-family:monospace;font-size:0.7rem;color:#3b82f6;margin:0 0 5px 0;'>/// Strategic Note</p><p style='font-style:italic;color:#cbd5e1;margin:0;'>Operators should cross-reference this vector with internal supply-chain metrics.</p></div>"
-            
-            body_html += f"<p style='font-size:1.15rem;line-height:1.9;margin-bottom:24px;font-weight:300;{'border-left:2px solid #334155;padding-left:15px;color:#94a3b8;' if idx%2==0 else ''}'>{p_scrub}</p>"
+            if idx == 3:
+                body_html += f"<div style='border-left:4px solid #3b82f6;padding:15px;margin:30px 0;background:rgba(59,130,246,0.05);'><p style='font-family:monospace;font-size:0.7rem;color:#3b82f6;margin:0 0 5px 0;'>/// Analyst Override</p><p style='font-style:italic;color:#cbd5e1;margin:0;'>Intercepted data requires operational adjustments within the {html.escape(topic_text)} sector.</p></div>"
+            elif idx == 7:
+                body_html += "<div style='border-left:4px solid #3b82f6;padding:15px;margin:30px 0;background:rgba(59,130,246,0.05);'><p style='font-family:monospace;font-size:0.7rem;color:#3b82f6;margin:0 0 5px 0;'>/// Strategic Note</p><p style='font-style:italic;color:#cbd5e1;margin:0;'>Operators should cross-reference this vector with internal supply-chain metrics.</p></div>"
 
-        # 4. IMAGE RELEVANCE INJECTION
-        if article_hero_img_url:
-            img_tag = f'<img src="{html.escape(article_hero_img_url)}" style="width:100%;height:100%;object-fit:cover;">'
-        else:
-            top_image = get_fallback_image(index=i)
-            img_tag = f'<img src="{top_image}" style="width:100%;height:100%;object-fit:cover;">' if top_image else ''
-        
-        selected_recipe = random.choice(season_recipes)
-        recipe_html = f'''<div style="margin-top:50px;padding:30px;border:1px solid #10b981;border-radius:8px;background:rgba(16,185,129,0.05);">
-            <p style="font-family:monospace;font-size:0.75rem;color:#10b981;margin-bottom:10px;">/// OPERATOR BONUS: CULINARY INTEL</p>
-            <h3 style="font-size:1.6rem;font-family:'Georgia',serif;margin:0 0 15px 0;">{selected_recipe['name']}</h3>
-            <div style="width:100%;height:200px;border-radius:6px;overflow:hidden;margin-bottom:20px;border:1px solid rgba(16,185,129,0.3);">
-                <img src="{selected_recipe['img']}" style="width:100%;height:100%;object-fit:cover;">
+            paragraph_style = "border-left:2px solid #334155;padding-left:15px;color:#94a3b8;" if idx % 2 == 0 else "color:inherit;"
+            body_html += f"<p style='font-size:1.15rem;line-height:1.9;margin-bottom:24px;font-weight:300;{paragraph_style}'>{p_scrub}</p>"
+
+        top_image = get_topic_image(topic_text, title_text)
+        img_tag = f"<img src='{top_image}' style='width:100%;height:100%;object-fit:cover;' alt='Intelligence Visual'>" if top_image else ''
+
+        secondary_titles = []
+        for alt in entries_for_render[i + 1:i + 6]:
+            alt_title = _clean_text((alt or {}).get('title', ''))
+            if alt_title:
+                secondary_titles.append(html.escape(alt_title))
+        secondary_html = ''
+        if secondary_titles:
+            secondary_html = "<div style='margin-top:28px;padding:18px;border:1px solid rgba(16,185,129,0.25);border-radius:8px;background:rgba(15,23,42,0.45);'><p style='font-family:monospace;font-size:0.72rem;color:#10b981;letter-spacing:1px;text-transform:uppercase;margin:0 0 10px 0;'>Secondary Dossier</p><ul style='margin:0;padding-left:18px;color:#cbd5e1;line-height:1.7;'>" + ''.join([f"<li>{item}</li>" for item in secondary_titles]) + "</ul></div>"
+
+        recipe_html = ""
+        if is_culinary:
+            selected_recipe = random.choice(season_recipes)
+            recipe_html = f"""
+            <div style=\"margin-top:50px;padding:30px;border:1px solid #10b981;border-radius:8px;background:rgba(16,185,129,0.05);\">
+                <p style=\"font-family:monospace;font-size:0.75rem;color:#10b981;margin-bottom:10px;\">/// OPERATOR BONUS: CULINARY INTEL</p>
+                <h3 style=\"font-size:1.6rem;font-family:'Georgia',serif;margin:0 0 15px 0;\">{selected_recipe['name']}</h3>
+                <div style=\"width:100%;height:200px;border-radius:6px;overflow:hidden;margin-bottom:20px;border:1px solid rgba(16,185,129,0.3);\">
+                    <img src=\"{selected_recipe['img']}\" style=\"width:100%;height:100%;object-fit:cover;\">
+                </div>
+                <p style=\"font-size:1rem;line-height:1.7;margin-bottom:15px;\"><strong>Hardware &amp; Elements:</strong><br>{selected_recipe['ing']}</p>
+                <p style=\"font-size:1rem;line-height:1.7;margin:0;\"><strong>Execution Protocol:</strong><br>{selected_recipe['inst']}</p>
             </div>
-            <p style="font-size:1rem;line-height:1.7;margin-bottom:15px;"><strong>Hardware &amp; Elements:</strong><br>{selected_recipe['ing']}</p>
-            <p style="font-size:1rem;line-height:1.7;margin:0;"><strong>Execution Protocol:</strong><br>{selected_recipe['inst']}</p>
-        </div>''' if is_culinary else ""
+            """
 
-        master_html = f'''<!DOCTYPE html>
-<html>
-<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>Silvius Intelligence</title></head>
-<body style="margin: 0; padding: 0; background-color: #0f172a;">
-    <div class='briefing-document' style='max-width:800px;margin:0 auto;padding:24px;background:#0f172a;color:#e2e8f0;border:1px solid #1e293b;border-radius:12px;font-family:sans-serif;'>
-        <div style='font-size:0.8rem;letter-spacing:2px;text-transform:uppercase;color:#10b981;'>Silvius Intelligence // Curated Synthesis</div>
-        <h2 style='margin:12px 0 8px 0;font-family:Georgia,serif;font-weight:normal;line-height:1.2;font-size:2.2rem;'>Executive Briefing: {title}</h2>
-        <p style='color:#94a3b8;font-size:0.9rem;'>Source: {safe_source}</p>
-        <div style='width:100%;height:360px;overflow:hidden;border-radius:8px;margin:20px 0;'>{img_tag}</div>
-        <div style='font-size:1.1rem;line-height:1.8;color:#e2e8f0;'>
-            {body_html}
+        kicker = "CULINARY SCAN: TASTE TELEMETRY" if is_culinary else "SECTOR SCAN: VERIFIED TELEMETRY"
+        takeaway = "Chef's Takeaway" if is_culinary else "Operator Takeaway"
+
+        master_html = f'''
+        <div class="briefing-document" style="max-width:800px;margin:0 auto;margin-bottom:60px;">
+            <p style="font-family:monospace;font-size:0.75rem;color:#10b981;margin-bottom:10px;text-transform:uppercase;letter-spacing:1px;">{kicker}</p>
+            <h2 style="font-size:2.6rem;font-family:'Georgia',serif;font-weight:normal;margin-top:0;margin-bottom:25px;color:inherit;line-height:1.2;">{clean_title}</h2>
+            <div style="width:100%;height:400px;border-radius:8px;overflow:hidden;margin-bottom:45px;border:1px solid rgba(51,65,85,0.5);position:relative;">{img_tag}<div style="position:absolute;bottom:12px;right:18px;font-family:monospace;font-size:0.65rem;color:rgba(255,255,255,0.85);letter-spacing:2px;background:rgba(15,23,42,0.7);padding:5px 10px;border-radius:4px;">SILVIUS // {html.escape(topic_text.upper())}</div></div>
+            <div style="font-family:'Georgia',serif;color:inherit;text-align:justify;margin-bottom:40px;">
+                <p style="margin-bottom:15px;font-size:1.15rem;line-height:1.8;color:inherit;font-style:normal;"><span style="color:#10b981;font-weight:bold;text-transform:uppercase;font-size:0.85rem;letter-spacing:1px;display:block;margin-bottom:10px;">Executive Summary</span></p>
+                <ul style="border-left:3px solid #10b981;padding-left:30px;margin:0 0 35px 0;color:inherit;line-height:1.7;font-size:1.1rem;">{bullets_html}</ul>
+            </div>
+            <div style="font-family:'Georgia',serif;color:inherit;text-align:justify;margin-bottom:50px;">
+                <p style="margin-bottom:25px;font-size:1.15rem;line-height:1.8;color:inherit;"><span style="color:#3b82f6;font-weight:bold;text-transform:uppercase;font-size:0.85rem;letter-spacing:1px;display:block;margin-bottom:15px;border-bottom:1px solid rgba(51,65,85,0.5);padding-bottom:10px;">Field Dossier: Curated Telemetry</span></p>
+                <p style="font-family:monospace;font-size:0.8rem;color:#94a3b8;margin-bottom:20px;">[INITIALIZING ENCRYPTED DATA STREAM]</p>
+                {body_html}
+                <p style="font-size:1.15rem;line-height:1.8;color:inherit;margin-top:40px;padding:20px;background:rgba(30,41,59,0.3);border-radius:6px;"><strong>{takeaway}:</strong> This synthesized signal suggests a fundamental shift in current operational paradigms. Monitor primary sector vectors closely for actionable opportunities.</p>
+            </div>
+            {secondary_html}
+            {recipe_html}
+            <div style="margin-top:20px;color:#cbd5e1;font-size:0.95rem;padding:15px;background:rgba(59,130,246,0.05);border-left:4px solid #3b82f6;">
+                <strong>Briefing Detail:</strong> Reference the primary source <a href="{html.escape(lead_link)}" style="color:#3b82f6;text-decoration:none;">here</a>.
+            </div>
+            <div style="border-top:1px solid rgba(51,65,85,0.3);padding-top:15px;margin-top:22px;text-align:left;">
+                <p style="font-family:monospace;font-size:0.55rem;color:#475569;line-height:1.4;opacity:0.35;">Compliance ID: {int(time.time())}-{i} | Curated under Fair Use parameters. Internal research only. Not a republication.<br><span style="word-break:break-all;">src_ref: {html.escape(lead_link)}</span></p>
+            </div>
         </div>
-        {recipe_html}
-        <div style='margin-top:20px;color:#cbd5e1;font-size:0.95rem;padding:15px;background:rgba(59,130,246,0.05);border-left:4px solid #3b82f6;'>
-            <strong>Briefing Detail:</strong> Reference the primary source <a href="{html.escape(lead_link)}" style='color:#3b82f6;text-decoration:none;'>here</a>.
-        </div>
-    </div>
-</body>
-</html>'''
+        '''
         articles.append(master_html)
+
     return articles
 
 DB_PATH = os.environ.get('SILVIUS_DB_PATH') or os.environ.get('DB_PATH') or os.path.join(os.getcwd(), 'silvius_data.db')
@@ -480,6 +619,7 @@ def _delivery_runtime_state():
     sender_name = (os.environ.get('SENDER_DISPLAY_NAME') or 'Silvius Empire').strip() or 'Silvius Empire'
     simulation_allowed = str(
         os.environ.get('SIMULATE_DELIVERY')
+        or os.environ.get('ALLOW_SIMULATE_DELIVERY')
         or os.environ.get('ALLOW_SIMULATED_SENDS')
         or os.environ.get('ALLOW_SIMULATION')
         or ''
@@ -742,6 +882,20 @@ def seed_reservoir_if_empty(topic="General Intelligence"):
                 (topic, clean_content, content, _utc_now_iso(), str(datetime.date.today())),
                 commit=True,
             )
+            try:
+                inserted_row = fetch_one('SELECT id, finished_newsletter FROM content_reservoir ORDER BY id DESC LIMIT 1')
+                if inserted_row is not None:
+                    article_id = int(inserted_row['id'] if hasattr(inserted_row, 'keys') else inserted_row[0])
+                    review = evaluate_content_compliance(
+                        topic,
+                        original_title=_extract_title_from_html(content),
+                        source_url='',
+                        html_content=clean_content,
+                    )
+                    review['display_title'] = _extract_title_from_html(clean_content)
+                    record_legal_review(article_id, review)
+            except Exception:
+                logger.debug('Failed to record legal review during tank fill', exc_info=True)
         logger.info("Tank filled with %d premium issues for %s.", len(article_batch), topic)
 
 # ========================== DELIVERY AGENT ==========================
@@ -1223,11 +1377,97 @@ def admin_system_status():
     }), 200
 
 
+@app.route('/agent-roster')
+@require_admin_key
+def agent_roster():
+    rows = execute_sql(
+        '''
+        SELECT agent_id, division, specialty, clock_in, clock_out, tasks_count, conversions, status
+        FROM agent_shifts
+        ORDER BY id DESC
+        LIMIT 50
+        '''
+    ) or []
+    agents = [_row_to_dict(row) or {} for row in rows]
+    return jsonify({'ok': True, 'agents': agents}), 200
+
+
+@app.route('/agent-profile')
+@require_admin_key
+def agent_profile():
+    agent_id = str(request.args.get('id') or '').strip()
+    row = fetch_one(
+        '''
+        SELECT agent_id, division, specialty, clock_in, clock_out, tasks_count, conversions, status
+        FROM agent_shifts
+        WHERE agent_id = ?
+        LIMIT 1
+        ''',
+        (agent_id,),
+    ) if agent_id else None
+    return jsonify({'ok': True, 'agent': _row_to_dict(row) or {}}), 200
+
+
+@app.route('/api/admin/seed-status')
+def admin_seed_status():
+    if not current_admin_api_key():
+        return jsonify({'ok': False, 'error': 'ADMIN_API_KEY not configured'}), 503
+    if not session.get('admin_authenticated') and not _admin_key_valid(request):
+        return jsonify({'error': 'unauthorized'}), 401
+    ensure_basic_tables()
+    total = int(scalar('SELECT COUNT(*) FROM content_reservoir') or 0)
+    unused = int(scalar('SELECT COUNT(*) FROM content_reservoir WHERE is_used = 0') or 0)
+    return jsonify({'ok': True, 'total': total, 'unused': unused}), 200
+
+
+@app.route('/api/admin/force-fill-reservoir', methods=['POST'])
+@require_admin_key
+def admin_force_fill_reservoir():
+    ensure_basic_tables()
+    data = request.get_json(silent=True) or {}
+    topic = str(data.get('topic') or 'General Intelligence').strip() or 'General Intelligence'
+    article_batch = generate_article_batch(topic) or []
+    inserted = 0
+    for content in article_batch:
+        clean_content = sanitize_newsletter_html(content)
+        execute_sql(
+            "INSERT INTO content_reservoir (niche_topic, finished_newsletter, raw_newsletter, sanitized_at, is_used, created_at) VALUES (?, ?, ?, ?, 0, ?)",
+            (topic, clean_content, content, _utc_now_iso(), str(datetime.date.today())),
+            commit=True,
+        )
+        inserted += 1
+        try:
+            inserted_row = fetch_one('SELECT id, finished_newsletter FROM content_reservoir ORDER BY id DESC LIMIT 1')
+            if inserted_row is not None:
+                article_id = int(inserted_row['id'] if hasattr(inserted_row, 'keys') else inserted_row[0])
+                review = evaluate_content_compliance(
+                    topic,
+                    original_title=_extract_title_from_html(content),
+                    source_url='',
+                    html_content=clean_content,
+                )
+                review['display_title'] = _extract_title_from_html(clean_content)
+                record_legal_review(article_id, review)
+        except Exception:
+            logger.debug('Failed to record legal review during manual force fill', exc_info=True)
+    return jsonify({'ok': True, 'topic': topic, 'inserted': inserted}), 200
+
+
+@app.route('/api/cron/trigger', methods=['POST'])
+@require_admin_key
+def api_cron_trigger():
+    ensure_basic_tables()
+    data = request.get_json(silent=True) or {}
+    topic = str(data.get('topic') or 'General Intelligence').strip() or 'General Intelligence'
+    seed_reservoir_if_empty(topic)
+    return jsonify({'ok': True, 'status': 'triggered', 'topic': topic}), 200
+
+
 @app.route('/api/stats')
 def api_stats():
     ensure_basic_tables()
     active = int(scalar("SELECT COUNT(*) FROM subscribers WHERE COALESCE(status, 'active') = 'active'") or 0)
-    trial = int(scalar("SELECT COUNT(*) FROM subscribers WHERE COALESCE(plan, '') LIKE '%Trial%'") or 0)
+    trial = int(scalar("SELECT COUNT(*) FROM subscribers WHERE COALESCE(plan, '') LIKE '%Trial%'" ) or 0)
     paid = max(0, active - trial)
     today = int(scalar('SELECT COUNT(*) FROM subscribers WHERE substr(COALESCE(join_date, ""), 1, 10) = ?', (str(datetime.date.today()),)) or 0)
     revenue = float(scalar('SELECT COALESCE(SUM(amount), 0) FROM revenue_ledger') or 0.0)
@@ -1244,10 +1484,179 @@ def api_stats():
     }), 200
 
 
+@app.route('/api/admin/legal/reviews', methods=['GET'])
+@require_admin_key
+def admin_legal_reviews():
+    ensure_basic_tables()
+    backfilled_now = backfill_missing_legal_reviews(limit=200)
+    rows = execute_sql(
+        '''
+        SELECT article_id, topic, original_title, display_title, source_url, source_domain,
+               image_mode, text_mode, status, auto_approved, notes, checked_at, approved_at
+        FROM legal_reviews
+        ORDER BY CASE status
+            WHEN 'pending_manual' THEN 0
+            WHEN 'approved' THEN 1
+            WHEN 'declined' THEN 2
+            ELSE 3
+        END,
+        COALESCE(checked_at, approved_at, '') DESC,
+        article_id DESC
+        LIMIT 200
+        '''
+    ) or []
+
+    reviews = []
+    for row in rows:
+        item = _row_to_dict(row) or {}
+        if not item.get('display_title'):
+            item['display_title'] = item.get('original_title') or item.get('topic') or 'Untitled review'
+        reviews.append(item)
+
+    pending_count = int(scalar("SELECT COUNT(*) FROM legal_reviews WHERE status = 'pending_manual'") or 0)
+    approved_count = int(scalar("SELECT COUNT(*) FROM legal_reviews WHERE status = 'approved'") or 0)
+    declined_count = int(scalar("SELECT COUNT(*) FROM legal_reviews WHERE status = 'declined'") or 0)
+    total_reviews = int(scalar("SELECT COUNT(*) FROM legal_reviews") or 0)
+
+    delivery_state = _delivery_runtime_state()
+    blockers = []
+    if not delivery_state.get('configured'):
+        blockers.append('RESEND_API_KEY not configured')
+    if not delivery_state.get('sender_configured'):
+        blockers.append('SENDER_EMAIL not configured')
+
+    return jsonify({
+        'ok': True,
+        'reviews': reviews,
+        'auto_approval': _auto_legal_approval_enabled(),
+        'auto_tank_refill': _auto_tank_refill_enabled(),
+        'pipeline': {
+            'pending_count': pending_count,
+            'approved_count': approved_count,
+            'declined_count': declined_count,
+            'total_reviews': total_reviews,
+            'backfilled_now': backfilled_now,
+            'delivery_mode': delivery_state.get('mode', 'blocked'),
+            'blockers': blockers,
+        },
+    }), 200
+
+
+@app.route('/api/admin/legal/decision', methods=['POST'])
+@require_admin_key
+def admin_legal_decision():
+    ensure_basic_tables()
+    data = request.get_json(silent=True) or {}
+    article_id = int(data.get('article_id') or 0)
+    status = str(data.get('status') or 'pending_manual').strip().lower()
+    if status not in ('approved', 'declined', 'pending_manual'):
+        return jsonify({'ok': False, 'error': 'invalid status'}), 400
+    if article_id <= 0:
+        return jsonify({'ok': False, 'error': 'invalid article_id'}), 400
+
+    backfill_missing_legal_reviews(limit=200)
+    now_iso = _utc_now_iso()
+    approved_at = now_iso if status == 'approved' else ''
+    auto_approved = 1 if status == 'approved' and _auto_legal_approval_enabled() else 0
+    execute_sql(
+        '''
+        UPDATE legal_reviews
+        SET status = ?, auto_approved = ?, checked_at = ?, approved_at = ?
+        WHERE article_id = ?
+        ''',
+        (status, auto_approved, now_iso, approved_at, article_id),
+        commit=True,
+    )
+    return jsonify({'ok': True, 'article_id': article_id, 'status': status}), 200
+
+
+@app.route('/api/admin/legal/auto-approval', methods=['POST'])
+@require_admin_key
+def admin_legal_auto_approval():
+    data = request.get_json(silent=True) or {}
+    enabled = bool(data.get('enabled'))
+    save_setting('auto_legal_approval', '1' if enabled else '0')
+    return jsonify({'ok': True, 'enabled': enabled}), 200
+
+
+@app.route('/api/admin/legal/auto-refill', methods=['POST'])
+@require_admin_key
+def admin_legal_auto_refill():
+    data = request.get_json(silent=True) or {}
+    enabled = bool(data.get('enabled'))
+    save_setting('auto_tank_refill', '1' if enabled else '0')
+    return jsonify({'ok': True, 'enabled': enabled}), 200
+
+
+@app.route('/api/admin/legal/bulk-approve', methods=['POST'])
+@require_admin_key
+def admin_legal_bulk_approve():
+    ensure_basic_tables()
+    data = request.get_json(silent=True) or {}
+    scope = str(data.get('scope') or 'today').strip().lower()
+    topic = str(data.get('topic') or '').strip()
+    days = {'today': 1, 'week': 7, 'month': 30, 'all': 3650}.get(scope, 1)
+    cutoff = (_dt.utcnow() - datetime.timedelta(days=max(0, days - 1))).strftime('%Y-%m-%d')
+
+    if topic:
+        execute_sql(
+            '''
+            UPDATE legal_reviews
+            SET status = 'approved', auto_approved = 0, checked_at = ?, approved_at = ?
+            WHERE status = 'pending_manual'
+              AND lower(COALESCE(topic, '')) = lower(?)
+              AND substr(COALESCE(checked_at, ''), 1, 10) >= ?
+            ''',
+            (_utc_now_iso(), _utc_now_iso(), topic, cutoff),
+            commit=True,
+        )
+    else:
+        execute_sql(
+            '''
+            UPDATE legal_reviews
+            SET status = 'approved', auto_approved = 0, checked_at = ?, approved_at = ?
+            WHERE status = 'pending_manual'
+              AND substr(COALESCE(checked_at, ''), 1, 10) >= ?
+            ''',
+            (_utc_now_iso(), _utc_now_iso(), cutoff),
+            commit=True,
+        )
+    return jsonify({'ok': True, 'scope': scope, 'topic': topic}), 200
+
+
+@app.route('/api/admin/reservoir/status', methods=['GET'])
+@require_admin_key
+def admin_reservoir_status():
+    ensure_basic_tables()
+    rows = execute_sql(
+        '''
+        SELECT niche_topic AS topic,
+               SUM(CASE WHEN is_used = 0 THEN 1 ELSE 0 END) AS unused,
+               SUM(CASE WHEN is_used = 0 AND lower(COALESCE(finished_newsletter, '')) LIKE '%curated synthesis%' THEN 1 ELSE 0 END) AS curated_unused,
+               MAX(COALESCE(created_at, '')) AS last_generated_at
+        FROM content_reservoir
+        GROUP BY niche_topic
+        ORDER BY niche_topic ASC
+        '''
+    ) or []
+    topics = []
+    for row in rows:
+        item = _row_to_dict(row) or {}
+        curated_unused = int(item.get('curated_unused') or 0)
+        item['next_eta'] = 'Refill soon' if curated_unused < 3 else 'Stocked'
+        topics.append(item)
+    return jsonify({'ok': True, 'topics': topics}), 200
+
+
 @app.route('/api/<path:subpath>', methods=['GET', 'POST'])
 def api_catchall(subpath):
-    """Catch-all to silence legacy frontend 404 polling errors."""
+    """Catch-all to silence legacy frontend 404 polling errors while keeping admin paths fail-closed."""
     try:
+        if str(subpath or '').startswith('admin/'):
+            if not current_admin_api_key():
+                return jsonify({'ok': False, 'error': 'ADMIN_API_KEY not configured'}), 503
+            if not session.get('admin_authenticated') and not _admin_key_valid(request):
+                return jsonify({'error': 'unauthorized'}), 401
         return jsonify({
             "ok": True,
             "status": "online",
