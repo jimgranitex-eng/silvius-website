@@ -1324,7 +1324,7 @@ def unlock_edition():
         except Exception:
             pass
 
-    display_date = _dt.utcnow().strftime('%b %d, %Y')
+    display_date = _dt.now(datetime.UTC).strftime('%b %d, %Y')
     return make_response(render_template(
         'vip_portal.html',
         email=email,
@@ -1596,7 +1596,7 @@ def admin_legal_bulk_approve():
     scope = str(data.get('scope') or 'today').strip().lower()
     topic = str(data.get('topic') or '').strip()
     days = {'today': 1, 'week': 7, 'month': 30, 'all': 3650}.get(scope, 1)
-    cutoff = (_dt.utcnow() - datetime.timedelta(days=max(0, days - 1))).strftime('%Y-%m-%d')
+    cutoff = (_dt.now(datetime.UTC) - datetime.timedelta(days=max(0, days - 1))).strftime('%Y-%m-%d')
 
     if topic:
         execute_sql(
