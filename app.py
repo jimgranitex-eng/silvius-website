@@ -1648,6 +1648,175 @@ def admin_reservoir_status():
     return jsonify({'ok': True, 'topics': topics}), 200
 
 
+@app.route('/api/admin/subscribers', methods=['GET'])
+@require_admin_key
+def admin_subscribers():
+    limit = min(int(request.args.get('limit', 100)), 500)
+    rows = execute_sql(
+        'SELECT id, email, plan, join_date, last_engaged, status, topic_preference, ab_version FROM subscribers ORDER BY id DESC LIMIT ?',
+        (limit,)
+    ) or []
+    return jsonify({'ok': True, 'subscribers': [_row_to_dict(r) for r in rows], 'count': len(rows)}), 200
+
+
+@app.route('/api/admin/last-emails', methods=['GET'])
+@require_admin_key
+def admin_last_emails():
+    n = min(int(request.args.get('n', 20)), 200)
+    rows = execute_sql(
+        'SELECT id, target_email, subject, status, provider_response, created_at FROM delivery_logs ORDER BY id DESC LIMIT ?',
+        (n,)
+    ) or []
+    return jsonify({'ok': True, 'emails': [_row_to_dict(r) for r in rows], 'count': len(rows)}), 200
+
+
+@app.route('/api/admin/live-feed', methods=['GET'])
+@require_admin_key
+def admin_live_feed():
+    deliveries = execute_sql(
+        "SELECT 'delivery' AS type, created_at AS ts, target_email AS actor, subject AS detail, status FROM delivery_logs ORDER BY id DESC LIMIT 15"
+    ) or []
+    audits = execute_sql(
+        "SELECT 'audit' AS type, timestamp AS ts, agent AS actor, task AS detail, '' AS status FROM agent_audit ORDER BY id DESC LIMIT 15"
+    ) or []
+    feed = sorted(
+        [_row_to_dict(r) for r in deliveries] + [_row_to_dict(r) for r in audits],
+        key=lambda x: str(x.get('ts') or ''), reverse=True
+    )[:30]
+    return jsonify({'ok': True, 'feed': feed, 'count': len(feed)}), 200
+
+
+@app.route('/api/admin/live-stats', methods=['GET'])
+@require_admin_key
+def admin_live_stats():
+    active = int(scalar("SELECT COUNT(*) FROM subscribers WHERE COALESCE(status,'active') = 'active'") or 0)
+    total_subs = int(scalar("SELECT COUNT(*) FROM subscribers") or 0)
+    total_sent = int(scalar("SELECT COUNT(*) FROM delivery_logs") or 0)
+    sent_ok = int(scalar("SELECT COUNT(*) FROM delivery_logs WHERE status = 'sent'") or 0)
+    tank = int(scalar("SELECT COUNT(*) FROM content_reservoir WHERE is_used = 0") or 0)
+    pending_legal = int(scalar("SELECT COUNT(*) FROM legal_reviews WHERE status = 'pending_manual'") or 0)
+    return jsonify({
+        'ok': True,
+        'active_subscribers': active,
+        'total_subscribers': total_subs,
+        'emails_sent': total_sent,
+        'emails_delivered': sent_ok,
+        'tank_ready': tank,
+        'legal_pending': pending_legal
+    }), 200
+
+
+@app.route('/api/admin/stats', methods=['GET'])
+@require_admin_key
+def admin_stats():
+    active = int(scalar("SELECT COUNT(*) FROM subscribers WHERE COALESCE(status,'active') = 'active'") or 0)
+    trial = int(scalar("SELECT COUNT(*) FROM subscribers WHERE COALESCE(status,'active') = 'trial'") or 0)
+    paid = int(scalar("SELECT COUNT(*) FROM subscribers WHERE plan = 'paid'") or 0)
+    total_sent = int(scalar("SELECT COUNT(*) FROM delivery_logs") or 0)
+    sent_ok = int(scalar("SELECT COUNT(*) FROM delivery_logs WHERE status = 'sent'") or 0)
+    tank_ready = int(scalar("SELECT COUNT(*) FROM content_reservoir WHERE is_used = 0") or 0)
+    tank_used = int(scalar("SELECT COUNT(*) FROM content_reservoir WHERE is_used = 1") or 0)
+    revenue = scalar("SELECT COALESCE(SUM(amount),0) FROM revenue_ledger") or 0
+    approved_legal = int(scalar("SELECT COUNT(*) FROM legal_reviews WHERE status = 'approved'") or 0)
+    pending_legal = int(scalar("SELECT COUNT(*) FROM legal_reviews WHERE status = 'pending_manual'") or 0)
+    return jsonify({
+        'ok': True,
+        'subscribers': {'active': active, 'trial': trial, 'paid': paid},
+        'delivery': {'total': total_sent, 'sent': sent_ok},
+        'reservoir': {'ready': tank_ready, 'used': tank_used},
+        'legal': {'approved': approved_legal, 'pending': pending_legal},
+        'revenue': float(revenue)
+    }), 200
+
+
+@app.route('/api/admin/tank-telemetry', methods=['GET'])
+@require_admin_key
+def admin_tank_telemetry():
+    rows = execute_sql(
+        '''SELECT niche_topic, COUNT(*) AS total,
+           SUM(CASE WHEN is_used = 0 THEN 1 ELSE 0 END) AS ready,
+           SUM(CASE WHEN is_used = 1 THEN 1 ELSE 0 END) AS used,
+           MAX(created_at) AS last_fill
+           FROM content_reservoir GROUP BY niche_topic ORDER BY ready DESC'''
+    ) or []
+    telemetry = []
+    for r in rows:
+        d = _row_to_dict(r) or {}
+        d['health'] = 'critical' if int(d.get('ready') or 0) < 2 else ('low' if int(d.get('ready') or 0) < 5 else 'ok')
+        telemetry.append(d)
+    total_ready = int(scalar("SELECT COUNT(*) FROM content_reservoir WHERE is_used = 0") or 0)
+    return jsonify({'ok': True, 'topics': telemetry, 'total_ready': total_ready}), 200
+
+
+@app.route('/api/admin/engine/status', methods=['GET'])
+@require_admin_key
+def admin_engine_status():
+    tank_ready = int(scalar("SELECT COUNT(*) FROM content_reservoir WHERE is_used = 0") or 0)
+    last_fill = scalar("SELECT MAX(created_at) FROM content_reservoir") or 'never'
+    last_delivery = scalar("SELECT MAX(created_at) FROM delivery_logs") or 'never'
+    active_agents = int(scalar("SELECT COUNT(*) FROM agent_shifts WHERE status = 'active'") or 0)
+    pending_legal = int(scalar("SELECT COUNT(*) FROM legal_reviews WHERE status = 'pending_manual'") or 0)
+    return jsonify({
+        'ok': True,
+        'engine': 'online',
+        'tank_ready': tank_ready,
+        'last_fill': last_fill,
+        'last_delivery': last_delivery,
+        'active_agents': active_agents,
+        'legal_pending': pending_legal,
+        'mode': 'sieve_and_sanction'
+    }), 200
+
+
+@app.route('/api/audit/log', methods=['GET'])
+@require_admin_key
+def audit_log():
+    limit = min(int(request.args.get('limit', 50)), 200)
+    rows = execute_sql(
+        'SELECT id, timestamp, agent, task, source, output, compliance, reason FROM agent_audit ORDER BY id DESC LIMIT ?',
+        (limit,)
+    ) or []
+    return jsonify({'ok': True, 'log': [_row_to_dict(r) for r in rows], 'count': len(rows)}), 200
+
+
+@app.route('/api/admin/executive-audit', methods=['GET'])
+@require_admin_key
+def admin_executive_audit():
+    total_subs = int(scalar("SELECT COUNT(*) FROM subscribers") or 0)
+    total_sent = int(scalar("SELECT COUNT(*) FROM delivery_logs") or 0)
+    sent_ok = int(scalar("SELECT COUNT(*) FROM delivery_logs WHERE status = 'sent'") or 0)
+    tank_ready = int(scalar("SELECT COUNT(*) FROM content_reservoir WHERE is_used = 0") or 0)
+    legal_approved = int(scalar("SELECT COUNT(*) FROM legal_reviews WHERE status = 'approved'") or 0)
+    legal_pending = int(scalar("SELECT COUNT(*) FROM legal_reviews WHERE status = 'pending_manual'") or 0)
+    legal_declined = int(scalar("SELECT COUNT(*) FROM legal_reviews WHERE status = 'declined'") or 0)
+    recent_audit = execute_sql(
+        'SELECT timestamp, agent, task, compliance, reason FROM agent_audit ORDER BY id DESC LIMIT 10'
+    ) or []
+    revenue = scalar("SELECT COALESCE(SUM(amount),0) FROM revenue_ledger") or 0
+    return jsonify({
+        'ok': True,
+        'summary': {
+            'subscribers': total_subs,
+            'emails_sent': total_sent,
+            'emails_delivered': sent_ok,
+            'tank_ready': tank_ready,
+            'revenue': float(revenue)
+        },
+        'legal': {'approved': legal_approved, 'pending': legal_pending, 'declined': legal_declined},
+        'recent_audit': [_row_to_dict(r) for r in recent_audit]
+    }), 200
+
+
+@app.route('/api/agent-factory/status', methods=['GET'])
+@require_admin_key
+def agent_factory_status():
+    rows = execute_sql(
+        'SELECT agent_id, division, specialty, clock_in, clock_out, tasks_count, conversions, status FROM agent_shifts ORDER BY id DESC LIMIT 20'
+    ) or []
+    active = int(scalar("SELECT COUNT(*) FROM agent_shifts WHERE status = 'active'") or 0)
+    return jsonify({'ok': True, 'agents': [_row_to_dict(r) for r in rows], 'active_count': active, 'factory': 'online'}), 200
+
+
 @app.route('/api/<path:subpath>', methods=['GET', 'POST'])
 def api_catchall(subpath):
     """Catch-all to silence legacy frontend 404 polling errors while keeping admin paths fail-closed."""
