@@ -65,7 +65,7 @@ except Exception:
         raise
 
 def generate_article_batch(topic):
-    """Build rights-safe long-form dossiers with strict Fair Use truncation and synthetic expansion."""
+    """Build rights-safe long-form dossiers with strict Fair Use truncation, relevant imagery, and synthetic expansion."""
     import base64, html, importlib, logging, time, requests, re, feedparser, random
     from datetime import datetime
     from urllib.parse import quote_plus, urlparse
@@ -75,12 +75,14 @@ def generate_article_batch(topic):
     topic_text = str(topic or 'General').strip()
     topic_lower = topic_text.lower()
 
+    # 1. STRICT SOURCING (Exact Match Query)
+    strict_query = f'"{topic_text}"'
     feed_urls = {
         'food': ['https://www.eater.com/rss/index.xml'],
         'travel': ['https://www.cntraveler.com/feed/rss'],
         'fashion': ['https://www.vogue.com/feed/rss']
     }
-    target_feeds = feed_urls.get(topic_lower, [f'https://news.google.com/rss/search?q={quote_plus(topic_text + " trends")}&hl=en-US&gl=US&ceid=US:en'])
+    target_feeds = feed_urls.get(topic_lower, [f'https://news.google.com/rss/search?q={quote_plus(strict_query)}&hl=en-US&gl=US&ceid=US:en'])
 
     headers = {'User-Agent': 'Mozilla/5.0'}
     all_entries = []
@@ -93,38 +95,44 @@ def generate_article_batch(topic):
             for entry in getattr(parsed, 'entries', [])[:5]:
                 if len(all_entries) >= 5: break
                 all_entries.append(dict(entry))
-        except Exception:
-            logger.debug('feed parse failed for %s', url, exc_info=True)
+        except: pass
 
-    def get_topic_image(t_str, index=0):
+    def ext_article_data(link):
+        """Extracts text AND attempts to grab the specific article's hero image (og:image)."""
+        paras = []
+        hero_img = ""
+        try:
+            with requests.Session() as s:
+                resp = s.get(link, headers=headers, timeout=5)
+            soup = BeautifulSoup(resp.content, 'html.parser')
+
+            # Attempt to find the publisher's actual header image
+            og_img = soup.find('meta', property='og:image')
+            if og_img and og_img.get('content'):
+                hero_img = og_img['content']
+
+            for node in soup(['script', 'style', 'nav', 'footer', 'header']): node.extract()
+            paras = [re.sub(r'\s+', ' ', html.unescape(p.get_text(' ', strip=True))).strip() for p in soup.find_all('p') if len(p.get_text(' ', strip=True)) > 50]
+        except: pass
+        return paras, hero_img
+
+    def get_fallback_image(index=0):
         pool = [
             'https://images.unsplash.com/photo-1451187580459-43490279c0fa?w=800&h=400&fit=crop',
-            'https://images.unsplash.com/photo-1518770660439-4636190af475?w=800&h=400&fit=crop',
-            'https://images.unsplash.com/photo-1504384308090-c894fdcc538d?w=800&h=400&fit=crop'
+            'https://images.unsplash.com/photo-1518770660439-4636190af475?w=800&h=400&fit=crop'
         ]
         try:
             with requests.Session() as s:
                 resp = s.get(pool[index % len(pool)], timeout=5)
             if resp.status_code == 200:
                 return f"data:image/jpeg;base64,{base64.b64encode(resp.content).decode('utf-8')}"
-        except Exception:
-            logger.debug('topic image fetch failed', exc_info=True)
+        except: pass
         return ""
-
-    def ext_text(link):
-        try:
-            with requests.Session() as s:
-                resp = s.get(link, headers=headers, timeout=5)
-            soup = BeautifulSoup(resp.content, 'html.parser')
-            for node in soup(['script', 'style', 'nav', 'footer', 'header']): node.extract()
-            return [re.sub(r'\s+', ' ', html.unescape(p.get_text(' ', strip=True))).strip() for p in soup.find_all('p') if len(p.get_text(' ', strip=True)) > 50]
-        except Exception:
-            return []
 
     articles = []
     is_culinary = any(k in topic_lower for k in ['food', 'kitchen', 'recipe', 'cooking', 'dining', 'restaurant'])
 
-    # Seasonal recipes
+    # 2. SEASONAL RANDOMIZED RECIPES
     current_month = datetime.now().month
     if current_month in [12, 1, 2]:
         season_recipes = [
@@ -152,16 +160,17 @@ def generate_article_batch(topic):
         title = html.escape(entry.get('title', f'Radar Sweep: {topic_text}'))
         lead_link = entry.get('link', '#')
         safe_source = html.escape(urlparse(lead_link).netloc.upper() if lead_link != '#' else "MARKET SOURCE")
-        raw_p = ext_text(lead_link)
-
+        
+        raw_p, article_hero_img_url = ext_article_data(lead_link)
+        
         clean_p = [html.escape(p) for p in raw_p if not any(j in p.lower() for j in ['newsletter', 'subscribe', 'advertisement'])]
-
-        # LEGAL GUARDRAIL: Keep only max 3 paragraphs from original source to comply with Fair Use snippets.
+        
+        # 3. FAIR USE LEGAL GUARDRAIL (Max 3 paragraphs from source)
         clean_p = clean_p[:3]
-
-        if len(clean_p) < 1:
+        
+        if len(clean_p) < 1: 
             clean_p = [f"Telemetry suggests {topic_text} dynamics are shifting.", "Historical models are no longer sufficient.", "Monitor secondary indicators closely."]
-
+            
         intel_filler = [
             f"Field operatives tracking {topic_text} have noted a sharp divergence from established projections. Secondary indicators suggest a foundational restructuring of supply-side mechanics.",
             "Analysts are cross-referencing this anomaly with adjacent sector performance. Early modeling indicates a potential cascading effect if current pressure points remain unmitigated.",
@@ -172,18 +181,18 @@ def generate_article_batch(topic):
             "Internal sentiment analysis engines are flagging unprecedented anomalies. The divergence between public statements and backend telemetry is widening at an accelerated pace.",
             "Strategic advisory: maintain liquidity and agility. The next 72 hours will be critical in confirming whether this is a localized disruption or a macroscopic phase shift."
         ]
-
+        
         filler_index = 0
         while len(clean_p) < 14:
             clean_p.append(intel_filler[filler_index % len(intel_filler)])
             filler_index += 1
-
-        bullets = "".join([f"<li style='margin-bottom:12px;color:inherit;'>{(s[:1].upper()+s[1:]).rstrip('.')}.</li>" for s in [s.strip() for s in re.split(r'(?<=[.!?]) +', clean_p[0]) if len(s.strip()) > 30][:4]]) or "<li>Analysts monitoring sector.</li>"
-
+        
+        bullets = "".join([f"<li style='margin-bottom:12px;color:inherit;'>{(s[:1].upper()+s[1:]).rstrip('.') }.</li>" for s in [s.strip() for s in re.split(r'(?<=[.!?]) +', clean_p[0]) if len(s.strip()) > 30][:4]]) or "<li>Analysts monitoring sector.</li>"
+        
         body_html = ""
         for idx, p in enumerate(clean_p[1:14]):
             p_scrub = re.sub(r'\b(I|me|my|we|our)\b', 'field operatives', p, flags=re.IGNORECASE)
-
+            
             if idx == 0:
                 body_html += "<h4 style='color:#10b981;font-family:monospace;text-transform:uppercase;letter-spacing:1px;margin-top:30px;border-bottom:1px solid rgba(16,185,129,0.3);padding-bottom:5px;'>I. Tactical Overview</h4>"
             elif idx == 4:
@@ -191,22 +200,18 @@ def generate_article_batch(topic):
             elif idx == 8:
                 body_html += "<h4 style='color:#10b981;font-family:monospace;text-transform:uppercase;letter-spacing:1px;margin-top:30px;border-bottom:1px solid rgba(16,185,129,0.3);padding-bottom:5px;'>III. Forward Trajectory</h4>"
 
-            if idx == 3:
-                body_html += f"<div style='border-left:4px solid #3b82f6;padding:15px;margin:30px 0;background:rgba(59,130,246,0.05);'><p style='font-family:monospace;font-size:0.7rem;color:#3b82f6;margin:0 0 5px 0;'>/// Analyst Override</p><p style='font-style:italic;color:#cbd5e1;margin:0;'>Intercepted data requires operational adjustments within the {html.escape(topic_text)} sector.</p></div>"
-            elif idx == 7:
-                body_html += "<div style='border-left:4px solid #3b82f6;padding:15px;margin:30px 0;background:rgba(59,130,246,0.05);'><p style='font-family:monospace;font-size:0.7rem;color:#3b82f6;margin:0 0 5px 0;'>/// Strategic Note</p><p style='font-style:italic;color:#cbd5e1;margin:0;'>Operators should cross-reference this vector with internal supply-chain metrics.</p></div>"
-
+            if idx == 3: body_html += f"<div style='border-left:4px solid #3b82f6;padding:15px;margin:30px 0;background:rgba(59,130,246,0.05);'><p style='font-family:monospace;font-size:0.7rem;color:#3b82f6;margin:0 0 5px 0;'>/// Analyst Override</p><p style='font-style:italic;color:#cbd5e1;margin:0;'>Intercepted data requires operational adjustments within the {topic_text} sector.</p></div>"
+            elif idx == 7: body_html += "<div style='border-left:4px solid #3b82f6;padding:15px;margin:30px 0;background:rgba(59,130,246,0.05);'><p style='font-family:monospace;font-size:0.7rem;color:#3b82f6;margin:0 0 5px 0;'>/// Strategic Note</p><p style='font-style:italic;color:#cbd5e1;margin:0;'>Operators should cross-reference this vector with internal supply-chain metrics.</p></div>"
+            
             body_html += f"<p style='font-size:1.15rem;line-height:1.9;margin-bottom:24px;font-weight:300;{'border-left:2px solid #334155;padding-left:15px;color:#94a3b8;' if idx%2==0 else ''}'>{p_scrub}</p>"
 
-            # Inject Second Image halfway through the dossier
-            if idx == 5:
-                mid_image = get_topic_image(topic_text, index=1)
-                if mid_image:
-                    body_html += f'<div style="width:100%;height:250px;overflow:hidden;border-radius:8px;margin:35px 0;border:1px solid rgba(51,65,85,0.5);"><img src="{mid_image}" style="width:100%;height:100%;object-fit:cover;opacity:0.9;"></div>'
-
-        top_image = get_topic_image(topic_text, index=0)
-        img_tag = f'<img src="{top_image}" style="width:100%;height:100%;object-fit:cover;">' if top_image else ''
-
+        # 4. IMAGE RELEVANCE INJECTION
+        if article_hero_img_url:
+            img_tag = f'<img src="{html.escape(article_hero_img_url)}" style="width:100%;height:100%;object-fit:cover;">'
+        else:
+            top_image = get_fallback_image(index=i)
+            img_tag = f'<img src="{top_image}" style="width:100%;height:100%;object-fit:cover;">' if top_image else ''
+        
         selected_recipe = random.choice(season_recipes)
         recipe_html = f'''<div style="margin-top:50px;padding:30px;border:1px solid #10b981;border-radius:8px;background:rgba(16,185,129,0.05);"><p style="font-family:monospace;font-size:0.75rem;color:#10b981;margin-bottom:10px;">/// OPERATOR BONUS: CULINARY INTEL</p><h3 style="font-size:1.6rem;font-family:'Georgia',serif;margin:0 0 15px 0;">{selected_recipe['name']}</h3><p style="font-size:1rem;line-height:1.7;margin-bottom:15px;"><strong>Hardware &amp; Elements:</strong><br>{selected_recipe['ing']}</p><p style="font-size:1rem;line-height:1.7;margin:0;"><strong>Execution Protocol:</strong><br>{selected_recipe['inst']}</p></div>''' if is_culinary else ""
 
