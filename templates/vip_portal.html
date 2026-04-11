@@ -175,130 +175,6 @@
             </div>
         </div>
 
-            <div class="mt-4 pt-4 border-t border-slate-700">
-                <p class="text-xs text-slate-500 font-bold uppercase tracking-wider mb-1">AGENT LOCATOR: TONIO</p>
-                <p class="text-xs text-white font-mono bg-slate-700/50 p-2 rounded truncate">🛰️ {{ tonio_location|default('Clearwater Intelligence Hub') }}</p>
-            </div>
-            
-            <div class="mt-4 pt-4 border-t border-slate-700 flex items-center justify-between">
-                <span class="text-xs text-slate-400 font-bold uppercase">Analytics Opt-In</span>
-                <label class="relative inline-flex items-center cursor-pointer">
-                  <input type="checkbox" id="analytics-toggle" class="sr-only peer" onchange="toggleAnalytics()">
-                  <div class="w-9 h-5 bg-slate-600 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-emerald-500"></div>
-                </label>
-            </div>
-            <p class="text-[0.65rem] text-slate-500 mt-1 leading-tight text-justify">Allow Silvius to track reading habits to personalize future intelligence.</p>
-
-            <div class="mt-4 pt-4 border-t border-slate-700 flex items-center justify-between">
-                <span class="text-xs text-slate-400 font-bold uppercase">Reading Theme</span>
-                <button onclick="toggleTheme()" id="theme-btn" class="text-xs bg-slate-700 hover:bg-slate-600 text-white py-1 px-3 rounded shadow transition-all">🌙 Evening Coffee</button>
-            </div>
-
-            <div class="mt-6 pt-4 border-t border-slate-700 relative overflow-hidden">
-                <svg class="sanctuary-plant w-32 h-32 text-emerald-900" fill="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 22c-4.97 0-9-4.03-9-9 0-4.97 4.03-9 9-9s9 4.03 9 9c0 4.97-4.03 9-9 9zm0-16c-3.86 0-7 3.14-7 7s3.14 7 7 7 7-3.14 7-7-3.14-7-7-7zm-1 3h2v4h-2v-4zm0 6h2v2h-2v-2z"/></svg>
-
-                <p class="text-xs text-slate-500 font-bold uppercase tracking-wider mb-2 relative z-10">Focus Atmosphere</p>
-                <div class="rounded overflow-hidden border border-slate-700 relative z-10 shadow-lg" style="background-color: #121212;">
-                    <iframe style="border-radius:4px" src="https://open.spotify.com/embed/playlist/37i9dQZF1DWZeKCadgRdKQ?utm_source=generator&theme=0" width="100%" height="152" frameborder="0" allowfullscreen="" allow="autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture" loading="lazy"></iframe>
-                </div>
-            </div>
-
-            <div class="mt-6 flex flex-col gap-2">
-                <button onclick="requestFreshBriefing()" id="fresh-briefing-btn" class="w-full bg-emerald-600 hover:bg-emerald-500 text-slate-900 font-bold py-3 px-4 rounded shadow-lg transition-all text-xs uppercase tracking-wider text-center border border-emerald-500 hover:scale-[1.02]">
-                    ↻ Request Fresh Briefing
-                </button>
-                <button onclick="requestCancellation()" class="w-full bg-slate-800 hover:bg-slate-700 text-slate-300 font-bold py-2 px-4 rounded border border-slate-700 shadow-sm transition-colors text-xs">Manage Billing</button>
-            </div>
-
-            <div style="margin-top: 20px; border-top: 1px solid #334155; padding-top: 20px;">
-                <p style="font-size: 0.7rem; color: #94a3b8; text-transform: uppercase; letter-spacing: 1px; margin-bottom: 15px; text-align: center; font-weight: bold;">Upgrade Your Intel</p>
-
-                <div style="border: 1px solid #10b981; border-radius: 6px; padding: 12px; margin-bottom: 15px; background: rgba(16, 185, 129, 0.05); position: relative;">
-                    <div style="position: absolute; top: -8px; right: 8px; background: #10b981; color: white; font-size: 0.55rem; font-weight: bold; padding: 2px 6px; border-radius: 4px; text-transform: uppercase;">7-Day Free Trial</div>
-                    <h4 style="color: #f8fafc; margin: 0 0 8px 0; font-size: 1rem; display: flex; justify-content: space-between; align-items: baseline;">
-                        Premium <span id="price-premium" style="color: #10b981; font-size: 0.85rem;">$19.99<span style="font-size:0.55rem; color:#64748b;">/mo</span></span>
-                    </h4>
-                    <div style="font-size: 0.6rem; color: #cbd5e1; line-height: 1.4; margin-bottom: 10px; border-left: 2px solid #10b981; padding-left: 6px;">
-                        <strong>Length:</strong> 15-Paragraph Deep Dossier<br>
-                        <strong>Delivery:</strong> Daily @ 06:00 AM EST<br>
-                        <strong>Content:</strong> Unlimited Niches + Custom
-                    </div>
-                    <select onchange="updatePrice('premium', this)" style="width: 100%; padding: 4px; margin-bottom: 8px; font-size: 0.6rem; background: rgba(15,23,42,0.8); color: #cbd5e1; border: 1px solid #334155; border-radius: 4px; outline: none;">
-                        <option value="https://checkout.square.site/merchant/ML0ATKVTPFD57/checkout/R55FXJ2ZZCZGI2CVPE2AUA76" data-price="$19.99<span style='font-size:0.55rem; color:#64748b;'>/mo</span>">1 Month ($19.99)</option>
-                    </select>
-                    <button id="btn-premium" data-url="https://checkout.square.site/merchant/ML0ATKVTPFD57/checkout/R55FXJ2ZZCZGI2CVPE2AUA76" onclick="handleCheckout('premium')" style="display: block; width: 100%; padding: 8px 0; background-color: #10b981; color: #0f172a; border: none; border-radius: 4px; font-weight: 800; font-size: 0.7rem; text-align: center; cursor: pointer; text-transform: uppercase; letter-spacing: 0.5px;">
-                        Start Premium
-                    </button>
-                </div>
-
-                <div style="border: 1px solid #334155; border-radius: 6px; padding: 10px; margin-bottom: 15px; background: rgba(30, 41, 59, 0.5); position: relative;">
-                    <div style="position: absolute; top: -8px; right: 8px; background: #3b82f6; color: white; font-size: 0.55rem; font-weight: bold; padding: 2px 6px; border-radius: 4px; text-transform: uppercase;">10-Day Free Trial</div>
-                    <h4 style="color: #e2e8f0; margin: 0 0 8px 0; font-size: 0.85rem; display: flex; justify-content: space-between; align-items: baseline;">
-                        Standard <span id="price-standard" style="color: #94a3b8; font-size: 0.75rem;">$9.99<span style="font-size:0.55rem;">/mo</span></span>
-                    </h4>
-                    <div style="font-size: 0.6rem; color: #94a3b8; line-height: 1.4; margin-bottom: 10px; border-left: 2px solid #3b82f6; padding-left: 6px;">
-                        <strong>Length:</strong> 4-Bullet Exec Summary<br>
-                        <strong>Delivery:</strong> Daily @ 08:00 AM EST<br>
-                        <strong>Content:</strong> 1 Fixed Niche
-                    </div>
-                    <select onchange="updatePrice('standard', this)" style="width: 100%; padding: 4px; margin-bottom: 8px; font-size: 0.6rem; background: rgba(15,23,42,0.8); color: #94a3b8; border: 1px solid #334155; border-radius: 4px; outline: none;">
-                        <option value="https://checkout.square.site/merchant/ML0ATKVTPFD57/checkout/ZO2FB672TWKJCKHBMJNZJZYV" data-price="$9.99<span style='font-size:0.55rem;'>/mo</span>">1 Month ($9.99)</option>
-                    </select>
-                    <button id="btn-standard" data-url="https://checkout.square.site/merchant/ML0ATKVTPFD57/checkout/ZO2FB672TWKJCKHBMJNZJZYV" onclick="handleCheckout('standard')" style="display: block; width: 100%; padding: 6px 0; background-color: transparent; color: #3b82f6; border: 1px solid #3b82f6; border-radius: 4px; font-weight: bold; font-size: 0.65rem; text-align: center; cursor: pointer;">
-                        Select Standard
-                    </button>
-                </div>
-
-                <div style="border: 1px solid #334155; border-radius: 6px; padding: 10px; background: rgba(30, 41, 59, 0.3); position: relative;">
-                    <div style="position: absolute; top: -8px; right: 8px; background: #64748b; color: white; font-size: 0.55rem; font-weight: bold; padding: 2px 6px; border-radius: 4px; text-transform: uppercase;">30-Day Free Trial</div>
-                    <h4 style="color: #e2e8f0; margin: 0 0 8px 0; font-size: 0.85rem; display: flex; justify-content: space-between; align-items: baseline;">
-                        Starter <span id="price-starter" style="color: #94a3b8; font-size: 0.75rem;">$13.99<span style="font-size:0.55rem;">/3mo</span></span>
-                    </h4>
-                    <div style="font-size: 0.6rem; color: #64748b; line-height: 1.4; margin-bottom: 10px; border-left: 2px solid #64748b; padding-left: 6px;">
-                        <strong>Length:</strong> Market Brief<br>
-                        <strong>Delivery:</strong> Weekly (Mondays)<br>
-                        <strong>Content:</strong> General Intelligence
-                    </div>
-                    <select onchange="updatePrice('starter', this)" style="width: 100%; padding: 4px; margin-bottom: 8px; font-size: 0.6rem; background: rgba(15,23,42,0.8); color: #64748b; border: 1px solid #334155; border-radius: 4px; outline: none;">
-                        <option value="https://checkout.square.site/merchant/ML0ATKVTPFD57/checkout/QMK4HWQVJ2VDRCPG5TZ4CDE3" data-price="$4.99<span style='font-size:0.55rem;'>/mo</span>">1 Month ($4.99)</option>
-                    </select>
-                    <button id="btn-starter" data-url="https://checkout.square.site/merchant/ML0ATKVTPFD57/checkout/QMK4HWQVJ2VDRCPG5TZ4CDE3" onclick="handleCheckout('starter')" style="display: block; width: 100%; padding: 6px 0; background-color: transparent; color: #64748b; border: 1px solid #64748b; border-radius: 4px; font-weight: bold; font-size: 0.65rem; text-align: center; cursor: pointer;">
-                        Select Starter
-                    </button>
-                </div>
-
-                <div style="font-size: 0.55rem; color: #64748b; text-align: center; margin-top: 15px; line-height: 1.5;">
-                    <strong>Guarantee:</strong> Cancel anytime. 30-Day no-questions-asked refunds.<br>
-                    Billing secured by Square.
-                </div>
-            </div>
-
-            <script>
-            function updatePrice(tier, selectElement) {
-                const priceDisplay = document.getElementById('price-' + tier);
-                const btn = document.getElementById('btn-' + tier);
-                const selectedOption = selectElement.options[selectElement.selectedIndex];
-
-                if (priceDisplay && selectedOption) {
-                    priceDisplay.innerHTML = selectedOption.getAttribute('data-price');
-                }
-                if (btn && selectedOption) {
-                    btn.setAttribute('data-url', selectedOption.value);
-                }
-            }
-
-            async function handleCheckout(tier) {
-                const btn = document.getElementById('btn-' + tier);
-                const targetUrl = btn ? btn.getAttribute('data-url') : '';
-                if (!targetUrl) {
-                    alert('Checkout link unavailable right now. Please try again shortly.');
-                    return;
-                }
-                window.open(targetUrl, '_blank', 'noopener');
-            }
-            </script>
-        </div>
-
         <div>
             <h3 class="text-xs font-bold uppercase tracking-widest text-slate-500 mb-4 border-b border-slate-800 pb-2">THE ARCHIVE</h3>
             <div class="mt-4">
@@ -315,6 +191,143 @@
                 {% endif %}
             </div>
         </div>
+
+        <div class="mt-4 pt-4 border-t border-slate-700">
+            <p class="text-xs text-slate-500 font-bold uppercase tracking-wider mb-1">AGENT LOCATOR: TONIO</p>
+            <p class="text-xs text-white font-mono bg-slate-700/50 p-2 rounded truncate">🛰️ {{ tonio_location|default('Clearwater Intelligence Hub') }}</p>
+        </div>
+            
+        <div class="mt-4 pt-4 border-t border-slate-700 flex items-center justify-between">
+            <span class="text-xs text-slate-400 font-bold uppercase">Analytics Opt-In</span>
+            <label class="relative inline-flex items-center cursor-pointer">
+              <input type="checkbox" id="analytics-toggle" class="sr-only peer" onchange="toggleAnalytics()">
+              <div class="w-9 h-5 bg-slate-600 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-emerald-500"></div>
+            </label>
+        </div>
+        <p class="text-[0.65rem] text-slate-500 mt-1 leading-tight text-justify">Allow Silvius to track reading habits to personalize future intelligence.</p>
+
+        <div class="mt-4 pt-4 border-t border-slate-700 flex items-center justify-between">
+            <span class="text-xs text-slate-400 font-bold uppercase">Reading Theme</span>
+            <button onclick="toggleTheme()" id="theme-btn" class="text-xs bg-slate-700 hover:bg-slate-600 text-white py-1 px-3 rounded shadow transition-all">🌙 Evening Coffee</button>
+        </div>
+
+        <div class="mt-6 pt-4 border-t border-slate-700 relative overflow-hidden">
+            <svg class="sanctuary-plant w-32 h-32 text-emerald-900" fill="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 22c-4.97 0-9-4.03-9-9 0-4.97 4.03-9 9-9s9 4.03 9 9c0 4.97-4.03 9-9 9zm0-16c-3.86 0-7 3.14-7 7s3.14 7 7 7 7-3.14 7-7-3.14-7-7-7zm-1 3h2v4h-2v-4zm0 6h2v2h-2v-2z"/></svg>
+
+            <p class="text-xs text-slate-500 font-bold uppercase tracking-wider mb-2 relative z-10">Focus Atmosphere</p>
+            <div class="rounded overflow-hidden border border-slate-700 relative z-10 shadow-lg" style="background-color: #121212;">
+                <iframe style="border-radius:4px" src="https://open.spotify.com/embed/playlist/37i9dQZF1DWZeKCadgRdKQ?utm_source=generator&theme=0" width="100%" height="152" frameborder="0" allowfullscreen="" allow="autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture" loading="lazy"></iframe>
+            </div>
+        </div>
+
+        <div class="mt-6 flex flex-col gap-2">
+            <button onclick="requestFreshBriefing()" id="fresh-briefing-btn" class="w-full bg-emerald-600 hover:bg-emerald-500 text-slate-900 font-bold py-3 px-4 rounded shadow-lg transition-all text-xs uppercase tracking-wider text-center border border-emerald-500 hover:scale-[1.02]">
+                ↻ Request Fresh Briefing
+            </button>
+            <button onclick="requestCancellation()" class="w-full bg-slate-800 hover:bg-slate-700 text-slate-300 font-bold py-2 px-4 rounded border border-slate-700 shadow-sm transition-colors text-xs">Manage Billing</button>
+        </div>
+
+        {% if (user_plan or '')|lower != 'premium' %}
+        <div style="margin-top: 20px; border-top: 1px solid #334155; padding-top: 20px;">
+            <p style="font-size: 0.7rem; color: #94a3b8; text-transform: uppercase; letter-spacing: 1px; margin-bottom: 15px; text-align: center; font-weight: bold;">Upgrade Your Intel</p>
+
+            <div style="border: 1px solid #10b981; border-radius: 6px; padding: 12px; margin-bottom: 15px; background: rgba(16, 185, 129, 0.05); position: relative;">
+                <div style="position: absolute; top: -8px; right: 8px; background: #10b981; color: white; font-size: 0.55rem; font-weight: bold; padding: 2px 6px; border-radius: 4px; text-transform: uppercase;">7-Day Free Trial</div>
+                <h4 style="color: #f8fafc; margin: 0 0 8px 0; font-size: 1rem; display: flex; justify-content: space-between; align-items: baseline;">
+                    Premium <span id="price-premium" style="color: #10b981; font-size: 0.85rem;">$19.99<span style="font-size:0.55rem; color:#64748b;">/mo</span></span>
+                </h4>
+                <div style="font-size: 0.6rem; color: #cbd5e1; line-height: 1.4; margin-bottom: 10px; border-left: 2px solid #10b981; padding-left: 6px;">
+                    <strong>Length:</strong> 15-Paragraph Deep Dossier<br>
+                    <strong>Delivery:</strong> Daily @ 06:00 AM EST<br>
+                    <strong>Content:</strong> Unlimited Niches + Custom
+                </div>
+                <select onchange="updatePrice('premium', this)" style="width: 100%; padding: 4px; margin-bottom: 8px; font-size: 0.6rem; background: rgba(15,23,42,0.8); color: #cbd5e1; border: 1px solid #334155; border-radius: 4px; outline: none;">
+                    <option value="https://checkout.square.site/merchant/ML0ATKVTPFD57/checkout/R55FXJ2ZZCZGI2CVPE2AUA76" data-price="$19.99<span style='font-size:0.55rem; color:#64748b;'>/mo</span>">1 Month ($19.99)</option>
+                </select>
+                <button id="btn-premium" data-url="https://checkout.square.site/merchant/ML0ATKVTPFD57/checkout/R55FXJ2ZZCZGI2CVPE2AUA76" onclick="handleCheckout('premium')" style="display: block; width: 100%; padding: 8px 0; background-color: #10b981; color: #0f172a; border: none; border-radius: 4px; font-weight: 800; font-size: 0.7rem; text-align: center; cursor: pointer; text-transform: uppercase; letter-spacing: 0.5px;">
+                    Start Premium
+                </button>
+            </div>
+
+            <div style="border: 1px solid #334155; border-radius: 6px; padding: 10px; margin-bottom: 15px; background: rgba(30, 41, 59, 0.5); position: relative;">
+                <div style="position: absolute; top: -8px; right: 8px; background: #3b82f6; color: white; font-size: 0.55rem; font-weight: bold; padding: 2px 6px; border-radius: 4px; text-transform: uppercase;">10-Day Free Trial</div>
+                <h4 style="color: #e2e8f0; margin: 0 0 8px 0; font-size: 0.85rem; display: flex; justify-content: space-between; align-items: baseline;">
+                    Standard <span id="price-standard" style="color: #94a3b8; font-size: 0.75rem;">$9.99<span style="font-size:0.55rem;">/mo</span></span>
+                </h4>
+                <div style="font-size: 0.6rem; color: #94a3b8; line-height: 1.4; margin-bottom: 10px; border-left: 2px solid #3b82f6; padding-left: 6px;">
+                    <strong>Length:</strong> 4-Bullet Exec Summary<br>
+                    <strong>Delivery:</strong> Daily @ 08:00 AM EST<br>
+                    <strong>Content:</strong> 1 Fixed Niche
+                </div>
+                <select onchange="updatePrice('standard', this)" style="width: 100%; padding: 4px; margin-bottom: 8px; font-size: 0.6rem; background: rgba(15,23,42,0.8); color: #94a3b8; border: 1px solid #334155; border-radius: 4px; outline: none;">
+                    <option value="https://checkout.square.site/merchant/ML0ATKVTPFD57/checkout/ZO2FB672TWKJCKHBMJNZJZYV" data-price="$9.99<span style='font-size:0.55rem;'>/mo</span>">1 Month ($9.99)</option>
+                </select>
+                <button id="btn-standard" data-url="https://checkout.square.site/merchant/ML0ATKVTPFD57/checkout/ZO2FB672TWKJCKHBMJNZJZYV" onclick="handleCheckout('standard')" style="display: block; width: 100%; padding: 6px 0; background-color: transparent; color: #3b82f6; border: 1px solid #3b82f6; border-radius: 4px; font-weight: bold; font-size: 0.65rem; text-align: center; cursor: pointer;">
+                    Select Standard
+                </button>
+            </div>
+
+            <div style="border: 1px solid #334155; border-radius: 6px; padding: 10px; background: rgba(30, 41, 59, 0.3); position: relative;">
+                <div style="position: absolute; top: -8px; right: 8px; background: #64748b; color: white; font-size: 0.55rem; font-weight: bold; padding: 2px 6px; border-radius: 4px; text-transform: uppercase;">30-Day Free Trial</div>
+                <h4 style="color: #e2e8f0; margin: 0 0 8px 0; font-size: 0.85rem; display: flex; justify-content: space-between; align-items: baseline;">
+                    Starter <span id="price-starter" style="color: #94a3b8; font-size: 0.75rem;">$13.99<span style="font-size:0.55rem;">/3mo</span></span>
+                </h4>
+                <div style="font-size: 0.6rem; color: #64748b; line-height: 1.4; margin-bottom: 10px; border-left: 2px solid #64748b; padding-left: 6px;">
+                    <strong>Length:</strong> Market Brief<br>
+                    <strong>Delivery:</strong> Weekly (Mondays)<br>
+                    <strong>Content:</strong> General Intelligence
+                </div>
+                <select onchange="updatePrice('starter', this)" style="width: 100%; padding: 4px; margin-bottom: 8px; font-size: 0.6rem; background: rgba(15,23,42,0.8); color: #64748b; border: 1px solid #334155; border-radius: 4px; outline: none;">
+                    <option value="https://checkout.square.site/merchant/ML0ATKVTPFD57/checkout/QMK4HWQVJ2VDRCPG5TZ4CDE3" data-price="$4.99<span style='font-size:0.55rem;'>/mo</span>">1 Month ($4.99)</option>
+                </select>
+                <button id="btn-starter" data-url="https://checkout.square.site/merchant/ML0ATKVTPFD57/checkout/QMK4HWQVJ2VDRCPG5TZ4CDE3" onclick="handleCheckout('starter')" style="display: block; width: 100%; padding: 6px 0; background-color: transparent; color: #64748b; border: 1px solid #64748b; border-radius: 4px; font-weight: bold; font-size: 0.65rem; text-align: center; cursor: pointer;">
+                    Select Starter
+                </button>
+            </div>
+
+            <div style="font-size: 0.55rem; color: #64748b; text-align: center; margin-top: 15px; line-height: 1.5;">
+                <strong>Guarantee:</strong> Cancel anytime. 30-Day no-questions-asked refunds.<br>
+                Billing secured by Square.
+            </div>
+        </div>
+        <div class="mt-4 text-center">
+            <button onclick="requestCancellation()" class="text-[10px] text-slate-500 hover:text-red-400 underline transition-colors">Cancel Subscription</button>
+        </div>
+        {% else %}
+        <div style="margin-top: 20px; border-top: 1px solid #334155; padding-top: 20px;">
+            <h3 class="text-xs font-bold uppercase tracking-widest text-emerald-500 mb-4">Premium Active</h3>
+            <div class="flex flex-col gap-2">
+                <button class="w-full bg-slate-800 text-slate-300 font-bold py-2 px-4 rounded border border-slate-700 text-xs cursor-default">Keep Subscription</button>
+                <button onclick="requestCancellation()" class="w-full bg-transparent hover:bg-red-900/30 text-red-500 font-bold py-2 px-4 rounded border border-red-900/50 transition-colors text-xs">Cancel Subscription</button>
+            </div>
+        </div>
+        {% endif %}
+
+        <script>
+        function updatePrice(tier, selectElement) {
+            const priceDisplay = document.getElementById('price-' + tier);
+            const btn = document.getElementById('btn-' + tier);
+            const selectedOption = selectElement.options[selectElement.selectedIndex];
+
+            if (priceDisplay && selectedOption) {
+                priceDisplay.innerHTML = selectedOption.getAttribute('data-price');
+            }
+            if (btn && selectedOption) {
+                btn.setAttribute('data-url', selectedOption.value);
+            }
+        }
+
+        async function handleCheckout(tier) {
+            const btn = document.getElementById('btn-' + tier);
+            const targetUrl = btn ? btn.getAttribute('data-url') : '';
+            if (!targetUrl) {
+                alert('Checkout link unavailable right now. Please try again shortly.');
+                return;
+            }
+            window.open(targetUrl, '_blank', 'noopener');
+        }
+        </script>
+
     </aside>
 
     <main class="flex-1 p-4 md:p-10 max-w-4xl mx-auto w-full article-section">
@@ -424,7 +437,12 @@
         }
 
         function requestFreshBriefing() {
-            alert('Fresh briefing requests are currently paused while the lean backend remains in effect.');
+            const currentHour = new Date().getHours();
+            if (currentHour >= 17) {
+                alert('Evening briefing cycles are complete. Your next fresh intelligence dossier will be compiled tomorrow morning.');
+            } else {
+                alert('Your daily allocation has been reached. Premium operators receive priority routing on breaking updates.');
+            }
         }
 
         (function applyImageGrading() {

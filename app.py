@@ -1187,7 +1187,7 @@ def start_trial():
         <p>Your <strong>{article_topic}</strong> intelligence briefing is staged and ready for review.</p>
         <p style="color:#94a3b8;">Operator: {email}</p>
         <a href="{portal_link}" style="display:inline-block;background:#3b82f6;color:#fff;padding:12px 24px;text-decoration:none;border-radius:6px;font-weight:bold;margin-top:20px;">Unlock My Edition</a>
-        <p style="font-size:12px;color:#94a3b8;margin-top:18px;">If the button does not open, copy this secure link:<br>{portal_link}</p>
+        <p style="font-size:12px;color:#94a3b8;margin-top:18px;">If the button does not open, <a href="{portal_link}" style="color:#3b82f6;text-decoration:none;font-weight:600;">click here to access your newsletter</a>.</p>
     </div>
     """.strip()
 
