@@ -116,6 +116,14 @@ def generate_article_batch(topic):
         text = str(value or '').replace('&nbsp;', ' ').replace('&#8230;', '…').replace('&hellip;', '…').replace('&amp;', '&')
         return re.sub(r'\s+', ' ', html.unescape(text)).strip()
 
+    def get_fallback_image(index=0):
+        pool = [
+            'https://images.unsplash.com/photo-1451187580459-43490279c0fa?w=800&h=400&fit=crop',
+            'https://images.unsplash.com/photo-1518770660439-4636190af475?w=800&h=400&fit=crop',
+            'https://images.unsplash.com/photo-1504384308090-c894fdcc538d?w=800&h=400&fit=crop',
+        ]
+        return pool[index % len(pool)]
+
     def get_topic_image(topic_str, seed_string='fallback'):
         topic_images = {
             'fashion': ['https://images.unsplash.com/photo-1490481651871-ab68de25d43d?w=800&h=400&fit=crop'],
@@ -123,20 +131,17 @@ def generate_article_batch(topic):
             'food': ['https://images.unsplash.com/photo-1499028344343-cd173ffc68a9?w=800&h=400&fit=crop'],
             'kitchen': ['https://images.unsplash.com/photo-1556910103-1c02745aae4d?w=800&h=400&fit=crop'],
         }
-        defaults = ['https://images.unsplash.com/photo-1451187580459-43490279c0fa?w=800&h=400&fit=crop']
+        defaults = [
+            'https://images.unsplash.com/photo-1451187580459-43490279c0fa?w=800&h=400&fit=crop',
+            'https://images.unsplash.com/photo-1518770660439-4636190af475?w=800&h=400&fit=crop',
+            'https://images.unsplash.com/photo-1504384308090-c894fdcc538d?w=800&h=400&fit=crop',
+        ]
         pool = topic_images.get(str(topic_str or '').strip().lower(), defaults)
         seed = sum(ord(c) for c in str(seed_string or 'fallback'))
-        img_url = pool[seed % len(pool)]
         try:
-            with requests.Session() as s:
-                resp = s.get(img_url, timeout=5)
-            if resp.status_code == 200:
-                return f"data:image/jpeg;base64,{base64.b64encode(resp.content).decode('utf-8')}"
+            return pool[seed % len(pool)]
         except Exception:
-            logger.debug('Topic image fetch failed for %s', topic_str, exc_info=True)
-        safe_label = html.escape(str(topic_str or 'Radar').upper())
-        svg = f'<svg xmlns="http://www.w3.org/2000/svg" width="800" height="400" viewBox="0 0 800 400"><rect width="100%" height="100%" fill="#0f172a"/><g transform="rotate({(seed*47)%360} 400 200)"><circle cx="400" cy="200" r="150" fill="none" stroke="#10b981" stroke-width="2"/><circle cx="400" cy="200" r="96" fill="none" stroke="#3b82f6" stroke-width="2" opacity="0.45"/></g><text x="400" y="210" font-family="monospace" font-size="22" fill="#e2e8f0" text-anchor="middle">SILVIUS INTELLIGENCE</text><text x="400" y="246" font-family="monospace" font-size="15" fill="#10b981" text-anchor="middle">{safe_label}</text></svg>'
-        return f"data:image/svg+xml;base64,{base64.b64encode(svg.encode('utf-8')).decode('utf-8')}"
+            return get_fallback_image(seed)
 
     def extract_long_text(link):
         if not link or link == '#':
@@ -257,19 +262,6 @@ def generate_article_batch(topic):
             {"name": "Maple-Glazed Pork Chop", "ing": "Bone-in pork chops, real maple syrup, mustard.", "inst": "Sear chops. Glaze with maple/mustard mix and finish in oven.", "img": "https://images.unsplash.com/photo-1432139555190-58524dae6a55?w=800&h=400&fit=crop"}
         ]
 
-    intel_filler = [
-        f"Field operatives tracking {topic_text} have noted a sharp divergence from established projections. Secondary indicators suggest a foundational restructuring of supply-side mechanics.",
-        "Analysts are cross-referencing this anomaly with adjacent sector performance. Early modeling indicates a potential cascading effect if current pressure points remain unmitigated.",
-        f"While mainstream coverage focuses on surface-level disruptions in the {topic_text} sphere, internal telemetry points to a more systemic realignment already underway.",
-        "Operators should prepare for increased volatility. The current operational paradigm relies on outdated latency models that do not fully account for recent algorithmic shifts.",
-        "We recommend immediate recalibration of short-term risk thresholds. Defensive posturing may be necessary until the data fog clears and primary vectors stabilize.",
-        f"Decentralized nodes reporting on {topic_text} indicate covert accumulation by major stakeholders. That pattern often precedes aggressive market consolidation.",
-        "Internal sentiment engines are flagging unusual contradictions between public messaging and backend telemetry, suggesting that the official narrative is lagging behind reality.",
-        "Strategic advisory: maintain liquidity and agility. The next 72 hours will be critical in confirming whether this is a localized disruption or a broader phase shift.",
-        f"Secondary dossier notes show execution gaps between operators who adapt quickly and those still using static planning assumptions inside the {topic_text} lane.",
-        "If momentum persists, teams should expect a short window where disciplined positioning produces disproportionate strategic advantage before the rest of the market catches up."
-    ]
-
     for i in range(min(5, len(entries_for_render))):
         entry = entries_for_render[i] if entries_for_render else {}
         title_text = _clean_text(entry.get('title', f'Radar Sweep: {topic_text}')) or f'Radar Sweep: {topic_text}'
@@ -286,21 +278,30 @@ def generate_article_batch(topic):
                 source_candidates.append(text)
 
         golden_nugget = the_gold_sieve(source_candidates)
+        clean_p = []
         if golden_nugget:
-            clean_paragraphs = [f"Intercepted Data Stream: '{html.escape(golden_nugget)}'"]
-        else:
+            clean_p.append(golden_nugget)
+
+        for paragraph in source_candidates:
+            if len(clean_p) >= 3:
+                break
+            if paragraph and paragraph not in clean_p:
+                clean_p.append(paragraph)
+
+        if not clean_p:
             summary_text = _clean_text(entry.get('summary', ''))
             if summary_text and len(summary_text) > 40:
-                clean_paragraphs = [f"Intercepted Data Stream: '{html.escape(summary_text)}'"]
-            else:
-                clean_paragraphs = [f"Initial telemetry suggests {html.escape(topic_text)} dynamics are shifting rapidly."]
+                clean_p = [summary_text]
 
-        filler_index = 0
-        while len(clean_paragraphs) < 14:
-            clean_paragraphs.append(html.escape(intel_filler[filler_index % len(intel_filler)]))
-            filler_index += 1
+        # STRICT LEGAL GUARDRAIL & PREMIUM BREVITY: Max 3 factual paragraphs.
+        clean_p = clean_p[:3]
+        if len(clean_p) < 1:
+            clean_p = [
+                f"Initial telemetry suggests {topic_text} dynamics are shifting rapidly.",
+                "Monitor secondary indicators closely for emerging patterns.",
+            ]
 
-        first_p = clean_paragraphs[0]
+        first_p = html.escape(clean_p[0])
         bullets = [s.strip() for s in re.split(r'(?<=[.!?]) +', html.unescape(first_p)) if len(s.strip()) > 30][:4]
         bullets_html = ''.join([
             f"<li style='margin-bottom:12px;color:inherit;font-style:normal;'>{html.escape((s[:1].upper() + s[1:]).rstrip('.'))}.</li>"
@@ -308,22 +309,18 @@ def generate_article_batch(topic):
         ]) or "<li style='margin-bottom:12px;color:inherit;'>Analysts monitoring the sector are tracking the signal closely.</li>"
 
         body_html = ""
-        for idx, paragraph in enumerate(clean_paragraphs[1:14]):
-            p_scrub = re.sub(r'\b(I|me|my|mine|we|our|us)\b', 'field operatives', paragraph, flags=re.IGNORECASE)
+        for idx, paragraph in enumerate(clean_p):
+            p_scrub = re.sub(r'\b(I|me|my|we|our)\b', 'field operatives', html.escape(paragraph), flags=re.IGNORECASE)
+
             if idx == 0:
-                body_html += "<h4 style='color:#10b981;font-family:monospace;text-transform:uppercase;letter-spacing:1px;margin-top:30px;border-bottom:1px solid rgba(16,185,129,0.3);padding-bottom:5px;'>I. Tactical Overview</h4>"
-            elif idx == 4:
-                body_html += "<h4 style='color:#10b981;font-family:monospace;text-transform:uppercase;letter-spacing:1px;margin-top:30px;border-bottom:1px solid rgba(16,185,129,0.3);padding-bottom:5px;'>II. Systemic Impact &amp; Vulnerabilities</h4>"
-            elif idx == 8:
-                body_html += "<h4 style='color:#10b981;font-family:monospace;text-transform:uppercase;letter-spacing:1px;margin-top:30px;border-bottom:1px solid rgba(16,185,129,0.3);padding-bottom:5px;'>III. Forward Trajectory</h4>"
+                body_html += "<h4 style='color:#10b981;font-family:monospace;text-transform:uppercase;letter-spacing:1px;margin-top:20px;border-bottom:1px solid rgba(16,185,129,0.3);padding-bottom:5px;'>I. Core Intelligence</h4>"
+            elif idx == 1:
+                body_html += f"<div style='border-left:4px solid #3b82f6;padding:15px;margin:25px 0;background:rgba(59,130,246,0.05);'><p style='font-family:monospace;font-size:0.7rem;color:#3b82f6;margin:0 0 5px 0;'>/// Analyst Context</p><p style='font-style:italic;color:#cbd5e1;margin:0;'>{p_scrub}</p></div>"
+                continue
+            elif idx == 2:
+                body_html += "<h4 style='color:#10b981;font-family:monospace;text-transform:uppercase;letter-spacing:1px;margin-top:20px;border-bottom:1px solid rgba(16,185,129,0.3);padding-bottom:5px;'>II. Market Trajectory</h4>"
 
-            if idx == 3:
-                body_html += f"<div style='border-left:4px solid #3b82f6;padding:15px;margin:30px 0;background:rgba(59,130,246,0.05);'><p style='font-family:monospace;font-size:0.7rem;color:#3b82f6;margin:0 0 5px 0;'>/// Analyst Override</p><p style='font-style:italic;color:#cbd5e1;margin:0;'>Intercepted data requires operational adjustments within the {html.escape(topic_text)} sector.</p></div>"
-            elif idx == 7:
-                body_html += "<div style='border-left:4px solid #3b82f6;padding:15px;margin:30px 0;background:rgba(59,130,246,0.05);'><p style='font-family:monospace;font-size:0.7rem;color:#3b82f6;margin:0 0 5px 0;'>/// Strategic Note</p><p style='font-style:italic;color:#cbd5e1;margin:0;'>Operators should cross-reference this vector with internal supply-chain metrics.</p></div>"
-
-            paragraph_style = "border-left:2px solid #334155;padding-left:15px;color:#94a3b8;" if idx % 2 == 0 else "color:inherit;"
-            body_html += f"<p style='font-size:1.15rem;line-height:1.9;margin-bottom:24px;font-weight:300;{paragraph_style}'>{p_scrub}</p>"
+            body_html += f"<p style='font-size:1.15rem;line-height:1.9;margin-bottom:24px;font-weight:300;'>{p_scrub}</p>"
 
         top_image = get_topic_image(topic_text, title_text)
         img_tag = f"<img src='{top_image}' style='width:100%;height:100%;object-fit:cover;' alt='Intelligence Visual'>" if top_image else ''
@@ -1649,6 +1646,7 @@ def admin_reservoir_status():
 
 
 @app.route('/api/admin/subscribers', methods=['GET'])
+@app.route('/api/admin/subscribers/', methods=['GET'])
 @require_admin_key
 def admin_subscribers():
     limit = min(int(request.args.get('limit', 100)), 500)
@@ -1660,6 +1658,7 @@ def admin_subscribers():
 
 
 @app.route('/api/admin/last-emails', methods=['GET'])
+@app.route('/api/admin/last-emails/', methods=['GET'])
 @require_admin_key
 def admin_last_emails():
     n = min(int(request.args.get('n', 20)), 200)
@@ -1671,6 +1670,7 @@ def admin_last_emails():
 
 
 @app.route('/api/admin/live-feed', methods=['GET'])
+@app.route('/api/admin/live-feed/', methods=['GET'])
 @require_admin_key
 def admin_live_feed():
     deliveries = execute_sql(
@@ -1687,6 +1687,7 @@ def admin_live_feed():
 
 
 @app.route('/api/admin/live-stats', methods=['GET'])
+@app.route('/api/admin/live-stats/', methods=['GET'])
 @require_admin_key
 def admin_live_stats():
     active = int(scalar("SELECT COUNT(*) FROM subscribers WHERE COALESCE(status,'active') = 'active'") or 0)
@@ -1707,6 +1708,7 @@ def admin_live_stats():
 
 
 @app.route('/api/admin/stats', methods=['GET'])
+@app.route('/api/admin/stats/', methods=['GET'])
 @require_admin_key
 def admin_stats():
     active = int(scalar("SELECT COUNT(*) FROM subscribers WHERE COALESCE(status,'active') = 'active'") or 0)
@@ -1730,6 +1732,7 @@ def admin_stats():
 
 
 @app.route('/api/admin/tank-telemetry', methods=['GET'])
+@app.route('/api/admin/tank-telemetry/', methods=['GET'])
 @require_admin_key
 def admin_tank_telemetry():
     rows = execute_sql(
@@ -1749,6 +1752,7 @@ def admin_tank_telemetry():
 
 
 @app.route('/api/admin/engine/status', methods=['GET'])
+@app.route('/api/admin/engine/status/', methods=['GET'])
 @require_admin_key
 def admin_engine_status():
     tank_ready = int(scalar("SELECT COUNT(*) FROM content_reservoir WHERE is_used = 0") or 0)
@@ -1769,6 +1773,7 @@ def admin_engine_status():
 
 
 @app.route('/api/audit/log', methods=['GET'])
+@app.route('/api/audit/log/', methods=['GET'])
 @require_admin_key
 def audit_log():
     limit = min(int(request.args.get('limit', 50)), 200)
@@ -1780,6 +1785,7 @@ def audit_log():
 
 
 @app.route('/api/admin/executive-audit', methods=['GET'])
+@app.route('/api/admin/executive-audit/', methods=['GET'])
 @require_admin_key
 def admin_executive_audit():
     total_subs = int(scalar("SELECT COUNT(*) FROM subscribers") or 0)
@@ -1808,6 +1814,7 @@ def admin_executive_audit():
 
 
 @app.route('/api/agent-factory/status', methods=['GET'])
+@app.route('/api/agent-factory/status/', methods=['GET'])
 @require_admin_key
 def agent_factory_status():
     rows = execute_sql(
