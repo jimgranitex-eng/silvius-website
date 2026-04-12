@@ -140,14 +140,10 @@ def generate_article_batch(topic):
         ]
         pool = topic_images.get(str(topic_str or '').strip().lower(), defaults)
         seed = sum(ord(c) for c in str(seed_string or 'fallback'))
-<<<<<<< HEAD
-        return pool[seed % len(pool)]
-=======
         try:
             return pool[seed % len(pool)]
         except Exception:
             return get_fallback_image(seed)
->>>>>>> fcf3990fd48dd825646d8717df3a583fa10d10a1
 
     def extract_long_text(link):
         if not link or link == '#':
@@ -290,11 +286,7 @@ def generate_article_batch(topic):
         else:
             clean_p = [f"Initial telemetry suggests {topic_text} dynamics are shifting rapidly."]
 
-<<<<<<< HEAD
-        first_p = clean_paragraphs[0]
-=======
         first_p = html.escape(clean_p[0])
->>>>>>> fcf3990fd48dd825646d8717df3a583fa10d10a1
         bullets = [s.strip() for s in re.split(r'(?<=[.!?]) +', html.unescape(first_p)) if len(s.strip()) > 30][:4]
         bullets_html = ''.join([
             f"<li style='margin-bottom:12px;color:inherit;font-style:normal;'>{html.escape((s[:1].upper() + s[1:]).rstrip('.'))}.</li>"
@@ -315,12 +307,6 @@ def generate_article_batch(topic):
 
             body_html += f"<p style='font-size:1.15rem;line-height:1.9;margin-bottom:24px;font-weight:300;'>{p_scrub}</p>"
 
-<<<<<<< HEAD
-            paragraph_style = "border-left:2px solid #334155;padding-left:15px;color:#94a3b8;" if idx % 2 == 0 else "color:inherit;"
-            body_html += f"<p style='font-size:1.15rem;line-height:1.9;margin-bottom:24px;font-weight:300;{paragraph_style}'>{p_scrub}</p>"
-
-=======
->>>>>>> fcf3990fd48dd825646d8717df3a583fa10d10a1
         top_image = get_topic_image(topic_text, title_text)
         img_tag = f"<img src='{top_image}' style='width:100%;height:100%;object-fit:cover;' alt='Intelligence Visual'>" if top_image else ''
 
