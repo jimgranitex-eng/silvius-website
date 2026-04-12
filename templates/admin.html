@@ -845,6 +845,48 @@
 
         <!-- END MASTER / WORKFORCE INSERT -->
 
+        <div class="mt-8 border-t border-slate-800 pt-6">
+            <div class="flex justify-between items-center mb-4">
+                <h3 class="text-sm font-bold text-slate-300 uppercase tracking-wider"><i class="fas fa-balance-scale text-yellow-500 mr-2"></i>Legal Ops & Quality Control</h3>
+                <button onclick="fetchLegalQueue()" class="bg-slate-700 hover:bg-slate-600 text-xs px-3 py-1 rounded text-white"><i class="fas fa-sync-alt mr-1"></i> Refresh Queue</button>
+            </div>
+            <div id="legal-queue-container" class="bg-slate-900 border border-slate-700 rounded-lg p-4 max-h-64 overflow-y-auto">
+                <p class="text-xs text-slate-500 text-center">Loading pending reviews...</p>
+            </div>
+        </div>
+        <script>
+            async function fetchLegalQueue() {
+                const container = document.getElementById('legal-queue-container');
+                try {
+                    const res = await fetch('/api/admin/legal/reviews', { headers: { 'X-Admin-Key': window.getAdminKey() } });
+                    const data = await res.json();
+                    const pending = (data.reviews || []).filter(r => r.status === 'pending_manual');
+                    if (pending.length === 0) { container.innerHTML = '<p class="text-xs text-emerald-500 text-center font-bold">Queue Clear. All content sanctioned.</p>'; return; }
+                    let html = '<ul class="space-y-3">';
+                    pending.forEach(item => {
+                        html += `<li class="bg-slate-800 p-3 rounded border border-slate-700">
+                            <div class="flex justify-between items-start mb-2">
+                                <div><span class="text-xs font-bold text-blue-400 uppercase">${item.topic}</span><p class="text-sm text-slate-200 font-serif mt-1">${item.display_title}</p></div>
+                                <div class="flex gap-2">
+                                    <button onclick="processLegal(${item.article_id}, 'approved')" class="bg-emerald-600 hover:bg-emerald-500 text-white text-xs px-2 py-1 rounded shadow"><i class="fas fa-check"></i> Sanction</button>
+                                    <button onclick="processLegal(${item.article_id}, 'declined')" class="bg-red-600 hover:bg-red-500 text-white text-xs px-2 py-1 rounded shadow"><i class="fas fa-times"></i> Burn</button>
+                                </div>
+                            </div>
+                            <a href="${item.source_url}" target="_blank" class="text-[10px] text-slate-400 hover:text-blue-400 underline">View Raw Source</a>
+                        </li>`;
+                    });
+                    container.innerHTML = html + '</ul>';
+                } catch (err) { container.innerHTML = '<p class="text-xs text-red-500 text-center">Failed to load queue.</p>'; }
+            }
+            async function processLegal(id, status) {
+                try {
+                    await fetch('/api/admin/legal/decision', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Admin-Key': window.getAdminKey() }, body: JSON.stringify({ article_id: id, status: status }) });
+                    fetchLegalQueue();
+                } catch (err) { alert('Action failed.'); }
+            }
+            document.addEventListener('DOMContentLoaded', fetchLegalQueue);
+        </script>
+
         <h3 class="font-bold mb-4"><i class="fas fa-stethoscope text-indigo-400 mr-2"></i>System Diagnostics</h3>
         <div class="flex flex-wrap gap-3 mb-4">
           <button id="btn-health"    class="px-4 py-2.5 rounded-xl bg-slate-700 hover:bg-slate-600 text-sm font-semibold transition-all"><i class="fas fa-heartbeat mr-1 text-emerald-400"></i>Health</button>

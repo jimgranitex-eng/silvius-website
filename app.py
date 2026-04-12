@@ -281,28 +281,10 @@ def generate_article_batch(topic):
                 source_candidates.append(text)
 
         golden_nugget = the_gold_sieve(source_candidates)
-        clean_p = []
         if golden_nugget:
-            clean_p.append(golden_nugget)
-
-        for paragraph in source_candidates:
-            if len(clean_p) >= 3:
-                break
-            if paragraph and paragraph not in clean_p:
-                clean_p.append(paragraph)
-
-        if not clean_p:
-            summary_text = _clean_text(entry.get('summary', ''))
-            if summary_text and len(summary_text) > 40:
-                clean_p = [summary_text]
-
-        # STRICT LEGAL GUARDRAIL & PREMIUM BREVITY: Max 3 factual paragraphs.
-        clean_p = clean_p[:3]
-        if len(clean_p) < 1:
-            clean_p = [
-                f"Initial telemetry suggests {topic_text} dynamics are shifting rapidly.",
-                "Monitor secondary indicators closely for emerging patterns.",
-            ]
+            clean_p = [f"Intercepted Data Stream: '{html.escape(golden_nugget)}'"]
+        else:
+            clean_p = [f"Initial telemetry suggests {topic_text} dynamics are shifting rapidly."]
 
         first_p = html.escape(clean_p[0])
         bullets = [s.strip() for s in re.split(r'(?<=[.!?]) +', html.unescape(first_p)) if len(s.strip()) > 30][:4]
