@@ -70,12 +70,8 @@ except Exception:
 
 # ==========================================
 # [SYSTEM_ID: CONTENT_CURATOR_AGENT_START]
-# RESPONSIBILITY: Scrape, Sieve, and Format Briefings
 # ==========================================
 def generate_article_batch(topic):
-# ==========================================
-# [SYSTEM_ID: IMPORTS_AND_BOOTSTRAP_END]
-# ==========================================
     """Build rights-safe long-form dossiers with deep extraction and guaranteed premium expansion."""
     import base64
     import html
@@ -926,13 +922,7 @@ def seed_reservoir_if_empty(topic="General Intelligence"):
 
 # ==========================================
 # [SYSTEM_ID: DELIVERY_AGENT_START]
-# RESPONSIBILITY: Delivery agent - email dispatch and provider integration
 # ==========================================
-# ========================== DELIVERY AGENT ==========================
-# ==========================================
-# [SYSTEM_ID: SEED_RESERVOIR_END]
-# ==========================================
-# DELIVERY AGENT
 def delivery_agent_send(target_email, subject, html_content):
     """Send an email via Resend using secure environment bindings.
 
@@ -1029,13 +1019,14 @@ def delivery_agent_send(target_email, subject, html_content):
 
 
 # ==========================================
+# [SYSTEM_ID: DELIVERY_AGENT_END]
+# ==========================================
+
+# ==========================================
 # [SYSTEM_ID: STATIC_ROUTES_START]
 # RESPONSIBILITY: Simple routes (index, admin aliases)
 # ==========================================
 # --- Simple static routes: root and admin aliases ---
-# ==========================================
-# [SYSTEM_ID: DELIVERY_AGENT_END]
-# ==========================================
 @app.route('/')
 def index():
     """Serves the main sales/landing page."""
@@ -1533,6 +1524,9 @@ def api_stats():
     }), 200
 
 
+# ==========================================
+# [SYSTEM_ID: LEGAL_DESK_START]
+# ==========================================
 @app.route('/api/admin/legal/reviews', methods=['GET'])
 @require_admin_key
 def admin_legal_reviews():
@@ -1618,6 +1612,9 @@ def admin_legal_decision():
     )
     return jsonify({'ok': True, 'article_id': article_id, 'status': status}), 200
 
+# ==========================================
+# [SYSTEM_ID: LEGAL_DESK_END]
+# ==========================================
 
 @app.route('/api/admin/legal/auto-approval', methods=['POST'])
 @require_admin_key
