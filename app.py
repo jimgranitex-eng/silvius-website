@@ -130,7 +130,7 @@ def generate_article_batch(topic):
         topic_images = {
             'fashion': ['https://images.unsplash.com/photo-1490481651871-ab68de25d43d?w=800&h=400&fit=crop'],
             'travel': ['https://images.unsplash.com/photo-1436491865332-7a61a109cc05?w=800&h=400&fit=crop'],
-            'food': ['https://images.unsplash.com/photo-1499028344343-cd173ffc68a9?w=800&h=400&fit=crop'],
+            'food': ['https://images.unsplash.com/photo-1547592180-85f173990554?w=800&h=400&fit=crop'],
             'kitchen': ['https://images.unsplash.com/photo-1556910103-1c02745aae4d?w=800&h=400&fit=crop'],
         }
         defaults = [
@@ -246,27 +246,27 @@ def generate_article_batch(topic):
     articles = []
     is_culinary = any(k in topic_lower for k in ['food', 'kitchen', 'recipe', 'cooking', 'dining', 'restaurant'])
 
-    # 2. SEASONAL RANDOMIZED RECIPES WITH PROVEN IMAGERY
+    # --- SEASONAL RECIPES WITH FIXED IMAGERY ---
     current_month = datetime.datetime.now().month
     if current_month in [12, 1, 2]:
         season_recipes = [
-            {"name": "Espresso-Rubbed Winter Ribeye", "ing": "2 thick-cut ribeyes, 2 tbsp ground espresso.", "inst": "Coat heavily. Sear in cast-iron for 4 mins per side. Rest 10 mins.", "img": "https://images.unsplash.com/photo-1555939594-58d7cb561ad1?w=800&h=400&fit=crop"},
-            {"name": "Braised Short Rib Ragu", "ing": "2 lbs short ribs, crushed tomatoes, red wine.", "inst": "Sear meat. Deglaze with wine. Slow braise for 3 hours.", "img": "https://images.unsplash.com/photo-1499028344343-cd173ffc68a9?w=800&h=400&fit=crop"}
+            {"name": "Espresso-Rubbed Winter Ribeye", "ing": "2 thick-cut ribeyes, 2 tbsp ground espresso.", "inst": "Coat heavily. Sear in cast-iron for 4 mins per side. Rest 10 mins.", "img": "https://images.unsplash.com/photo-1600891964092-4316c288032e?w=800&h=400&fit=crop"},
+            {"name": "Braised Short Rib Ragu", "ing": "2 lbs short ribs, crushed tomatoes, red wine.", "inst": "Sear meat. Deglaze with wine. Slow braise for 3 hours.", "img": "https://images.unsplash.com/photo-1547592180-85f173990554?w=800&h=400&fit=crop"}
         ]
     elif current_month in [3, 4, 5]:
         season_recipes = [
-            {"name": "Charred Lemon-Garlic Asparagus", "ing": "1 lb asparagus, 2 tbsp olive oil, 3 cloves garlic, 1 lemon.", "inst": "Blister in hot pan (6-8 mins). Squeeze lemon, toss with garlic off heat.", "img": "https://images.unsplash.com/photo-1414235077428-33898dba4e56?w=800&h=400&fit=crop"},
-            {"name": "Spring Pea & Mint Risotto", "ing": "Arborio rice, fresh peas, mint, parmesan.", "inst": "Slowly ladle broth into rice. Fold in peas and mint at the end.", "img": "https://images.unsplash.com/photo-1498837167922-ddd27525d352?w=800&h=400&fit=crop"}
+            {"name": "Charred Lemon-Garlic Asparagus", "ing": "1 lb asparagus, 2 tbsp olive oil, 3 cloves garlic, 1 lemon.", "inst": "Blister in hot pan (6-8 mins). Squeeze lemon, toss with garlic off heat.", "img": "https://images.unsplash.com/photo-1515444743226-e17f041d8e1e?w=800&h=400&fit=crop"},
+            {"name": "Spring Pea & Mint Risotto", "ing": "Arborio rice, fresh peas, mint, parmesan.", "inst": "Slowly ladle broth into rice. Fold in peas and mint at the end.", "img": "https://images.unsplash.com/photo-1633964913295-ceb43826e7cf?w=800&h=400&fit=crop"}
         ]
     elif current_month in [6, 7, 8]:
         season_recipes = [
-            {"name": "Blistered Heirloom Tomato Salad", "ing": "Mixed heirlooms, burrata, basil, balsamic.", "inst": "Thickly slice tomatoes. Layer with burrata. Drizzle with balsamic.", "img": "https://images.unsplash.com/photo-1476224203421-9ac39bcb3327?w=800&h=400&fit=crop"},
-            {"name": "Grilled Peach Caprese", "ing": "Firm peaches, fresh mozzarella, olive oil, sea salt.", "inst": "Halve peaches, grill face-down for 3 mins. Serve with mozzarella.", "img": "https://images.unsplash.com/photo-1467003909585-2f8a72700288?w=800&h=400&fit=crop"}
+            {"name": "Blistered Heirloom Tomato Salad", "ing": "Mixed heirlooms, burrata, basil, balsamic.", "inst": "Thickly slice tomatoes. Layer with burrata. Drizzle with balsamic.", "img": "https://images.unsplash.com/photo-1592417817098-8fd3d9eb14a5?w=800&h=400&fit=crop"},
+            {"name": "Grilled Peach Caprese", "ing": "Firm peaches, fresh mozzarella, olive oil, sea salt.", "inst": "Halve peaches, grill face-down for 3 mins. Serve with mozzarella.", "img": "https://images.unsplash.com/photo-1603569283847-aa295f0d016a?w=800&h=400&fit=crop"}
         ]
     else:
         season_recipes = [
-            {"name": "Roasted Butternut Squash Soup", "ing": "1 large squash, heavy cream, sage, broth.", "inst": "Roast squash until tender. Blend with warm broth and cream.", "img": "https://images.unsplash.com/photo-1555939594-58d7cb561ad1?w=800&h=400&fit=crop"},
-            {"name": "Maple-Glazed Pork Chop", "ing": "Bone-in pork chops, real maple syrup, mustard.", "inst": "Sear chops. Glaze with maple/mustard mix and finish in oven.", "img": "https://images.unsplash.com/photo-1499028344343-cd173ffc68a9?w=800&h=400&fit=crop"}
+            {"name": "Roasted Butternut Squash Soup", "ing": "1 large squash, heavy cream, sage, broth.", "inst": "Roast squash until tender. Blend with warm broth and cream.", "img": "https://images.unsplash.com/photo-1547592166-23ac45744acd?w=800&h=400&fit=crop"},
+            {"name": "Maple-Glazed Pork Chop", "ing": "Bone-in pork chops, real maple syrup, mustard.", "inst": "Sear chops. Glaze with maple/mustard mix and finish in oven.", "img": "https://images.unsplash.com/photo-1432139555190-58524dae6a55?w=800&h=400&fit=crop"}
         ]
 
     for i in range(min(5, len(entries_for_render))):
@@ -337,14 +337,14 @@ def generate_article_batch(topic):
         if is_culinary:
             selected_recipe = random.choice(season_recipes)
             recipe_html = f"""
-            <div style=\"margin-top:50px;padding:30px;border:1px solid #10b981;border-radius:8px;background:rgba(16,185,129,0.05);\">
-                <p style=\"font-family:monospace;font-size:0.75rem;color:#10b981;margin-bottom:10px;\">/// OPERATOR BONUS: CULINARY INTEL</p>
-                <h3 style=\"font-size:1.6rem;font-family:'Georgia',serif;margin:0 0 15px 0;\">{selected_recipe['name']}</h3>
-                <div style=\"width:100%;height:200px;border-radius:6px;overflow:hidden;margin-bottom:20px;border:1px solid rgba(16,185,129,0.3);\">
-                    <img src=\"{selected_recipe['img']}\" style=\"width:100%;height:100%;object-fit:cover;\">
+            <div style="margin-top:50px;padding:30px;border:1px solid #10b981;border-radius:8px;background:rgba(16,185,129,0.05);">
+                <p style="font-family:monospace;font-size:0.75rem;color:#10b981;margin-bottom:10px;text-transform:uppercase;">/// OPERATOR BONUS: CULINARY INTEL</p>
+                <h3 style="font-size:1.6rem;font-family:'Georgia',serif;margin:0 0 15px 0;">{selected_recipe['name']}</h3>
+                <div style="width:100%;height:250px;border-radius:6px;overflow:hidden;margin-bottom:20px;border:1px solid rgba(16,185,129,0.3);">
+                    <img src="{selected_recipe['img']}" style="width:100%;height:100%;object-fit:cover;" alt="Culinary Intel">
                 </div>
-                <p style=\"font-size:1rem;line-height:1.7;margin-bottom:15px;\"><strong>Hardware &amp; Elements:</strong><br>{selected_recipe['ing']}</p>
-                <p style=\"font-size:1rem;line-height:1.7;margin:0;\"><strong>Execution Protocol:</strong><br>{selected_recipe['inst']}</p>
+                <p style="font-size:1rem;line-height:1.7;margin-bottom:15px;"><strong>Hardware &amp; Elements:</strong><br>{selected_recipe['ing']}</p>
+                <p style="font-size:1rem;line-height:1.7;margin:0;"><strong>Execution Protocol:</strong><br>{selected_recipe['inst']}</p>
             </div>
             """
 
