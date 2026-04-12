@@ -1873,6 +1873,54 @@ def agent_factory_status():
     return jsonify({'ok': True, 'agents': [_row_to_dict(r) for r in rows], 'active_count': active, 'factory': 'online'}), 200
 
 
+# ==========================================
+# [SYSTEM_ID: GOD_MODE_TEST_SUITE]
+# RESPONSIBILITY: Generate simulated personas for UX tier testing
+# ==========================================
+@app.route('/api/admin/reset-test-account', methods=['POST'])
+@require_admin_key
+def admin_reset_test_account():
+    """God Mode: Inject 4 distinct tier personas and artificially age them for lifecycle testing."""
+    import datetime
+    ensure_basic_tables()
+    
+    now = datetime.datetime.now(datetime.timezone.utc)
+    # Artificially age the accounts to test lifecycle locks
+    day_0 = now.replace(microsecond=0).isoformat().replace('+00:00', 'Z')
+    day_7 = (now - datetime.timedelta(days=7)).replace(microsecond=0).isoformat().replace('+00:00', 'Z')
+    day_30 = (now - datetime.timedelta(days=30)).replace(microsecond=0).isoformat().replace('+00:00', 'Z')
+    
+    personas = [
+        ('trial_test@silvius.world', 'Free Trial', day_7),    # Expired Trial
+        ('starter_test@silvius.world', 'Starter', day_7),     # Weekly user
+        ('standard_test@silvius.world', 'Standard', day_30),  # Daily user
+        ('premium_test@silvius.world', 'Premium', day_30)     # VIP user
+    ]
+    
+    for email, plan, join_date in personas:
+        execute_sql('DELETE FROM subscribers WHERE email = ?', (email,), commit=True)
+        execute_sql(
+            '''
+            INSERT INTO subscribers (email, plan, join_date, last_engaged, status, topic_preference)
+            VALUES (?, ?, ?, ?, 'active', 'General Intelligence')
+            ''',
+            (email, plan, join_date, day_0),
+            commit=True
+        )
+        
+        # Force issue an unlock token so the admin can instantly view the portal
+        try:
+            selected = fetch_one('SELECT id FROM content_reservoir WHERE is_used = 1 ORDER BY id DESC LIMIT 1')
+            if selected:
+                article_id = int(selected['id'] if hasattr(selected, 'keys') else selected[0])
+                execute_sql('INSERT OR IGNORE INTO subscriber_issues (email, article_id, sent_at) VALUES (?, ?, ?)', (email, article_id, join_date), commit=True)
+        except Exception:
+            pass
+            
+    return jsonify({'ok': True, 'message': 'God Mode: 4 Test Personas Injected and Aged.'}), 200
+# ==========================================
+
+
 @app.route('/api/<path:subpath>', methods=['GET', 'POST'])
 # ==========================================
 # [SYSTEM_ID: CATCHALL_AND_MAIN_START]
