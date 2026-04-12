@@ -343,7 +343,7 @@ def generate_article_batch(topic):
             secondary_html = "<div style='margin-top:28px;padding:18px;border:1px solid rgba(16,185,129,0.25);border-radius:8px;background:rgba(15,23,42,0.45);'><p style='font-family:monospace;font-size:0.72rem;color:#10b981;letter-spacing:1px;text-transform:uppercase;margin:0 0 10px 0;'>Secondary Dossier</p><ul style='margin:0;padding-left:18px;color:#cbd5e1;line-height:1.7;'>" + ''.join([f"<li>{item}</li>" for item in secondary_titles]) + "</ul></div>"
 
         recipe_html = ""
-        if is_culinary:
+        if True:
             selected_recipe = random.choice(season_recipes)
             recipe_html = f"""
             <div style="margin-top:50px;padding:30px;border:1px solid #10b981;border-radius:8px;background:rgba(16,185,129,0.05);">
