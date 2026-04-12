@@ -118,9 +118,11 @@ def generate_article_batch(topic):
 
     def get_fallback_image(index=0):
         pool = [
-            'https://images.unsplash.com/photo-1451187580459-43490279c0fa?w=800&h=400&fit=crop',
-            'https://images.unsplash.com/photo-1518770660439-4636190af475?w=800&h=400&fit=crop',
-            'https://images.unsplash.com/photo-1504384308090-c894fdcc538d?w=800&h=400&fit=crop',
+            'https://images.unsplash.com/photo-1451187580459-43490279c0fa?w=800&h=400&fit=crop', # Earth/Tech
+            'https://images.unsplash.com/photo-1518770660439-4636190af475?w=800&h=400&fit=crop', # Circuit/Tech
+            'https://images.unsplash.com/photo-1486406146926-c627a92ad1ab?w=800&h=400&fit=crop', # Corporate/Architecture
+            'https://images.unsplash.com/photo-1504384308090-c894fdcc538d?w=800&h=400&fit=crop', # Desk/Productivity
+            'https://images.unsplash.com/photo-1581094794329-c8112a89af12?w=800&h=400&fit=crop', # Workshop/Reno
         ]
         return pool[index % len(pool)]
 
@@ -1178,15 +1180,13 @@ def start_trial():
     portal_link = f"{public_base}/api/unlock-edition?token={token}&accepted_terms=true"
 
     subject = f"Action Required: Your {article_topic} Edition is Ready"
-    html_body = f"""
-    <div style="background-color:#0f172a;color:#f8fafc;padding:40px;text-align:center;font-family:sans-serif;">
-        <h2 style="color:#10b981;letter-spacing:1px;">SILVIUS EMPIRE</h2>
-        <p>Your <strong>{article_topic}</strong> intelligence briefing is staged and ready for review.</p>
-        <p style="color:#94a3b8;">Operator: {email}</p>
-        <a href="{portal_link}" style="display:inline-block;background:#3b82f6;color:#fff;padding:12px 24px;text-decoration:none;border-radius:6px;font-weight:bold;margin-top:20px;">Unlock My Edition</a>
-        <p style="font-size:12px;color:#94a3b8;margin-top:18px;">If the button does not open, <a href="{portal_link}" style="color:#3b82f6;text-decoration:none;font-weight:600;">click here to access your newsletter</a>.</p>
-    </div>
-    """.strip()
+    html_body = f"""<div style="background-color:#0f172a;color:#f8fafc;padding:40px;text-align:center;font-family:sans-serif;">
+        <h2 style="color:#10b981;letter-spacing:2px;">SILVIUS EMPIRE</h2>
+        <p style="color:#cbd5e1;font-size:1.1rem;">Your <strong>{topic}</strong> intelligence briefing is staged and ready for review.</p>
+        <p style="color:#64748b;font-size:0.85rem;">Operator: {email}</p>
+        <a href="{portal_link}" style="display:inline-block;background:#3b82f6;color:#fff;padding:14px 28px;text-decoration:none;border-radius:6px;font-weight:bold;margin-top:20px;margin-bottom:20px;text-transform:uppercase;letter-spacing:1px;">Unlock My Edition</a>
+        <p style="font-size:0.75rem;color:#475569;">If the button does not work, <a href="{portal_link}" style="color:#3b82f6;text-decoration:underline;">click here to securely access your briefing</a>.</p>
+    </div>"""
 
     email_sent = False
     try:
