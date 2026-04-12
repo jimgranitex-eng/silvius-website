@@ -1,3 +1,7 @@
+# ==========================================
+# [SYSTEM_ID: IMPORTS_AND_BOOTSTRAP_START]
+# RESPONSIBILITY: Module imports and Flask bootstrap (logging, app creation, CORS)
+# ==========================================
 import os
 import sqlite3
 
@@ -64,7 +68,14 @@ except Exception:
     if os.environ.get('FLASK_ENV', '').lower() == 'production':
         raise
 
+# ==========================================
+# [SYSTEM_ID: CONTENT_CURATOR_AGENT_START]
+# RESPONSIBILITY: Scrape, Sieve, and Format Briefings
+# ==========================================
 def generate_article_batch(topic):
+# ==========================================
+# [SYSTEM_ID: IMPORTS_AND_BOOTSTRAP_END]
+# ==========================================
     """Build rights-safe long-form dossiers with deep extraction and guaranteed premium expansion."""
     import base64
     import html
@@ -377,7 +388,14 @@ def generate_article_batch(topic):
         articles.append(master_html)
 
     return articles
+# ==========================================
+# [SYSTEM_ID: CONTENT_CURATOR_AGENT_END]
+# ==========================================
 
+# ==========================================
+# [SYSTEM_ID: DB_HELPERS_START]
+# RESPONSIBILITY: Database configuration and helper functions
+# ==========================================
 DB_PATH = os.environ.get('SILVIUS_DB_PATH') or os.environ.get('DB_PATH') or os.path.join(os.getcwd(), 'silvius_data.db')
 _DB_PATH = DB_PATH
 
@@ -586,7 +604,14 @@ except Exception:
 # Duplicate generate_article_batch implementation removed; single canonical implementation
 # appears earlier in the file to keep the module import ordering consistent.
 
+# ==========================================
+# [SYSTEM_ID: CONFIG_START]
+# RESPONSIBILITY: Global runtime constants and status
+# ==========================================
 DB_PATH = _DB_PATH
+# ==========================================
+# [SYSTEM_ID: DB_HELPERS_END]
+# ==========================================
 MASTER_STATUS = 'active'
 ENGINE_STATE = 'ONLINE'
 DIVISION_STATUS = {'6': 'active', '2': 'active', '9': 'active'}
@@ -600,6 +625,9 @@ LAST_UPDATE = {
 
 
 def current_admin_api_key():
+# ==========================================
+# [SYSTEM_ID: CONFIG_END]
+# ==========================================
     return (os.environ.get('ADMIN_API_KEY') or os.environ.get('ADMIN_KEY') or '').strip()
 
 
@@ -861,6 +889,10 @@ def sanitize_newsletter_html(html_content):
 
 
 
+# ==========================================
+# [SYSTEM_ID: SEED_RESERVOIR_START]
+# RESPONSIBILITY: Populate content reservoir when empty (seed/fill operations)
+# ==========================================
 def seed_reservoir_if_empty(topic="General Intelligence"):
     ensure_basic_tables()
     count = scalar("SELECT COUNT(*) FROM content_reservoir WHERE niche_topic = ? AND is_used = 0", (topic,)) or 0
@@ -892,7 +924,14 @@ def seed_reservoir_if_empty(topic="General Intelligence"):
                 logger.debug('Failed to record legal review during tank fill', exc_info=True)
         logger.info("Tank filled with %d premium issues for %s.", len(article_batch), topic)
 
+# ==========================================
+# [SYSTEM_ID: DELIVERY_AGENT_START]
+# RESPONSIBILITY: Delivery agent - email dispatch and provider integration
+# ==========================================
 # ========================== DELIVERY AGENT ==========================
+# ==========================================
+# [SYSTEM_ID: SEED_RESERVOIR_END]
+# ==========================================
 # DELIVERY AGENT
 def delivery_agent_send(target_email, subject, html_content):
     """Send an email via Resend using secure environment bindings.
@@ -989,7 +1028,14 @@ def delivery_agent_send(target_email, subject, html_content):
         return False
 
 
+# ==========================================
+# [SYSTEM_ID: STATIC_ROUTES_START]
+# RESPONSIBILITY: Simple routes (index, admin aliases)
+# ==========================================
 # --- Simple static routes: root and admin aliases ---
+# ==========================================
+# [SYSTEM_ID: DELIVERY_AGENT_END]
+# ==========================================
 @app.route('/')
 def index():
     """Serves the main sales/landing page."""
@@ -1027,7 +1073,14 @@ def admin_ui():
     return _serve_admin_dashboard()
 
 
+# ==========================================
+# [SYSTEM_ID: UTILITIES_START]
+# RESPONSIBILITY: Utility helper functions
+# ==========================================
 def _utc_now_iso():
+# ==========================================
+# [SYSTEM_ID: STATIC_ROUTES_END]
+# ==========================================
     return datetime.datetime.now(datetime.timezone.utc).replace(microsecond=0).isoformat().replace('+00:00', 'Z')
 
 
@@ -1202,6 +1255,10 @@ def start_trial():
 
 
 @app.route('/api/rate-issue', methods=['POST', 'OPTIONS'])
+# ==========================================
+# [SYSTEM_ID: ADMIN_API_ROUTES_START]
+# RESPONSIBILITY: Admin and API endpoints for legal, reservoir, telemetry, and control
+# ==========================================
 def rate_issue():
     if request.method == 'OPTIONS':
         response = make_response('', 200)
@@ -1820,7 +1877,14 @@ def agent_factory_status():
 
 
 @app.route('/api/<path:subpath>', methods=['GET', 'POST'])
+# ==========================================
+# [SYSTEM_ID: CATCHALL_AND_MAIN_START]
+# RESPONSIBILITY: Catch-all API and application run guard
+# ==========================================
 def api_catchall(subpath):
+# ==========================================
+# [SYSTEM_ID: ADMIN_API_ROUTES_END]
+# ==========================================
     """Catch-all to silence legacy frontend 404 polling errors while keeping admin paths fail-closed."""
     try:
         if str(subpath or '').startswith('admin/'):
@@ -1847,5 +1911,12 @@ def api_catchall(subpath):
 
 
 if __name__ == '__main__':
+# ==========================================
+# [SYSTEM_ID: CATCHALL_AND_MAIN_END]
+# ==========================================
     port = int(os.environ.get('PORT', '5000'))
     app.run(host='0.0.0.0', port=port, debug=os.environ.get('DEBUG', 'false').lower() in ('1', 'true', 'yes'))
+
+# ==========================================
+# [SYSTEM_ID: UTILITIES_END]
+# ==========================================
