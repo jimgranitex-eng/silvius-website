@@ -409,32 +409,61 @@ def build_premium_dossier(topic, force_recipe=False):
     show_recipe = is_culinary or force_recipe
 
     # 1. Fetch Content
-    query = quote_plus(f'"{topic_text}"')
-    feed_url = f'https://news.google.com/rss/search?q={query}&hl=en-US&gl=US&ceid=US:en'
+    feed_urls = {
+        'food': ['https://www.eater.com/rss/index.xml'],
+        'travel': ['https://www.cntraveler.com/feed/rss'],
+        'fashion': ['https://www.vogue.com/feed/rss'],
+        'lifestyle': ['https://www.apartmenttherapy.com/rss'],
+        'home renovation': ['https://www.remodeling.hw.net/rss', f'https://news.google.com/rss/search?q={quote_plus(topic_text)}&hl=en-US&gl=US&ceid=US:en'],
+        'tech': ['https://techcrunch.com/feed/'],
+        'kitchen': ['https://www.kitchenbathdesign.com/rss', f'https://news.google.com/rss/search?q={quote_plus(topic_text)}&hl=en-US&gl=US&ceid=US:en'],
+    }
+    target_feeds = feed_urls.get(topic_lower, [f'https://news.google.com/rss/search?q={quote_plus(topic_text)}&hl=en-US&gl=US&ceid=US:en'])
 
     paragraphs = []
     lead_link = '#'
     title_text = f'Radar Sweep: {topic_text}'
 
-    try:
-        resp = requests.get(feed_url, headers={'User-Agent': 'Mozilla/5.0'}, timeout=6)
-        parsed = feedparser.parse(resp.content)
-        if getattr(parsed, 'entries', []):
-            entry = parsed.entries[0]
-            title_text = entry.get('title', title_text)
-            lead_link = entry.get('link', '#')
+    import feedparser
+    import importlib
 
-            # Deep Extract
-            page_resp = requests.get(lead_link, headers={'User-Agent': 'Mozilla/5.0'}, timeout=6)
-            soup = BeautifulSoup(page_resp.content, 'html.parser')
-            for node in soup(['script', 'style', 'nav', 'footer', 'header']):
-                node.extract()
-            for p in soup.find_all('p'):
-                text = re.sub(r'\s+', ' ', html.unescape(p.get_text(' ', strip=True))).strip()
-                if len(text) > 60 and 'subscribe' not in text.lower() and 'newsletter' not in text.lower():
-                    paragraphs.append(text)
-    except Exception:
-        pass
+    for feed_url in target_feeds:
+        if len(paragraphs) >= 4: break
+        try:
+            resp = requests.get(feed_url, headers={'User-Agent': 'Mozilla/5.0'}, timeout=6)
+            parsed = feedparser.parse(resp.content)
+            for entry in getattr(parsed, 'entries', [])[:3]:
+                if len(paragraphs) >= 4: break
+                title_text = entry.get('title', title_text)
+                lead_link = entry.get('link', '#')
+
+                # Try deep extraction first to punch through redirects
+                try:
+                    newspaper = importlib.import_module('newspaper')
+                    article_cls = getattr(newspaper, 'Article', None)
+                    if article_cls:
+                        article = article_cls(lead_link)
+                        article.download()
+                        article.parse()
+                        for chunk in (getattr(article, 'text', '') or '').split('\n'):
+                            text = re.sub(r'\s+', ' ', html.unescape(chunk)).strip()
+                            if len(text) > 80 and 'subscribe' not in text.lower(): paragraphs.append(text)
+                except Exception:
+                    pass
+
+                # Fallback to BeautifulSoup if deep extraction failed
+                if len(paragraphs) < 3:
+                    try:
+                        page_resp = requests.get(lead_link, headers={'User-Agent': 'Mozilla/5.0'}, timeout=6)
+                        soup = BeautifulSoup(page_resp.content, 'html.parser')
+                        for node in soup(['script', 'style', 'nav', 'footer', 'header', 'aside']): node.extract()
+                        for p in soup.find_all('p'):
+                            text = re.sub(r'\s+', ' ', html.unescape(p.get_text(' ', strip=True))).strip()
+                            if len(text) > 80 and 'subscribe' not in text.lower(): paragraphs.append(text)
+                    except Exception:
+                        pass
+        except Exception:
+            pass
 
     # Fallback if extraction fails to prevent "chop suey" empty files
     if len(paragraphs) < 3:
