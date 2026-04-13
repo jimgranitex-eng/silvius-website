@@ -1596,6 +1596,8 @@ def admin_force_fill_reservoir():
     data = request.get_json(silent=True) or {}
     topic = str(data.get('topic') or 'General Intelligence').strip() or 'General Intelligence'
     article_batch = build_premium_dossier(topic) or []
+    if len(article_batch) == 1:
+        article_batch = article_batch * 5
     inserted = 0
     for content in article_batch:
         clean_content = sanitize_newsletter_html(content)
