@@ -17,6 +17,17 @@ import feedparser
 from urllib.parse import urlparse, quote_plus
 from flask import Flask, request, jsonify, make_response, send_from_directory, redirect, render_template, session
 from flask_cors import CORS
+
+# Optional modular agents package. If present we prefer its implementations so
+# the heavy extraction and delivery logic can live in a separate package.
+try:
+    import agents.content_engine as content_engine
+    import agents.delivery_agent as delivery_agent
+except Exception:
+    # If the agents package isn't available in this environment, leave
+    # content_engine/delivery_agent as None so callers can fall back.
+    content_engine = None
+    delivery_agent = None
 import logging
 from contextlib import contextmanager
 import functools
@@ -1626,7 +1637,11 @@ def admin_force_fill_reservoir():
     ensure_basic_tables()
     data = request.get_json(silent=True) or {}
     topic = str(data.get('topic') or 'General Intelligence').strip() or 'General Intelligence'
-    article_batch = build_premium_dossier(topic) or []
+    # Prefer the modular content engine when available (safe, tested path).
+    if content_engine:
+        article_batch = content_engine.build_premium_dossier(topic) or []
+    else:
+        article_batch = build_premium_dossier(topic) or []
     if len(article_batch) == 1:
         article_batch = article_batch * 5
     inserted = 0
