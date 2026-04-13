@@ -320,6 +320,10 @@
           Reset Test Mailbox (uubjin@gmail.com only)
         </button>
 
+        <button onclick="spawnTestPersonas()" class="bg-indigo-600 hover:bg-indigo-500 text-white font-bold py-3 px-4 rounded shadow flex items-center justify-center gap-2 mt-4 w-full border border-indigo-400">
+          <i class="fas fa-users-cog"></i> God Mode: Spawn 4-Tier Test Personas (30-Day Simulation)
+        </button>
+
         <div class="w-full mt-4 border border-red-900 bg-red-900/20 p-4 rounded-lg">
           <p class="text-red-500 text-xs font-bold uppercase mb-2 tracking-widest">⚠️ Restricted Action: Legal / Fallout Purge</p>
           <div class="flex gap-2">
@@ -2196,6 +2200,35 @@ async function resetTestAccount(){
     await Promise.allSettled([refreshTankStatus(), refreshLiveStats(), updateMetrics(), updateSystemStatus(), refreshLivePanels()]);
   }catch(e){
     setDiag('Test reset failed: '+e.message,'bad');
+  }
+}
+
+async function spawnTestPersonas() {
+  if(!confirm("GOD MODE: This will wipe current test accounts and inject 4 new tier personas (Trial, Starter, Standard, Premium), artificially aged up to 30 days. Proceed?")) return;
+  
+  // Grab the admin key using the dashboard's existing method
+  const adminKey = window.getAdminKey ? window.getAdminKey() : sessionStorage.getItem('admin_key');
+  
+  try {
+    const res = await fetch('/api/admin/reset-test-account', {
+      method: 'POST',
+      headers: {
+        'X-Admin-Key': adminKey,
+        'Content-Type': 'application/json'
+      }
+    });
+    const data = await res.json();
+    if(data.ok) {
+      alert("SUCCESS: " + data.message);
+      // Refresh dashboard to show the new subscribers
+      if(typeof fetchStats === 'function') fetchStats();
+      if(typeof fetchSubscribers === 'function') fetchSubscribers();
+    } else {
+      alert("FAILED: " + (data.error || "Unknown error."));
+    }
+  } catch(err) {
+    console.error(err);
+    alert("CRITICAL ERROR: Could not reach the God Mode API.");
   }
 }
 
