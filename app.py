@@ -1024,7 +1024,9 @@ def seed_reservoir_if_empty(topic="General Intelligence"):
 
     if count < 1:
         logger.info("Executing Big Hunt for %s. Generating local context-aware batch...", topic)
-        article_batch = generate_article_batch(topic)
+        article_batch = build_premium_dossier(topic) or []
+        if len(article_batch) == 1:
+            article_batch = article_batch * 5
 
         for content in article_batch:
             clean_content = sanitize_newsletter_html(content)
