@@ -1730,7 +1730,16 @@ def admin_force_fill_reservoir():
     # agents' content engine or the in-file implementation if the v2 module is
     # not available. This implements the "Parallel Addition" (strangler) pattern.
     if 'v2_engine' in globals() and v2_engine:
-        article_batch = v2_engine.build_premium_dossier(topic) or []
+        try:
+            if hasattr(v2_engine, 'build_premium_dossier_door3'):
+                article_batch = v2_engine.build_premium_dossier_door3(topic) or []
+            elif hasattr(v2_engine, 'build_premium_dossier'):
+                article_batch = v2_engine.build_premium_dossier(topic) or []
+            else:
+                article_batch = []
+        except Exception:
+            logger.debug('v2_engine build failed', exc_info=True)
+            article_batch = []
     elif content_engine:
         article_batch = content_engine.build_premium_dossier(topic) or []
     else:

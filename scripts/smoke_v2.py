@@ -9,7 +9,10 @@ try:
     # Prefer the v2_engine module if present, then agents.content_engine, then app fallback
     try:
         import v2_engine
-        articles = v2_engine.build_premium_dossier('Food')
+        if hasattr(v2_engine, 'build_premium_dossier_door3'):
+            articles = v2_engine.build_premium_dossier_door3('Food')
+        else:
+            articles = v2_engine.build_premium_dossier('Food')
     except Exception:
         try:
             import agents.content_engine as ce
