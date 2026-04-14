@@ -17,13 +17,6 @@
               el.dataset.call = m[1];
               if(m[3]) el.dataset.callArg = m[3];
             }
-            el.removeAttribute('onclick');
-          }catch(e){}
-        });
-      }catch(e){}
-    });
-    // Ensure BACKEND_URL is available early so inline scripts don't error
-    try{
       if(!window.BACKEND_URL){
         (function(){
           var h = window.location.hostname;
@@ -1590,7 +1583,7 @@
         return;
       }
 
-      var unused = Number(j.unused_inventory ?? j.reservoir_unused ?? j.unused_articles ?? 0);
+      var unused = Number(j.unused_inventory ?? j.reservoir_unused ?? j.unused_articles ?? j.total_ready ?? 0);
       var used = Number(j.used_inventory ?? j.reservoir_used ?? 0);
       var total = Number(j.total_inventory ?? j.reservoir_total ?? (unused + used));
       var ceiling = Number(j.dynamic_ceiling ?? j.tank_capacity ?? total ?? 0);
@@ -2048,8 +2041,9 @@ async function loadPassQaFeed(){
   var list = document.getElementById('pass-feed-list');
   if(list) list.innerHTML = '<div class="text-slate-500 text-sm">Loading QA telemetry...</div>';
   try{
-    var data = await api('/api/admin/last-emails?n=100', {}, true);
-    var rows = (data||[]).filter(function(item){
+    var resp = await api('/api/admin/last-emails?n=100', {}, true);
+    var emails = Array.isArray(resp) ? resp : (Array.isArray(resp.emails) ? resp.emails : []);
+    var rows = (emails || []).filter(function(item){
       var sender = String(item.sender||'');
       var message = String(item.message||'');
       return sender.indexOf('QA_CHEF') >= 0 || message.indexOf('QA_CHEF') >= 0;
@@ -2407,7 +2401,8 @@ function renderList(id,rows,fmt){
 async function refreshLivePanels(){
   try{var feed=await api('/api/admin/live-feed',{},true);renderList('m-live-feed',feed.feed||[],function(r){return(r.time||'').slice(0,16)+' | '+r.type+' | '+r.text;});}catch(e){}
   try{
-    var logs=await api('/api/admin/last-emails?n=40',{},true);
+    var respLogs = await api('/api/admin/last-emails?n=40',{},true);
+    var logs = Array.isArray(respLogs) ? respLogs : (Array.isArray(respLogs.emails) ? respLogs.emails : []);
     var out=[];
     var prev='';
     var repeats=0;
@@ -2658,8 +2653,14 @@ async function loadCustomerService(){
 
 async function loadSubscribers(){
   try{
-    var all=await api('/api/admin/subscribers?limit=100',{},true);
-    var today=await api('/api/admin/subscribers/today',{},true);
+    var allResp = await api('/api/admin/subscribers?limit=100',{},true);
+    var all = Array.isArray(allResp) ? allResp : (Array.isArray(allResp.subscribers) ? allResp.subscribers : []);
+    // Derive today's signups from the subscriber list when a dedicated endpoint is not available
+    var todayArr = [];
+    try{
+      var todayKey = (new Date()).toISOString().slice(0,10);
+      todayArr = (all || []).filter(function(r){ return String((r.join_date||'')).slice(0,10) === todayKey; });
+    }catch(ex){ todayArr = []; }
     var fmt=function(r){
       var em = String(r.email || '');
       return '<div data-sub-id="'+Number(r.id||0)+'" data-sub-email="'+(em.replace(/\"/g,'&quot;'))+'" class="p-1.5 rounded bg-slate-800 border border-slate-700 flex justify-between items-center gap-3">'
@@ -2667,24 +2668,25 @@ async function loadSubscribers(){
         + '<button data-call="deleteSubscriber" data-call-arg=\'["'+(Number(r.id||0))+'","'+em.replace(/'/g,"\\'")+'"]\' class="bg-red-600 hover:bg-red-500 text-white text-xs px-3 py-1 rounded">Remove</button>'
         + '</div>';
     };
-    document.getElementById('subscriber-list').innerHTML=all.length?all.map(fmt).join(''):'<div class="text-slate-500">None yet.</div>';
-    document.getElementById('subscriber-today').innerHTML=today.length?today.map(fmt).join(''):'<div class="text-slate-500">None today.</div>';
+    document.getElementById('subscriber-list').innerHTML=(all && all.length)?all.map(fmt).join(''):'<div class="text-slate-500">None yet.</div>';
+    document.getElementById('subscriber-today').innerHTML=(todayArr && todayArr.length)?todayArr.map(fmt).join(''):'<div class="text-slate-500">None today.</div>';
   }catch(e){setDiag('Subscriber load failed: '+e.message,'bad');}
 }
-
-async function deleteSubscriber(id, email, soft){
-  if(!email && !id) return;
-  var useSoft = (soft !== false);
-  if(!confirm('Remove subscriber '+(email||('#'+id))+' from active dashboard list?')) return;
   try{
-    // If we have a numeric id, prefer the new DELETE endpoint for immediacy.
-    if(id && Number(id) > 0){
-      const res = await fetch((typeof getBackendBase === 'function' ? getBackendBase() : (typeof BACKEND_URL !== 'undefined' && BACKEND_URL ? BACKEND_URL : '')) + '/api/subscribers/' + Number(id), { method: 'DELETE', headers: adminHeaders() });
-      if(!res.ok){
-        const data = await res.json().catch(()=>({}));
-        throw new Error(data.error || ('HTTP '+res.status));
-      }
+    const resp = await api('/api/audit/log', {}, true).catch(() => []);
+    const logs = Array.isArray(resp) ? resp : (Array.isArray(resp.log) ? resp.log : []);
+    const el = document.getElementById('qa-feed') || document.getElementById('pass-feed-list');
+    if (!el) return;
+    if (logs && logs.length) {
+      el.innerHTML = logs.map(l => `<div class="py-1">${(l.time||'').slice(0,19)} — ${(l.message||l.task||l.output||'')}</div>`).join('');
+      const count = document.getElementById('pass-feed-count'); if (count) count.textContent = logs.length + ' events';
+      const empty = document.getElementById('pass-feed-empty'); if (empty) empty.classList.add('hidden');
     } else {
+      el.innerHTML = 'No QA events yet. Run a cycle to generate QA telemetry.';
+      const count = document.getElementById('pass-feed-count'); if (count) count.textContent = '0 events';
+      const empty = document.getElementById('pass-feed-empty'); if (empty) empty.classList.remove('hidden');
+    }
+  } catch (e) { /* silent */ }
       // Fallback: preserve existing server-side delete-by-email behavior
       var payload = { soft: useSoft };
       if(email) payload.email = String(email);
@@ -2719,7 +2721,8 @@ async function loadCrmOperators(){
 
 async function loadCrmData(){
   try{
-    var rows = await api('/api/admin/subscribers?limit=200',{},true);
+    var rowsResp = await api('/api/admin/subscribers?limit=200',{},true);
+    var rows = Array.isArray(rowsResp) ? rowsResp : (Array.isArray(rowsResp.subscribers) ? rowsResp.subscribers : []);
     var tbody = document.getElementById('crm-table');
     if(!tbody) return;
     if(!rows || !rows.length){
