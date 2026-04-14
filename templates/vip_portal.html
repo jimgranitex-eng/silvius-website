@@ -208,7 +208,7 @@
             <span class="text-xs text-slate-400 font-bold uppercase">Analytics Opt-In</span>
             <label class="relative inline-flex items-center cursor-pointer">
               <input type="checkbox" id="analytics-toggle" class="sr-only peer" onchange="toggleAnalytics()">
-              <div class="w-9 h-5 bg-slate-600 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-emerald-500"></div>
+              <div class="w-9 h-5 bg-slate-600 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content=[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-emerald-500"></div>
             </label>
         </div>
         <p class="text-[0.65rem] text-slate-500 mt-1 leading-tight text-justify">Allow Silvius to track reading habits to personalize future intelligence.</p>
@@ -219,7 +219,7 @@
         </div>
 
         <div class="mt-6 pt-4 border-t border-slate-700 relative overflow-hidden">
-            <svg class="sanctuary-plant w-32 h-32 text-emerald-900" fill="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 22c-4.97 0-9-4.03-9-9 0-4.97 4.03-9 9-9s9 4.03 9 9c0 4.97-4.03 9-9 9zm0-16c-3.86 0-7 3.14-7 7s3.14 7 7 7 7-3.14 7-7-3.14-7-7-7zm-1 3h2v4h-2v-4zm0 6h2v2h-2v-2z"/></svg>
+            <svg class="sanctuary-plant w-32 h-32 text-emerald-900" fill="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 22c-4.97 0-9-4.03-9-9 0-4.97 4.03-9 9-9s9 4.03 9 9c0 4.97-4.03 9-9 9zm0-16c-3.86 0-7 3.14-7 7s3.14 7 7 7 7-3.14 7-7-3.14-7-7-7zm-1 3h2v4h-2v-4zm0 6h2v2h-2v-2z"></path></svg>
 
             <p class="text-xs text-slate-500 font-bold uppercase tracking-wider mb-2 relative z-10">Focus Atmosphere</p>
             <div class="rounded overflow-hidden border border-slate-700 relative z-10 shadow-lg" style="background-color: #121212;">
@@ -285,7 +285,7 @@
                     <strong>Content:</strong> General Intelligence
                 </div>
                 <select onchange="updatePrice('starter', this)" style="width: 100%; padding: 4px; margin-bottom: 8px; font-size: 0.6rem; background: rgba(15,23,42,0.8); color: #64748b; border: 1px solid #334155; border-radius: 4px; outline: none;">
-                    <option value="https://checkout.square.site/merchant/ML0ATKVTPFD57/checkout/QMK4HWQVJ2VDRCPG5TZ4CDE3" data-price="$4.99<span style='font-size:0.55rem;'>/mo</span>">1 Month ($4.99)</option>
+                    <option value="https://checkout.square.site/merchant/ML0ATKVTPFD57/checkout/QMK4HWQVJ2VDRCPG5TZ4CDE3" data-price="$2.99<span style='font-size:0.55rem;'>/mo</span>">1 Month ($2.99)</option>
                 </select>
                 <button id="btn-starter" data-url="https://checkout.square.site/merchant/ML0ATKVTPFD57/checkout/QMK4HWQVJ2VDRCPG5TZ4CDE3" onclick="handleCheckout('starter')" style="display: block; width: 100%; padding: 6px 0; background-color: transparent; color: #64748b; border: 1px solid #64748b; border-radius: 4px; font-weight: bold; font-size: 0.65rem; text-align: center; cursor: pointer;">
                     Select Starter
@@ -342,10 +342,12 @@
             <div class="text-sm font-bold text-slate-400 tracking-wider uppercase">ISSUE #{{ article_id }} <span class="mx-2">|</span> {{ topic if topic else article_topic }}</div>
             <div class="flex items-center gap-2">
                 <div class="text-xs text-slate-500 font-mono tracking-widest">DECRYPTED: {{ current_date if current_date else display_date }}</div>
-                <div class="article-actions no-print flex items-center gap-2">
-                    <button onclick="window.print()">Print</button>
-                    <button onclick="copyBriefingLink()">Email Link</button>
-                    <button onclick="if(navigator.share){navigator.share({title:'Silvius Intel', url:window.location.href})}else{copyBriefingLink()}">Share Intel</button>
+                <div class="flex items-center gap-2">
+                    <div class="article-actions no-print flex items-center gap-2">
+                        <button onclick="window.print()">Print</button>
+                        <button onclick="copyBriefingLink()">Email Link</button>
+                        <button onclick="if(navigator.share){navigator.share({title:'Silvius Intel', url:window.location.href})}else{copyBriefingLink()}}">Share Intel</button>
+                    </div>
                 </div>
             </div>
         </div>
