@@ -6,24 +6,21 @@ import sys
 import traceback
 
 try:
+    # Prefer the v2_engine module if present, then agents.content_engine, then app fallback
     try:
-        import agents.content_engine as ce
-        engine = ce
+        import v2_engine
+        articles = v2_engine.build_premium_dossier('Food')
     except Exception:
-        engine = None
         try:
-            # fallback to app's implementation if present
-            from app import build_premium_dossier as bp
-            engine = None
-            bp_fallback = bp
-        except Exception as e:
-            print('No content engine available:', e)
-            sys.exit(2)
-
-    if engine:
-        articles = engine.build_premium_dossier('Food')
-    else:
-        articles = bp_fallback('Food')
+            import agents.content_engine as ce
+            articles = ce.build_premium_dossier('Food')
+        except Exception:
+            try:
+                from app import build_premium_dossier as bp
+                articles = bp('Food')
+            except Exception as e:
+                print('No content engine available:', e)
+                sys.exit(2)
 
     print('articles_count=', len(articles))
     if not articles:

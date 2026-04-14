@@ -30,6 +30,10 @@ except Exception:
     content_engine = None
     delivery_agent = None
     compliance_desk = None
+try:
+    import v2_engine
+except Exception:
+    v2_engine = None
 import logging
 from contextlib import contextmanager
 import functools
@@ -1722,8 +1726,12 @@ def admin_force_fill_reservoir():
     ensure_basic_tables()
     data = request.get_json(silent=True) or {}
     topic = str(data.get('topic') or 'General Intelligence').strip() or 'General Intelligence'
-    # Prefer the modular content engine when available (safe, tested path).
-    if content_engine:
+    # Prefer the new v2_engine for admin-triggered force-fill. Fall back to
+    # agents' content engine or the in-file implementation if the v2 module is
+    # not available. This implements the "Parallel Addition" (strangler) pattern.
+    if 'v2_engine' in globals() and v2_engine:
+        article_batch = v2_engine.build_premium_dossier(topic) or []
+    elif content_engine:
         article_batch = content_engine.build_premium_dossier(topic) or []
     else:
         article_batch = build_premium_dossier(topic) or []
