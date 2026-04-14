@@ -15,8 +15,9 @@ import random
 import re
 import feedparser
 from urllib.parse import urlparse, quote_plus
-from flask import Flask, request, jsonify, make_response, send_from_directory, redirect, render_template, session
+from flask import Flask, request, jsonify, make_response, send_from_directory, redirect, render_template, session, Response, stream_with_context
 from flask_cors import CORS
+import json
 
 # Optional modular agents package. If present we prefer its implementations so
 # the heavy extraction and delivery logic can live in a separate package.
@@ -1982,7 +1983,19 @@ def admin_subscribers():
         'SELECT id, email, plan, join_date, last_engaged, status, topic_preference, ab_version FROM subscribers ORDER BY id DESC LIMIT ?',
         (limit,)
     ) or []
-    return jsonify({'ok': True, 'subscribers': [_row_to_dict(r) for r in rows], 'count': len(rows)}), 200
+    subs = []
+    for r in rows:
+        d = _row_to_dict(r) or {}
+        # Backwards compatibility: some UI expects 'preferred_topic' naming
+        if 'topic_preference' in d and 'preferred_topic' not in d:
+            d['preferred_topic'] = d.get('topic_preference')
+        # Provide common defaults to avoid missing-field UI flashes
+        if 'preferred_language' not in d:
+            d['preferred_language'] = d.get('language', 'en')
+        if 'preferred_send_time' not in d:
+            d['preferred_send_time'] = d.get('send_time', '07:30')
+        subs.append(d)
+    return jsonify({'ok': True, 'subscribers': subs, 'count': len(subs)}), 200
 
 
 @app.route('/api/admin/last-emails', methods=['GET'])
@@ -2018,6 +2031,10 @@ def admin_live_feed():
 @app.route('/api/admin/live-stats/', methods=['GET'])
 @require_admin_key
 def admin_live_stats():
+    try:
+        ensure_basic_tables()
+    except Exception:
+        logger.debug('ensure_basic_tables in admin_live_stats failed', exc_info=True)
     active = int(scalar("SELECT COUNT(*) FROM subscribers WHERE COALESCE(status,'active') = 'active'") or 0)
     total_subs = int(scalar("SELECT COUNT(*) FROM subscribers") or 0)
     total_sent = int(scalar("SELECT COUNT(*) FROM delivery_logs") or 0)
@@ -2039,6 +2056,10 @@ def admin_live_stats():
 @app.route('/api/admin/stats/', methods=['GET'])
 @require_admin_key
 def admin_stats():
+    try:
+        ensure_basic_tables()
+    except Exception:
+        logger.debug('ensure_basic_tables in admin_stats failed', exc_info=True)
     active = int(scalar("SELECT COUNT(*) FROM subscribers WHERE COALESCE(status,'active') = 'active'") or 0)
     trial = int(scalar("SELECT COUNT(*) FROM subscribers WHERE COALESCE(status,'active') = 'trial'") or 0)
     paid = int(scalar("SELECT COUNT(*) FROM subscribers WHERE plan = 'paid'") or 0)
@@ -2063,6 +2084,10 @@ def admin_stats():
 @app.route('/api/admin/tank-telemetry/', methods=['GET'])
 @require_admin_key
 def admin_tank_telemetry():
+    try:
+        ensure_basic_tables()
+    except Exception:
+        logger.debug('ensure_basic_tables in admin_tank_telemetry failed', exc_info=True)
     rows = execute_sql(
         '''SELECT niche_topic, COUNT(*) AS total,
            SUM(CASE WHEN is_used = 0 THEN 1 ELSE 0 END) AS ready,
@@ -2110,6 +2135,124 @@ def audit_log():
         (limit,)
     ) or []
     return jsonify({'ok': True, 'log': [_row_to_dict(r) for r in rows], 'count': len(rows)}), 200
+
+
+# --- Real-time / polling endpoints for AI Core (AICore) integration ---
+@app.route('/api/marketing/stream', methods=['GET'])
+@app.route('/api/marketing/stream/', methods=['GET'])
+@require_admin_key
+def marketing_stream():
+    # Support both EventSource (SSE) and simple JSON polling (fetch)
+    def _latest_marketing_events(limit=5):
+        rows = execute_sql("SELECT id, timestamp, agent, task FROM agent_audit ORDER BY id DESC LIMIT ?", (limit,)) or []
+        out = []
+        for r in rows:
+            d = _row_to_dict(r) or {}
+            out.append({'type': 'acquisition', 'payload': {'agentId': d.get('id'), 'agentName': d.get('agent') or 'Agent', 'leads': 1, 'channel': 'unknown', 'time': d.get('timestamp')}})
+        return out
+
+    accept = (request.headers.get('Accept') or '')
+    if 'text/event-stream' in accept.lower() or request.args.get('stream', '') == '1':
+        def gen():
+            while True:
+                try:
+                    events = _latest_marketing_events(3)
+                    for e in events:
+                        yield f"data: {json.dumps(e)}\n\n"
+                    # heartbeat
+                    hb = {'type': 'heartbeat', 'metrics': {'time': datetime.datetime.utcnow().isoformat()}}
+                    yield f"data: {json.dumps(hb)}\n\n"
+                    time.sleep(5)
+                except GeneratorExit:
+                    break
+                except Exception:
+                    try: time.sleep(5)
+                    except Exception: break
+        return Response(stream_with_context(gen()), mimetype='text/event-stream')
+    else:
+        return jsonify({'ok': True, 'events': _latest_marketing_events(10)}), 200
+
+
+@app.route('/api/service/stream', methods=['GET'])
+@app.route('/api/service/stream/', methods=['GET'])
+@require_admin_key
+def service_stream():
+    def _latest_service_events(limit=5):
+        rows = execute_sql("SELECT id, timestamp, agent, task, output FROM agent_audit ORDER BY id DESC LIMIT ?", (limit,)) or []
+        out = []
+        for r in rows:
+            d = _row_to_dict(r) or {}
+            out.append({'type': 'chat', 'payload': {'agentId': d.get('id'), 'agentName': d.get('agent') or 'Service', 'message': (d.get('task') or d.get('output') or '') , 'time': d.get('timestamp')}})
+        return out
+
+    accept = (request.headers.get('Accept') or '')
+    if 'text/event-stream' in accept.lower() or request.args.get('stream', '') == '1':
+        def gen():
+            while True:
+                try:
+                    events = _latest_service_events(3)
+                    for e in events:
+                        yield f"data: {json.dumps(e)}\n\n"
+                    hb = {'type': 'heartbeat', 'metrics': {'time': datetime.datetime.utcnow().isoformat()}}
+                    yield f"data: {json.dumps(hb)}\n\n"
+                    time.sleep(5)
+                except GeneratorExit:
+                    break
+                except Exception:
+                    try: time.sleep(5)
+                    except Exception: break
+        return Response(stream_with_context(gen()), mimetype='text/event-stream')
+    else:
+        return jsonify({'ok': True, 'events': _latest_service_events(10)}), 200
+
+
+# Lightweight API endpoints for marketing/service UI modules
+@app.route('/api/service/agents', methods=['GET'])
+@app.route('/api/service/agents/', methods=['GET'])
+@require_admin_key
+def api_service_agents():
+    # Return simple agent list compatible with assets/service-agents.js
+    agents = [
+        {'id': 'S1', 'name': 'PasswordResetBot', 'tier': 1, 'type': 'automation', 'active': True, 'resolved': 0},
+        {'id': 'S2', 'name': 'BillingClerk AI', 'tier': 1, 'type': 'automation', 'active': True, 'resolved': 0},
+        {'id': 'S3', 'name': 'FAQGuide', 'tier': 1, 'type': 'automation', 'active': True, 'resolved': 0},
+        {'id': 'S4', 'name': 'TechSupport AI', 'tier': 2, 'type': 'hybrid', 'active': True, 'resolved': 0}
+    ]
+    return jsonify(agents), 200
+
+
+@app.route('/api/service/tickets', methods=['GET'])
+@app.route('/api/service/tickets/', methods=['GET'])
+@require_admin_key
+def api_service_tickets():
+    rows = execute_sql("SELECT id, timestamp, agent, task, output FROM agent_audit ORDER BY id DESC LIMIT 50") or []
+    tickets = []
+    for r in rows:
+        d = _row_to_dict(r) or {}
+        tickets.append({'id': d.get('id'), 'time': d.get('timestamp'), 'agent': d.get('agent'), 'issue': d.get('task'), 'output': d.get('output')})
+    return jsonify(tickets), 200
+
+
+@app.route('/api/marketing/campaigns', methods=['GET'])
+@app.route('/api/marketing/campaigns/', methods=['GET'])
+@require_admin_key
+def api_marketing_campaigns():
+    # Very light-weight campaigns list for UI; can be expanded later
+    campaigns = [
+        {'id': 'C1', 'name': 'Reddit Outreach', 'status': 'running', 'leads': 12},
+        {'id': 'C2', 'name': 'Forum Seeding', 'status': 'paused', 'leads': 3}
+    ]
+    return jsonify(campaigns), 200
+
+
+@app.route('/api/marketing/optimize', methods=['POST'])
+@app.route('/api/marketing/optimize/', methods=['POST'])
+@require_admin_key
+def api_marketing_optimize():
+    data = request.get_json(silent=True) or {}
+    # Simulate an optimization action and reply with new plan summary
+    plan = {'ok': True, 'message': 'Optimization scheduled', 'params': data}
+    return jsonify(plan), 200
 
 
 @app.route('/api/admin/executive-audit', methods=['GET'])

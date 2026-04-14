@@ -218,6 +218,9 @@
     @keyframes pgreen{0%,100%{box-shadow:0 0 0 0 rgba(16,185,129,.6)}50%{box-shadow:0 0 0 6px rgba(16,185,129,0)}}
     @keyframes pred  {0%,100%{box-shadow:0 0 0 0 rgba(239,68,68,.6)} 50%{box-shadow:0 0 0 6px rgba(239,68,68,0)}}
   </style>
+  <script src="/assets/js/marketing-agents.js"></script>
+  <script src="/assets/js/ai-core.js"></script>
+  <script src="/assets/js/dashboard.js"></script>
 </head>
 <body class="antialiased min-h-screen">
 
@@ -1090,7 +1093,7 @@
             <label for="flowtest-tier" class="block text-xs text-slate-400 mb-2">Subscription Tier</label>
             <select id="flowtest-tier" class="w-full bg-slate-800 border border-slate-700 rounded-xl p-3 text-sm focus:outline-none focus:border-rose-400">
               <option value="Trial">Trial (Public Board)</option>
-              <option value="Standard">Standard ($4.99 Walled Garden)</option>
+              <option value="Standard">Standard ($2.99 Walled Garden)</option>
               <option value="Premium">Premium ($19.99 AI Butler)</option>
             </select>
           </div>
@@ -2388,6 +2391,13 @@ async function updateMetrics(){
     var elRevenueHdr = document.getElementById('stat-total-revenue');
     if(elRevenueHdr) elRevenueHdr.textContent='$'+revenue.toFixed(2);
     setStableLiveRevenue(Number(revenue));
+    // Compliance: prefer authoritative legal counts when available
+    try{
+      var legalApproved = Number((j.legal && j.legal.approved) || 0);
+      var legalPending = Number((j.legal && j.legal.pending) || 0);
+      var compPct = (legalApproved + legalPending) ? Math.round((legalApproved/(legalApproved+legalPending))*100) : 100;
+      var compEl = document.getElementById('m-compliance'); if(compEl) compEl.textContent = String(compPct) + '%';
+    }catch(e){ /* ignore */ }
   }catch(e){}
 }
 
@@ -2733,7 +2743,7 @@ async function loadCrmData(){
       var email = r.email || '';
       return '<tr data-sub-id="'+(r.id||'')+'" data-sub-email="'+(email.replace(/\"/g,'&quot;'))+'" class="border-t border-gray-800 hover:bg-slate-800/50 cursor-pointer" data-call="loadCustomerProfile" data-call-arg=\'["'+email.replace(/'/g,"\\'")+'"]\''
         +'<td class="p-3">'+email.replace(/</g,'&lt;')+'</td>'
-        +'<td class="p-3">'+(r.preferred_topic||'Lifestyle')+'</td>'
+        +'<td class="p-3">'+(r.topic_preference||r.preferred_topic||'Lifestyle')+'</td>'
         +'<td class="p-3">'+(r.preferred_language||'en')+'</td>'
         +'<td class="p-3">'+(r.preferred_send_time||'07:30')+'</td>'
         +'</tr>';
