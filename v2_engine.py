@@ -3,20 +3,30 @@ from bs4 import BeautifulSoup
 from urllib.parse import quote_plus, urlparse
 
 def build_premium_dossier(topic, force_recipe=False):
-    """V2 Engine: Parallel add-on for stable formatting. Does not affect V1."""
+    """V2 Engine: Premium feeds, dynamic classification headers, and buried citations."""
     topic_text = str(topic or 'General').strip()
     topic_lower = topic_text.lower()
     
     is_culinary = any(k in topic_lower for k in ['food', 'kitchen', 'recipe', 'cooking', 'dining', 'restaurant'])
     show_recipe = is_culinary or force_recipe
 
-    # 1. Fetch Content
-    query = quote_plus(f'"{topic_text}"')
-    feed_url = f'https://news.google.com/rss/search?q={query}&hl=en-US&gl=US&ceid=US:en'
+    # === STICKER: Premium Feeds Overlay ===
+    premium_feeds = {
+        'food': 'https://www.eater.com/rss/index.xml',
+        'travel': 'https://www.cntraveler.com/feed/rss',
+        'fashion': 'https://www.vogue.com/feed/rss',
+        'lifestyle': 'https://www.apartmenttherapy.com/rss',
+        'home renovation': 'https://www.dwell.com/feed/rss',
+        'kitchen': 'https://www.architecturaldigest.com/feed/rss'
+    }
     
+    query = quote_plus(f'"{topic_text}"')
+    feed_url = premium_feeds.get(topic_lower, f'https://news.google.com/rss/search?q={query}&hl=en-US&gl=US&ceid=US:en')
+
     paragraphs = []
-    title_text = f'Radar Sweep: {topic_text}'
+    title_text = f'{topic_text.title()} Market Analysis'
     lead_link = '#'
+    source_domain = 'market sources'
     
     try:
         resp = requests.get(feed_url, headers={'User-Agent': 'Mozilla/5.0'}, timeout=6)
@@ -26,6 +36,9 @@ def build_premium_dossier(topic, force_recipe=False):
             entry = parsed.entries[0]
             title_text = entry.get('title', title_text)
             lead_link = entry.get('link', '#')
+            
+            if lead_link != '#':
+                source_domain = urlparse(lead_link).netloc.replace('www.', '').lower()
             
             page_resp = requests.get(lead_link, headers={'User-Agent': 'Mozilla/5.0'}, timeout=6)
             soup = BeautifulSoup(page_resp.content, 'html.parser')
@@ -40,10 +53,10 @@ def build_premium_dossier(topic, force_recipe=False):
     if len(paragraphs) < 3:
         paragraphs = [
             f"Initial telemetry suggests the {topic_text} sector is experiencing rapid paradigm shifts.",
-            f"Field operatives are closely monitoring key vectors to establish a baseline of current momentum."
+            f"Field operatives are closely monitoring key vectors to establish a baseline of current momentum.",
+            f"Further localized data collection is required to solidify the trajectory of {topic_text} over the coming quarter."
         ]
 
-    # 2. Build the Body
     clean_p = []
     for p in paragraphs:
         if p not in clean_p: clean_p.append(html.escape(p))
@@ -61,7 +74,6 @@ def build_premium_dossier(topic, force_recipe=False):
             body_html += "<h4 style='color:#10b981;font-family:monospace;text-transform:uppercase;letter-spacing:1px;margin-top:20px;border-bottom:1px solid rgba(16,185,129,0.3);padding-bottom:5px;'>II. Market Trajectory</h4>"
         body_html += f"<p style='font-size:1.15rem;line-height:1.9;margin-bottom:24px;font-weight:300;'>{p_scrub}</p>"
 
-    # 3. Fail-Proof Recipe Block
     recipe_html = ""
     if show_recipe:
         recipe_html = '''
@@ -82,6 +94,7 @@ def build_premium_dossier(topic, force_recipe=False):
     
     master_html = f'''
     <div class="briefing-document" style="max-width:800px;margin:0 auto;margin-bottom:60px;">
+        <p style="font-family:monospace;font-size:0.75rem;color:#10b981;margin-bottom:10px;text-transform:uppercase;letter-spacing:1px;">{html.escape(topic_text).upper()} // SECTOR INTELLIGENCE</p>
         <h2 style="font-size:2.6rem;font-family:'Georgia',serif;font-weight:normal;margin-top:0;margin-bottom:25px;color:inherit;line-height:1.2;">{html.escape(title_text)}</h2>
         <div style="width:100%;height:400px;border-radius:8px;overflow:hidden;margin-bottom:45px;border:1px solid rgba(51,65,85,0.5);position:relative;">
             <img src='{hero_img}' style='width:100%;height:100%;object-fit:cover;' alt='Hero'>
@@ -90,6 +103,11 @@ def build_premium_dossier(topic, force_recipe=False):
             {body_html}
         </div>
         {recipe_html}
+        <div style="border-top:1px solid rgba(51,65,85,0.3); padding-top:20px; margin-top:40px; text-align:center;">
+            <p style="font-size:0.8rem; font-style:italic; color:#64748b; margin:0;">
+                Intelligence curated from {source_domain}
+            </p>
+        </div>
     </div>
     '''
     return [master_html]

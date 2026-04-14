@@ -1230,6 +1230,27 @@ def delivery_agent_send(target_email, subject, html_content):
             logger.debug("Failed to write delivery log for blocked send", exc_info=True)
         return False
 
+    # === STICKER: Topic-Based Email Subjects ===
+    try:
+        row = fetch_one(
+            '''
+            SELECT si.article_id, cr.finished_newsletter, cr.niche_topic 
+            FROM subscriber_issues si 
+            JOIN content_reservoir cr ON cr.id = si.article_id 
+            WHERE lower(si.email) = lower(?) 
+            ORDER BY si.id DESC LIMIT 1
+            ''',
+            (safe_email,)
+        )
+        if row:
+            fetched_topic = str(row['niche_topic'] if hasattr(row, 'keys') else row[2] or 'General')
+            dyn_title = _extract_title_from_html(row['finished_newsletter'] if hasattr(row, 'keys') else row[1])
+            if dyn_title: 
+                subject = f"[{fetched_topic.upper()}] Silvius Briefing: {dyn_title}"
+    except Exception:
+        pass
+    # ==========================================
+
     try:
         sender_email = (os.environ.get('SENDER_EMAIL') or 'admin@silvius.world').strip() or 'admin@silvius.world'
         sender_display = (os.environ.get('SENDER_DISPLAY_NAME') or 'Silvius Empire').strip() or 'Silvius Empire'
@@ -1479,7 +1500,7 @@ def start_trial():
     ).rstrip('/')
     portal_link = f"{public_base}/api/unlock-edition?token={token}&accepted_terms=true"
 
-    subject = f"Action Required: Your {article_topic} Edition is Ready"
+    subject = f"[{article_topic.upper()}] Silvius Briefing: Your Edition is Ready"
     html_body = f"""<div style="background-color:#0f172a;color:#f8fafc;padding:40px;text-align:center;font-family:sans-serif;">
         <h2 style="color:#10b981;letter-spacing:2px;">SILVIUS EMPIRE</h2>
         <p style="color:#cbd5e1;font-size:1.1rem;">Your <strong>{topic}</strong> intelligence briefing is staged and ready for review.</p>
