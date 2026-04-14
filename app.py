@@ -23,11 +23,13 @@ from flask_cors import CORS
 try:
     import agents.content_engine as content_engine
     import agents.delivery_agent as delivery_agent
+    import agents.compliance_desk as compliance_desk
 except Exception:
     # If the agents package isn't available in this environment, leave
-    # content_engine/delivery_agent as None so callers can fall back.
+    # content_engine/delivery_agent/compliance_desk as None so callers can fall back.
     content_engine = None
     delivery_agent = None
+    compliance_desk = None
 import logging
 from contextlib import contextmanager
 import functools
@@ -39,6 +41,89 @@ logging.basicConfig(format='%(asctime)s %(levelname)s %(name)s: %(message)s')
 # Logger and Flask app
 logger = logging.getLogger('silvius')
 logger.setLevel(LOG_LEVEL)
+
+# --- Helper adapters / fallbacks for modularized helpers ---
+def evaluate_content_compliance(topic, original_title='', source_url='', html_content=''):
+    """Adapter that delegates to agents.compliance_desk if available, else returns conservative stub."""
+    try:
+        if 'compliance_desk' in globals() and compliance_desk:
+            return compliance_desk.evaluate_content_compliance(topic, original_title=original_title, source_url=source_url, html_content=html_content)
+    except Exception:
+        logger.debug('compliance_desk.evaluate_content_compliance failed', exc_info=True)
+    return {'status': 'pending_manual', 'auto_approved': 0, 'notes': 'Fallback review (stub).', 'compliance_score': 0}
+
+
+def record_legal_review(article_id, review):
+    """Adapter to persist a legal review; delegates to compliance_desk when present."""
+    try:
+        if 'compliance_desk' in globals() and compliance_desk and hasattr(compliance_desk, 'record_legal_review'):
+            return compliance_desk.record_legal_review(article_id, review)
+    except Exception:
+        logger.debug('compliance_desk.record_legal_review failed', exc_info=True)
+    logger.info('Fallback record_legal_review: article_id=%s review=%s', article_id, review)
+    return True
+
+
+def sanitize_newsletter_html(html_content):
+    """Lightweight sanitizer for generated newsletter HTML used before DB insertion.
+
+    - Strips script/style/iframe/form/input/button tags
+    - Removes inline event handlers and javascript: hrefs
+    - Ensures image src is present or removes the img tag
+    """
+    try:
+        from bs4 import BeautifulSoup
+        import html as _html
+        soup = BeautifulSoup(html_content or '', 'html.parser')
+        for tag in soup(['script', 'style', 'iframe', 'form', 'input', 'button']):
+            tag.decompose()
+        for el in soup.find_all(True):
+            attrs = dict(el.attrs)
+            for a in list(attrs):
+                if a.lower().startswith('on') or a.lower() in ('style', 'srcset', 'data-src'):
+                    del el.attrs[a]
+                if a.lower() == 'href':
+                    href = el.attrs.get('href', '')
+                    if isinstance(href, str) and href.strip().lower().startswith('javascript:'):
+                        del el.attrs['href']
+            if el.name == 'img':
+                src = el.attrs.get('src') or el.attrs.get('data-src') or ''
+                if not src:
+                    el.decompose()
+                else:
+                    el.attrs['src'] = src
+                    if not el.attrs.get('alt'):
+                        el.attrs['alt'] = 'Image'
+        return str(soup)
+    except Exception:
+        logger.debug('sanitize_newsletter_html failed', exc_info=True)
+        try:
+            import html as _html2
+            return _html2.escape(html_content or '')
+        except Exception:
+            return ''
+
+
+def _extract_title_from_html(html_content):
+    """Return a best-effort title from HTML (title, h1, h2, or leading text)."""
+    try:
+        from bs4 import BeautifulSoup
+        soup = BeautifulSoup(html_content or '', 'html.parser')
+        if soup.title and soup.title.string:
+            return soup.title.string.strip()
+        for tag in ('h1', 'h2', 'h3'):
+            node = soup.find(tag)
+            if node and node.get_text(strip=True):
+                return node.get_text(strip=True)
+        text = soup.get_text(' ', strip=True) or ''
+        if text:
+            words = text.split()
+            return ' '.join(words[:10]).strip()
+        return ''
+    except Exception:
+        logger.debug('_extract_title_from_html failed', exc_info=True)
+        return ''
+
 
 app = Flask(__name__)
 # Session secret for admin login cookie (use a real secret in production)
