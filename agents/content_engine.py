@@ -93,6 +93,13 @@ def build_premium_dossier(topic, force_recipe=False):
         ],
     }
 
+    fallback_body = [
+        f"Telemetry indicates the {topic_text} sector is undergoing a massive paradigm shift, driven by localized asset velocity and emerging decentralized hardware networks. Field operatives have noted a distinct transition away from legacy models, suggesting that current infrastructure is struggling to support the rapid influx of new operational demands.",
+        f"Primary intelligence monitors key vectors to establish a definitive baseline of current momentum. Early indicators point to a consolidation of resources among top-tier operators, leaving smaller entities scrambling to adapt to the new strategic reality. This consolidation is likely to trigger a ripple effect across secondary markets.",
+        f"Analyst context suggests asset allocation remains highly fluid while primary localized data is validated by our on-the-ground operatives. We are currently tracking an anomaly in the acquisition phase, indicating that covert investments are being made into predictive algorithms designed to front-run the {topic_text} market.",
+        f"Localized data collection is required to solidify the definitive trajectory over the coming quarter. Until these secondary metrics can be fully verified and decrypted, operators are advised to maintain a holding pattern. Aggressive deployment of capital or resources should be paused until the operational fog clears and the vector stabilizes."
+    ]
+
     topic_fallbacks = {
         'Home Renovation': [
             'Home renovation activity continues to center on projects that visibly improve daily livability while also protecting resale value. Contractors are reporting that kitchens, bathrooms, lighting upgrades, and storage redesigns remain the categories where homeowners are most willing to commit budget because these improvements address both function and presentation in a single cycle.',
@@ -142,12 +149,7 @@ def build_premium_dossier(topic, force_recipe=False):
             'Across both home cooking and hospitality, there is a visible premium on comfort with precision. That means richer interest in fermentation, finishing techniques, regional pantry staples, and better-for-you indulgence formats that feel elevated without requiring restaurant-grade complexity.',
             'Publishers that perform well in this niche are the ones that pair strong editorial imagery with useful instruction. They do not simply describe what tastes good; they show the reader how to achieve it, why the ingredients matter, and where the dish fits culturally or seasonally.'
         ],
-        'General': [
-            f'The {topic_text} conversation is being shaped by a mix of operational pressure and selective opportunity. The most credible signals suggest that organizations are focusing on execution quality, not just narrative momentum, as they decide which bets deserve additional resources.',
-            f'Coverage patterns indicate that readers want specifics: what is changing inside the {topic_text} landscape, which constraints are proving stubborn, and where disciplined operators are still finding leverage. Broad commentary is losing ground to reporting that explains mechanics and consequences.',
-            f'The strongest insight typically comes from connecting market movement to field behavior. In the {topic_text} arena, that means looking at how teams allocate time, budget, and attention when the environment becomes more complex or competitive.',
-            f'For decision-makers, the practical takeaway is clear: sustained advantage depends on clarity of process, not noise. The leaders in {topic_text} are usually the ones translating uncertainty into a repeatable operating rhythm.'
-        ],
+        'General': fallback_body,
     }
 
     def classify_primary_topic(lowered_topic):

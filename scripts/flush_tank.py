@@ -1,0 +1,21 @@
+import sqlite3, os
+
+DB_PATH = os.path.join(os.path.dirname(os.path.dirname(__file__)), 'silvius_data.db')
+
+
+def flush_old_water():
+    try:
+        conn = sqlite3.connect(DB_PATH)
+        cursor = conn.cursor()
+        cursor.execute("DELETE FROM content_reservoir")
+        deleted = cursor.rowcount
+        conn.commit()
+        conn.close()
+        print(f"\n=== TANK FLUSH COMPLETE ===")
+        print(f"Successfully purged {deleted} legacy articles from the reservoir.")
+    except Exception as e:
+        print(f"Flush failed: {e}")
+
+
+if __name__ == '__main__':
+    flush_old_water()
