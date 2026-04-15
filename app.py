@@ -1081,10 +1081,22 @@ def backfill_missing_legal_reviews(limit=200):
         match = re.search(r"href=['\"]([^'\"]+)['\"]", str(html_blob or ''), flags=re.I)
         if match:
             source_url = match.group(1).strip()
-        review = evaluate_content_compliance(topic, original_title=display_title, source_url=source_url, html_content=html_blob)
-        review['display_title'] = display_title
-        if review.get('status') == 'approved':
-            review['approved_at'] = review.get('checked_at')
+        is_compliant, compliance_reason = evaluate_content_compliance(html_blob, topic, source_url)
+        review = {
+            'topic': str(topic or ''),
+            'original_title': display_title,
+            'display_title': display_title,
+            'source_url': source_url,
+            'source_domain': source_url,
+            'image_mode': 'verified' if '<img ' in str(html_blob or '').lower() else 'missing',
+            'text_mode': 'approved' if is_compliant else 'blocked',
+            'status': 'approved' if is_compliant else 'rejected',
+            'auto_approved': 1 if is_compliant else 0,
+            'notes': compliance_reason,
+            'checked_at': _utc_now_iso(),
+        }
+        if is_compliant:
+            review['approved_at'] = review['checked_at']
         record_legal_review(article_id, review)
         created += 1
     return created
@@ -1159,6 +1171,12 @@ def seed_reservoir_if_empty(topic="General Intelligence"):
             article_batch = article_batch * 5
 
         for content in article_batch:
+            is_compliant, compliance_reason = evaluate_content_compliance(content, topic)
+            if not is_compliant:
+                print(f"V7 OVERWATCH BLOCKED CONTENT: {compliance_reason}")
+                logger.warning("V7 OVERWATCH BLOCKED CONTENT for %s: %s", topic, compliance_reason)
+                continue
+
             clean_content = sanitize_newsletter_html(content)
             execute_sql(
                 "INSERT INTO content_reservoir (niche_topic, finished_newsletter, raw_newsletter, sanitized_at, is_used, created_at) VALUES (?, ?, ?, ?, 0, ?)",
@@ -1169,13 +1187,20 @@ def seed_reservoir_if_empty(topic="General Intelligence"):
                 inserted_row = fetch_one('SELECT id, finished_newsletter FROM content_reservoir ORDER BY id DESC LIMIT 1')
                 if inserted_row is not None:
                     article_id = int(inserted_row['id'] if hasattr(inserted_row, 'keys') else inserted_row[0])
-                    review = evaluate_content_compliance(
-                        topic,
-                        original_title=_extract_title_from_html(content),
-                        source_url='',
-                        html_content=clean_content,
-                    )
-                    review['display_title'] = _extract_title_from_html(clean_content)
+                    review = {
+                        'topic': str(topic or ''),
+                        'original_title': _extract_title_from_html(content),
+                        'display_title': _extract_title_from_html(clean_content),
+                        'source_url': '',
+                        'source_domain': '',
+                        'image_mode': 'verified' if '<img ' in str(clean_content or '').lower() else 'missing',
+                        'text_mode': 'approved',
+                        'status': 'approved',
+                        'auto_approved': 1,
+                        'notes': compliance_reason,
+                        'checked_at': _utc_now_iso(),
+                        'approved_at': _utc_now_iso(),
+                    }
                     record_legal_review(article_id, review)
             except Exception:
                 logger.debug('Failed to record legal review during tank fill', exc_info=True)

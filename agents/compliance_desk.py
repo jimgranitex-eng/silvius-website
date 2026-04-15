@@ -1,24 +1,40 @@
 # agents/compliance_desk.py
-"""Compliance Desk (Legal) - lightweight placeholders.
+"""Compliance Desk (Legal) - rule-based V7 oversight.
 
-These are minimal, safe stubs to avoid breaking existing call sites while
-we extract and evolve the legal pipeline into its own module.
+This module acts as a strict pre-vault gatekeeper for generated newsletters.
 """
 import logging
+import re
 
 
-def evaluate_content_compliance(topic, original_title='', source_url='', html_content=''):
-    """Return a minimal review dict compatible with existing callers.
-
-    This is intentionally conservative: mark items as pending_manual so
-    the real legal desk can review later.
+def evaluate_content_compliance(html_content, topic, source_domain=""):
     """
-    return {
-        'status': 'pending_manual',
-        'auto_approved': 0,
-        'notes': 'Deferred to compliance desk (stub).',
-        'compliance_score': 0,
-    }
+    V7 COMPLIANCE OVERWATCH
+    Strictly evaluates generated HTML before allowing it into the Content Reservoir.
+    Returns a tuple: (is_compliant: bool, reason: str)
+    """
+    html_blob = str(html_content or '')
+    topic_text = str(topic or '')
+    topic_lower = topic_text.lower()
+
+    if '<script>' in html_blob.lower() or '<style>' in html_blob.lower() or '[object Object]' in html_blob:
+        return False, "REJECTED: Contains leaked script, style, or raw object tags."
+
+    clean_text = re.sub(r'<[^>]+>', ' ', html_blob)
+    word_count = len(clean_text.split())
+    if word_count < 100:
+        return False, f"REJECTED: Content is too short ({word_count} words). Minimum required is 100."
+
+    if '<img ' not in html_blob.lower():
+        return False, "REJECTED: Missing required Hero Image block."
+
+    is_culinary_topic = any(k in topic_lower for k in ['food', 'kitchen', 'recipe', 'cooking', 'dining', 'restaurant'])
+    has_recipe_block = 'CULINARY INTEL' in html_blob
+
+    if has_recipe_block and not is_culinary_topic:
+        return False, f"REJECTED: Culinary Intel recipe block found in non-culinary topic '{topic_text}'."
+
+    return True, "APPROVED: Content meets all V7 premium standards."
 
 
 def record_legal_review(article_id, review):
