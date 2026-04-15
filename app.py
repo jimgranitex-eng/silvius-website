@@ -494,6 +494,23 @@ def generate_article_batch(topic):
 # ==========================================
 def build_premium_dossier(topic, force_recipe=False):
     """V2 Engine: Guarantees full-length formatting and perfect image loading."""
+    # === INTERCEPTOR: ROUTE DOOR 1 TO DOOR 2 (V2 ENGINE) ===
+    try:
+        # Prefer the already-imported modular agent when available to avoid re-imports
+        if 'content_engine' in globals() and content_engine:
+            v2_build = getattr(content_engine, 'build_premium_dossier', None)
+            if callable(v2_build):
+                v2_result = v2_build(topic)
+                if v2_result and len(v2_result) > 0:
+                    return v2_result  # Successfully routed to Door 2
+        else:
+            from agents.content_engine import build_premium_dossier as v2_build
+            v2_result = v2_build(topic)
+            if v2_result and len(v2_result) > 0:
+                return v2_result
+    except Exception as e:
+        print(f"ROUTING ALERT: Door 2 (V2 Engine) failed. Falling back to Door 1 (V1 Engine). Error: {e}")
+    # =======================================================
     import html
     import random
     import re
@@ -1489,6 +1506,26 @@ def start_trial():
             ''',
             (topic,),
         )
+        # === INTERCEPTOR: STRICT TOPIC ENFORCEMENT ===
+        if not selected:
+            # Tank is empty for this specific topic. Route to the seed function to build it.
+            try:
+                print(f"ROUTING ALERT: Tank empty for '{topic}'. Forcing generation.")
+            except Exception:
+                pass
+            seed_reservoir_if_empty(topic)
+            # Try to fetch it one more time now that the tank is filled
+            selected = fetch_one(
+                '''
+                SELECT id, niche_topic, finished_newsletter
+                FROM content_reservoir
+                WHERE niche_topic = ? AND is_used = 0
+                ORDER BY id ASC
+                LIMIT 1
+                ''',
+                (topic,),
+            )
+        # =============================================
         if not selected:
             selected = fetch_one(
                 '''
