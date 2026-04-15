@@ -1531,7 +1531,7 @@ def start_trial():
                 print(f"CRITICAL: Failed to generate or retrieve compliant content for topic '{topic}'. Aborting send.")
             except Exception:
                 pass
-            return jsonify({'error': 'System is currently optimizing intelligence for this sector. Please try again shortly.'}), 503
+            return jsonify({'error': 'System is currently optimizing intelligence for this sector. ETA: about 10–15 minutes. Please try again shortly.'}), 503
     except Exception:
         logger.exception('Unable to select an unused issue for %s', email)
 
@@ -1557,7 +1557,7 @@ def start_trial():
             print(f"CRITICAL: Atomic Lock engaged. No compliant content found for '{article_topic}'. Aborting delivery.")
         except Exception:
             pass
-        return jsonify({'error': 'System is currently optimizing intelligence for this sector. Please try again shortly.'}), 503
+        return jsonify({'error': 'System is currently optimizing intelligence for this sector. ETA: about 10–15 minutes. Please try again shortly.'}), 503
     # ====================================
 
     token = _encode_unlock_token(email, article_id)
