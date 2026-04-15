@@ -93,11 +93,15 @@ def build_premium_dossier(topic, force_recipe=False):
         ],
     }
 
+    topic_display = str(topic_text).title()
     fallback_body = [
-        f"Telemetry indicates the {topic_text} sector is undergoing a massive paradigm shift, driven by localized asset velocity and emerging decentralized hardware networks. Field operatives have noted a distinct transition away from legacy models, suggesting that current infrastructure is struggling to support the rapid influx of new operational demands.",
-        f"Primary intelligence monitors key vectors to establish a definitive baseline of current momentum. Early indicators point to a consolidation of resources among top-tier operators, leaving smaller entities scrambling to adapt to the new strategic reality. This consolidation is likely to trigger a ripple effect across secondary markets.",
-        f"Analyst context suggests asset allocation remains highly fluid while primary localized data is validated by our on-the-ground operatives. We are currently tracking an anomaly in the acquisition phase, indicating that covert investments are being made into predictive algorithms designed to front-run the {topic_text} market.",
-        f"Localized data collection is required to solidify the definitive trajectory over the coming quarter. Until these secondary metrics can be fully verified and decrypted, operators are advised to maintain a holding pattern. Aggressive deployment of capital or resources should be paused until the operational fog clears and the vector stabilizes."
+        f"Executive telemetry indicates that the {topic_display} sector is currently undergoing a massive structural paradigm shift. This transition is primarily driven by localized asset velocity and the rapid integration of emerging decentralized hardware networks. Field operatives have noted a distinct transition away from legacy operational models, suggesting that current infrastructure is struggling to support the rapid influx of new demands.",
+        
+        f"Primary intelligence nodes are continuously monitoring key vectors to establish a definitive baseline of current momentum within the {topic_display} space. Early indicators point to a rapid consolidation of resources among top-tier operators, leaving smaller, unoptimized entities scrambling to adapt to the new strategic reality. This consolidation phase is highly likely to trigger a profound ripple effect across secondary and tertiary support markets.",
+        
+        f"Analyst context suggests that capital asset allocation remains highly fluid while primary localized data is actively validated by our on-the-ground operatives. We are currently tracking a significant anomaly in the acquisition phase, indicating that covert investments are being aggressively made into predictive algorithms specifically designed to front-run the overarching {topic_display} market trajectory.",
+        
+        f"Further localized data collection is required to completely solidify the definitive trajectory over the coming quarter. Until these secondary and tertiary metrics can be fully verified, decrypted, and modeled, operators are heavily advised to maintain a strict holding pattern. Aggressive deployment of capital or resources should be temporarily paused until the operational fog clears and the vector stabilizes."
     ]
 
     topic_fallbacks = {
