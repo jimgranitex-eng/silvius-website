@@ -95,7 +95,7 @@ def build_premium_dossier(topic, force_recipe=False):
 
     topic_display = str(topic_text).title()
     fallback_body = [
-        f"Executive telemetry indicates that the {topic_display} sector is currently undergoing a massive structural paradigm shift. This transition is primarily driven by localized asset velocity and the rapid integration of emerging decentralized hardware networks. Field operatives have noted a distinct transition away from legacy operational models, suggesting that current infrastructure is struggling to support the rapid influx of new demands.",
+        f"Silvius Executive Summary: Executive telemetry indicates that the {topic_display} sector is currently undergoing a massive structural paradigm shift. This transition is primarily driven by localized asset velocity and the rapid integration of emerging decentralized hardware networks. Field operatives have noted a distinct transition away from legacy operational models, suggesting that current infrastructure is struggling to support the rapid influx of new demands.",
         
         f"Primary intelligence nodes are continuously monitoring key vectors to establish a definitive baseline of current momentum within the {topic_display} space. Early indicators point to a rapid consolidation of resources among top-tier operators, leaving smaller, unoptimized entities scrambling to adapt to the new strategic reality. This consolidation phase is highly likely to trigger a profound ripple effect across secondary and tertiary support markets.",
         
@@ -222,7 +222,7 @@ def build_premium_dossier(topic, force_recipe=False):
     if len(paragraphs) < 3:
         topic_display = topic_text.title()
         paragraphs = [
-            f"Executive telemetry indicates that the {topic_display} sector is currently undergoing a massive structural paradigm shift. This transition is primarily driven by localized asset velocity and the rapid integration of emerging decentralized hardware networks. Field operatives have noted a distinct transition away from legacy operational models, suggesting that current infrastructure is struggling to support the rapid influx of new demands.",
+            f"Silvius Executive Summary: Executive telemetry indicates that the {topic_display} sector is currently undergoing a massive structural paradigm shift. This transition is primarily driven by localized asset velocity and the rapid integration of emerging decentralized hardware networks. Field operatives have noted a distinct transition away from legacy operational models, suggesting that current infrastructure is struggling to support the rapid influx of new demands.",
             
             f"Primary intelligence nodes are continuously monitoring key vectors to establish a definitive baseline of current momentum within the {topic_display} space. Early indicators point to a rapid consolidation of resources among top-tier operators, leaving smaller, unoptimized entities scrambling to adapt to the new strategic reality. This consolidation phase is highly likely to trigger a profound ripple effect across secondary and tertiary support markets.",
             

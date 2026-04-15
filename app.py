@@ -989,6 +989,20 @@ def _auto_tank_refill_enabled():
     return _get_setting('auto_tank_refill', '1' if default_enabled else '0') == '1'
 
 
+def _resolve_compliance_result(compliance_result):
+    """Normalize compliance responses so callers can route tuple or dictionary payloads safely."""
+    if isinstance(compliance_result, dict):
+        status = str(compliance_result.get('status') or '').strip().lower()
+        is_compliant = bool(compliance_result.get('auto_approved', 0) == 1 or status == 'approved')
+        reason = str(compliance_result.get('notes') or compliance_result.get('reason') or 'No reason provided')
+        return is_compliant, reason
+    if isinstance(compliance_result, (list, tuple)):
+        is_compliant = bool(compliance_result[0]) if len(compliance_result) > 0 else False
+        reason = str(compliance_result[1]) if len(compliance_result) > 1 else 'No reason provided'
+        return is_compliant, reason
+    return False, 'Unexpected compliance response'
+
+
 def evaluate_content_compliance(topic, original_title='', source_url='', image_url='', html_content=''):
     source_domain = urlparse(str(source_url or '')).netloc.lower()
     html_blob = str(html_content or '')
@@ -1098,7 +1112,8 @@ def backfill_missing_legal_reviews(limit=200):
         match = re.search(r"href=['\"]([^'\"]+)['\"]", str(html_blob or ''), flags=re.I)
         if match:
             source_url = match.group(1).strip()
-        is_compliant, compliance_reason = evaluate_content_compliance(html_blob, topic, source_url)
+        compliance_result = evaluate_content_compliance(topic, source_url=source_url, html_content=html_blob)
+        is_compliant, compliance_reason = _resolve_compliance_result(compliance_result)
         review = {
             'topic': str(topic or ''),
             'original_title': display_title,
@@ -1188,10 +1203,13 @@ def seed_reservoir_if_empty(topic="General Intelligence"):
             article_batch = article_batch * 5
 
         for content in article_batch:
-            is_compliant, compliance_reason = evaluate_content_compliance(content, topic)
+            # === CONTRACT UNIFICATION FIX ===
+            # Route all compliance payloads through a single safe parser before insert.
+            compliance_result = evaluate_content_compliance(topic, html_content=content)
+            is_compliant, compliance_reason = _resolve_compliance_result(compliance_result)
             if not is_compliant:
-                print(f"V7 OVERWATCH BLOCKED CONTENT: {compliance_reason}")
-                logger.warning("V7 OVERWATCH BLOCKED CONTENT for %s: %s", topic, compliance_reason)
+                print(f"V7 OVERWATCH REJECTED CONTENT: {compliance_reason}")
+                logger.warning("V7 OVERWATCH REJECTED CONTENT for %s: %s", topic, compliance_reason)
                 continue
 
             clean_content = sanitize_newsletter_html(content)
@@ -1839,37 +1857,10 @@ def admin_force_fill_reservoir():
     inserted = 0
     for content in article_batch:
         try:
-            # === V7 OVERWATCH INTERCEPTOR ===
-            is_compliant = False
-            compliance_reason = ''
+            # === V7 OVERWATCH INTERCEPTOR (UNIFIED) ===
             try:
-                if 'compliance_desk' in globals() and compliance_desk and hasattr(compliance_desk, 'evaluate_content_compliance'):
-                    result = compliance_desk.evaluate_content_compliance(content, topic)
-                    if isinstance(result, (list, tuple)):
-                        is_compliant = bool(result[0])
-                        compliance_reason = str(result[1]) if len(result) > 1 else ''
-                    elif isinstance(result, dict):
-                        is_compliant = bool(result.get('auto_approved') == 1 or result.get('status') == 'approved')
-                        compliance_reason = result.get('notes', '') or result.get('status', '')
-                    else:
-                        is_compliant = False
-                        compliance_reason = 'Unknown compliance response'
-                else:
-                    # Fall back to in-file evaluator which may return a dict or tuple
-                    try:
-                        local_res = evaluate_content_compliance(topic, original_title=_extract_title_from_html(content), source_url='', html_content=sanitize_newsletter_html(content))
-                    except TypeError:
-                        # Some implementations expect (html_content, topic)
-                        local_res = evaluate_content_compliance(content, topic)
-                    if isinstance(local_res, (list, tuple)):
-                        is_compliant = bool(local_res[0])
-                        compliance_reason = str(local_res[1]) if len(local_res) > 1 else ''
-                    elif isinstance(local_res, dict):
-                        is_compliant = bool(local_res.get('auto_approved') == 1 or local_res.get('status') == 'approved')
-                        compliance_reason = local_res.get('notes', '') or local_res.get('status', '')
-                    else:
-                        is_compliant = False
-                        compliance_reason = 'Unknown compliance response'
+                compliance_result = evaluate_content_compliance(topic, html_content=content)
+                is_compliant, compliance_reason = _resolve_compliance_result(compliance_result)
             except Exception:
                 logger.debug('Compliance check failed for admin force-fill', exc_info=True)
                 is_compliant = False
@@ -1881,7 +1872,7 @@ def admin_force_fill_reservoir():
                 except Exception:
                     pass
                 continue  # Skip inserting non-compliant content
-            # ================================
+            # ==========================================
 
             sanitized = sanitize_newsletter_html(content)
             execute_sql(
