@@ -1527,15 +1527,11 @@ def start_trial():
             )
         # =============================================
         if not selected:
-            selected = fetch_one(
-                '''
-                SELECT id, niche_topic, finished_newsletter
-                FROM content_reservoir
-                WHERE is_used = 0
-                ORDER BY id ASC
-                LIMIT 1
-                '''
-            )
+            try:
+                print(f"CRITICAL: Failed to generate or retrieve compliant content for topic '{topic}'. Aborting send.")
+            except Exception:
+                pass
+            return jsonify({'error': 'System is currently optimizing intelligence for this sector. Please try again shortly.'}), 503
     except Exception:
         logger.exception('Unable to select an unused issue for %s', email)
 
@@ -1832,27 +1828,84 @@ def admin_force_fill_reservoir():
         article_batch = article_batch * 5
     inserted = 0
     for content in article_batch:
-        clean_content = sanitize_newsletter_html(content)
-        execute_sql(
-            "INSERT INTO content_reservoir (niche_topic, finished_newsletter, raw_newsletter, sanitized_at, is_used, created_at) VALUES (?, ?, ?, ?, 0, ?)",
-            (topic, clean_content, content, _utc_now_iso(), str(datetime.date.today())),
-            commit=True,
-        )
-        inserted += 1
         try:
-            inserted_row = fetch_one('SELECT id, finished_newsletter FROM content_reservoir ORDER BY id DESC LIMIT 1')
-            if inserted_row is not None:
-                article_id = int(inserted_row['id'] if hasattr(inserted_row, 'keys') else inserted_row[0])
-                review = evaluate_content_compliance(
-                    topic,
-                    original_title=_extract_title_from_html(content),
-                    source_url='',
-                    html_content=clean_content,
-                )
-                review['display_title'] = _extract_title_from_html(clean_content)
-                record_legal_review(article_id, review)
+            # === V7 OVERWATCH INTERCEPTOR ===
+            is_compliant = False
+            compliance_reason = ''
+            try:
+                if 'compliance_desk' in globals() and compliance_desk and hasattr(compliance_desk, 'evaluate_content_compliance'):
+                    result = compliance_desk.evaluate_content_compliance(content, topic)
+                    if isinstance(result, (list, tuple)):
+                        is_compliant = bool(result[0])
+                        compliance_reason = str(result[1]) if len(result) > 1 else ''
+                    elif isinstance(result, dict):
+                        is_compliant = bool(result.get('auto_approved') == 1 or result.get('status') == 'approved')
+                        compliance_reason = result.get('notes', '') or result.get('status', '')
+                    else:
+                        is_compliant = False
+                        compliance_reason = 'Unknown compliance response'
+                else:
+                    # Fall back to in-file evaluator which may return a dict or tuple
+                    try:
+                        local_res = evaluate_content_compliance(topic, original_title=_extract_title_from_html(content), source_url='', html_content=sanitize_newsletter_html(content))
+                    except TypeError:
+                        # Some implementations expect (html_content, topic)
+                        local_res = evaluate_content_compliance(content, topic)
+                    if isinstance(local_res, (list, tuple)):
+                        is_compliant = bool(local_res[0])
+                        compliance_reason = str(local_res[1]) if len(local_res) > 1 else ''
+                    elif isinstance(local_res, dict):
+                        is_compliant = bool(local_res.get('auto_approved') == 1 or local_res.get('status') == 'approved')
+                        compliance_reason = local_res.get('notes', '') or local_res.get('status', '')
+                    else:
+                        is_compliant = False
+                        compliance_reason = 'Unknown compliance response'
+            except Exception:
+                logger.debug('Compliance check failed for admin force-fill', exc_info=True)
+                is_compliant = False
+                compliance_reason = 'Compliance evaluation error'
+
+            if not is_compliant:
+                try:
+                    print(f"ADMIN FORCE-FILL BLOCKED BY V7: {compliance_reason}")
+                except Exception:
+                    pass
+                continue  # Skip inserting non-compliant content
+            # ================================
+
+            sanitized = sanitize_newsletter_html(content)
+            execute_sql(
+                "INSERT INTO content_reservoir (niche_topic, finished_newsletter, raw_newsletter, sanitized_at, is_used, created_at) VALUES (?, ?, ?, ?, 0, ?)",
+                (topic, sanitized, content, _utc_now_iso(), str(datetime.date.today())),
+                commit=True,
+            )
+            inserted += 1
+            try:
+                inserted_row = fetch_one('SELECT id, finished_newsletter FROM content_reservoir ORDER BY id DESC LIMIT 1')
+                if inserted_row is not None:
+                    article_id = int(inserted_row['id'] if hasattr(inserted_row, 'keys') else inserted_row[0])
+                    # Build a consistent review dict for persistence
+                    review = {
+                        'topic': str(topic or ''),
+                        'original_title': _extract_title_from_html(content),
+                        'display_title': _extract_title_from_html(sanitized),
+                        'source_url': '',
+                        'source_domain': '',
+                        'image_mode': 'verified' if '<img ' in str(sanitized or '').lower() else 'missing',
+                        'text_mode': 'approved' if is_compliant else 'blocked',
+                        'status': 'approved' if is_compliant else 'rejected',
+                        'auto_approved': 1 if is_compliant else 0,
+                        'notes': compliance_reason,
+                        'checked_at': _utc_now_iso(),
+                    }
+                    if is_compliant:
+                        review['approved_at'] = review['checked_at']
+                    record_legal_review(article_id, review)
+            except Exception:
+                logger.debug('Failed to record legal review during manual force fill', exc_info=True)
         except Exception:
-            logger.debug('Failed to record legal review during manual force fill', exc_info=True)
+            logger.debug('Unexpected error during admin force-fill loop', exc_info=True)
+            continue
     return jsonify({'ok': True, 'topic': topic, 'inserted': inserted}), 200
 
 
