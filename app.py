@@ -15,8 +15,11 @@ import random
 import re
 import feedparser
 from urllib.parse import urlparse, quote_plus
+<<<<<<< HEAD
 from flask import Flask, request, jsonify, make_response, send_from_directory, redirect, render_template, session
+=======
 from flask import Flask, request, jsonify, make_response, send_from_directory, redirect, render_template, session, Response, stream_with_context
+>>>>>>> 45a01650dfafde75b15f7d3723052a8e3563dcde
 from flask_cors import CORS
 import json
 
@@ -148,6 +151,7 @@ else:
     # No CORS origins specified — keep same-origin only.
     pass
 
+<<<<<<< HEAD
 # Configuration and runtime defaults
 DB_PATH = os.environ.get('DB_PATH', 'silvius_data.db')
 MASTER_STATUS = 'active'
@@ -362,8 +366,10 @@ def ensure_basic_tables():
 
 
 # Ensure basic tables exist
+=======
 # Harden session cookie settings. In production enforce secure cookies; in
 # development we at least enable HttpOnly and SameSite to reduce CSRF exposure.
+>>>>>>> 45a01650dfafde75b15f7d3723052a8e3563dcde
 try:
     if os.environ.get('FLASK_ENV', '').lower() == 'production':
         app.config.update(SESSION_COOKIE_SECURE=True, SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE='Lax')
@@ -371,6 +377,7 @@ try:
         # Development: avoid forcing Secure (non-HTTPS) cookies, but enable HttpOnly and SameSite.
         app.config.update(SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE='Lax')
 except Exception:
+<<<<<<< HEAD
     logger.debug('Failed to ensure core tables exist', exc_info=True)
 
 def generate_article_batch(topic):
@@ -1189,6 +1196,7 @@ if __name__ == '__main__':
     # Local dev runner
     port = int(os.environ.get('PORT') or 5000)
     app.run(host='0.0.0.0', port=port, debug=(LOG_LEVEL == logging.DEBUG))
+=======
     # Don't blow up startup for obscure platforms — best-effort only.
     pass
 
@@ -1430,6 +1438,7 @@ def generate_article_batch(topic):
         else:
             clean_p.append(f"Initial telemetry suggests {topic_text} dynamics are shifting rapidly.")
 
+<<<<<<< HEAD
         # 2. RESTORE THE MEAT (Add the actual source article paragraphs back in)
         for p in source_candidates:
             # Stop when we have a solid, 4-to-5 paragraph newsletter
@@ -3588,6 +3597,7 @@ if __name__ == '__main__':
 # [SYSTEM_ID: UTILITIES_END]
 # ==========================================
 
+=======
         # 2. RESTORE THE MEAT (Add the actual source article paragraphs back in)
         for p in source_candidates:
             # Stop when we have a solid, 4-to-5 paragraph newsletter
@@ -3823,4 +3833,9 @@ def build_premium_dossier(topic, force_recipe=False):
                 <img src="{r['img']}" style="width:100%;height:100%;object-fit:cover;display:block;" alt="Culinary Image Failed To Load">
             </div>
             <p style="font-size:1rem;line-height:1.7;margin-bottom:15px;color:#cbd5e1;
+<<<<<<< HEAD
+>>>>>>> 45a01650dfafde75b15f7d3723052a8e3563dcde
+=======
 
+>>>>>>> 45a01650dfafde75b15f7d3723052a8e3563dcde
+>>>>>>> 14e61e0c8f208e1c69484d724914262b9ce6ea17
