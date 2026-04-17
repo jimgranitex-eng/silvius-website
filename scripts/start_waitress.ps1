@@ -10,6 +10,7 @@ Push-Location $repoRoot
 if (-not $env:ADMIN_API_KEY)     { $env:ADMIN_API_KEY     = 'devkey' }
 if (-not $env:JWT_COOKIE_SECURE) { $env:JWT_COOKIE_SECURE = '0' }
 if (-not $env:ALLOW_KEYLESS_TEST){ $env:ALLOW_KEYLESS_TEST = '1' }
+if (-not $env:ALLOW_SIMULATE_DELIVERY) { $env:ALLOW_SIMULATE_DELIVERY = '0' }
 if (-not $env:SIMULATE_DELIVERY) { $env:SIMULATE_DELIVERY = '0' }
 
 Write-Host "[silvius] Working dir : $repoRoot"

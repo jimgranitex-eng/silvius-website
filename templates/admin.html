@@ -190,17 +190,7 @@
           }catch(e){ return ''; }
         };
 
-        window.saveAdminKeyFromInput = function(){
-          var inp = document.getElementById('admin-key-input'); if(!inp) return; var v = String(inp.value||'').trim();
-          if(!v) { showToast('Enter an admin key', 'error'); return; }
-          try{
-            // Store key in memory only and clear input immediately
-            window.sessionAdminKey = v;
-            inp.value = '';
-            var k=document.getElementById('admin-key-inline'); if(k) k.style.display='none';
-            showToast('Admin Session Authenticated', 'success');
-          }catch(e){ showToast('Login error', 'error'); }
-        };
+        // The authoritative saveAdminKeyFromInput implementation is defined later in the page
 
         window.clearAdminKeyFromInput = function(){
           try{
@@ -288,6 +278,7 @@
   <button data-call="switchTab" data-call-arg="supplychain" class="tab-btn w-full text-left px-4 py-2.5 rounded-xl text-slate-400 hover:bg-slate-800 transition-all text-sm" data-tab="supplychain"><i class="fas fa-truck-moving w-5 mr-2 text-emerald-300"></i>Supply Chain Metrics</button>
   <button data-call="switchTab" data-call-arg="flowtest"   class="tab-btn w-full text-left px-4 py-2.5 rounded-xl text-slate-400 hover:bg-slate-800 transition-all text-sm" data-tab="flowtest"><i class="fas fa-vial w-5 mr-2 text-rose-300"></i>Factory Flow Test</button>
     <button data-call="switchTab" data-call-arg="compliance" class="tab-btn w-full text-left px-4 py-2.5 rounded-xl text-slate-400 hover:bg-slate-800 transition-all text-sm" data-tab="compliance"><i class="fas fa-shield-alt w-5 mr-2 text-indigo-400"></i>Compliance</button>
+    <button data-call="switchTab" data-call-arg="legal"      class="tab-btn w-full text-left px-4 py-2.5 rounded-xl text-slate-400 hover:bg-slate-800 transition-all text-sm" data-tab="legal"><i class="fas fa-gavel w-5 mr-2 text-rose-300"></i>Legal</button>
     <button data-call="switchTab" data-call-arg="pass"       class="tab-btn w-full text-left px-4 py-2.5 rounded-xl text-slate-400 hover:bg-slate-800 transition-all text-sm" data-tab="pass"><i class="fas fa-passport w-5 mr-2 text-amber-300"></i>The Pass (QC)</button>
     <button data-call="switchTab" data-call-arg="factory"    class="tab-btn w-full text-left px-4 py-2.5 rounded-xl text-slate-400 hover:bg-slate-800 transition-all text-sm" data-tab="factory"><i class="fas fa-robot w-5 mr-2 text-purple-400"></i>Agent Factory</button>
     <button data-call="switchTab" data-call-arg="personnel"  class="tab-btn w-full text-left px-4 py-2.5 rounded-xl text-slate-400 hover:bg-slate-800 transition-all text-sm" data-tab="personnel"><i class="fas fa-network-wired w-5 mr-2 text-fuchsia-400"></i>AI Personnel</button>
@@ -325,9 +316,19 @@
           <i class="fas fa-layer-group mr-2"></i>Force Fill Tank (Generates 5 New Articles)
         </button>
 
-        <button data-call="purgeTank" class="w-full bg-red-900/50 hover:bg-red-700 text-red-400 border border-red-700 text-sm font-bold py-2 px-4 rounded shadow ml-2 mt-2" title="Deletes ALL unused articles">
-          Emergency Purge (Deletes ALL Unused Articles)
+        <button data-call="resetTestAccount" class="w-full mt-4 bg-slate-700 hover:bg-slate-600 text-white font-bold py-2 px-4 border border-slate-500 rounded transition-colors text-sm">
+          Reset Test Mailbox (uubjin@gmail.com only)
         </button>
+
+        <div class="w-full mt-4 border border-red-900 bg-red-900/20 p-4 rounded-lg">
+          <p class="text-red-500 text-xs font-bold uppercase mb-2 tracking-widest">⚠️ Restricted Action: Legal / Fallout Purge</p>
+          <div class="flex gap-2">
+            <input type="password" id="nuclear-code" placeholder="Enter Auth Code..." class="flex-1 bg-black border border-red-900 text-red-500 px-3 py-2 rounded text-sm outline-none focus:border-red-500 placeholder-red-900/50">
+            <button data-call="triggerNuclearFallout" class="bg-red-900 hover:bg-red-700 text-white font-bold py-2 px-6 rounded transition-colors text-sm">
+              EXECUTE
+            </button>
+          </div>
+        </div>
       </div>
     </div>
 
@@ -732,31 +733,13 @@
         }
 
         async function refreshRoster() {
-          const res = await fetch((typeof getBackendBase === 'function' ? getBackendBase() : (typeof BACKEND_URL !== 'undefined' && BACKEND_URL ? BACKEND_URL : '')) + '/api/fleet/roster', {headers: {'X-Admin-Key': getAdminKey()}});
-          const data = await res.json().catch(function(){ return {agents: [], active_agents: 0, queue_depth: 0}; });
-          const agents = Array.isArray(data.agents) ? data.agents : [];
-          document.getElementById('active-agents').textContent = data.active_agents || 0;
-          document.getElementById('queue-count').textContent = data.queue_depth || 0;
-          document.getElementById('conversion-count').textContent = agents.reduce((acc, a) => acc + (parseInt(a.conversions || 0, 10) || 0), 0);
-
+          document.getElementById('active-agents').textContent = '0';
+          document.getElementById('queue-count').textContent = '0';
+          document.getElementById('conversion-count').textContent = '0';
           const tbody = document.getElementById('roster-body');
-                  const esc = s => String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-                  // sanitize division to digits-only for use in CSS class names
-                  tbody.innerHTML = agents.map(a => {
-                    const div = String(a.division || '').replace(/\D/g, '') || '0';
-                    const isDiv6 = div === '6';
-                    const clockStr = a.clocked_in ? new Date(a.clocked_in).toLocaleTimeString() : '';
-                    const statusClass = a.status === 'active' ? 'bg-emerald-500' : 'bg-gray-500';
-                    return `<tr class="hover:bg-gray-900/50">
-                      <td class="px-3 py-2 font-mono text-[10px] text-gray-400">${esc(a.id)}</td>
-                      <td class="px-3 py-2"><span class="px-2 py-0.5 rounded bg-${isDiv6 ? 'orange' : 'blue'}-900/30 text-${isDiv6 ? 'orange' : 'blue'}-400 text-[10px]">Div ${esc(div)}</span></td>
-                      <td class="px-3 py-2 text-gray-300">${esc(a.specialty)}</td>
-                      <td class="px-3 py-2 text-gray-500">${esc(clockStr)}</td>
-                      <td class="px-3 py-2 text-gray-400">${parseInt(a.tasks || 0, 10)}</td>
-                      <td class="px-3 py-2 text-emerald-400">${parseInt(a.conversions || 0, 10)}</td>
-                      <td class="px-3 py-2"><span class="w-2 h-2 rounded-full ${statusClass} inline-block"></span></td>
-                    </tr>`;
-                  }).join('');
+          if (tbody) {
+            tbody.innerHTML = '<tr><td colspan="7" class="px-3 py-4 text-slate-500">Fleet roster polling has been disabled in lean mode.</td></tr>';
+          }
         }
 
         function addToKillLog(msg) {
@@ -772,7 +755,6 @@
         }
 
         refreshRoster();
-        setInterval(refreshRoster, 10000);
         </script>
 
         <!-- END MASTER / WORKFORCE INSERT -->
@@ -1098,6 +1080,85 @@
       </div>
     </div>
 
+    <div id="tab-legal" class="tab-content hidden space-y-6">
+      <div class="glass rounded-2xl p-6 space-y-5">
+        <div class="flex items-start justify-between gap-4 flex-wrap">
+          <div>
+            <h2 class="text-xl font-bold mb-1"><i class="fas fa-gavel text-rose-300 mr-2"></i>Legal Review Gate</h2>
+            <p class="text-sm text-slate-400">Manual queue + AI auto-approval switch + low-tank refill controls for rights-safe issue delivery.</p>
+          </div>
+          <button data-call="loadLegalReviews" class="px-3 py-1.5 bg-slate-700 hover:bg-slate-600 rounded-xl text-xs font-semibold"><i class="fas fa-sync-alt mr-1"></i>Refresh</button>
+        </div>
+
+        <div class="grid md:grid-cols-2 gap-4">
+          <div class="bg-slate-800 rounded-xl p-4">
+            <div class="flex items-center justify-between gap-3 mb-2">
+              <div>
+                <div class="text-xs text-slate-400">AI Auto Approval</div>
+                <div id="legal-auto-status" class="text-sm font-semibold text-emerald-300">Checking…</div>
+              </div>
+              <button data-call="toggleLegalAutoApproval" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-xs font-bold">Toggle</button>
+            </div>
+            <p class="text-xs text-slate-400">When on, curated in-house briefings are approved automatically. When off, they remain in the manual queue until approved.</p>
+          </div>
+          <div class="bg-slate-800 rounded-xl p-4">
+            <div class="flex items-center justify-between gap-3 mb-2">
+              <div>
+                <div class="text-xs text-slate-400">Tank Auto Refill</div>
+                <div id="legal-refill-status" class="text-sm font-semibold text-cyan-300">Checking…</div>
+              </div>
+              <button data-call="toggleLegalAutoRefill" class="px-3 py-1.5 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-xs font-bold">Toggle</button>
+            </div>
+            <p class="text-xs text-slate-400">If curated inventory drops under three unused items, the system refills the tank automatically.</p>
+          </div>
+        </div>
+
+        <div class="bg-slate-800 rounded-xl p-4 space-y-3">
+          <div class="flex items-center justify-between gap-3 flex-wrap">
+            <h3 class="font-semibold text-sm">Manual Approval Stack</h3>
+            <div class="flex gap-2 flex-wrap">
+              <button data-call="bulkApproveLegal" data-call-arg="today" class="px-3 py-1.5 bg-rose-600 hover:bg-rose-500 rounded-lg text-xs font-semibold">Approve Today</button>
+              <button data-call="bulkApproveLegal" data-call-arg="week" class="px-3 py-1.5 bg-amber-600 hover:bg-amber-500 rounded-lg text-xs font-semibold">Approve 7 Days</button>
+              <button data-call="bulkApproveLegal" data-call-arg="month" class="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 rounded-lg text-xs font-semibold">Approve 30 Days</button>
+            </div>
+          </div>
+          <div class="flex gap-2 flex-wrap">
+            <input id="legal-topic-input" type="text" placeholder="Optional topic for bulk approval (e.g. Travel)" class="flex-1 min-w-[220px] bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-sm" />
+            <button data-call="approveTopicLegal" class="px-3 py-2 bg-blue-600 hover:bg-blue-500 rounded-xl text-xs font-semibold">Approve Topic Queue</button>
+          </div>
+        </div>
+
+        <div class="grid md:grid-cols-2 gap-4">
+          <div class="bg-slate-900/70 rounded-xl border border-slate-700 overflow-hidden">
+            <div class="px-4 py-3 border-b border-slate-700 flex items-center justify-between gap-3">
+              <h3 class="font-semibold text-sm">Approval + Delivery Pipeline</h3>
+              <div class="text-xs text-slate-500">Input / output status</div>
+            </div>
+            <div id="legal-pipeline-status" class="p-4 text-sm text-slate-400">Loading pipeline state…</div>
+          </div>
+          <div class="bg-slate-900/70 rounded-xl border border-slate-700 overflow-hidden">
+            <div class="px-4 py-3 border-b border-slate-700 flex items-center justify-between gap-3">
+              <h3 class="font-semibold text-sm">Per-Topic Reservoir Status</h3>
+              <div class="text-xs text-slate-500">Queue health</div>
+            </div>
+            <div id="legal-reservoir-status" class="divide-y divide-slate-800 text-sm">
+              <div class="px-4 py-3 text-slate-400">Loading reservoir status…</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="bg-slate-900/70 rounded-xl border border-slate-700 overflow-hidden">
+          <div class="px-4 py-3 border-b border-slate-700 flex items-center justify-between gap-3">
+            <h3 class="font-semibold text-sm">Recent Legal Reviews</h3>
+            <div class="text-xs text-slate-500">Rights-safe briefings only</div>
+          </div>
+          <div id="legal-review-list" class="divide-y divide-slate-800 text-sm">
+            <div class="px-4 py-3 text-slate-400">Loading legal review queue…</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
     <!-- AGENT FACTORY TAB -->
     <div id="tab-factory" class="tab-content hidden space-y-6">
       <div class="glass rounded-2xl p-6">
@@ -1396,14 +1457,23 @@
         document.getElementById('tank-updated').textContent = '(view-only)';
         return;
       }
-      // Header: show unused inventory vs dynamic ceiling for quick glance
+
+      var unused = Number(j.unused_inventory ?? j.reservoir_unused ?? j.unused_articles ?? 0);
+      var used = Number(j.used_inventory ?? j.reservoir_used ?? 0);
+      var total = Number(j.total_inventory ?? j.reservoir_total ?? (unused + used));
+      var ceiling = Number(j.dynamic_ceiling ?? j.tank_capacity ?? total ?? 0);
+      if(!ceiling) ceiling = Math.max(total, 25);
+      var pct = Number(j.tank_percentage ?? (ceiling ? (unused * 100 / ceiling) : 0));
+      var burn = Number(j.daily_burn_rate ?? (used > 0 ? used : 0));
+      var days = Number(j.days_remaining ?? (burn > 0 ? (unused / burn) : Infinity));
+
       if(key){
-        document.getElementById('tank-count').textContent = (j.unused_inventory||0) + '/' + (j.dynamic_ceiling||0);
+        document.getElementById('tank-count').textContent = unused + '/' + ceiling;
       } else {
-        document.getElementById('tank-count').textContent = String(j.unused_articles || 0);
+        document.getElementById('tank-count').textContent = String(unused || 0);
         document.getElementById('tank-updated').textContent = '(public view)';
       }
-      // Fetch last admin/system comms to provide a real timestamp and short description
+
       try{
         const last = await fetch((typeof getBackendBase === 'function' ? getBackendBase() : '') + '/api/admin/last-update', { headers: headers, credentials: 'same-origin' });
         const lj = await last.json().catch(()=>null);
@@ -1418,16 +1488,7 @@
         document.getElementById('tank-updated').textContent = '(updated: ' + new Date().toLocaleString() + ')';
       }
 
-      // Supply Chain tiles (if present)
       try{
-        var unused = Number(j.unused_inventory||0);
-        var used = Number(j.used_inventory||0);
-        var total = Number(j.total_inventory|| (unused + used));
-        var ceiling = Number(j.dynamic_ceiling||0);
-        var pct = Number(j.tank_percentage||0);
-        var burn = Number(j.daily_burn_rate||0);
-        var days = Number(j.days_remaining||0);
-
         var elCount = document.getElementById('scm-live-count'); if(elCount) elCount.textContent = unused + ' / ' + ceiling;
         var elCeil = document.getElementById('scm-dynamic-ceiling'); if(elCeil) elCeil.textContent = ceiling;
         var elProgress = document.getElementById('scm-progress'); if(elProgress) elProgress.style.width = Math.max(0, Math.min(100, pct)) + '%';
@@ -1459,15 +1520,26 @@
       const j = await res.json().catch(function(){ return null; });
       if(!res.ok || !j){ return; }
 
+      var active = Number(j.active ?? j.active_subscribers ?? j.subscribers ?? 0);
+      var trial = Number(j.trial ?? j.trial_subscribers ?? 0);
+      var paid = Number(j.paid ?? j.paid_subscribers ?? 0);
+      var revenue = Number(j.revenue ?? (j.totals && j.totals.revenue_total) ?? 0);
+
       var elActive = document.getElementById('stat-active');
       var elTrial = document.getElementById('stat-trial');
       var elPaid = document.getElementById('stat-paid');
       var elRevenue = document.getElementById('stat-revenue');
 
-      if(elActive) elActive.textContent = String(j.active || 0);
-      if(elTrial) elTrial.textContent = String(j.trial || 0);
-      if(elPaid) elPaid.textContent = String(j.paid || 0);
-      if(elRevenue) elRevenue.textContent = '$' + Number(j.revenue || 0).toFixed(2);
+      if(elActive) elActive.textContent = String(active);
+      if(elTrial) elTrial.textContent = String(trial);
+      if(elPaid) elPaid.textContent = String(paid);
+      if(elRevenue) elRevenue.textContent = '$' + revenue.toFixed(2);
+
+      var hActive = document.getElementById('stat-active-subs'); if(hActive) hActive.textContent = String(active);
+      var hPaid = document.getElementById('stat-paid-subs'); if(hPaid) hPaid.textContent = String(paid);
+      var hTrial = document.getElementById('stat-trial-subs'); if(hTrial) hTrial.textContent = String(trial);
+      var hRev = document.getElementById('stat-total-revenue'); if(hRev) hRev.textContent = '$' + revenue.toFixed(2);
+      setStableLiveRevenue(revenue);
     }catch(e){
       console.warn('refreshLiveStats failed', e);
     }
@@ -1581,15 +1653,22 @@ function setDiag(msg, level){
   var text = String(msg || '');
   var target = document.getElementById('hq-status') || document.getElementById('backend-status-label');
   if(target) target.textContent = text;
+  try{ if(window.blackBoxLog) window.blackBoxLog(level === 'bad' ? 'ERR' : 'DIAG', text); }catch(e){}
   if(level === 'bad') console.error(text);
   else console.log(text);
 }
 
-function setStableLiveRevenue(value){
-  var n = Number(value || 0);
-  if(!isFinite(n)) n = 0;
+window.__lastStableRevenue = window.__lastStableRevenue ?? null;
+function setStableLiveRevenue(value, force){
+  var n = Number(value);
+  if(!isFinite(n)){
+    if(!force && window.__lastStableRevenue !== null) return window.__lastStableRevenue;
+    n = 0;
+  }
+  window.__lastStableRevenue = n;
   var el = document.getElementById('live-revenue-display');
   if(el) el.textContent = '$' + n.toFixed(2);
+  return n;
 }
 
 async function api(path, opts, needsAdmin){
@@ -1630,33 +1709,59 @@ function saveAdminKeyFromInput(){
     setDiag('Enter an admin key first.', 'bad');
     return;
   }
-  try{ window.sessionAdminKey = val; }catch(e){}
-  try{ sessionStorage.setItem('silvius_admin_key', val); }catch(e){}
-  try{ document.cookie = 'silvius_admin_key=' + encodeURIComponent(val) + '; path=/'; }catch(e){}
   try{ inp.value = ''; }catch(e){}
   setDiag('Admin key saved. Verifying access…', 'ok');
   (async function(){
     try{
-      await api('/api/admin/debug-config', {}, true);
-      setDiag('Admin key accepted by server. Dashboard unlocked.', 'ok');
-      var box = document.getElementById('admin-key-inline');
-      if(box) box.style.display = 'none';
-      await refreshProtectedDashboard();
+      // Try server-side login first (establishes HttpOnly session cookie)
+      try{
+        await api('/api/admin/login', { method: 'POST', body: JSON.stringify({ key: val }), headers: { 'Content-Type': 'application/json' } }, false);
+        // Login succeeded server-side; persist client-side reference as well
+        try{ window.sessionAdminKey = val; }catch(e){}
+        try{ sessionStorage.setItem('silvius_admin_key', val); }catch(e){}
+        try{ document.cookie = 'silvius_admin_key=' + encodeURIComponent(val) + '; path=/'; }catch(e){}
+        setDiag('Admin session established (cookie). Dashboard unlocked.', 'ok');
+        var box = document.getElementById('admin-key-inline'); if(box) box.style.display = 'none';
+        await refreshProtectedDashboard();
+        return;
+      }catch(loginErr){
+        // If login endpoint failed, fall back to header-based verification
+        try{
+          // store the key locally so adminHeaders() will send it as X-Admin-Key
+          try{ window.sessionAdminKey = val; }catch(e){}
+          try{ sessionStorage.setItem('silvius_admin_key', val); }catch(e){}
+          try{ document.cookie = 'silvius_admin_key=' + encodeURIComponent(val) + '; path=/'; }catch(e){}
+          await api('/api/admin/debug-config', {}, true);
+          setDiag('Admin key accepted by server (header mode). Dashboard unlocked.', 'ok');
+          var box2 = document.getElementById('admin-key-inline'); if(box2) box2.style.display = 'none';
+          await refreshProtectedDashboard();
+          return;
+        }catch(err){
+          // Both login and header verification failed — clear local key and report
+          try{ window.sessionAdminKey = null; }catch(e){}
+          try{ sessionStorage.removeItem('silvius_admin_key'); }catch(e){}
+          try{ document.cookie = 'silvius_admin_key=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT'; }catch(e){}
+          setDiag('Admin key rejected by server: ' + ((err && err.message) ? err.message : 'Unauthorized'), 'bad');
+          return;
+        }
+      }
     }catch(err){
-      try{ window.sessionAdminKey = null; }catch(e){}
-      try{ sessionStorage.removeItem('silvius_admin_key'); }catch(e){}
-      try{ document.cookie = 'silvius_admin_key=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT'; }catch(e){}
-      setDiag('Admin key rejected by server: ' + ((err && err.message) ? err.message : 'Unauthorized'), 'bad');
+      setDiag('Admin key verification failed: ' + ((err && err.message) ? err.message : 'Unknown'), 'bad');
     }
   })();
 }
 
 function clearAdminKeyFromInput(){
-  try{ window.sessionAdminKey = null; }catch(e){}
-  try{ sessionStorage.removeItem('silvius_admin_key'); }catch(e){}
-  try{ document.cookie = 'silvius_admin_key=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT'; }catch(e){}
-  setDiag('Admin key cleared.', 'ok');
-  updateEngineUI('LOCKED');
+  (async function(){
+    try{
+      await api('/api/admin/logout', { method: 'POST' }, false);
+    }catch(e){}
+    try{ window.sessionAdminKey = null; }catch(e){}
+    try{ sessionStorage.removeItem('silvius_admin_key'); }catch(e){}
+    try{ document.cookie = 'silvius_admin_key=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT'; }catch(e){}
+    setDiag('Admin key cleared.', 'ok');
+    updateEngineUI('LOCKED');
+  })();
 }
 
 function switchTab(tab){
@@ -1696,6 +1801,7 @@ function switchTab(tab){
   if(tab==='growth') loadSubscribers();
   if(tab==='finance') loadFinance();
   if(tab==='audit') loadAuditLog();
+  if(tab==='legal') loadLegalReviews();
   if(tab==='factory') refreshAgentStatus();
   if(tab==='marketing') loadMarketingMetrics();
   if(tab==='personnel') loadAgentPersonnel();
@@ -1765,6 +1871,9 @@ function passEscapeHtml(str){
     return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch] || ch;
   });
 }
+
+// Backward-compatible escapeHtml used across older UI snippets
+function escapeHtml(s){ try{ return passEscapeHtml(s); }catch(e){ return String(s||''); } }
 
 function renderPassQaFeed(events){
   var list = document.getElementById('pass-feed-list');
@@ -1914,7 +2023,11 @@ async function manualIgnition(){
   try{
     setDiag('Ignition sequence started. Running cycle...','ok');
     var data=await api('/api/cron/trigger',{method:'POST'},true);
-    setDiag(data.status||'Ignition completed.','ok');
+    var msg = 'Ignition completed.';
+    if(data && typeof data.inserted !== 'undefined') msg = 'Ignition: inserted=' + String(data.inserted);
+    else if(data && data.status) msg = data.status;
+    setDiag(msg,'ok');
+    await Promise.allSettled([refreshTankStatus(), refreshLiveStats(), updateMetrics(), updateSystemStatus(), refreshLivePanels()]);
   }catch(e){
     setDiag('Manual ignition failed: '+e.message,'bad');
   }
@@ -1933,25 +2046,56 @@ async function forceFillReservoir(){
       headers:{'Content-Type':'application/json'},
       body: JSON.stringify({})
     }, true);
-    setDiag((data && data.message) ? data.message : 'Reservoir refill accepted.','ok');
+    var msg = (data && data.message) ? data.message : 'Reservoir refill accepted.';
+    if(data && typeof data.inserted !== 'undefined') msg = msg + ' inserted=' + String(data.inserted);
+    setDiag(msg,'ok');
+    await Promise.allSettled([refreshTankStatus(), refreshLiveStats(), updateMetrics(), updateSystemStatus(), refreshLivePanels()]);
   }catch(e){
     setDiag('Force-fill request failed: '+e.message,'bad');
   }
 }
 
-async function purgeTank(){
+async function resetTestAccount(){
   if(!hasAdminKey()){
-    setDiag('Set Admin Key before purging the tank.','bad');
+    setDiag('Set Admin Key before resetting the test mailbox.','bad');
     return;
   }
-  if(!confirm('Emergency purge will delete ALL reservoir issues. Continue?')) return;
   try{
-    var j = await api('/api/admin/purge-tank',{method:'POST'},true);
-    setDiag((j && j.message) ? j.message : 'Tank purged successfully.','ok');
-    try{ await refreshTankStatus(); }catch(e){}
-    try{ await runExecutiveAudit(); }catch(e){}
+    var j = await api('/api/admin/reset-test-account',{method:'POST'},true);
+    var msg = (j && j.message) ? j.message : 'Test account reset successfully. Global library untouched.';
+    setDiag(msg,'ok');
+    try{ showToast('Test mailbox wiped. You will now receive fresh articles on the next run.','success'); }catch(e){}
+    await Promise.allSettled([refreshTankStatus(), refreshLiveStats(), updateMetrics(), updateSystemStatus(), refreshLivePanels()]);
   }catch(e){
-    setDiag('Emergency purge failed: '+e.message,'bad');
+    setDiag('Test reset failed: '+e.message,'bad');
+  }
+}
+
+async function triggerNuclearFallout(){
+  if(!hasAdminKey()){
+    setDiag('Set Admin Key before attempting Nuclear Fallout.','bad');
+    return;
+  }
+  var codeInput = document.getElementById('nuclear-code');
+  var code = codeInput ? String(codeInput.value || '').trim() : '';
+  if(!code){
+    setDiag('Auth Code required.','bad');
+    try{ if(codeInput) codeInput.focus(); }catch(e){}
+    return;
+  }
+  if(!confirm('WARNING: This will permanently delete ALL articles and ALL customer histories. Are you absolutely sure?')) return;
+  try{
+    var j = await api('/api/admin/nuclear-fallout',{
+      method:'POST',
+      body: JSON.stringify({ auth_code: code })
+    },true);
+    var msg = (j && j.message) ? j.message : 'NUCLEAR PURGE COMPLETE. ALL DATA DESTROYED.';
+    setDiag(msg,'ok');
+    try{ showToast('NUCLEAR PURGE SUCCESSFUL.','warning',4500); }catch(e){}
+    if(codeInput) codeInput.value = '';
+    await Promise.allSettled([refreshTankStatus(), refreshLiveStats(), updateMetrics(), updateSystemStatus(), refreshLivePanels()]);
+  }catch(e){
+    setDiag('DENIED: '+e.message,'bad');
   }
 }
 
@@ -1960,7 +2104,18 @@ async function refreshProtectedDashboard(){
     updateEngineUI('LOCKED');
     return;
   }
-  await Promise.allSettled([updateMetrics(),checkEngineStatus(),runExecutiveAudit(),refreshLivePanels(),refreshAgentStatus()]);
+  await Promise.allSettled([
+    updateMetrics(),
+    checkEngineStatus(),
+    runExecutiveAudit(),
+    refreshLivePanels(),
+    refreshAgentStatus(),
+    refreshTankStatus(),
+    refreshLiveStats(),
+    loadAgentPersonnel(),
+    loadMarketingMetrics(),
+    syncControlTruth(),
+  ]);
 }
 
 async function runHealthCheck(){
@@ -2044,10 +2199,10 @@ async function runSendCheck(){
 async function updateMetrics(){
   try{
     var j=await api('/api/admin/stats',{},true);
-    var active = Number(j.active_subscribers || j.subscribers || 0);
-    var trial = Number(j.trial_subscribers || 0);
-    var paid = Number(j.paid_subscribers || 0);
-    var today = Number(j.today_signups || 0);
+    var active = Number(j.active_subscribers ?? j.active ?? j.subscribers ?? 0);
+    var trial = Number(j.trial_subscribers ?? j.trial ?? 0);
+    var paid = Number(j.paid_subscribers ?? j.paid ?? 0);
+    var today = Number(j.today_signups ?? j.today ?? 0);
     var total = active;
 
     var elActive = document.getElementById('stat-active');
@@ -2165,43 +2320,10 @@ function getActivityColor(type){
 }
 
 async function fetchLiveActivity(){
-  if(!hasAdminKey()) return;
   try{
-    var q = lastTimestamp ? ('?since=' + encodeURIComponent(lastTimestamp)) : '';
-    var data = await api('/api/live-activity' + q, {}, true);
-    var items = Array.isArray(data.activities) ? data.activities : [];
     var feed = document.getElementById('live-radio-feed');
     if(!feed) return;
-
-    if(items.length===0 && feed.children.length===0){
-      feed.innerHTML = '<div class="text-gray-600 italic">Waiting for agent activity...</div>';
-      return;
-    }
-
-    if(feed.children[0] && feed.children[0].classList.contains('italic')){
-      feed.innerHTML='';
-    }
-
-    items.forEach(function(activity){
-      var entry = document.createElement('div');
-      entry.className = 'flex items-start gap-3 border-l-2 pl-3 py-1 ' + getActivityColor(activity.type);
-      entry.innerHTML =
-        '<div class="flex-1">'
-        +'<div class="flex justify-between items-start">'
-        +'<span class="font-bold text-white">'+(activity.agent_name||'SYSTEM')+'</span>'
-        +'<span class="text-xs text-gray-500">'+formatESTTime(activity.timestamp)+'</span>'
-        +'</div>'
-        +'<div class="text-gray-300">'+(activity.description||'')+'</div>'
-        +'<div class="text-xs text-gray-500 mt-1">Target: '+(activity.target||'N/A')+' | Method: '+(activity.method||'N/A')+' | Result: <span class="'+(activity.result==='success'?'text-emerald-400':'text-yellow-400')+'">'+(activity.result||'pending')+'</span></div>'
-        +'</div>'
-        +(activity.clickable ? ('<button data-call="viewAgentProfile" data-call-arg=\'["'+(activity.agent_id||'')+'"]\' class="text-xs bg-blue-600 hover:bg-blue-500 px-2 py-1 rounded text-white">View Profile</button>') : '');
-      feed.prepend(entry);
-      lastTimestamp = activity.timestamp || lastTimestamp;
-    });
-
-    while(feed.children.length > 50){
-      feed.removeChild(feed.lastChild);
-    }
+    feed.innerHTML = '<div class="text-slate-500 text-sm">Live activity polling has been disabled in lean mode.</div>';
   }catch(e){
     // silent; radio feed should not crash dashboard
   }
@@ -2237,25 +2359,20 @@ function toggleLiveFeed(){
   if(liveInterval){
     clearInterval(liveInterval);
     liveInterval = null;
-    btn.innerHTML = '<i class="fas fa-pause mr-1"></i> PAUSED';
-    btn.classList.replace('bg-emerald-600','bg-yellow-600');
-    indicator.classList.remove('animate-pulse');
-    indicator.classList.replace('bg-red-500','bg-gray-500');
-  }else{
-    liveInterval = setInterval(fetchLiveActivity, 3000);
-    btn.innerHTML = '<i class="fas fa-broadcast-tower mr-1"></i> LIVE';
-    btn.classList.replace('bg-yellow-600','bg-emerald-600');
-    indicator.classList.add('animate-pulse');
-    indicator.classList.replace('bg-gray-500','bg-red-500');
-    fetchLiveActivity();
   }
+  btn.innerHTML = '<i class="fas fa-broadcast-tower mr-1"></i> LEAN MODE';
+  btn.classList.remove('bg-emerald-600');
+  btn.classList.add('bg-yellow-600');
+  indicator.classList.remove('animate-pulse');
+  indicator.classList.remove('bg-red-500');
+  indicator.classList.add('bg-gray-500');
+  fetchLiveActivity();
 }
 
 function refreshFeed(){
   lastTimestamp = null;
   var feed = document.getElementById('live-radio-feed');
-  if(feed) feed.innerHTML = '';
-  fetchLiveActivity();
+  if(feed) feed.innerHTML = '<div class="text-slate-500 text-sm">Live activity is unavailable in lean mode.</div>';
 }
 
 async function updateWorkforceStats(){
@@ -2274,28 +2391,22 @@ async function updateWorkforceStats(){
 }
 
 async function updatePipelineStats(){
-  if(!hasAdminKey()) return;
-  try{
-    var data = await api('/api/pipeline/stats', {}, true);
-    var discovered = Number(data.discovered || 0);
-    var engaged = Number(data.engaged || 0);
-    var trial = Number(data.trial || 0);
-    var converted = Number(data.converted_today || 0);
-    var revenueMonth = Number(data.revenue_month || 0);
-    var conversionRate = Number(data.conversion_rate || 0);
-
-    document.getElementById('pipe-discovered').textContent = discovered.toLocaleString();
-    document.getElementById('pipe-engaged').textContent = engaged.toLocaleString();
-    document.getElementById('pipe-trial').textContent = trial.toLocaleString();
-    document.getElementById('pipe-converted').textContent = converted.toLocaleString();
-
-    document.getElementById('progress-revenue').style.width = Math.min((revenueMonth / 5000) * 100, 100) + '%';
-    document.getElementById('revenue-current').textContent = '$' + revenueMonth.toFixed(2);
-    document.getElementById('progress-conversion').style.width = Math.min((conversionRate / 5) * 100, 100) + '%';
-    document.getElementById('conversion-current').textContent = conversionRate.toFixed(2) + '%';
-  }catch(e){
-    // keep panel passive when endpoint is unavailable
-  }
+  var discoveredEl = document.getElementById('pipe-discovered');
+  var engagedEl = document.getElementById('pipe-engaged');
+  var trialEl = document.getElementById('pipe-trial');
+  var convertedEl = document.getElementById('pipe-converted');
+  var revenueEl = document.getElementById('revenue-current');
+  var conversionEl = document.getElementById('conversion-current');
+  var revenueBar = document.getElementById('progress-revenue');
+  var conversionBar = document.getElementById('progress-conversion');
+  if (discoveredEl) discoveredEl.textContent = '—';
+  if (engagedEl) engagedEl.textContent = '—';
+  if (trialEl) trialEl.textContent = '—';
+  if (convertedEl) convertedEl.textContent = '—';
+  if (revenueEl) revenueEl.textContent = 'Lean mode';
+  if (conversionEl) conversionEl.textContent = 'Lean mode';
+  if (revenueBar) revenueBar.style.width = '0%';
+  if (conversionBar) conversionBar.style.width = '0%';
 }
 
 async function hireAgents(type, btn){
@@ -2514,43 +2625,19 @@ async function loadCustomerProfile(email){
 }
 
 async function loadScheduleBoard(){
-  if(!hasAdminKey()) return;
   var dateInput = document.getElementById('schedule-date');
   if(dateInput && !dateInput.value){
     dateInput.value = new Date().toISOString().slice(0,10);
   }
   var selected = dateInput && dateInput.value ? dateInput.value : new Date().toISOString().slice(0,10);
   try{
-    var data = await api('/api/admin/schedule-board?date='+encodeURIComponent(selected)+'&days=14',{},true);
-    document.getElementById('schedule-count').textContent = Number(data.scheduled_count||0).toLocaleString();
-    document.getElementById('schedule-revenue').textContent = '$'+Number(data.estimated_revenue||0).toFixed(2);
-    document.getElementById('schedule-date-label').textContent = data.selected_date || selected;
-
-    var timeline = Array.isArray(data.timeline) ? data.timeline : [];
-    document.getElementById('schedule-timeline').innerHTML = timeline.map(function(d){
-      return '<button class="text-left bg-slate-800 hover:bg-slate-700 border border-slate-700 rounded p-2" data-call="pickScheduleDate" data-call-arg="'+(d.date||'')+'">'
-        +'<div class="text-[11px] text-slate-400">'+(d.date||'')+'</div>'
-        +'<div class="text-emerald-300 font-bold">'+Number(d.count||0).toLocaleString()+' sends</div>'
-        +'<div class="text-yellow-300 text-xs">$'+Number(d.estimated_revenue||0).toFixed(2)+'</div>'
-        +'</button>';
-    }).join('');
-
-    var rows = Array.isArray(data.scheduled) ? data.scheduled : [];
-    // Small HTML-escape helper for cell text
-    var esc = function(s){ return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;'); };
-    document.getElementById('schedule-list').innerHTML = rows.length ? rows.map(function(r){
-      var emailAttr = String(r.email || '').replace(/"/g, '&quot;');
-      return '<tr class="border-b border-slate-800">'
-        + '<td class="py-2">' + esc(r.send_time || '07:30') + '</td>'
-        + '<td class="py-2"><button class="text-cyan-300 hover:underline" data-call="loadCustomerProfile" data-call-arg="' + emailAttr + '">' + esc(r.email || '') + '</button></td>'
-        + '<td class="py-2">' + esc(r.plan || '') + '</td>'
-        + '<td class="py-2">$' + Number(r.price || 0).toFixed(2) + '</td>'
-        + '<td class="py-2">' + esc(r.topic || 'Lifestyle') + '</td>'
-        + '<td class="py-2">' + esc(r.frequency || 'daily') + '</td>'
-        + '</tr>';
-    }).join('') : '<tr><td colspan="6" class="py-3 text-slate-500">No scheduled recipients for this date.</td></tr>';
+    document.getElementById('schedule-count').textContent = '0';
+    document.getElementById('schedule-revenue').textContent = '$0.00';
+    document.getElementById('schedule-date-label').textContent = selected;
+    document.getElementById('schedule-timeline').innerHTML = '<div class="text-slate-500 text-sm">Schedule board removed in lean mode.</div>';
+    document.getElementById('schedule-list').innerHTML = '<tr><td colspan="6" class="py-3 text-slate-500">Schedule board removed in lean mode.</td></tr>';
   }catch(e){
-    setDiag('Schedule board failed: '+e.message,'bad');
+    setDiag('Schedule board hidden for lean mode.','ok');
   }
 }
 
@@ -2595,15 +2682,25 @@ async function updateSystemStatus() {
   try {
     const data = await api('/api/admin/system-status', {}, true);
     if (!data) return;
-    if (data.status === 'healthy') {
-      const rev = Number(data.revenue || 0);
-      const liveEl = document.getElementById('live-revenue-display'); if (liveEl) liveEl.textContent = '$' + rev.toFixed(2);
-      const paidEl = document.getElementById('stat-paid-subs'); if (paidEl) paidEl.textContent = Number(data.paid_subs || 0);
-      const trialEl = document.getElementById('stat-trial-subs'); if (trialEl) trialEl.textContent = Number(data.trial_subs || 0);
-      const activeEl = document.getElementById('stat-active-subs'); if (activeEl) activeEl.textContent = Number(data.total_subs || 0);
-      const totalRev = document.getElementById('stat-total-revenue'); if (totalRev) totalRev.textContent = '$' + Number(data.revenue || 0).toFixed(2);
-      const tankEl = document.getElementById('tank-status-text'); if (tankEl) tankEl.textContent = `${data.tank_count}/${data.tank_capacity}`;
+    const healthy = !!(data.ok || !data.status || data.status === 'healthy');
+    if (!healthy) return;
+
+    const rev = Number(data.revenue ?? data.total_revenue);
+    if (isFinite(rev)) {
+      setStableLiveRevenue(rev);
+      const totalRev = document.getElementById('stat-total-revenue'); if (totalRev) totalRev.textContent = '$' + rev.toFixed(2);
     }
+
+    const paid = Number(data.paid_subs ?? data.paid ?? 0);
+    const trial = Number(data.trial_subs ?? data.trial ?? 0);
+    const active = Number(data.total_subs ?? data.active_subs ?? data.subscribers ?? 0);
+    const tankCount = Number(data.tank_count ?? data.reservoir_unused ?? 0);
+    const tankCapacity = Number(data.tank_capacity ?? data.dynamic_ceiling ?? data.reservoir_total ?? Math.max(tankCount, 25));
+
+    const paidEl = document.getElementById('stat-paid-subs'); if (paidEl) paidEl.textContent = paid;
+    const trialEl = document.getElementById('stat-trial-subs'); if (trialEl) trialEl.textContent = trial;
+    const activeEl = document.getElementById('stat-active-subs'); if (activeEl) activeEl.textContent = active;
+    const tankHeader = document.getElementById('tank-count'); if (tankHeader && isFinite(tankCount)) tankHeader.textContent = tankCount + '/' + tankCapacity;
   } catch (err) {
     console.error('Failed to fetch real system status', err);
   }
@@ -2671,21 +2768,147 @@ async function loadAuditLog(){
   }catch(e){setDiag('Audit log: '+e.message,'bad');}
 }
 
+async function loadLegalReviews(){
+  var wrap=document.getElementById('legal-review-list');
+  var autoEl=document.getElementById('legal-auto-status');
+  var refillEl=document.getElementById('legal-refill-status');
+  var pipeWrap=document.getElementById('legal-pipeline-status');
+  if(wrap) wrap.innerHTML='<div class="px-4 py-3 text-slate-400">Loading legal review queue…</div>';
+  if(pipeWrap) pipeWrap.innerHTML='Loading pipeline state…';
+  try{
+    var data=await api('/api/admin/legal/reviews',{},true);
+    if(autoEl) autoEl.textContent=data.auto_approval?'Enabled':'Manual queue only';
+    if(refillEl) refillEl.textContent=data.auto_tank_refill?'Enabled (threshold: 3)':'Disabled';
+
+    var pipeline=data.pipeline||{};
+    if(pipeWrap){
+      var mode=String(pipeline.delivery_mode||'blocked');
+      var modeClass=mode==='live'?'text-emerald-300':(mode==='simulated'?'text-amber-300':'text-rose-300');
+      var blockers=Array.isArray(pipeline.blockers)?pipeline.blockers:[];
+      pipeWrap.innerHTML=''
+        + '<div class="grid grid-cols-2 gap-3 mb-3">'
+        +   '<div class="bg-slate-800 rounded-lg p-3"><div class="text-xs text-slate-400">Pending</div><div class="text-lg font-bold text-amber-300">'+Number(pipeline.pending_count||0)+'</div></div>'
+        +   '<div class="bg-slate-800 rounded-lg p-3"><div class="text-xs text-slate-400">Approved</div><div class="text-lg font-bold text-emerald-300">'+Number(pipeline.approved_count||0)+'</div></div>'
+        +   '<div class="bg-slate-800 rounded-lg p-3"><div class="text-xs text-slate-400">Declined</div><div class="text-lg font-bold text-rose-300">'+Number(pipeline.declined_count||0)+'</div></div>'
+        +   '<div class="bg-slate-800 rounded-lg p-3"><div class="text-xs text-slate-400">Email Mode</div><div class="text-sm font-bold '+modeClass+'">'+escapeHtml(mode.toUpperCase())+'</div></div>'
+        + '</div>'
+        + '<div class="text-xs text-slate-400">Backfilled now: '+Number(pipeline.backfilled_now||0)+' · Total reviews: '+Number(pipeline.total_reviews||0)+'</div>'
+        + '<div class="text-xs mt-2 '+(blockers.length?'text-rose-300':'text-emerald-300')+'">'
+        +   (blockers.length ? ('Blocking items: '+escapeHtml(blockers.join(' • '))) : 'Delivery path is ready for real outbound sends.')
+        + '</div>';
+    }
+
+    var rows=Array.isArray(data.reviews)?data.reviews:[];
+    if(wrap){
+      if(!rows.length){
+        wrap.innerHTML='<div class="px-4 py-3 text-slate-500">No legal reviews are visible yet. Existing reservoir issues are now backfilled automatically, so refresh once after the next fill or send.</div>';
+      } else {
+        wrap.innerHTML=rows.map(function(r){
+          var status=String(r.status||'pending_manual');
+          var statusClass=status==='approved'?'text-emerald-300':(status==='declined'?'text-rose-300':'text-amber-300');
+          return '<div class="px-4 py-3">'
+            + '<div class="flex items-start justify-between gap-3 flex-wrap mb-1">'
+            +   '<div><div class="font-semibold text-slate-100">'+escapeHtml(r.display_title||r.original_title||r.topic||'Untitled review')+'</div>'
+            +   '<div class="text-xs text-slate-400">Article #'+escapeHtml(r.article_id||'')+' · '+escapeHtml(r.topic||'General')+' · '+escapeHtml(r.source_domain||'in-house')+'</div></div>'
+            +   '<div class="text-xs font-bold '+statusClass+'">'+escapeHtml(status)+'</div>'
+            + '</div>'
+            + '<div class="text-xs text-slate-400">Text: '+escapeHtml(r.text_mode||'n/a')+' · Image: '+escapeHtml(r.image_mode||'n/a')+' · Checked: '+escapeHtml(r.checked_at||'n/a')+'</div>'
+            + '<div class="text-sm text-slate-300 mt-1">'+escapeHtml(r.notes||'')+'</div>'
+            + '<div class="mt-2 flex gap-2 flex-wrap">'
+            +   '<button class="px-2 py-1 rounded bg-emerald-600 hover:bg-emerald-500 text-[11px] font-semibold" data-call="setLegalReviewStatus" data-call-arg="'+Number(r.article_id||0)+'" data-call-status="approved">Approve</button>'
+            +   '<button class="px-2 py-1 rounded bg-rose-600 hover:bg-rose-500 text-[11px] font-semibold" data-call="setLegalReviewStatus" data-call-arg="'+Number(r.article_id||0)+'" data-call-status="declined">Decline</button>'
+            +   '<button class="px-2 py-1 rounded bg-slate-700 hover:bg-slate-600 text-[11px] font-semibold" data-call="setLegalReviewStatus" data-call-arg="'+Number(r.article_id||0)+'" data-call-status="pending_manual">Requeue</button>'
+            + '</div>';
+            + '</div>';
+        }).join('');
+      }
+    }
+
+    try{
+      var res2 = await api('/api/admin/reservoir/status', {}, true);
+      var rsWrap = document.getElementById('legal-reservoir-status');
+      if(rsWrap){
+        if(!res2.topics || !res2.topics.length){
+          rsWrap.innerHTML = '<div class="px-4 py-3 text-slate-500">No reservoir topics yet.</div>';
+        } else {
+          rsWrap.innerHTML = res2.topics.map(function(t){
+            return '<div class="px-4 py-3">'
+              + '<div class="flex justify-between items-center"><div class="font-semibold text-slate-100">'+escapeHtml(t.topic)+'</div><div class="text-xs text-slate-400">'+escapeHtml(t.last_generated_at||'—')+'</div></div>'
+              + '<div class="text-xs text-slate-400 mt-1">'+(Number(t.curated_unused||0))+' curated unused • '+(Number(t.unused||0))+' total unused • ETA: '+escapeHtml(t.next_eta||'—')+'</div>'
+              + '</div>';
+          }).join('');
+        }
+      }
+    }catch(e){ try{ document.getElementById('legal-reservoir-status').innerHTML = '<div class="px-4 py-3 text-red-400 text-xs">Reservoir status load failed.</div>'; }catch(_){ } }
+  }catch(e){
+    if(wrap) wrap.innerHTML='<div class="px-4 py-3 text-red-300">'+escapeHtml(e.message||'Failed to load legal review queue.')+'</div>';
+    if(pipeWrap) pipeWrap.innerHTML='<div class="text-rose-300">Pipeline state could not be loaded.</div>';
+  }
+}
+
+async function setLegalReviewStatus(articleId, status){
+  try{
+    // Support calling from the click-handler which passes the element as the 2nd arg
+    if(status && typeof status === 'object' && status.dataset && status.dataset.callStatus){
+      status = status.dataset.callStatus;
+    }
+    var normalizedId = parseInt(String(articleId == null ? '' : articleId).replace(/[^0-9-]/g, ''), 10) || 0;
+    if(!normalizedId){ showToast('Invalid article id.', 'error'); return; }
+    var normalizedStatus = String(status || 'pending_manual').toLowerCase().replace(/[^a-z_]/g, '');
+    if(normalizedStatus === 'approve') normalizedStatus = 'approved';
+    if(normalizedStatus === 'decline') normalizedStatus = 'declined';
+    if(normalizedStatus === 'requeue' || normalizedStatus === 'pending' || normalizedStatus === 'pendingmanual') normalizedStatus = 'pending_manual';
+    await api('/api/admin/legal/decision', { method:'POST', body:JSON.stringify({ article_id: normalizedId, status: normalizedStatus }) }, true);
+    showToast('Legal review updated to ' + normalizedStatus + '.', 'success');
+    await loadLegalReviews();
+  }catch(e){ showToast(e.message||'Failed to update legal review.', 'error'); }
+}
+
+async function toggleLegalAutoApproval(){
+  try{
+    var current=document.getElementById('legal-auto-status');
+    var enable=!(current&&/enabled/i.test(current.textContent||''));
+    await api('/api/admin/legal/auto-approval',{method:'POST',body:JSON.stringify({enabled:enable})},true);
+    showToast('Legal auto approval updated.','success');
+    await loadLegalReviews();
+  }catch(e){ showToast(e.message||'Failed to update legal auto approval.','error'); }
+}
+
+async function toggleLegalAutoRefill(){
+  try{
+    var current=document.getElementById('legal-refill-status');
+    var enable=!(current&&/enabled/i.test(current.textContent||''));
+    await api('/api/admin/legal/auto-refill',{method:'POST',body:JSON.stringify({enabled:enable})},true);
+    showToast('Tank auto refill updated.','success');
+    await loadLegalReviews();
+  }catch(e){ showToast(e.message||'Failed to update tank auto refill.','error'); }
+}
+
+async function bulkApproveLegal(scope){
+  try{
+    await api('/api/admin/legal/bulk-approve',{method:'POST',body:JSON.stringify({scope:scope||'today'})},true);
+    showToast('Manual approval batch complete.','success');
+    await loadLegalReviews();
+  }catch(e){ showToast(e.message||'Failed to bulk approve legal reviews.','error'); }
+}
+
+async function approveTopicLegal(){
+  try{
+    var input=document.getElementById('legal-topic-input');
+    var topic=((input&&input.value)||'').trim();
+    if(!topic){ showToast('Enter a topic first.','error'); return; }
+    await api('/api/admin/legal/bulk-approve',{method:'POST',body:JSON.stringify({scope:'all',topic:topic})},true);
+    showToast('Topic queue approved.','success');
+    await loadLegalReviews();
+  }catch(e){ showToast(e.message||'Failed to approve topic queue.','error'); }
+}
+
 async function loadBatches(){
   try{
-    var j = await api('/api/admin/delivery-batches',{},true);
     var el = document.getElementById('batches-list');
     if(!el) return;
-    var batches = Array.isArray(j) ? j : (Array.isArray(j.batches) ? j.batches : []);
-    if(!batches.length){ el.innerHTML = '<em>No batches yet.</em>'; return; }
-    el.innerHTML = batches.map(function(b){
-      return '<div class="glass rounded p-2 mb-2 flex justify-between items-center">'
-        + '<div><div class="text-sm font-semibold">Batch @ '+(b.created_at||'N/A')+'</div>'
-        + '<div class="text-xs text-slate-400">'+(b.count||0)+' deliveries</div></div>'
-        + '<div class="text-right text-xs text-slate-400">'+(b.created_at||'')+'</div>'
-        + '</div>';
-    }).join('');
-  }catch(e){ try{ document.getElementById('batches-list').innerText = 'Error loading batches'; }catch(_){} }
+    el.innerHTML = '<em>Delivery batches removed in lean mode.</em>';
+  }catch(e){ try{ document.getElementById('batches-list').innerText = 'Delivery batches removed in lean mode.'; }catch(_){} }
 }
 
 document.getElementById('refresh-batches')?.addEventListener('click', function(){ loadBatches(); });
@@ -2871,19 +3094,14 @@ async function killSelectedAgent(){
 }
 
 async function loadMarketingMetrics(){
-  try{
-    var d=await api('/api/marketing/metrics',{},true);
-    var leads = Number((d && (d.leads_acquired ?? d.leads)) || 0);
-    var conv = Number((d && (d.conversion_rate ?? d.conversion)) || 0);
-    var rev = Number((d && (d.total_revenue ?? d.revenue)) || 0);
-    var comp = Number((d && (d.avg_compliance ?? d.compliance)) || 0);
-    document.getElementById('m-leads').textContent = leads.toLocaleString();
-    document.getElementById('m-conversion').textContent = conv.toFixed(2) + '%';
-    document.getElementById('m-revenue').textContent = '$' + rev.toFixed(2);
-    document.getElementById('m-compliance').textContent = comp.toFixed(0) + '%';
-  }catch(e){
-    document.getElementById('m-leads').textContent='err';
-  }
+  var leadsEl = document.getElementById('m-leads');
+  var conversionEl = document.getElementById('m-conversion');
+  var revenueEl = document.getElementById('m-revenue');
+  var complianceEl = document.getElementById('m-compliance');
+  if (leadsEl) leadsEl.textContent = '—';
+  if (conversionEl) conversionEl.textContent = 'Lean mode';
+  if (revenueEl) revenueEl.textContent = 'Lean mode';
+  if (complianceEl) complianceEl.textContent = '—';
 }
 
 function renderAgentPersonnel(agents){
@@ -2948,26 +3166,12 @@ async function loadAgentPersonnel(){
 }
 
 async function loadWorkforce(){
-  try{
-    var d = await api('/api/fleet/roster', {}, true);
-    var grid = document.getElementById('workforce-grid');
-    var empty = document.getElementById('workforce-empty');
-    if(!grid) return;
-    if(!d || !d.agents || !d.agents.length){
-      grid.innerHTML = '';
-      if(empty) empty.style.display = 'block';
-      return;
-    }
-    if(empty) empty.style.display = 'none';
-    grid.innerHTML = d.agents.map(function(a){
-      return '<div class="border border-slate-700 rounded-xl p-4 bg-slate-900/70">'
-        +'<div class="flex items-start justify-between mb-2"><div><h4 class="font-bold text-white">'+(a.id||'Agent')+'</h4><p class="text-xs text-slate-500 mt-1">Div '+(a.division||'')+' · '+(a.specialty||'')+'</p></div><span class="text-xs px-2 py-1 rounded-full bg-slate-800 text-fuchsia-300">'+(a.status||'active')+'</span></div>'
-        +'<div class="text-sm text-slate-300">Tasks: '+(a.tasks||0)+' · Sales: $'+(a.conversions||0)+'</div>'
-      +'</div>';
-    }).join('');
-  }catch(e){
-    var empty = document.getElementById('workforce-empty');
-    if(empty) empty.textContent = (e && e.message) ? e.message : 'Unable to load workforce';
+  var grid = document.getElementById('workforce-grid');
+  var empty = document.getElementById('workforce-empty');
+  if(grid) grid.innerHTML = '';
+  if(empty){
+    empty.style.display = 'block';
+    empty.textContent = 'Fleet roster is hidden in lean mode.';
   }
 }
 
@@ -3004,11 +3208,9 @@ async function loadWorkforce(){
   setInterval(function(){if(hasAdminKey()) refreshAgentStatus();},30000);
   setInterval(function(){if(hasAdminKey()) updateMetrics();},30000);
   setInterval(function(){if(hasAdminKey()) updateWorkforceStats();},10000);
-  setInterval(function(){if(hasAdminKey()) updatePipelineStats();},10000);
   setInterval(function(){if(hasAdminKey()&&!document.getElementById('tab-audit').classList.contains('hidden'))loadAuditLog();},30000);
   setInterval(function(){if(hasAdminKey()&&!document.getElementById('tab-pass').classList.contains('hidden'))loadPassQaFeed();},20000);
   setInterval(function(){if(hasAdminKey()&&!document.getElementById('tab-service').classList.contains('hidden'))loadCustomerService();},10000);
-  setInterval(function(){if(hasAdminKey()&&!document.getElementById('tab-marketing').classList.contains('hidden'))loadMarketingMetrics();},10000);
   setInterval(function(){if(hasAdminKey()&&!document.getElementById('tab-personnel').classList.contains('hidden'))loadAgentPersonnel();},20000);
 })();
 
@@ -3044,6 +3246,11 @@ window.runRepairRobot = async function(){
         <button data-repair-tab="detailed" style="background:#334155;color:#e2e8f0;padding:8px 12px;border-radius:8px">Detailed</button>
         <button data-repair-tab="full" style="background:#334155;color:#e2e8f0;padding:8px 12px;border-radius:8px">Full Report</button>
       </div>
+
+        <div class="bg-slate-800 rounded-xl p-4 mb-3">
+          <h4 class="font-semibold text-sm mb-2">Per-Topic Tank Status</h4>
+          <div id="legal-reservoir-status" class="text-sm text-slate-300">Loading topic tank status…</div>
+        </div>
       <div id="repair-report" style="font-size:15px;line-height:1.7">Running diagnostics...</div>
       <button id="repair-close" style="margin-top:20px;background:#3b82f6;color:white;padding:12px 24px;border-radius:8px">Close Report</button>
     </div>
@@ -3153,6 +3360,108 @@ window.runRepairRobot = async function(){
     }catch(e){}
   })();
 </script>
+<div id="blackbox-shell" class="fixed bottom-6 left-6 z-[2200] w-[360px] max-w-[calc(100vw-2rem)]">
+  <div class="glass rounded-2xl border border-slate-700 shadow-2xl overflow-hidden">
+    <div class="flex items-center justify-between px-3 py-2 border-b border-slate-800 bg-black/30">
+      <div>
+        <div class="text-xs font-bold text-slate-200 uppercase tracking-wider">Black Box</div>
+        <div id="blackbox-status" class="text-[11px] text-slate-400">Recording disabled</div>
+      </div>
+      <div class="flex items-center gap-2">
+        <button id="blackbox-toggle" data-call="toggleBlackBox" class="px-2.5 py-1 rounded bg-slate-700 text-[11px] font-semibold text-slate-100">Black Box OFF</button>
+        <button id="blackbox-clear" data-call="clearBlackBox" class="px-2.5 py-1 rounded bg-slate-800 text-[11px] text-slate-200">Clear</button>
+      </div>
+    </div>
+    <div id="blackbox-panel" class="hidden p-3 bg-black/70">
+      <div class="text-[11px] text-slate-400 mb-2">Ingress, egress, clicks, diagnostics, and dashboard wiring events.</div>
+      <div id="blackbox-log" class="font-mono text-[11px] text-emerald-200 h-44 overflow-y-auto space-y-1"></div>
+    </div>
+  </div>
+</div>
+
+<script>
+(function(){
+  if(window.__blackBoxBooted) return;
+  window.__blackBoxBooted = true;
+  var state = window.__blackBoxState = window.__blackBoxState || { enabled:false, entries:[] };
+
+  function renderBlackBox(){
+    var panel = document.getElementById('blackbox-panel');
+    var status = document.getElementById('blackbox-status');
+    var toggle = document.getElementById('blackbox-toggle');
+    var log = document.getElementById('blackbox-log');
+    if(panel) panel.classList.toggle('hidden', !state.enabled);
+    if(status) status.textContent = state.enabled ? 'Recording dashboard events' : 'Recording disabled';
+    if(toggle) toggle.textContent = state.enabled ? 'Black Box ON' : 'Black Box OFF';
+    if(toggle){
+      toggle.className = 'px-2.5 py-1 rounded text-[11px] font-semibold ' + (state.enabled ? 'bg-emerald-600 text-slate-950' : 'bg-slate-700 text-slate-100');
+    }
+    if(log){
+      log.innerHTML = state.entries.length
+        ? state.entries.map(function(entry){ return '<div>' + entry + '</div>'; }).join('')
+        : '<div class="text-slate-500">No events recorded yet.</div>';
+      log.scrollTop = log.scrollHeight;
+    }
+  }
+
+  window.blackBoxLog = function(kind, message){
+    if(!state.enabled) return;
+    var stamp = new Date().toLocaleTimeString();
+    state.entries.push('[' + stamp + '] [' + String(kind || 'LOG') + '] ' + String(message || ''));
+    if(state.entries.length > 200) state.entries = state.entries.slice(-200);
+    renderBlackBox();
+  };
+
+  window.toggleBlackBox = function(force){
+    state.enabled = (typeof force === 'boolean') ? force : !state.enabled;
+    try{ localStorage.setItem('silvius_blackbox_enabled', state.enabled ? '1' : '0'); }catch(e){}
+    renderBlackBox();
+    if(state.enabled) window.blackBoxLog('SYS', 'Black Box armed. Capturing dashboard traffic.');
+  };
+
+  window.clearBlackBox = function(){
+    state.entries = [];
+    renderBlackBox();
+  };
+
+  document.addEventListener('DOMContentLoaded', function(){
+    try{ state.enabled = localStorage.getItem('silvius_blackbox_enabled') === '1'; }catch(e){}
+    var toggle = document.getElementById('blackbox-toggle');
+    if(toggle && !toggle._bbBound){ toggle.addEventListener('click', function(){ window.toggleBlackBox(); }); toggle._bbBound = true; }
+    var clear = document.getElementById('blackbox-clear');
+    if(clear && !clear._bbBound){ clear.addEventListener('click', function(){ window.clearBlackBox(); }); clear._bbBound = true; }
+    renderBlackBox();
+  });
+
+  document.addEventListener('click', function(evt){
+    try{
+      var el = evt.target && evt.target.closest ? evt.target.closest('button,a,[data-call]') : null;
+      if(!el || !window.blackBoxLog) return;
+      var label = el.innerText || el.id || el.dataset.call || el.tagName;
+      window.blackBoxLog('UI', 'click -> ' + String(label).trim().slice(0, 120));
+    }catch(e){}
+  }, true);
+
+  if(!window.__blackBoxWrappedFetch && window.fetch){
+    window.__blackBoxWrappedFetch = true;
+    var _prevFetch = window.fetch.bind(window);
+    window.fetch = async function(url, opts){
+      var method = ((opts && opts.method) || 'GET').toUpperCase();
+      var started = Date.now();
+      try{ if(window.blackBoxLog) window.blackBoxLog('OUT', method + ' ' + url); }catch(e){}
+      try{
+        var response = await _prevFetch(url, opts);
+        try{ if(window.blackBoxLog) window.blackBoxLog(response.ok ? 'IN' : 'ERR', method + ' ' + url + ' -> ' + response.status + ' (' + (Date.now() - started) + 'ms)'); }catch(e){}
+        return response;
+      }catch(err){
+        try{ if(window.blackBoxLog) window.blackBoxLog('ERR', method + ' ' + url + ' -> ' + (err && err.message ? err.message : String(err))); }catch(e){}
+        throw err;
+      }
+    };
+  }
+})();
+</script>
+
 <!-- Toast container and secure confirmation modal -->
 <div id="toast-container" class="fixed bottom-6 right-6 space-y-2 z-[2000]"></div>
 

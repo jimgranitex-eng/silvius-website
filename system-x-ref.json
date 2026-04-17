@@ -1,39 +1,87 @@
 {
   "project": "Silvius Empire OS",
   "version": "1.0.5-Alpha",
-  "generated": "2026-03-13T18:55:00Z",
+  "generated": "2026-04-05T00:40:00Z",
+  "linkx_goal": "Keep a living trail map of how the newsletter engine, VIP delivery, legal review controls, and dashboard actions connect.",
+  "current_state": {
+    "what_changed": [
+      "Unlock flow renders the VIP portal instead of a bare inline page.",
+      "Topic selection now prefers same-topic items and can request a fresh briefing.",
+      "The content engine now restores aggressive deep extraction for the lead story and formats the result into a Python-native executive digest instead of short placeholder copy.",
+      "Lead newsletter art now prefers the real scraped article image first, with a visual fallback only when the source image is unavailable.",
+      "Legal action buttons sanitize malformed article_id payloads like '5,' before hitting /api/admin/legal/decision, preventing HTTP 500 crashes on approve/decline/requeue.",
+      "The Legal tab exposes pipeline counts, delivery mode, and per-topic reservoir status so operator errors can be separated from delivery-system errors."
+    ],
+    "what_did_not_change": [
+      "The existing Flask + SQLite + Resend pipeline remains the core runtime.",
+      "The admin dashboard still uses the existing tab architecture and X-Admin-Key flow.",
+      "The reservoir model remains the delivery source of truth."
+    ],
+    "next_focus": [
+      "Watch runtime latency on slower publishers and tune timeouts only if needed.",
+      "Use the Legal tab to review/approve queued items when auto approval is disabled.",
+      "Let the low-tank auto-refill keep at least three curated items ready per topic.",
+      "Confirm the Render deployment is on the latest main commit so the digest restore and legal-decision fixes are live in production."
+    ]
+  },
+  "recovery_stones": [
+    {
+      "stone": 1,
+      "label": "Private Sanctuary UX",
+      "status": "completed",
+      "notes": "Teaser email + VIP portal styling and unlock flow restored."
+    },
+    {
+      "stone": 2,
+      "label": "Topic-correct routing and fresh briefing",
+      "status": "completed",
+      "notes": "Topic-aware selection and request-fresh-briefing flow verified."
+    },
+    {
+      "stone": 3,
+      "label": "Legal gate stabilization",
+      "status": "active",
+      "notes": "Review queue, auto/manual approval toggle, and low-tank refill controls remain in place without forcing placeholder-only output."
+    },
+    {
+      "stone": 4,
+      "label": "Approval action hardening",
+      "status": "completed",
+      "notes": "Approve/decline/requeue requests no longer crash when the client posts article IDs with trailing commas; backend and UI normalize the payload before calling /api/admin/legal/decision."
+    },
+    {
+      "stone": 5,
+      "label": "Executive digest restore",
+      "status": "completed",
+      "notes": "`generate_article_batch()` now uses deep article extraction plus a Python-native fair-use digest formatter so issues regain length, structure, and real lead imagery."
+    }
+  ],
   "connections": [
     {
-      "ui_element": "COO Terminal",
-      "js_function": "issueOrder()",
-      "endpoint": "/api/office/issue-order-test",
-      "trigger": "Click Transmit Order",
-      "files": ["admin.html"]
+      "ui_element": "Legal Review Gate",
+      "js_function": "loadLegalReviews(), toggleLegalAutoApproval(), bulkApproveLegal(), setLegalReviewStatus()",
+      "endpoint": "/api/admin/legal/reviews + /api/admin/legal/* + /api/admin/legal/decision",
+      "trigger": "Legal tab interactions",
+      "files": ["templates/admin.html", "app.py"]
     },
     {
-      "ui_element": "Pulse Indicator",
-      "js_function": "checkSystemHealth()",
-      "endpoint": "/api/health",
-      "trigger": "Interval (5s)",
-      "files": ["admin.html", "app.py"]
+      "ui_element": "Topic auto-refill",
+      "js_function": "requestFreshBriefing()",
+      "endpoint": "/api/request-fresh-briefing",
+      "trigger": "Fresh briefing request or low tank detection",
+      "files": ["templates/vip_portal.html", "app.py"]
     },
     {
-      "ui_element": "Subscriber List",
-      "js_function": "loadTodaySubscribers()",
-      "endpoint": "/api/admin/subscribers/today",
-      "trigger": "Tab Click (Customers)",
-      "files": ["admin.html", "app.py"]
-    },
-    {
-      "ui_element": "Thought Stream",
-      "js_function": "updateComms()",
-      "endpoint": "/api/office/comms",
-      "trigger": "Polling / SSE",
-      "files": ["admin.html", "app.py"]
+      "ui_element": "Newsletter content engine",
+      "js_function": "generate_article_batch() / extract_deep_content_and_image()",
+      "endpoint": "RSS feeds + source article fetches",
+      "trigger": "Reservoir refill and delivery generation",
+      "files": ["app.py", "scripts/legal_gate_check.py"]
     }
   ],
   "dependencies": {
-    "missing_files": ["assets/js/safe-dom.js (created)"] ,
-    "critical_keys": ["GEMINI_API_KEY", "RESEND_API_KEY", "ADMIN_API_KEY"]
+    "critical_keys": ["RESEND_API_KEY", "SENDER_EMAIL", "ADMIN_API_KEY"],
+    "optional_keys": ["LICENSED_IMAGE_HOSTS", "ALLOW_SIMULATE_DELIVERY", "SIMULATE_DELIVERY"],
+    "new_controls": ["auto_legal_approval", "auto_tank_refill", "legal_reviews", "legal_decision_actions"]
   }
 }

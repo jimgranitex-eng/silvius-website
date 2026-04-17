@@ -11,8 +11,8 @@ git add .
 echo [2/3] Committing to secure pipeline...
 git commit -m "Automated System Update"
 
-echo [3/3] Forcing push to live Render server...
-git push origin main -f
+echo [3/3] Pushing to live Render server...
+git push origin main
 
 echo.
 echo ==========================================

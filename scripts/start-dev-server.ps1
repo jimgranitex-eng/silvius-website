@@ -21,6 +21,7 @@ Push-Location $repoRoot
 if (-not $env:ADMIN_API_KEY)     { $env:ADMIN_API_KEY      = 'devkey' }
 if (-not $env:JWT_COOKIE_SECURE) { $env:JWT_COOKIE_SECURE  = '0' }
 if (-not $env:ALLOW_KEYLESS_TEST){ $env:ALLOW_KEYLESS_TEST  = '1' }
+if (-not $env:ALLOW_SIMULATE_DELIVERY) { $env:ALLOW_SIMULATE_DELIVERY = '1' }
 if (-not $env:SIMULATE_DELIVERY) { $env:SIMULATE_DELIVERY   = '1' }
 if (-not $env:PORT)              { $env:PORT                = '10000' }
 
@@ -31,6 +32,7 @@ Write-Host "=============================================" -ForegroundColor Cyan
 Write-Host "  Repo root       : $repoRoot"
 Write-Host "  ADMIN_API_KEY   : $env:ADMIN_API_KEY"
 Write-Host "  ALLOW_KEYLESS   : $env:ALLOW_KEYLESS_TEST"
+Write-Host "  ALLOW_SIM_DELIV : $env:ALLOW_SIMULATE_DELIVERY"
 Write-Host "  SIMULATE_DELIVERY: $env:SIMULATE_DELIVERY"
 Write-Host "  PORT            : $env:PORT"
 Write-Host ""

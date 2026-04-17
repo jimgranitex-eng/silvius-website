@@ -92,7 +92,6 @@
                     <option value="Kitchen">Kitchen Ideas</option>
                     <option value="Fashion">Fashion</option>
                     <option value="Travel">Travel</option>
-                    <option value="Health">Health</option>
                     <option value="Food">Food</option>
                     <option value="Productivity">Productivity</option>
                 </select>
@@ -138,7 +137,7 @@
     <div class="grid grid-cols-1 md:grid-cols-3 gap-8">
         <div class="bg-gray-800 p-8 rounded-2xl border border-gray-700 flex flex-col hover:border-emerald-500 transition-all">
             <h3 class="text-xl font-bold text-gray-100">Starter</h3>
-            <p class="text-4xl font-bold my-4 text-white">$4.99 <span class="text-sm font-normal text-gray-400">/mo</span></p>
+            <p class="text-4xl font-bold my-4 text-white">$2.99 <span class="text-sm font-normal text-gray-400">/mo</span></p>
             <ul class="text-sm text-gray-400 space-y-3 flex-1 mb-8">
                 <li><i class="fas fa-check text-emerald-500 mr-2"></i>Weekly AI Digest</li>
                 <li><i class="fas fa-check text-emerald-500 mr-2"></i>Email Delivery</li>
@@ -312,47 +311,12 @@
         }
 
         async function loadStorefront() {
-            try {
-                const params = new URLSearchParams(window.location.search);
-                const topic = params.get('topic') || 'AI Intelligence';
-                const resp = await fetchWithFailover(`/api/storefront-preview?topic=${encodeURIComponent(topic)}`, { cache: 'no-store' });
-                if (!resp.ok) return;
-                const data = await resp.json();
-                const headline = document.getElementById('storefront-headline');
-                const subheadline = document.getElementById('storefront-subheadline');
-                const cta = document.getElementById('storefront-cta');
-                if (headline && data.headline) headline.innerText = data.headline;
-                if (subheadline && data.subheadline) subheadline.innerText = data.subheadline || data.preview || '';
-                if (cta && data.cta) cta.innerText = data.cta;
-            } catch (e) {
-                const headline = document.getElementById('storefront-headline');
-                const subheadline = document.getElementById('storefront-subheadline');
-                const cta = document.getElementById('storefront-cta');
-                if (headline) headline.innerText = 'Your unfair edge starts here.';
-                if (subheadline) subheadline.innerText = 'Live positioning will appear here as soon as the backend is awake.';
-                if (cta) cta.innerText = 'Start My 3-Day Trial';
-                console.log('Storefront offline.');
-            }
-        }
-
-        async function loadSocialProof() {
-            try {
-                const resp = await fetchWithFailover('/api/stats', { cache: 'no-store' });
-                if (!resp.ok) return;
-                const data = await resp.json();
-                const el = document.getElementById('live-social-proof');
-                if (el) el.innerText = data.subscribers || 0;
-            } catch (e) { console.log('Social proof offline.'); }
-        }
-
-        async function syncFrontDoor() {
-            try {
-                const resp = await fetchWithFailover('/api/office/theme', { cache: 'no-store' });
-                if (!resp.ok) return;
-                const data = await resp.json();
-                const fd = document.getElementById('front-door-headline');
-                if (fd && data.theme) fd.innerText = `Get the ultimate newsletter on ${data.theme}`;
-            } catch (e) { const fd = document.getElementById('front-door-headline'); if (fd) fd.innerText = 'Try the Empire for FREE'; }
+            const headline = document.getElementById('storefront-headline');
+            const subheadline = document.getElementById('storefront-subheadline');
+            const cta = document.getElementById('storefront-cta');
+            if (headline) headline.innerText = 'Your unfair edge starts here.';
+            if (subheadline) subheadline.innerText = 'Live positioning will appear here as soon as the backend is awake.';
+            if (cta) cta.innerText = 'Start My 3-Day Trial';
         }
 
         document.getElementById('storefront-cta')?.addEventListener('click', () => {
@@ -395,9 +359,6 @@
 
         // Initialize
         loadStorefront();
-        loadSocialProof();
-        syncFrontDoor();
-        setInterval(loadSocialProof, 15000);
     </script>
 </body>
 </html>
