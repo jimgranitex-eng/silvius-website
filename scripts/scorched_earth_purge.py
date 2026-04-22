@@ -24,7 +24,9 @@ def run_scorched_earth():
         print("🔥 Removing subscriber memory (subscriber_issues, subscribers)...")
         try:
             cur.execute("DELETE FROM subscriber_issues")
+            print(f"Deleted {cur.rowcount} rows from subscriber_issues.")
             cur.execute("DELETE FROM subscribers")
+            print(f"Deleted {cur.rowcount} rows from subscribers.")
         except sqlite3.OperationalError:
             print("ℹ️ subscriber tables not present; skipping subscriber purge.")
 
