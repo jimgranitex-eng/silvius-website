@@ -858,6 +858,41 @@ def seed_reservoir_if_empty(topic="General Intelligence"):
         article_batch = generate_article_batch(topic)
 
         for content in article_batch:
+            # --- V7 Compliance check ---
+            try:
+                review = evaluate_content_compliance(
+                    topic,
+                    original_title=_extract_title_from_html(content),
+                    source_url='',
+                    html_content=content,
+                )
+            except Exception:
+                review = {'status': 'pending_manual', 'auto_approved': 0}
+
+            is_compliant = bool(review.get('auto_approved') == 1 or str(review.get('status') or '').lower() == 'approved')
+            if not is_compliant:
+                logger.info('Skipping non-compliant generated issue for topic %s', topic)
+                continue
+
+            # === TEMPLATE WRAPPER INJECTION ===
+            styled_content = f"""
+            <div style="font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif; max-width: 600px; margin: 0 auto; color: #e2e8f0; background-color: #0f172a; padding: 30px; line-height: 1.6; border-radius: 8px;">
+                <div style="text-align: center; margin-bottom: 30px; border-bottom: 1px solid #1e293b; padding-bottom: 20px;">
+                    <h2 style="color: #10b981; margin: 0; letter-spacing: 2px; text-transform: uppercase;">SILVIUS EMPIRE</h2>
+                    <p style="font-size: 12px; color: #94a3b8; margin-top: 5px; text-transform: uppercase;">VERIFIED TELEMETRY // {str(topic)}</p>
+                </div>
+                <div style="font-size: 16px;">
+                    {content}
+                </div>
+                <div style="margin-top: 40px; padding-top: 20px; border-top: 1px solid #1e293b; text-align: center; font-size: 11px; color: #64748b;">
+                    <p>Intelligence curated from Silvius Executive Telemetry.</p>
+                    <p>© 2026 Silvius Empire. Strictly Confidential.</p>
+                </div>
+            </div>
+            """
+            content = styled_content
+            # ==================================
+
             clean_content = sanitize_newsletter_html(content)
             execute_sql(
                 "INSERT INTO content_reservoir (niche_topic, finished_newsletter, raw_newsletter, sanitized_at, is_used, created_at) VALUES (?, ?, ?, ?, 0, ?)",
@@ -868,12 +903,7 @@ def seed_reservoir_if_empty(topic="General Intelligence"):
                 inserted_row = fetch_one('SELECT id, finished_newsletter FROM content_reservoir ORDER BY id DESC LIMIT 1')
                 if inserted_row is not None:
                     article_id = int(inserted_row['id'] if hasattr(inserted_row, 'keys') else inserted_row[0])
-                    review = evaluate_content_compliance(
-                        topic,
-                        original_title=_extract_title_from_html(content),
-                        source_url='',
-                        html_content=clean_content,
-                    )
+                    # Record the legal review using the sanitized blob
                     review['display_title'] = _extract_title_from_html(clean_content)
                     record_legal_review(article_id, review)
             except Exception:
@@ -1409,6 +1439,41 @@ def admin_force_fill_reservoir():
     article_batch = generate_article_batch(topic) or []
     inserted = 0
     for content in article_batch:
+        # --- V7 Compliance check ---
+        try:
+            review = evaluate_content_compliance(
+                topic,
+                original_title=_extract_title_from_html(content),
+                source_url='',
+                html_content=content,
+            )
+        except Exception:
+            review = {'status': 'pending_manual', 'auto_approved': 0}
+
+        is_compliant = bool(review.get('auto_approved') == 1 or str(review.get('status') or '').lower() == 'approved')
+        if not is_compliant:
+            logger.info('Skipping non-compliant generated issue for topic %s (force-fill)', topic)
+            continue
+
+        # === TEMPLATE WRAPPER INJECTION ===
+        styled_content = f"""
+        <div style="font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif; max-width: 600px; margin: 0 auto; color: #e2e8f0; background-color: #0f172a; padding: 30px; line-height: 1.6; border-radius: 8px;">
+            <div style="text-align: center; margin-bottom: 30px; border-bottom: 1px solid #1e293b; padding-bottom: 20px;">
+                <h2 style="color: #10b981; margin: 0; letter-spacing: 2px; text-transform: uppercase;">SILVIUS EMPIRE</h2>
+                <p style="font-size: 12px; color: #94a3b8; margin-top: 5px; text-transform: uppercase;">VERIFIED TELEMETRY // {str(topic)}</p>
+            </div>
+            <div style="font-size: 16px;">
+                {content}
+            </div>
+            <div style="margin-top: 40px; padding-top: 20px; border-top: 1px solid #1e293b; text-align: center; font-size: 11px; color: #64748b;">
+                <p>Intelligence curated from Silvius Executive Telemetry.</p>
+                <p>© 2026 Silvius Empire. Strictly Confidential.</p>
+            </div>
+        </div>
+        """
+        content = styled_content
+        # ==================================
+
         clean_content = sanitize_newsletter_html(content)
         execute_sql(
             "INSERT INTO content_reservoir (niche_topic, finished_newsletter, raw_newsletter, sanitized_at, is_used, created_at) VALUES (?, ?, ?, ?, 0, ?)",
@@ -1420,12 +1485,6 @@ def admin_force_fill_reservoir():
             inserted_row = fetch_one('SELECT id, finished_newsletter FROM content_reservoir ORDER BY id DESC LIMIT 1')
             if inserted_row is not None:
                 article_id = int(inserted_row['id'] if hasattr(inserted_row, 'keys') else inserted_row[0])
-                review = evaluate_content_compliance(
-                    topic,
-                    original_title=_extract_title_from_html(content),
-                    source_url='',
-                    html_content=clean_content,
-                )
                 review['display_title'] = _extract_title_from_html(clean_content)
                 record_legal_review(article_id, review)
         except Exception:
