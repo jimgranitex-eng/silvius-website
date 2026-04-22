@@ -1492,6 +1492,83 @@ def admin_force_fill_reservoir():
     return jsonify({'ok': True, 'topic': topic, 'inserted': inserted}), 200
 
 
+@app.route('/api/admin/purge-tank', methods=['POST'])
+@require_admin_key
+def api_admin_purge_tank():
+    """Admin-only HTTP endpoint to run the scorched-earth purge on the running host.
+
+    This will attempt to create a timestamped backup of the SQLite DB file and then
+    delete rows from `content_reservoir`, `subscriber_issues`, and `subscribers`, and
+    reset sqlite_sequence for those tables. Protected by the admin key.
+    """
+    ensure_basic_tables()
+    try:
+        import shutil
+        import datetime as _dt
+
+        db_path = _DB_PATH
+        timestamp = _dt.datetime.utcnow().strftime('%Y%m%dT%H%M%SZ')
+        backup_path = f"{db_path}.bak.{timestamp}"
+        backup_msg = None
+        try:
+            shutil.copy2(db_path, backup_path)
+            backup_msg = backup_path
+        except Exception as e:
+            backup_msg = f"backup_failed: {str(e)}"
+
+        # Use a direct connection so we can run low-level operations safely.
+        conn = sqlite3.connect(db_path)
+        cur = conn.cursor()
+
+        counts_before = {}
+        for t in ('content_reservoir', 'subscriber_issues', 'subscribers', 'delivery_logs'):
+            try:
+                cur.execute(f"SELECT COUNT(*) FROM {t}")
+                counts_before[t] = int(cur.fetchone()[0])
+            except Exception:
+                counts_before[t] = 'missing'
+
+        # Perform the purge
+        try:
+            cur.execute("DELETE FROM content_reservoir")
+        except Exception:
+            pass
+        try:
+            cur.execute("DELETE FROM subscriber_issues")
+            cur.execute("DELETE FROM subscribers")
+        except Exception:
+            pass
+
+        try:
+            cur.execute("DELETE FROM sqlite_sequence WHERE name IN ('content_reservoir', 'delivery_logs', 'subscribers', 'subscriber_issues')")
+        except Exception:
+            pass
+
+        conn.commit()
+
+        counts_after = {}
+        for t in ('content_reservoir', 'subscriber_issues', 'subscribers', 'delivery_logs'):
+            try:
+                cur.execute(f"SELECT COUNT(*) FROM {t}")
+                counts_after[t] = int(cur.fetchone()[0])
+            except Exception:
+                counts_after[t] = 'missing'
+
+        try:
+            cur.close()
+        except Exception:
+            pass
+        try:
+            conn.close()
+        except Exception:
+            pass
+
+        return jsonify({'ok': True, 'backup': backup_msg, 'before': counts_before, 'after': counts_after}), 200
+    except Exception as e:
+        logger.exception('Purge via admin endpoint failed')
+        return jsonify({'ok': False, 'error': str(e)}), 500
+
+
 @app.route('/api/cron/trigger', methods=['POST'])
 @require_admin_key
 def api_cron_trigger():
