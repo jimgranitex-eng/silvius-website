@@ -313,6 +313,7 @@ def generate_article_batch(topic):
         ]
 
 
+
     for i in range(min(5, len(entries_for_render))):
         entry = entries_for_render[i] if entries_for_render else {}
         original_title = _clean_text(entry.get('title', f'Radar Sweep: {topic_text}')) or f'Radar Sweep: {topic_text}'
@@ -609,6 +610,8 @@ LAST_UPDATE = {
 
 
 
+
+
 def current_admin_api_key():
     return (os.environ.get('ADMIN_API_KEY') or os.environ.get('ADMIN_KEY') or '').strip()
 
@@ -865,6 +868,7 @@ def sanitize_newsletter_html(html_content):
         return cleaned.strip()
     except Exception:
         return content.strip()
+
 
 
 
