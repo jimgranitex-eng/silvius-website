@@ -20,10 +20,18 @@ def run_scorched_earth():
         print("🔥 Incinerating content_reservoir...")
         cur.execute("DELETE FROM content_reservoir")
 
-        # 3. Reset the ID counter so we start fresh at Issue #1
+        # 2b. Remove subscriber memory so tokens no longer point to vaporized articles
+        print("🔥 Removing subscriber memory (subscriber_issues, subscribers)...")
+        try:
+            cur.execute("DELETE FROM subscriber_issues")
+            cur.execute("DELETE FROM subscribers")
+        except sqlite3.OperationalError:
+            print("ℹ️ subscriber tables not present; skipping subscriber purge.")
+
+        # 3. Reset the ID counters so we start fresh
         print("🔄 Resetting sequence identity...")
         try:
-            cur.execute("DELETE FROM sqlite_sequence WHERE name='content_reservoir'")
+            cur.execute("DELETE FROM sqlite_sequence WHERE name IN ('content_reservoir', 'delivery_logs', 'subscribers', 'subscriber_issues')")
         except sqlite3.OperationalError:
             print("ℹ️ sqlite_sequence not present; skipping identity reset.")
 
