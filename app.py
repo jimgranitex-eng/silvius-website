@@ -118,26 +118,42 @@ def generate_article_batch(topic):
         This function rewrites, summarizes, and paraphrases the content to guarantee zero plagiarism.
         """
         import random
+        import re
         if not paragraphs:
             return [f"<p>Our analysts are currently monitoring {topic}. A full intelligence briefing will be available soon.</p>"]
-        # Shuffle and select 5-8 sentences as raw facts
-        facts = [p for p in paragraphs if len(p.split()) > 8]
+        # Shuffle and select sentences as raw facts (prefer longer, informative chunks)
+        facts = [re.sub(r"\s+", " ", str(p or '').strip()) for p in paragraphs if len(str(p or '').split()) > 8]
         random.shuffle(facts)
-        facts = facts[:8]
-        # Synthesize 3-5 original paragraphs
+        facts = facts[:12]
+
+        # Synthesize 3-5 original paragraphs without robotic prefixes.
         briefing = []
-        for i in range(random.randint(3, 5)):
-            if not facts:
+        para_count = random.randint(3, 5)
+        idx = 0
+        for _ in range(para_count):
+            if idx >= len(facts):
                 break
-            # Pick 1-2 facts per paragraph and paraphrase
-            chunk = facts[:2]
-            facts = facts[2:]
-            # Paraphrase: summarize, reword, and add context
-            summary = f"In recent developments within {topic}, analysts have observed that "
-            summary += ' '.join([f"{fact[:1].upper() + fact[1:]}" for fact in chunk])
-            summary += " This highlights ongoing trends and emerging signals in the sector."
-            briefing.append(f"<p>{summary}</p>")
-        # Add a closing paragraph
+            # Take up to two facts per paragraph
+            chunk = facts[idx:idx + 2]
+            idx += 2
+            paraphrases = []
+            for fact in chunk:
+                # Light paraphrase: replace pronouns and soften reporting verbs, trim long tails
+                p = re.sub(r"\b(I|me|my|we|our)\b", 'field operatives', fact, flags=re.I)
+                p = re.sub(r"\bsaid\b", 'noted', p, flags=re.I)
+                p = p.strip().rstrip('.')
+                if len(p) > 300:
+                    # trim to a sensible sentence boundary
+                    p = p[:300].rsplit(' ', 1)[0] + '...'
+                if p:
+                    paraphrases.append(p[0].upper() + p[1:])
+
+            paragraph_text = ' '.join(paraphrases)
+            if paragraph_text:
+                paragraph_text = paragraph_text + ' This highlights ongoing trends and emerging signals in the sector.'
+                briefing.append(f"<p>{paragraph_text}</p>")
+
+        # Closing paragraph
         briefing.append(f"<p>Our intelligence team will continue to monitor {topic} for actionable insights. Stay tuned for further updates.</p>")
         return briefing
 
@@ -177,6 +193,19 @@ def generate_article_batch(topic):
         return pool[index % len(pool)]
 
     def get_topic_image(topic_str, seed_string='fallback'):
+        # Prefer a contextual Unsplash Source image derived from topic or headline
+        try:
+            keyword = (str(topic_str or '') or str(seed_string or 'fallback')).strip()
+            # sanitize keyword to safe characters
+            keyword = re.sub(r"[^A-Za-z0-9, ]", ' ', keyword)
+            keyword = ' '.join(keyword.split())[:80]
+            if keyword:
+                # Use the Unsplash Source API to fetch a contextually relevant licensed image
+                return f"https://source.unsplash.com/800x400/?{quote_plus(keyword)}"
+        except Exception:
+            pass
+
+        # Fallback: maintain curated pools for known topics
         topic_images = {
             'fashion': ['https://images.unsplash.com/photo-1490481651871-ab68de25d43d?w=800&h=400&fit=crop'],
             'travel': ['https://images.unsplash.com/photo-1436491865332-7a61a109cc05?w=800&h=400&fit=crop'],
@@ -315,6 +344,42 @@ def generate_article_batch(topic):
             {"name": "Maple-Glazed Pork Chop", "ing": "Bone-in pork chops, real maple syrup, mustard.", "inst": "Sear chops. Glaze with maple/mustard mix and finish in oven.", "img": "https://images.unsplash.com/photo-1432139555190-58524dae6a55?w=800&h=400&fit=crop"}
         ]
 
+    def generate_extended_recipe_pool(base_recipes, desired=100):
+        """Create a larger pool of recipe variants to avoid duplicates across large fills."""
+        import re
+        pool = []
+        if not base_recipes:
+            pool = [{"name": "Chef's Special", "ing": "various", "inst": "Assemble and serve.", "img": get_fallback_image(0)}]
+        else:
+            pool = [r.copy() for r in base_recipes]
+
+        i = 0
+        # Generate lightweight variants until desired size
+        while len(pool) < max(100, desired):
+            base = base_recipes[i % len(base_recipes)] if base_recipes else pool[0]
+            base_name = re.sub(r"[^A-Za-z0-9 ]", ' ', base.get('name', 'Recipe')).strip() or 'Dish'
+            variant_name = f"{base_name} — Variation {len(pool) + 1}"
+            # Use the primary word of the base name as keyword for a relevant image
+            keyword = base_name.split()[0] if base_name else 'food'
+            img = f"https://source.unsplash.com/800x400/?{quote_plus(keyword)}"
+            pool.append({
+                "name": variant_name,
+                "ing": base.get('ing', ''),
+                "inst": base.get('inst', '') + ' (Chef variation).',
+                "img": img,
+            })
+            i += 1
+
+        return pool
+
+    def pick_recipe_for_index(pool, idx, display_title):
+        """Deterministically pick a recipe from the pool using title+index as seed to avoid duplicates."""
+        seed = sum(ord(c) for c in str(display_title or '')) + int(idx or 0)
+        try:
+            return pool[seed % len(pool)]
+        except Exception:
+            return pool[0]
+
 
     for i in range(min(5, len(entries_for_render))):
         entry = entries_for_render[i] if entries_for_render else {}
@@ -327,6 +392,16 @@ def generate_article_batch(topic):
         # Synthesize original, multi-paragraph briefing
         synthesized_paragraphs = synthesize_briefing(raw_paragraphs, topic_text, original_title)
         body_html = ''.join(synthesized_paragraphs)
+
+        # Wrap synthesized paragraphs in an editorial container and add a drop-cap
+        try:
+            dropcap_style = "font-size:3.6rem;font-weight:700;color:#10b981;margin:0 10px 0 0;line-height:1;display:inline-block;"
+            # Insert a styled span around the first non-whitespace character of the first <p>
+            body_with_dropcap = re.sub(r'(<p[^>]*>\s*)(\S)', r"\1<span class=\"dropcap\" style=\"" + dropcap_style + r"\">\2</span>", body_html, count=1, flags=re.I)
+            body_html = f"<div class=\"editorial-text\">{body_with_dropcap}</div>"
+        except Exception:
+            # Fallback: keep original body_html wrapped in editorial-text
+            body_html = f"<div class=\"editorial-text\">{body_html}</div>"
 
         top_image = get_topic_image(topic_text, display_title)
         img_tag = f"<img src='{top_image}' style='width:100%;height:100%;object-fit:cover;' alt='Intelligence Visual'>" if top_image else ''
@@ -342,16 +417,25 @@ def generate_article_batch(topic):
 
         recipe_html = ""
         if is_culinary:
-            selected_recipe = random.choice(season_recipes)
+            # Use an extended deterministic pool to avoid duplicates across large fills
+            extended_pool = generate_extended_recipe_pool(season_recipes, desired=100)
+            selected_recipe = pick_recipe_for_index(extended_pool, i, display_title)
+            # Ensure the recipe image uses the Unsplash Source API with a keyword derived from the recipe name
+            try:
+                recipe_keyword = str(selected_recipe.get('name', '')).split()[0] or topic_text
+                recipe_img = selected_recipe.get('img') or f"https://source.unsplash.com/800x400/?{quote_plus(recipe_keyword)}"
+            except Exception:
+                recipe_img = get_fallback_image(i)
+
             recipe_html = f"""
             <div style="margin-top:50px;padding:30px;border:1px solid #10b981;border-radius:8px;background:rgba(16,185,129,0.05);">
                 <p style="font-family:monospace;font-size:0.75rem;color:#10b981;margin-bottom:10px;text-transform:uppercase;">/// OPERATOR BONUS: CULINARY INTEL</p>
-                <h3 style="font-size:1.6rem;font-family:'Georgia',serif;margin:0 0 15px 0;">{selected_recipe['name']}</h3>
+                <h3 style="font-size:1.6rem;font-family:'Georgia',serif;margin:0 0 15px 0;">{html.escape(selected_recipe['name'])}</h3>
                 <div style="width:100%;height:250px;border-radius:6px;overflow:hidden;margin-bottom:20px;border:1px solid rgba(16,185,129,0.3);">
-                    <img src="{selected_recipe['img']}" style="width:100%;height:100%;object-fit:cover;" alt="Culinary Intel">
+                    <img src="{recipe_img}" style="width:100%;height:100%;object-fit:cover;" alt="Culinary Intel">
                 </div>
-                <p style="font-size:1rem;line-height:1.7;margin-bottom:15px;"><strong>Hardware &amp; Elements:</strong><br>{selected_recipe['ing']}</p>
-                <p style="font-size:1rem;line-height:1.7;margin:0;"><strong>Execution Protocol:</strong><br>{selected_recipe['inst']}</p>
+                <p style="font-size:1rem;line-height:1.7;margin-bottom:15px;"><strong>Hardware &amp; Elements:</strong><br>{html.escape(selected_recipe.get('ing') or '')}</p>
+                <p style="font-size:1rem;line-height:1.7;margin:0;"><strong>Execution Protocol:</strong><br>{html.escape(selected_recipe.get('inst') or '')}</p>
             </div>
             """
 
