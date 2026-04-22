@@ -903,7 +903,16 @@ def seed_reservoir_if_empty(topic="General Intelligence"):
                 inserted_row = fetch_one('SELECT id, finished_newsletter FROM content_reservoir ORDER BY id DESC LIMIT 1')
                 if inserted_row is not None:
                     article_id = int(inserted_row['id'] if hasattr(inserted_row, 'keys') else inserted_row[0])
+<<<<<<< HEAD
                     # Record the legal review using the sanitized blob
+=======
+                    review = evaluate_content_compliance(
+                        topic,
+                        original_title=_extract_title_from_html(content),
+                        source_url='',
+                        html_content=clean_content,
+                    )
+>>>>>>> 0437b208d00d9d3b43dbc6f91aa4e93934f96957
                     review['display_title'] = _extract_title_from_html(clean_content)
                     record_legal_review(article_id, review)
             except Exception:
@@ -1439,6 +1448,7 @@ def admin_force_fill_reservoir():
     article_batch = generate_article_batch(topic) or []
     inserted = 0
     for content in article_batch:
+<<<<<<< HEAD
         # --- V7 Compliance check ---
         try:
             review = evaluate_content_compliance(
@@ -1474,6 +1484,8 @@ def admin_force_fill_reservoir():
         content = styled_content
         # ==================================
 
+=======
+>>>>>>> 0437b208d00d9d3b43dbc6f91aa4e93934f96957
         clean_content = sanitize_newsletter_html(content)
         execute_sql(
             "INSERT INTO content_reservoir (niche_topic, finished_newsletter, raw_newsletter, sanitized_at, is_used, created_at) VALUES (?, ?, ?, ?, 0, ?)",
@@ -1485,6 +1497,15 @@ def admin_force_fill_reservoir():
             inserted_row = fetch_one('SELECT id, finished_newsletter FROM content_reservoir ORDER BY id DESC LIMIT 1')
             if inserted_row is not None:
                 article_id = int(inserted_row['id'] if hasattr(inserted_row, 'keys') else inserted_row[0])
+<<<<<<< HEAD
+=======
+                review = evaluate_content_compliance(
+                    topic,
+                    original_title=_extract_title_from_html(content),
+                    source_url='',
+                    html_content=clean_content,
+                )
+>>>>>>> 0437b208d00d9d3b43dbc6f91aa4e93934f96957
                 review['display_title'] = _extract_title_from_html(clean_content)
                 record_legal_review(article_id, review)
         except Exception:
@@ -1492,6 +1513,7 @@ def admin_force_fill_reservoir():
     return jsonify({'ok': True, 'topic': topic, 'inserted': inserted}), 200
 
 
+<<<<<<< HEAD
 @app.route('/api/admin/purge-tank', methods=['POST'])
 @require_admin_key
 def api_admin_purge_tank():
@@ -1571,6 +1593,10 @@ def api_admin_purge_tank():
 
 @app.route('/api/cron/trigger', methods=['POST'])
 @require_admin_key
+=======
+@app.route('/api/cron/trigger', methods=['POST'])
+@require_admin_key
+>>>>>>> 0437b208d00d9d3b43dbc6f91aa4e93934f96957
 def api_cron_trigger():
     ensure_basic_tables()
     data = request.get_json(silent=True) or {}
