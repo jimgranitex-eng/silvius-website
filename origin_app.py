@@ -13,9 +13,6 @@ def serve_static_html(filename):
     if filename.endswith('.html'):
         return send_from_directory('.', filename)
     return "Not Found", 404
-@app.route('/')
-def serve_index():
-    return send_from_directory('.', 'index.html')
 import os
 import datetime
 import threading
