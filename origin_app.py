@@ -1,3 +1,6 @@
+@app.route('/')
+def serve_index():
+    return send_from_directory('.', 'index.html')
 import os
 import datetime
 import threading
