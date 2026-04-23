@@ -5059,23 +5059,25 @@ def start_heartbeat_if_enabled():
 # --- STATIC FILE SERVING (simple, safe helper routes) ---
 @app.route('/')
 def serve_index():
-    # Serve index.html from repo root (assumes index.html lives alongside app.py)
-    return send_from_directory('.', 'index.html')
+    # Serve index.html from the module directory (avoid relying on the current working dir)
+    base = os.path.dirname(__file__)
+    return send_from_directory(base, 'index.html')
 
 
 @app.route('/admin.html')
 @app.route('/admin')
 def serve_admin():
     # Prefer rich dashboard template; fall back to legacy root files.
-    template_admin = os.path.join('templates', 'admin.html')
-    admin_path = 'admin.html'
-    alt = 'Admin007X$.html'
+    base = os.path.dirname(__file__)
+    template_admin = os.path.join(base, 'templates', 'admin.html')
+    admin_path = os.path.join(base, 'admin.html')
+    alt = os.path.join(base, 'Admin007X$.html')
     if os.path.exists(template_admin):
-        return send_from_directory('templates', 'admin.html')
+        return send_from_directory(os.path.join(base, 'templates'), 'admin.html')
     if os.path.exists(admin_path):
-        return send_from_directory('.', admin_path)
+        return send_from_directory(base, 'admin.html')
     if os.path.exists(alt):
-        return send_from_directory('.', alt)
+        return send_from_directory(base, 'Admin007X$.html')
     return jsonify({'error': 'admin dashboard not found'}), 404
 
 
@@ -5258,7 +5260,8 @@ def serve_static(filename):
     _, ext = os.path.splitext(filename)
     if ext.lower() not in _ALLOWED_EXTS:
         return jsonify({'error': 'not found'}), 404
-    return send_from_directory('.', filename)
+    base = os.path.dirname(__file__)
+    return send_from_directory(base, filename)
 
 
 # Ensure the database tables exist when the module is imported by a WSGI server
