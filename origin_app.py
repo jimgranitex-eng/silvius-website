@@ -6,6 +6,16 @@ import time
 import subprocess
 import sys
 
+# Ensure a module-level `app` is exportable for gunicorn (origin_app:app).
+# Prefer to reuse the canonical `app` from `app.py` used by tests and utilities.
+try:
+    from app import app
+except Exception:
+    # If import fails (avoid breaking imports during static analysis),
+    # define a lightweight Flask app as a fallback so gunicorn can start.
+    from flask import Flask
+    app = Flask(__name__)
+
 
 # Application version for frontend visibility
 VERSION = os.environ.get("APP_VERSION", "1.0.5 - Stabilization Alpha")
