@@ -27,6 +27,15 @@ logger.setLevel(LOG_LEVEL)
 
 app = Flask(__name__)
 # Session secret for admin login cookie (use a real secret in production)
+# Import frontend routes which register admin/static HTML handlers against the
+# `app` instance. Keep this import inside a try/except to avoid breaking tests
+# or static analysis when optional files are unavailable.
+try:
+    import frontend_routes  # registers admin and static HTML routes
+except Exception:
+    # Import errors here are non-fatal; the server can still run without the
+    # frontend routes (useful for unit tests and static analysis).
+    pass
 app.secret_key = os.environ.get('ADMIN_COOKIE_SECRET') or os.environ.get('APP_SECRET') or 'dev-silvius-secret'
 # Configure CORS: by default do NOT enable wide-open CORS. Set CORS_ORIGINS env to a comma-separated
 # list of allowed origins to enable cross-origin requests for API paths.
