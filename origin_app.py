@@ -218,20 +218,27 @@ def admin_redirect():
     return redirect('/admin')
 
 
-@app.route('/<path:filename>')
+@app.route('/<path:filename>.html')
 def serve_static_html(filename):
-    """Serve admin.html, vip_portal.html, and other static files."""
-    if filename.endswith('.html'):
-        base_dir = os.path.abspath(os.path.dirname(__file__))
-        nested_dir = os.path.join(base_dir, 'silvius-website')
+    """Serve admin.html, vip_portal.html, and other static .html files.
 
-        # Check nested folder first (where nested clone places files)
-        if os.path.exists(os.path.join(nested_dir, filename)):
-            return send_from_directory(nested_dir, filename)
+    This rule deliberately requires the `.html` suffix in the URL so it
+    doesn't accidentally match API endpoints like `/start-trial` which must
+    be handled by dedicated routes (POST/OPTIONS). Matching only explicit
+    `*.html` paths avoids returning 405 Method Not Allowed for POSTs to
+    API endpoints when a catch-all route would otherwise claim the path.
+    """
+    base_dir = os.path.abspath(os.path.dirname(__file__))
+    nested_dir = os.path.join(base_dir, 'silvius-website')
 
-        # Fallback to repository root
-        if os.path.exists(os.path.join(base_dir, filename)):
-            return send_from_directory(base_dir, filename)
+    filename = f"{filename}.html"
 
-        return "Not Found", 404
+    # Check nested folder first (where nested clone places files)
+    if os.path.exists(os.path.join(nested_dir, filename)):
+        return send_from_directory(nested_dir, filename)
+
+    # Fallback to repository root
+    if os.path.exists(os.path.join(base_dir, filename)):
+        return send_from_directory(base_dir, filename)
+
     return "Not Found", 404
