@@ -2,9 +2,6 @@
 Flask>=2.0
 requests>=2.25
 flask-cors
-Flask>=2.0
-requests>=2.25
-flask-cors
 gunicorn>=25.3.0
 beautifulsoup4
 APScheduler==3.10.4
@@ -19,4 +16,3 @@ lxml
 lxml_html_clean
 SQLAlchemy>=1.4
 psycopg2-binary>=2.9
-waitress
