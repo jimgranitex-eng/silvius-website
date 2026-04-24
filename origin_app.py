@@ -170,14 +170,38 @@ autopilot_active = False
 heartbeat_thread_started = False
 
 
+# ==========================================
+# FRONTEND ROUTING (HTML SERVING)
+# ==========================================
+import os
+from flask import send_from_directory
+
 @app.route('/')
 def serve_index():
-    from flask import send_from_directory
-    return send_from_directory('.', 'index.html')
+    """Serve the main landing page at the root URL."""
+    base_dir = os.path.abspath(os.path.dirname(__file__))
+    nested_dir = os.path.join(base_dir, 'silvius-website')
+
+    # Prefer the nested folder (created by nested clone) if it contains the file
+    if os.path.exists(os.path.join(nested_dir, 'index.html')):
+        return send_from_directory(nested_dir, 'index.html')
+    return send_from_directory(base_dir, 'index.html')
+
 
 @app.route('/<path:filename>')
 def serve_static_html(filename):
-    from flask import send_from_directory
+    """Serve admin.html, vip_portal.html, and other static files."""
     if filename.endswith('.html'):
-        return send_from_directory('.', filename)
+        base_dir = os.path.abspath(os.path.dirname(__file__))
+        nested_dir = os.path.join(base_dir, 'silvius-website')
+
+        # Check nested folder first (where nested clone places files)
+        if os.path.exists(os.path.join(nested_dir, filename)):
+            return send_from_directory(nested_dir, filename)
+
+        # Fallback to repository root
+        if os.path.exists(os.path.join(base_dir, filename)):
+            return send_from_directory(base_dir, filename)
+
+        return "Not Found", 404
     return "Not Found", 404
