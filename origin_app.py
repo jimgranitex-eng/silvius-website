@@ -1,18 +1,3 @@
-# ==========================================
-# FRONTEND ROUTING (HTML SERVING)
-# ==========================================
-
-@app.route('/')
-def serve_index():
-    """Serve the main landing page at the root URL."""
-    return send_from_directory('.', 'index.html')
-
-@app.route('/<path:filename>')
-def serve_static_html(filename):
-    """Serve admin.html, vip_portal.html, and other static files."""
-    if filename.endswith('.html'):
-        return send_from_directory('.', filename)
-    return "Not Found", 404
 import os
 import datetime
 import threading
@@ -173,8 +158,15 @@ STAFF_DNA = {
 autopilot_active = False
 heartbeat_thread_started = False
 
-# ...existing code...
+
 @app.route('/')
 def serve_index():
+    from flask import send_from_directory
     return send_from_directory('.', 'index.html')
-# ...existing code...
+
+@app.route('/<path:filename>')
+def serve_static_html(filename):
+    from flask import send_from_directory
+    if filename.endswith('.html'):
+        return send_from_directory('.', filename)
+    return "Not Found", 404
