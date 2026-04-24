@@ -24,21 +24,14 @@ def _load_cleaned_stage2(path):
     except Exception:
         return None
 
-    # Remove conflict hunks: skip lines between <<<<<<< and >>>>>>> markers
+
+    # Remove conflict hunks: skip lines between <<<<<<< and >>>>>>> markers (purge all)
     out_lines = []
     skip = False
     for line in src.splitlines():
-        if line.startswith('<<<<<<<'):
-            skip = True
+        if line.strip().startswith('<<<<<<<') or line.strip().startswith('=======') or line.strip().startswith('>>>>>>>'):
             continue
-        if line.startswith('>>>>>>>'):
-            skip = False
-            continue
-        if skip and line.strip() == '=======':
-            continue
-        if not skip:
-            out_lines.append(line)
-
+        out_lines.append(line)
     cleaned = '\n'.join(out_lines)
 
     mod_globals = {}
