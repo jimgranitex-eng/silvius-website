@@ -29,6 +29,12 @@ app = Flask(__name__)
 CORS(app)
 app.secret_key = os.environ.get('FLASK_SECRET_KEY', 'default-dev-secret-do-not-use-in-production')
 
+# Ensure basic DB tables exist at import time (safe-guard for production runtime).
+# Wrap in try/except so import doesn't fail if filesystem is read-only or DB inaccessible.
+try:
+    ensure_basic_tables()
+except Exception:
+    logger.exception('Failed to auto-init basic tables at import; continuing without init')
 
 MASTER_STATUS = 'active'
 ENGINE_STATE = 'ONLINE'
@@ -157,6 +163,15 @@ def index():
         return send_from_directory(app.root_path, 'index.html')
     except Exception:
         return send_from_directory(os.path.join(app.root_path, 'templates'), 'index.html')
+
+
+@app.route('/api/health')
+def api_health():
+    # Lightweight health check used by load balancers and diagnostics.
+    try:
+        return jsonify({'ok': True, 'status': MASTER_STATUS, 'engine': ENGINE_STATE, 'db_path': DB_PATH}), 200
+    except Exception:
+        return jsonify({'ok': False}), 500
 
 
 @app.route('/admin')
