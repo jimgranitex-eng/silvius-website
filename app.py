@@ -29,12 +29,9 @@ app = Flask(__name__)
 CORS(app)
 app.secret_key = os.environ.get('FLASK_SECRET_KEY', 'default-dev-secret-do-not-use-in-production')
 
-# Ensure basic DB tables exist at import time (safe-guard for production runtime).
-# Wrap in try/except so import doesn't fail if filesystem is read-only or DB inaccessible.
-try:
-    ensure_basic_tables()
-except Exception:
-    logger.exception('Failed to auto-init basic tables at import; continuing without init')
+# NOTE: previous import-time call to ensure_basic_tables() removed from here
+# and moved to the end of the file after the function definitions so the
+# function is defined before it is invoked (prevents NameError on import).
 
 MASTER_STATUS = 'active'
 ENGINE_STATE = 'ONLINE'
@@ -266,6 +263,13 @@ def api_billing_simulate_frontend():
         logger.exception('simulate-frontend failed')
         return jsonify({'error': 'server_error', 'detail': str(e)}), 500
 
+
+# Ensure basic DB tables exist at import time for WSGI deployments (like Render)
+try:
+    ensure_basic_tables()
+    logger.info('Successfully auto-initialized basic tables on import.')
+except Exception as e:
+    logger.error(f'Failed to auto-init basic tables on import: {e}')
 
 if __name__ == '__main__':
     ensure_basic_tables()
