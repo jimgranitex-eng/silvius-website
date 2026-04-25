@@ -13,6 +13,7 @@ import sqlite3
 import datetime
 import logging
 import re
+import requests
 from flask import Flask, request, jsonify, make_response, send_from_directory, redirect, render_template, session, send_file
 from flask_cors import CORS
 import functools
@@ -153,6 +154,37 @@ def record_legal_review(article_id, review):
         logger.debug('Failed to store legal review', exc_info=True)
 
 
+def send_welcome_email(target_email):
+    api_key = os.environ.get('RESEND_API_KEY')
+    sender = os.environ.get('SENDER_EMAIL', 'hello@silvius.world')
+    
+    if not api_key:
+        logger.warning(f"Simulation: Would have sent welcome email to {target_email} (RESEND_API_KEY missing)")
+        return False
+        
+    headers = {
+        'Authorization': f'Bearer {api_key}',
+        'Content-Type': 'application/json'
+    }
+    
+    payload = {
+        "from": sender,
+        "to": target_email,
+        "subject": "Welcome to the Newsletter Empire",
+        "html": "<strong>Your unfair edge starts here.</strong><br><br>Welcome to the inner circle."
+    }
+    
+    try:
+        # 10 second timeout to prevent blocking WSGI workers
+        response = requests.post('https://api.resend.com/emails', headers=headers, json=payload, timeout=10)
+        response.raise_for_status()
+        logger.info(f"Successfully sent welcome email to {target_email}")
+        return True
+    except Exception as e:
+        logger.error(f"Failed to send welcome email via Resend: {e}")
+        return False
+
+
 # Routes
 @app.route('/')
 def index():
@@ -160,7 +192,6 @@ def index():
         return send_from_directory(app.root_path, 'index.html')
     except Exception:
         return send_from_directory(os.path.join(app.root_path, 'templates'), 'index.html')
-
 
 @app.route('/api/health')
 def api_health():
@@ -232,6 +263,12 @@ def start_trial():
             execute_sql('UPDATE subscribers SET plan = ?, last_engaged = ?, topic_preference = ? WHERE email = ?', (plan, now, preferred_topic, email), commit=True)
         else:
             execute_sql('INSERT INTO subscribers (email, plan, join_date, last_engaged, status, topic_preference) VALUES (?, ?, ?, ?, ?, ?)', (email, plan, now, now, 'trial', preferred_topic), commit=True)
+        # Re-injected welcome email trigger
+        try:
+            send_welcome_email(email)
+        except Exception:
+            logger.debug('send_welcome_email failed', exc_info=True)
+
         return jsonify({'ok': True, 'email': email, 'plan': plan}), 200
     except Exception as e:
         logger.exception('start-trial failed')
