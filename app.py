@@ -28,6 +28,8 @@ logger.setLevel(LOG_LEVEL)
 app = Flask(__name__)
 # Session secret for admin login cookie (use a real secret in production)
 app.secret_key = os.environ.get('ADMIN_COOKIE_SECRET') or os.environ.get('APP_SECRET') or 'dev-silvius-secret'
+# Default office theme if not provided in environment (safe fallback for frontend stubs)
+OFFICE_THEME = os.environ.get('OFFICE_THEME', 'General Market Radar')
 # Configure CORS: by default do NOT enable wide-open CORS. Set CORS_ORIGINS env to a comma-separated
 # list of allowed origins to enable cross-origin requests for API paths.
 cors_env = os.environ.get('CORS_ORIGINS', '').strip()
@@ -259,14 +261,37 @@ def generate_article_batch(topic):
         lead_link = str(entry.get('link', '#') or '#')
         safe_source = html.escape(urlparse(lead_link).netloc.upper() if lead_link != '#' else 'MARKET SOURCE')
 
-
 # ================================================
 # REPAIR ROUTES — Added April 26, 2026
 # ================================================
 
-@app.route('/api/stats')
+@app.route('/')
+def index():
+    try:
+        return send_from_directory(app.root_path, 'index.html')
+    except Exception:
+        return send_from_directory(os.path.join(app.root_path, 'templates'), 'index.html')
+
+
+@app.route('/api/stats', methods=['GET', 'OPTIONS'])
 def api_stats():
-    return jsonify({"status": "ok", "engine": "running", "message": "Flask is live"})
+    if request.method == 'OPTIONS':
+        return jsonify({'ok': True}), 200
+    return jsonify({'subscribers': 0, 'active_users': 0, 'status': 'online'}), 200
+
+
+@app.route('/api/office/theme', methods=['GET', 'OPTIONS'])
+def api_office_theme():
+    if request.method == 'OPTIONS':
+        return jsonify({'ok': True}), 200
+    return jsonify({'theme': OFFICE_THEME}), 200
+
+
+@app.route('/api/storefront-preview', methods=['GET', 'OPTIONS'])
+def api_storefront_preview():
+    if request.method == 'OPTIONS':
+        return jsonify({'ok': True}), 200
+    return jsonify({'html': '<p>Preview unavailable</p>'}), 200
 
 
 @app.route('/start-trial', methods=['POST'])
