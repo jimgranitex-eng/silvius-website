@@ -153,12 +153,84 @@ def record_legal_review(article_id, review):
     except Exception:
         logger.debug('Failed to store legal review', exc_info=True)
 
+<<<<<<< HEAD
+
 # --- Restored: Background Worker Bridge for Celery/Agents ---
 def delivery_agent_send(target_email, subject, html):
     """
     Bridge for Celery/agent tasks to send email via Resend and log to delivery_logs.
     Returns True if sent, False otherwise.
     """
+    api_key = os.environ.get('RESEND_API_KEY')
+    sender = os.environ.get('SENDER_EMAIL', 'hello@silvius.world')
+    if not api_key:
+        logger.warning(f"Simulation: Would have sent agent email to {target_email} (RESEND_API_KEY missing)")
+        execute_sql('''INSERT INTO delivery_logs (target_email, subject, status, provider_response) VALUES (?, ?, ?, ?)''',
+                    (target_email, subject, 'simulated', 'no RESEND_API_KEY'), commit=True)
+        return False
+    headers = {
+        'Authorization': f'Bearer {api_key}',
+        'Content-Type': 'application/json'
+    }
+    payload = {
+        "from": sender,
+        "to": target_email,
+        "subject": subject,
+        "html": html
+    }
+    try:
+        import requests
+        response = requests.post('https://api.resend.com/emails', headers=headers, json=payload, timeout=10)
+        response.raise_for_status()
+        logger.info(f"Agent sent email to {target_email} via Resend")
+        execute_sql('''INSERT INTO delivery_logs (target_email, subject, status, provider_response) VALUES (?, ?, ?, ?)''',
+                    (target_email, subject, 'sent', response.text[:500]), commit=True)
+        return True
+    except Exception as e:
+        logger.error(f"Agent failed to send email via Resend: {e}")
+        execute_sql('''INSERT INTO delivery_logs (target_email, subject, status, provider_response) VALUES (?, ?, ?, ?)''',
+                    (target_email, subject, 'error', str(e)), commit=True)
+        return False
+
+
+# --- Restored: Admin/Agent Routing Endpoints ---
+from flask import abort
+
+@app.route('/api/admin/resend-welcome', methods=['POST'])
+@require_admin_key
+def admin_resend_welcome():
+    data = request.get_json(silent=True) or {}
+    email = (data.get('email') or '').strip().lower()
+    if not email or '@' not in email:
+        return jsonify({'error': 'Email required'}), 400
+    subject = "Welcome to the Newsletter Empire"
+    html = "<strong>Your unfair edge starts here.</strong><br><br>Welcome to the inner circle."
+    sent = delivery_agent_send(email, subject, html)
+    return jsonify({'ok': bool(sent), 'email': email, 'subject': subject}), 200
+
+# Example: internal simulation endpoint (for agent testing)
+@app.route('/api/agent/simulate-delivery', methods=['POST'])
+def agent_simulate_delivery():
+    data = request.get_json(silent=True) or {}
+    email = (data.get('email') or '').strip().lower()
+    subject = data.get('subject') or 'Simulated Delivery'
+    html = data.get('html') or '<p>Simulated content.</p>'
+    # No admin key required for simulation, but log as 'simulated'
+    logger.info(f"Simulating agent delivery to {email}")
+    execute_sql('''INSERT INTO delivery_logs (target_email, subject, status, provider_response) VALUES (?, ?, ?, ?)''',
+                (email, subject, 'simulated', 'agent simulation'), commit=True)
+    return jsonify({'ok': True, 'email': email, 'subject': subject, 'simulated': True}), 200
+
+
+def send_welcome_email(target_email):
+=======
+# --- Restored: Background Worker Bridge for Celery/Agents ---
+def delivery_agent_send(target_email, subject, html):
+    """
+    Bridge for Celery/agent tasks to send email via Resend and log to delivery_logs.
+    Returns True if sent, False otherwise.
+    """
+>>>>>>> b3171251f6b2671489fe934cb93488ae3c7aea39
     api_key = os.environ.get('RESEND_API_KEY')
     sender = os.environ.get('SENDER_EMAIL', 'hello@silvius.world')
     if not api_key:
