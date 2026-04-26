@@ -353,3 +353,7 @@ def unlock_edition():
     except Exception:
         pass
     return "<h1 style='color:white;text-align:center;padding:100px;'>Your Silvius Empire Briefing is loading...</h1>"
+<<<<<<< HEAD
+=======
+
+>>>>>>> 05f64469b9cfe433f857c675327f569b7ccf835c
