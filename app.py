@@ -159,7 +159,6 @@ def delivery_agent_send(target_email, subject, html):
     Bridge for Celery/agent tasks to send email via Resend and log to delivery_logs.
     Returns True if sent, False otherwise.
     """
->>>>>>> b3171251f6b2671489fe934cb93488ae3c7aea39
     api_key = os.environ.get('RESEND_API_KEY')
     sender = os.environ.get('SENDER_EMAIL', 'hello@silvius.world')
     if not api_key:
@@ -217,4 +216,3 @@ def agent_simulate_delivery():
     execute_sql('''INSERT INTO delivery_logs (target_email, subject, status, provider_response) VALUES (?, ?, ?, ?)''',
                 (email, subject, 'simulated', 'agent simulation'), commit=True)
     return jsonify({'ok': True, 'email': email, 'subject': subject, 'simulated': True}), 200
-
