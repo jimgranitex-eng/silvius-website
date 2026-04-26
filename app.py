@@ -14,7 +14,7 @@ import datetime
 import logging
 import re
 import requests
-from flask import Flask, request, jsonify, make_response, send_from_directory, redirect, render_template, session, send_file
+from flask import Flask, request, jsonify, make_response, send_from_directory, redirect, render_template, session, send_file, abort
 from flask_cors import CORS
 import functools
 
@@ -153,161 +153,68 @@ def record_legal_review(article_id, review):
     except Exception:
         logger.debug('Failed to store legal review', exc_info=True)
 
-
-def send_welcome_email(target_email):
+# --- Restored: Background Worker Bridge for Celery/Agents ---
+def delivery_agent_send(target_email, subject, html):
+    """
+    Bridge for Celery/agent tasks to send email via Resend and log to delivery_logs.
+    Returns True if sent, False otherwise.
+    """
     api_key = os.environ.get('RESEND_API_KEY')
     sender = os.environ.get('SENDER_EMAIL', 'hello@silvius.world')
-    
     if not api_key:
-        logger.warning(f"Simulation: Would have sent welcome email to {target_email} (RESEND_API_KEY missing)")
+        logger.warning(f"Simulation: Would have sent agent email to {target_email} (RESEND_API_KEY missing)")
+        execute_sql('''INSERT INTO delivery_logs (target_email, subject, status, provider_response) VALUES (?, ?, ?, ?)''',
+                    (target_email, subject, 'simulated', 'no RESEND_API_KEY'), commit=True)
         return False
-        
     headers = {
         'Authorization': f'Bearer {api_key}',
         'Content-Type': 'application/json'
     }
-    
     payload = {
         "from": sender,
         "to": target_email,
-        "subject": "Welcome to the Newsletter Empire",
-        "html": "<strong>Your unfair edge starts here.</strong><br><br>Welcome to the inner circle."
+        "subject": subject,
+        "html": html
     }
-    
     try:
-        # 10 second timeout to prevent blocking WSGI workers
+        import requests
         response = requests.post('https://api.resend.com/emails', headers=headers, json=payload, timeout=10)
         response.raise_for_status()
-        logger.info(f"Successfully sent welcome email to {target_email}")
+        logger.info(f"Agent sent email to {target_email} via Resend")
+        execute_sql('''INSERT INTO delivery_logs (target_email, subject, status, provider_response) VALUES (?, ?, ?, ?)''',
+                    (target_email, subject, 'sent', response.text[:500]), commit=True)
         return True
     except Exception as e:
-        logger.error(f"Failed to send welcome email via Resend: {e}")
+        logger.error(f"Agent failed to send email via Resend: {e}")
+        execute_sql('''INSERT INTO delivery_logs (target_email, subject, status, provider_response) VALUES (?, ?, ?, ?)''',
+                    (target_email, subject, 'error', str(e)), commit=True)
         return False
 
+# --- Restored: Admin/Agent Routing Endpoints ---
 
-# Routes
-@app.route('/')
-def index():
-    try:
-        return send_from_directory(app.root_path, 'index.html')
-    except Exception:
-        return send_from_directory(os.path.join(app.root_path, 'templates'), 'index.html')
-
-@app.route('/api/health')
-def api_health():
-    # Lightweight health check used by load balancers and diagnostics.
-    try:
-        return jsonify({'ok': True, 'status': MASTER_STATUS, 'engine': ENGINE_STATE, 'db_path': DB_PATH}), 200
-    except Exception:
-        return jsonify({'ok': False}), 500
-
-
-@app.route('/admin')
-@app.route('/command-center')
-def serve_admin_dashboard():
-    key = request.args.get('key')
-    if key != 'empire_master_key_2026':
-        return "Unauthorized. Invalid Admin Key.", 403
-    if os.path.exists(os.path.join(app.template_folder, 'admin.html')):
-        return render_template('admin.html')
-    if os.path.exists('admin.html'):
-        return send_file('admin.html')
-    if os.path.exists('Admin007X$.html'):
-        return send_file('Admin007X$.html')
-    return "System Error: Admin dashboard template not found.", 404
-
-
-@app.route('/signup', methods=['GET', 'POST'])
-def signup():
-    if request.method == 'POST':
-        email = (request.form.get('email') or '').strip().lower()
-        tier = request.form.get('tier', 'premium')
-        if email:
-            try:
-                execute_sql("INSERT OR IGNORE INTO subscribers (email, status, plan) VALUES (?, 'pending', ?)", (email, tier), commit=True)
-            except Exception:
-                logger.debug('Failed to upsert subscriber from /signup', exc_info=True)
-        square_links = {
-            'starter': 'https://checkout.square.site/merchant/STARTER-LINK-HERE',
-            'standard': 'https://checkout.square.site/merchant/STANDARD-LINK-HERE',
-            'premium': 'https://checkout.square.site/merchant/PREMIUM-LINK-HERE'
-        }
-        return redirect(square_links.get(tier, square_links['premium']))
-    return render_template('signup.html')
-
-
-@app.route('/start-trial', methods=['POST', 'OPTIONS'])
-def start_trial():
-    if request.method == 'OPTIONS':
-        return jsonify({'ok': True}), 200
-    data = request.get_json(silent=True) or (request.form.to_dict() if request.form else {}) or {}
-    def _safe_strip(v):
-        try:
-            if isinstance(v, str):
-                return v.strip()
-            if v is None:
-                return ''
-            return str(v).strip()
-        except Exception:
-            return ''
-    email = (_safe_strip(data.get('email') or '')).lower()
+@app.route('/api/admin/resend-welcome', methods=['POST'])
+@require_admin_key
+def admin_resend_welcome():
+    data = request.get_json(silent=True) or {}
+    email = (data.get('email') or '').strip().lower()
     if not email or '@' not in email:
-        return jsonify({"error": "Email required"}), 400
-    expiry = (datetime.date.today() + datetime.timedelta(days=3)).isoformat()
-    plan = f'Free Trial (Expires: {expiry})'
-    preferred_topic = _safe_strip(data.get('preferred_topic') or data.get('topic') or '') or 'General'
-    now = _utc_now_iso()
-    try:
-        existing = fetch_one('SELECT id FROM subscribers WHERE email = ?', (email,))
-        if existing:
-            execute_sql('UPDATE subscribers SET plan = ?, last_engaged = ?, topic_preference = ? WHERE email = ?', (plan, now, preferred_topic, email), commit=True)
-        else:
-            execute_sql('INSERT INTO subscribers (email, plan, join_date, last_engaged, status, topic_preference) VALUES (?, ?, ?, ?, ?, ?)', (email, plan, now, now, 'trial', preferred_topic), commit=True)
-        # Re-injected welcome email trigger
-        try:
-            send_welcome_email(email)
-        except Exception:
-            logger.debug('send_welcome_email failed', exc_info=True)
+        return jsonify({'error': 'Email required'}), 400
+    subject = "Welcome to the Newsletter Empire"
+    html = "<strong>Your unfair edge starts here.</strong><br><br>Welcome to the inner circle."
+    sent = delivery_agent_send(email, subject, html)
+    return jsonify({'ok': bool(sent), 'email': email, 'subject': subject}), 200
 
-        return jsonify({'ok': True, 'email': email, 'plan': plan}), 200
-    except Exception as e:
-        logger.exception('start-trial failed')
-        return jsonify({'error': 'server_error', 'detail': str(e)}), 500
+# Example: internal simulation endpoint (for agent testing)
+@app.route('/api/agent/simulate-delivery', methods=['POST'])
+def agent_simulate_delivery():
+    data = request.get_json(silent=True) or {}
+    email = (data.get('email') or '').strip().lower()
+    subject = data.get('subject') or 'Simulated Delivery'
+    html = data.get('html') or '<p>Simulated content.</p>'
+    # No admin key required for simulation, but log as 'simulated'
+    logger.info(f"Simulating agent delivery to {email}")
+    execute_sql('''INSERT INTO delivery_logs (target_email, subject, status, provider_response) VALUES (?, ?, ?, ?)''',
+                (email, subject, 'simulated', 'agent simulation'), commit=True)
+    return jsonify({'ok': True, 'email': email, 'subject': subject, 'simulated': True}), 200
 
-
-@app.route('/api/billing/simulate-frontend', methods=['POST', 'OPTIONS'])
-def api_billing_simulate_frontend():
-    if request.method == 'OPTIONS':
-        return make_response('', 200)
-    try:
-        payload = request.get_json(silent=True) or {}
-    except Exception:
-        payload = {}
-    email = (payload.get('email') or '').strip().lower()
-    tier = (payload.get('tier') or payload.get('plan') or 'premium').strip().lower()
-    if email != 'uubjin@gmail.com':
-        return jsonify({'error': 'unauthorized', 'reason': 'simulator restricted'}), 403
-    plan = tier
-    now = _utc_now_iso()
-    try:
-        existing = fetch_one('SELECT id FROM subscribers WHERE email = ?', (email,))
-        if existing:
-            execute_sql('UPDATE subscribers SET plan = ?, status = ?, last_engaged = ?, verified_at = ? WHERE email = ?', (plan, 'active', now, now, email), commit=True)
-        else:
-            execute_sql('INSERT INTO subscribers (email, plan, join_date, last_engaged, status, verified_at) VALUES (?, ?, ?, ?, ?, ?)', (email, plan, now, now, 'active', now), commit=True)
-        return jsonify({'ok': True, 'simulated': True, 'email': email, 'plan': plan, 'new_plan': plan}), 200
-    except Exception as e:
-        logger.exception('simulate-frontend failed')
-        return jsonify({'error': 'server_error', 'detail': str(e)}), 500
-
-
-# Ensure basic DB tables exist at import time for WSGI deployments (like Render)
-try:
-    ensure_basic_tables()
-    logger.info('Successfully auto-initialized basic tables on import.')
-except Exception as e:
-    logger.error(f'Failed to auto-init basic tables on import: {e}')
-
-if __name__ == '__main__':
-    ensure_basic_tables()
-    app.run(host='0.0.0.0', port=int(os.environ.get('PORT', 5000)), debug=os.environ.get('FLASK_DEBUG', '0') in ('1', 'true', 'True'))
+# ...existing code...
