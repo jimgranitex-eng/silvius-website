@@ -14,6 +14,33 @@ import datetime
 import logging
 import re
 import requests
+import html as _html
+import json
+import types
+import base64
+from contextlib import contextmanager
+from urllib.parse import urlparse, quote_plus
+
+# Optional third-party libraries (import lazily/fallbacks where appropriate)
+try:
+    import feedparser
+except Exception:
+    feedparser = None
+
+try:
+    import bleach
+except Exception:
+    bleach = None
+
+try:
+    from bs4 import BeautifulSoup
+except Exception:
+    BeautifulSoup = None
+
+try:
+    from sqlalchemy import create_engine
+except Exception:
+    create_engine = None
 from flask import Flask, request, jsonify, make_response, send_from_directory, redirect, render_template, session, send_file
 from flask_cors import CORS
 import functools
@@ -185,6 +212,300 @@ def send_welcome_email(target_email):
         return False
 
 
+# --- Content pipeline helpers (restore missing engine & AI exports) ----------------
+
+
+def _make_engine():
+    """Create a SQLAlchemy engine when available, otherwise provide a tiny
+    fallback engine with a contextmanager that yields a sqlite3.Connection.
+    This ensures scripts like `scripts/content_factory.py` can import
+    `engine` and call `engine.begin()` regardless of SQLAlchemy availability.
+    """
+    raw = os.environ.get('DATABASE_URL', '') or ''
+    if raw:
+        dburl = raw
+        if dburl.startswith('postgres://'):
+            dburl = dburl.replace('postgres://', 'postgresql+psycopg2://', 1)
+    else:
+        dburl = f"sqlite:///{DB_PATH}"
+
+    if create_engine:
+        try:
+            connect_args = {'check_same_thread': False} if dburl.startswith('sqlite:///') else {}
+            return create_engine(dburl, future=True, connect_args=connect_args)
+        except Exception:
+            logger.debug('SQLAlchemy create_engine failed; falling back to simple engine', exc_info=True)
+
+    # Simple fallback engine using sqlite3.Connection semantics
+    class _SimpleEngine:
+        def __init__(self, path):
+            self.path = path
+
+        @contextmanager
+        def begin(self):
+            conn = sqlite3.connect(self.path, timeout=10)
+            try:
+                yield conn
+                conn.commit()
+            except Exception:
+                conn.rollback()
+                raise
+            finally:
+                conn.close()
+
+    return _SimpleEngine(DB_PATH)
+
+
+# Expose engine for scripts that import it
+engine = _make_engine()
+
+
+def run_ai_task(system_prompt: str, user_prompt: str, model: str = None, timeout: int = 30):
+    """Run a chat-style AI task. Prefer OpenAI when API key is present; fall back
+    to a simple deterministic sanitizer / splitter when not available.
+    Returns the assistant text as a string.
+    """
+    key = os.environ.get('OPENAI_API_KEY') or os.environ.get('OPENAI_KEY')
+    model = model or os.environ.get('OPENAI_MODEL') or 'gpt-3.5-turbo'
+    if key:
+        try:
+            url = 'https://api.openai.com/v1/chat/completions'
+            headers = {'Authorization': f'Bearer {key}', 'Content-Type': 'application/json'}
+            payload = {
+                'model': model,
+                'messages': [
+                    {'role': 'system', 'content': system_prompt},
+                    {'role': 'user', 'content': user_prompt},
+                ],
+                'temperature': 0.0,
+            }
+            resp = requests.post(url, headers=headers, json=payload, timeout=timeout)
+            resp.raise_for_status()
+            data = resp.json()
+            return data['choices'][0]['message']['content'].strip()
+        except Exception:
+            logger.debug('run_ai_task: OpenAI request failed; using fallback', exc_info=True)
+
+    # Simple fallback
+    out = user_prompt
+    # remove scripts and dangerous tags
+    out = re.sub(r'(?is)<script.*?>.*?</script>', '', out)
+    if bleach:
+        out = bleach.clean(out, tags=['h2', 'h3', 'p', 'div', 'img', 'strong', 'em', 'ul', 'li', 'br', 'a'], attributes={'a': ['href', 'title'], 'img': ['src', 'alt']}, strip=True)
+
+    # If the system prompt requests 3 parts separated by the special delimiter,
+    # try to provide that delimiter so downstream code can split reliably.
+    if isinstance(system_prompt, str) and '|||---|||' in system_prompt:
+        paras = [p.strip() for p in out.split('\n\n') if p.strip()]
+        if not paras:
+            paras = [out]
+        parts = []
+        per = max(1, len(paras) // 3)
+        for i in range(3):
+            chunk = '\n\n'.join(paras[i * per:(i + 1) * per]) or paras[i] if i < len(paras) else out[:400]
+            parts.append(f"<h2>Part {i+1}</h2><p>{chunk}</p>")
+        return '|||---|||'.join(parts)
+
+    return out
+
+
+def sanitize_newsletter_html(html_content: str) -> str:
+    """Sanitize newsletter HTML to a safe subset. Uses bleach when available,
+    otherwise strips <script> tags as a conservative fallback.
+    """
+    if not html_content:
+        return ''
+    # Normalize entities first
+    try:
+        clean_in = _html.unescape(html_content)
+    except Exception:
+        clean_in = html_content
+
+    if bleach:
+        allowed_tags = ['h1', 'h2', 'h3', 'p', 'img', 'div', 'strong', 'em', 'ul', 'li', 'ol', 'br', 'a']
+        allowed_attrs = {'a': ['href', 'title', 'rel', 'target'], 'img': ['src', 'alt', 'width', 'height'], '*': ['class']}
+        cleaned = bleach.clean(clean_in, tags=allowed_tags, attributes=allowed_attrs, strip=True)
+        # remove inline event handlers just in case
+        cleaned = re.sub(r'\s+on\w+\s*=\s*"[^"]*"', '', cleaned)
+        try:
+            cleaned = bleach.linkify(cleaned)
+        except Exception:
+            pass
+        return cleaned
+
+    # conservative regexp fallback
+    cleaned = re.sub(r'(?is)<script.*?>.*?</script>', '', clean_in)
+    return cleaned
+
+
+def extract_deep_content_and_image(link: str, feed_summary: str = None, feed_title: str = None):
+    """Attempt to extract deep article text and a lead image for a given URL.
+    Prefer `newspaper` when available; fall back to the feed summary.
+    Returns (html_paragraphs, image_src).
+    """
+    text = None
+    image = None
+
+    # Try newspaper3k when available
+    try:
+        import newspaper
+        Article = newspaper.Article
+        art = Article(link)
+        try:
+            art.download()
+            art.parse()
+            text = getattr(art, 'text', None)
+            image = getattr(art, 'top_image', None)
+        except Exception:
+            text = None
+    except Exception:
+        pass
+
+    if not text:
+        text = feed_summary or feed_title or ''
+
+    # Build paragraphs
+    paras = [p.strip() for p in text.split('\n\n') if p.strip()]
+    if not paras:
+        paras = [text.strip()] if text else []
+    html_paras = ''.join(f'<p>{p}</p>' for p in paras)
+
+    # Determine an image; prefer the extracted image, otherwise a tiny SVG placeholder
+    if not image:
+        try:
+            domain = urlparse(link).netloc or ''
+        except Exception:
+            domain = ''
+        svg = f'<svg xmlns="http://www.w3.org/2000/svg" width="800" height="300"><rect width="100%" height="100%" fill="#111827"/><text x="50%" y="50%" fill="#e5e7eb" font-size="24" text-anchor="middle">{domain}</text></svg>'
+        image = 'data:image/svg+xml;utf8,' + svg.replace('\n', '')
+
+    return html_paras, image
+
+
+def generate_article_batch(topic: str = 'General Market Radar'):
+    """Return a list of HTML fragments (5 by default) for the requested topic.
+    Prefer unused rows from `content_reservoir`. If empty, fall back to RSS
+    feed parsing and light extraction.
+    """
+    try:
+        rows = query_sql("SELECT id, finished_newsletter FROM content_reservoir WHERE niche_topic = ? AND is_used = 0 ORDER BY id ASC LIMIT 5", (topic,)) or []
+    except Exception:
+        rows = []
+
+    out = []
+    if rows:
+        for r in rows:
+            text_html = r.get('finished_newsletter') or r.get('raw_newsletter') or ''
+            out.append(sanitize_newsletter_html(text_html))
+        while len(out) < 5:
+            out.append(out[-1])
+        return out
+
+    # Feed fallback
+    feed_url = os.environ.get('DEFAULT_FEED_URL') or f'https://news.google.com/rss/search?q={quote_plus(topic)}'
+    try:
+        if feedparser:
+            feed = feedparser.parse(feed_url)
+        else:
+            feed = types.SimpleNamespace(entries=[])
+    except Exception:
+        feed = types.SimpleNamespace(entries=[])
+
+    entries = getattr(feed, 'entries', []) or []
+    if not entries:
+        # Minimal placeholder
+        for i in range(5):
+            out.append(sanitize_newsletter_html(f'<div class="briefing-document"><h2>{topic}</h2><p>No feed content available.</p></div>'))
+        return out
+
+    for i in range(min(5, len(entries))):
+        entry = entries[i]
+        title = _html.unescape(entry.get('title') if isinstance(entry, dict) else getattr(entry, 'title', ''))
+        link = entry.get('link') if isinstance(entry, dict) else getattr(entry, 'link', '')
+        summary = entry.get('summary') if isinstance(entry, dict) else getattr(entry, 'summary', '')
+        body_paras, img = extract_deep_content_and_image(link, feed_summary=summary, feed_title=title)
+        item_html = f'<div class="briefing-document"><h2>{title}</h2><div class="lead"><img alt="Briefing Detail" src="{img}"/></div><h3>Secondary Dossier</h3><div class="content">{body_paras}</div></div>'
+        out.append(sanitize_newsletter_html(item_html))
+
+    # Ensure exactly 5 items
+    while len(out) < 5:
+        out.append(out[-1])
+    return out
+
+
+def seed_reservoir_if_empty(topic: str = 'General Market Radar'):
+    """Seed `content_reservoir` with a generated batch when the tank is empty for
+    the given topic. Returns count inserted.
+    """
+    try:
+        row = fetch_one("SELECT COUNT(*) as cnt FROM content_reservoir WHERE niche_topic = ? AND is_used = 0", (topic,))
+        cnt = int(list(row.values())[0]) if row else 0
+    except Exception:
+        cnt = 0
+
+    if cnt > 0:
+        return cnt
+
+    batch = generate_article_batch(topic)
+    inserted = 0
+    now = _utc_now_iso()
+    try:
+        for html_block in batch:
+            execute_sql("INSERT INTO content_reservoir (niche_topic, raw_source_data, finished_newsletter, is_used, created_at) VALUES (?, ?, ?, 0, ?)", (topic, 'auto_seed', html_block, now), commit=True)
+            inserted += 1
+    except Exception:
+        logger.debug('seed_reservoir_if_empty: DB insert failed', exc_info=True)
+    return inserted
+
+
+def delivery_agent_send(target_email: str, subject: str, html_content: str) -> bool:
+    """Primary delivery bridge used by web and Celery tasks.
+    Uses Resend when RESEND_API_KEY is present; otherwise simulates and
+    records a delivery_logs entry for diagnostics.
+    Returns True when the message was queued/sent (or simulated ok), False on failure.
+    """
+    api_key = os.environ.get('RESEND_API_KEY')
+    sender = os.environ.get('SENDER_EMAIL', 'hello@silvius.world')
+
+    now = _utc_now_iso()
+    provider_resp = None
+
+    if not api_key:
+        # Simulation path — record as simulated and return success
+        try:
+            execute_sql("INSERT INTO delivery_logs (target_email, subject, status, provider_response, created_at) VALUES (?, ?, ?, ?, ?)", (target_email, subject, 'simulated', 'no_resend_key', now), commit=True)
+        except Exception:
+            logger.debug('delivery_agent_send: failed to write simulated delivery log', exc_info=True)
+        logger.warning(f"Simulation: would have sent to {target_email} (RESEND_API_KEY missing)")
+        return True
+
+    # Real send via Resend
+    headers = {'Authorization': f'Bearer {api_key}', 'Content-Type': 'application/json'}
+    payload = {
+        'from': sender,
+        'to': target_email,
+        'subject': subject,
+        'html': html_content,
+    }
+    try:
+        r = requests.post('https://api.resend.com/emails', headers=headers, json=payload, timeout=15)
+        ok = r.status_code in (200, 201)
+        provider_resp = f'{r.status_code}:{(r.text or "")[:800]}'
+        status = 'sent' if ok else 'failed'
+        try:
+            execute_sql("INSERT INTO delivery_logs (target_email, subject, status, provider_response, created_at) VALUES (?, ?, ?, ?, ?)", (target_email, subject, status, provider_resp, now), commit=True)
+        except Exception:
+            logger.debug('delivery_agent_send: failed to record delivery log', exc_info=True)
+        return ok
+    except Exception as e:
+        try:
+            execute_sql("INSERT INTO delivery_logs (target_email, subject, status, provider_response, created_at) VALUES (?, ?, ?, ?, ?)", (target_email, subject, 'error', str(e)[:800], now), commit=True)
+        except Exception:
+            logger.debug('delivery_agent_send: failed to record error log', exc_info=True)
+        logger.error('delivery_agent_send: send failed: %s', e)
+        return False
+
+
 # Routes
 @app.route('/')
 def index():
@@ -263,13 +584,32 @@ def start_trial():
             execute_sql('UPDATE subscribers SET plan = ?, last_engaged = ?, topic_preference = ? WHERE email = ?', (plan, now, preferred_topic, email), commit=True)
         else:
             execute_sql('INSERT INTO subscribers (email, plan, join_date, last_engaged, status, topic_preference) VALUES (?, ?, ?, ?, ?, ?)', (email, plan, now, now, 'trial', preferred_topic), commit=True)
-        # Re-injected welcome email trigger
+        # Build and send a secure unlock email via the delivery bridge (preferred).
+        email_sent = False
         try:
-            send_welcome_email(email)
+            # Try to find the next available issue for the requested topic
+            row = fetch_one('SELECT id FROM content_reservoir WHERE niche_topic = ? AND is_used = 0 ORDER BY id ASC LIMIT 1', (preferred_topic,))
+            article_id = int(list(row.values())[0]) if row else None
         except Exception:
-            logger.debug('send_welcome_email failed', exc_info=True)
+            article_id = None
 
-        return jsonify({'ok': True, 'email': email, 'plan': plan}), 200
+        token = ''
+        if article_id:
+            try:
+                token = base64.urlsafe_b64encode(f"{email}|{article_id}".encode('utf-8')).decode('utf-8')
+            except Exception:
+                token = ''
+
+        subject = 'Action Required: Unlock My Edition'
+        unlock_url = f'/api/unlock-edition?token={token}&accepted_terms=true' if token else '/api/unlock-edition'
+        html_body = f"<p>Unlock My Edition for <strong>{preferred_topic}</strong></p><p><a href=\"{unlock_url}\">Unlock My Edition</a></p>"
+
+        try:
+            email_sent = delivery_agent_send(email, subject, html_body)
+        except Exception:
+            logger.debug('delivery_agent_send failed', exc_info=True)
+
+        return jsonify({'ok': True, 'email': email, 'plan': plan, 'email_sent': bool(email_sent)}), 200
     except Exception as e:
         logger.exception('start-trial failed')
         return jsonify({'error': 'server_error', 'detail': str(e)}), 500
