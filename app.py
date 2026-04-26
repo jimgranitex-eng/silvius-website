@@ -406,6 +406,9 @@ def scalar(sql, params=()):
 
 def ensure_basic_tables():
     """Create the minimum SQLite tables needed for landing, signup, and dashboard flows."""
+    # All CREATE TABLE statements are executed via the execute_sql helper
+    # and wrapped in triple-quoted strings to avoid introducing raw SQL
+    # into the module body (prevents accidental syntax errors at import).
     execute_sql('''
         CREATE TABLE IF NOT EXISTS subscribers (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
