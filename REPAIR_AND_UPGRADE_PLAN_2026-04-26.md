@@ -239,3 +239,19 @@ def unlock_edition():
     </h1>
     """
 ```
+
+---
+
+
+---
+
+**HOTFIX NOTE (applied):**
+- Removed leftover Git merge conflict markers from `app.py` and pushed the cleaned file.
+- Hotfix commit: `6d15f941230f896a9ecce5ae0215a08dec4d930b` (2026-04-26)
+
+
+---
+
+**FOLLOW-UP:**
+- Manually trigger Render redeploy (Dashboard → Manual Deploy → Clear build cache & Deploy)
+- Then run the Render Shell diagnostics in STEP 1 above.
