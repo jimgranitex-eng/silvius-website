@@ -275,6 +275,30 @@ def start_trial():
         return jsonify({'error': 'server_error', 'detail': str(e)}), 500
 
 
+@app.route('/api/stats', methods=['GET', 'OPTIONS'])
+def api_stats():
+    # Stub to silence frontend polling 404s
+    if request.method == 'OPTIONS':
+        return jsonify({'ok': True}), 200
+    return jsonify({'subscribers': 0, 'active_users': 0, 'status': 'online'}), 200
+
+
+@app.route('/api/office/theme', methods=['GET', 'OPTIONS'])
+def api_office_theme():
+    # Stub to silence theme polling 404s
+    if request.method == 'OPTIONS':
+        return jsonify({'ok': True}), 200
+    return jsonify({'theme': OFFICE_THEME}), 200
+
+
+@app.route('/api/storefront-preview', methods=['GET', 'OPTIONS'])
+def api_storefront_preview():
+    # Stub to silence preview polling 404s
+    if request.method == 'OPTIONS':
+        return jsonify({'ok': True}), 200
+    return jsonify({'html': '<p>Preview unavailable</p>'}), 200
+
+
 @app.route('/api/billing/simulate-frontend', methods=['POST', 'OPTIONS'])
 def api_billing_simulate_frontend():
     if request.method == 'OPTIONS':
