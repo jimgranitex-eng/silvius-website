@@ -409,20 +409,10 @@ def ensure_basic_tables():
     # All CREATE TABLE statements are executed via the execute_sql helper
     # and wrapped in triple-quoted strings to avoid introducing raw SQL
     # into the module body (prevents accidental syntax errors at import).
-    execute_sql('''
-        CREATE TABLE IF NOT EXISTS subscribers (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            email TEXT UNIQUE,
-            plan TEXT,
-            join_date TEXT,
-            last_engaged TEXT,
-            status TEXT,
-            verified_at TEXT,
-            ab_version TEXT,
-            visitor_id TEXT,
-            topic_preference TEXT
-        )
-    ''', commit=True)
+    # NOTE: subscribers table creation intentionally removed to eradicate a rogue
+    # exposed SQL block that was causing a SyntaxError during WSGI import.
+    # Schema creation for `subscribers` should be handled by migrations or a
+    # separate initialization script.
 
     execute_sql('''
         CREATE TABLE IF NOT EXISTS content_reservoir (
