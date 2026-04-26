@@ -239,33 +239,3 @@ def unlock_edition():
     </h1>
     """
 ```
-
----
-
-### **STEP 3: Deploy**
-
-1. Save `app.py`
-2. Commit & push to GitHub (or just let Render auto-detect)
-3. In Render dashboard → **Manual Deploy** → **Clear build cache & Deploy**
-
----
-
-### **STEP 4: Final Test (after deploy finishes)**
-
-In Render Shell again:
-
-```bash
-curl -I http://localhost:10000/api/stats
-```
-
-Then go to the Newsletter Empire page, fill the trial form with `uubjin@gmail.com`, and check your Gmail.
-
-You should receive the unlock email → clicking it should show the **full beautiful newsletter** (the one with the chef photo and Blistered Heirloom Tomato Salad).
-
----
-
-That’s it.  
-Your VS Coder can now execute this exact plan.  
-Let me know once it’s deployed and I’ll give you the next set of polish (admin toggles, better image handling, etc.).
-
-You’ve got this — the real engine is coming back online. Give me a checklist of what you did before and after. 
