@@ -293,6 +293,57 @@ def api_storefront_preview():
         return jsonify({'ok': True}), 200
     return jsonify({'html': '<p>Preview unavailable</p>'}), 200
 
+def delivery_agent_send(target_email, subject, html_content):
+    """Send email via Resend; loud logging and optional DB recording."""
+    api_key = os.environ.get('RESEND_API_KEY')
+    sender = os.environ.get('SENDER_EMAIL', 'hello@silvius.world')
+
+    # Simulation guard: missing/placeholder keys should be obvious in logs
+    if not api_key or api_key == 'change-me' or (isinstance(api_key, str) and api_key.startswith('***')):
+        logger.warning(f"[SIMULATION] Would have sent email to {target_email}. No valid RESEND_API_KEY found.")
+        return False
+
+    headers = {
+        'Authorization': f'Bearer {api_key}',
+        'Content-Type': 'application/json'
+    }
+    payload = {
+        "from": sender,
+        "to": target_email,
+        "subject": subject,
+        "html": html_content
+    }
+
+    try:
+        logger.info(f"Attempting live send to {target_email} via Resend API...")
+        response = requests.post('https://api.resend.com/emails', headers=headers, json=payload, timeout=10)
+        response.raise_for_status()  # raise on 4xx/5xx
+
+        logger.info(f"SUCCESS: Email sent to {target_email}. Provider response: {response.text[:100]}")
+        # Best-effort: record delivery log in DB if available
+        try:
+            execute_sql("INSERT INTO delivery_logs (target_email, subject, status, provider_response) VALUES (?, ?, ?, ?)",
+                        (target_email, subject, 'sent', (response.text or '')[:200]), commit=True)
+        except Exception:
+            logger.debug('Failed to persist delivery log', exc_info=True)
+        return True
+    except requests.exceptions.RequestException as e:
+        logger.error(f"FAILURE: Resend API rejected the request for {target_email}. Error: {e}")
+        try:
+            execute_sql("INSERT INTO delivery_logs (target_email, subject, status, provider_response) VALUES (?, ?, ?, ?)",
+                        (target_email, subject, 'failed', str(e)[:200]), commit=True)
+        except Exception:
+            logger.debug('Failed to persist delivery failure', exc_info=True)
+        return False
+    except Exception as e:
+        logger.error(f"FAILURE: Unexpected error in delivery_agent_send for {target_email}. Error: {e}")
+        try:
+            execute_sql("INSERT INTO delivery_logs (target_email, subject, status, provider_response) VALUES (?, ?, ?, ?)",
+                        (target_email, subject, 'failed', str(e)[:200]), commit=True)
+        except Exception:
+            logger.debug('Failed to persist delivery failure', exc_info=True)
+        return False
+
 
 @app.route('/start-trial', methods=['POST'])
 def start_trial():
@@ -325,10 +376,10 @@ def start_trial():
         """
 
         try:
+            logger.info(f"Triggering welcome email sequence for {email}")
             delivery_agent_send(email, "Action Required: Unlock My Edition", html)
-        except Exception:
-            # Log will capture failures; still return success for signup flow
-            pass
+        except Exception as e:
+            logger.error(f"CRITICAL: The start_trial route failed to execute the delivery agent for {email}. Error: {e}")
 
         return jsonify({"status": "success", "message": "Check your email!"})
     except Exception as e:
@@ -353,7 +404,3 @@ def unlock_edition():
     except Exception:
         pass
     return "<h1 style='color:white;text-align:center;padding:100px;'>Your Silvius Empire Briefing is loading...</h1>"
-<<<<<<< HEAD
-=======
-
->>>>>>> 05f64469b9cfe433f857c675327f569b7ccf835c
