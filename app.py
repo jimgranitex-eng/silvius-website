@@ -260,10 +260,72 @@ def generate_article_batch(topic):
         clean_title = html.escape(title_text)
         lead_link = str(entry.get('link', '#') or '#')
         safe_source = html.escape(urlparse(lead_link).netloc.upper() if lead_link != '#' else 'MARKET SOURCE')
+import feedparser
+from bs4 import BeautifulSoup
+import urllib.parse
 
-# ================================================
-# REPAIR ROUTES — Added April 26, 2026
-# ================================================
+# Condensed Content Factory: Generate article batches and seed reservoir
+def generate_article_batch(topic="General"):
+    logger.info(f"Generating article batch for topic: {topic}")
+    try:
+        encoded_topic = urllib.parse.quote(topic)
+        feed_url = f"https://news.google.com/rss/search?q={encoded_topic}&hl=en-US&gl=US&ceid=US:en"
+
+        parsed_feed = feedparser.parse(feed_url)
+        articles = []
+        for entry in getattr(parsed_feed, 'entries', [])[:3]:
+            html_content = f"""
+            <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 20px auto; padding: 20px; background-color: #1a202c; color: #f8fafc; border-radius: 8px;">
+                <h2 style="color: #38bdf8;">{entry.get('title', 'Untitled')}</h2>
+                <p style="color: #94a3b8; font-size: 12px;">Source: {entry.get('link', '')}</p>
+                <p>{entry.get('summary', 'Detailed summary unavailable.')}</p>
+            </div>
+            """
+            articles.append({'title': entry.get('title', 'Untitled'), 'html': html_content})
+        return articles
+    except Exception as e:
+        logger.error(f"Failed to generate articles: {e}")
+        return []
+
+
+def seed_reservoir_if_empty(topic):
+    logger.info(f"Checking reservoir for topic: {topic}")
+    try:
+        existing = fetch_one("SELECT COUNT(*) as count FROM content_reservoir WHERE is_used = 0")
+        if existing and existing.get('count') and int(existing.get('count')) > 0:
+            logger.info("Reservoir already has unused content. Skipping seed.")
+            return True
+
+        logger.info("Reservoir is empty. Triggering generation...")
+        articles = generate_article_batch(topic)
+
+        if not articles:
+            logger.warning("No articles generated. Reservoir remains empty.")
+            return False
+
+        full_newsletter_html = "<h1 style='text-align:center; color:#38bdf8;'>Your VIP Briefing</h1>"
+        for art in articles:
+            full_newsletter_html += art.get('html', '')
+
+        try:
+            with get_db() as db:
+                execute_sql(
+                    "INSERT INTO content_reservoir (niche_topic, finished_newsletter, is_used) VALUES (?, ?, 0)",
+                    (topic, full_newsletter_html),
+                    commit=True
+                )
+            logger.info("Successfully seeded reservoir with new VIP Briefing.")
+            return True
+        except Exception:
+            logger.error("Failed to persist seeded reservoir item", exc_info=True)
+            return False
+    except Exception as e:
+        logger.error(f"Failed to seed reservoir: {e}")
+        return False
+
+        # ================================================
+        # REPAIR ROUTES — Added April 26, 2026
+        # ================================================
 
 @app.route('/')
 def index():
