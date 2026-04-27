@@ -425,11 +425,13 @@ def start_trial():
             # If ensure_basic_tables() hasn't run, tolerate gracefully
             pass
 
-        # Ensure reservoir
+        # Ensure reservoir (log failures instead of silently swallowing them)
         try:
-            seed_reservoir_if_empty("Lifestyle")
-        except Exception:
-            pass
+            logger.info("Ensuring content reservoir seeded for topic: Lifestyle")
+            seeded = seed_reservoir_if_empty("Lifestyle")
+            logger.info("Reservoir seed result: %s", seeded)
+        except Exception as e:
+            logger.error("seed_reservoir_if_empty failed: %s", e, exc_info=True)
 
         html = f"""
         <h1 style='color:#22c55e'>Welcome to Silvius Empire!</h1>
