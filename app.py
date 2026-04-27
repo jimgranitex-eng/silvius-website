@@ -68,7 +68,7 @@ app = Flask(__name__)
 app.secret_key = os.environ.get('ADMIN_COOKIE_SECRET') or os.environ.get('APP_SECRET') or 'dev-silvius-secret'
 # Default office theme if not provided in environment (safe fallback for frontend stubs)
 OFFICE_THEME = os.environ.get('OFFICE_THEME', 'General Market Radar')
-CURRENT_ENGINE_VERSION = os.environ.get('CURRENT_ENGINE_VERSION', 'XNS_Base_v1.0.0 | 2026-04-27')
+CURRENT_ENGINE_VERSION = os.environ.get('CURRENT_ENGINE_VERSION', 'XNS_v1.0.1 | Ethereal Glass CSS')
 # Configure CORS: by default do NOT enable wide-open CORS. Set CORS_ORIGINS env to a comma-separated
 # list of allowed origins to enable cross-origin requests for API paths.
 cors_env = os.environ.get('CORS_ORIGINS', '').strip()
@@ -409,43 +409,45 @@ def generate_article_batch(topic="General"):
             sieve_text = paragraphs[1] if len(paragraphs) > 1 else "Field operatives point to a rapid consolidation of resources."
             trajectory = "<br><br>".join(paragraphs[2:6]) if len(paragraphs) > 2 else core_intel
 
-            # High-Fidelity VIP Layout
+            # Refined High-Fidelity VIP Layout (Ethereal Glass Aesthetic)
             html_content = f"""
-            <div style="font-family: 'Georgia', serif; max-width: 800px; margin: 0 auto; background-color: #0f172a; color: #f8fafc; padding: 40px; border-radius: 8px;">
-                <div style="display: flex; justify-content: space-between; border-bottom: 1px solid #1e293b; padding-bottom: 10px; margin-bottom: 30px; font-family: sans-serif; font-size: 10px; color: #94a3b8; text-transform: uppercase; letter-spacing: 1px;">
+            <div style="font-family: 'Georgia', serif; max-width: 800px; margin: 0 auto; background-color: transparent; color: #f8fafc; padding: 20px 0;">
+                <div style="display: flex; justify-content: space-between; border-bottom: 1px solid rgba(148, 163, 184, 0.2); padding-bottom: 15px; margin-bottom: 40px; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; font-size: 11px; color: #94a3b8; text-transform: uppercase; letter-spacing: 2px;">
                     <span>ISSUE #1 | {topic.upper()}</span>
                     <span>DATE: {datetime.datetime.now().strftime('%Y-%m-%d')}</span>
                 </div>
 
-                <p style="color: #10b981; font-family: sans-serif; font-size: 10px; text-transform: uppercase; letter-spacing: 1px;">Silvius Empire : Field Intel</p>
-                <h1 style="font-size: 32px; color: #f1f5f9; margin-bottom: 20px; line-height: 1.2;">{entry.title}</h1>
+                <p style="color: #34d399; font-family: -apple-system, BlinkMacSystemFont, sans-serif; font-size: 10px; text-transform: uppercase; letter-spacing: 2px; margin-bottom: 15px;">Silvius Empire : Field Intel</p>
+                <h1 style="font-size: 38px; color: #ffffff; margin-bottom: 30px; line-height: 1.15; font-weight: normal;">{entry.title}</h1>
                 
-                <img src="{hero_image}" style="width: 100%; border-radius: 8px; margin-bottom: 15px; box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.3);" />
-                <p style="font-family: sans-serif; font-size: 11px; color: #64748b; text-transform: uppercase; margin-bottom: 40px; border-bottom: 1px solid #1e293b; padding-bottom: 15px;">Source Domain: {domain}</p>
+                <img src="{hero_image}" style="width: 100%; border-radius: 4px; margin-bottom: 20px; filter: brightness(0.9);" />
+                <p style="font-family: -apple-system, BlinkMacSystemFont, sans-serif; font-size: 10px; color: #64748b; text-transform: uppercase; margin-bottom: 50px; letter-spacing: 1px;">Source Domain: {domain}</p>
 
-                <h3 style="font-size: 18px; color: #e2e8f0; margin-bottom: 15px; font-weight: normal;">I. Core Intelligence</h3>
-                <p style="line-height: 1.8; color: #cbd5e1; margin-bottom: 30px; font-size: 15px;">{core_intel}</p>
+                <h3 style="font-size: 20px; color: #f1f5f9; margin-bottom: 20px; font-weight: normal; letter-spacing: 0.5px;">I. Core Intelligence</h3>
+                <p style="line-height: 1.9; color: #cbd5e1; margin-bottom: 40px; font-size: 16px;">{core_intel}</p>
 
-                <blockquote style="border-left: 3px solid #10b981; margin: 0 0 30px 0; padding: 15px 20px; background-color: #1e293b; font-style: italic; color: #94a3b8; line-height: 1.6; font-size: 15px;">
+                <blockquote style="border-left: 1px solid rgba(52, 211, 153, 0.5); margin: 0 0 40px 0; padding: 20px 30px; background-color: transparent; font-style: italic; color: #94a3b8; line-height: 1.8; font-size: 16px;">
                     "{sieve_text}"
                 </blockquote>
 
-                <h3 style="font-size: 18px; color: #e2e8f0; margin-bottom: 15px; font-weight: normal;">II. Market Trajectory</h3>
-                <p style="line-height: 1.8; color: #cbd5e1; margin-bottom: 50px; font-size: 15px;">{trajectory}</p>
+                <h3 style="font-size: 20px; color: #f1f5f9; margin-bottom: 20px; font-weight: normal; letter-spacing: 0.5px;">II. Market Trajectory</h3>
+                <p style="line-height: 1.9; color: #cbd5e1; margin-bottom: 60px; font-size: 16px;">{trajectory}</p>
 
-                <div style="border: 1px solid #059669; border-radius: 8px; padding: 25px; margin-bottom: 40px; background-color: rgba(5, 150, 105, 0.05);">
-                    <p style="color: #10b981; font-family: sans-serif; font-size: 10px; text-transform: uppercase; letter-spacing: 1px; margin-bottom: 10px;">Operator Bonus: Culinary Intel</p>
-                    <h2 style="font-size: 24px; color: #f1f5f9; margin-top: 0; margin-bottom: 15px;">{recipe['name']}</h2>
-                    <img src="{recipe['img']}" style="width: 100%; border-radius: 8px; margin-bottom: 15px;" />
-                    <h4 style="font-size: 14px; color: #e2e8f0; margin-bottom: 5px; font-family: sans-serif;">Hardware & Elements:</h4>
-                    <p style="font-size: 14px; color: #94a3b8; line-height: 1.6; margin-top: 0; margin-bottom: 15px; font-family: sans-serif;">{recipe['ing']}</p>
-                    <h4 style="font-size: 14px; color: #e2e8f0; margin-bottom: 5px; font-family: sans-serif;">Execution Protocol:</h4>
-                    <p style="font-size: 14px; color: #94a3b8; line-height: 1.6; margin-top: 0; font-family: sans-serif;">{recipe['inst']}</p>
+                <div style="border-top: 1px solid rgba(52, 211, 153, 0.3); border-bottom: 1px solid rgba(52, 211, 153, 0.3); padding: 40px 0; margin-bottom: 60px;">
+                    <p style="color: #34d399; font-family: -apple-system, BlinkMacSystemFont, sans-serif; font-size: 10px; text-transform: uppercase; letter-spacing: 2px; margin-bottom: 15px;">Operator Bonus: Culinary Intel</p>
+                    <h2 style="font-size: 28px; color: #ffffff; margin-top: 0; margin-bottom: 20px; font-weight: normal;">{recipe['name']}</h2>
+                    <img src="{recipe['img']}" style="width: 100%; border-radius: 4px; margin-bottom: 25px; filter: brightness(0.9);" />
+                    <h4 style="font-size: 12px; color: #e2e8f0; margin-bottom: 10px; font-family: -apple-system, BlinkMacSystemFont, sans-serif; text-transform: uppercase; letter-spacing: 1px;">Hardware & Elements:</h4>
+                    <p style="font-size: 15px; color: #94a3b8; line-height: 1.8; margin-top: 0; margin-bottom: 25px; font-family: 'Georgia', serif;">{recipe['ing']}</p>
+                    <h4 style="font-size: 12px; color: #e2e8f0; margin-bottom: 10px; font-family: -apple-system, BlinkMacSystemFont, sans-serif; text-transform: uppercase; letter-spacing: 1px;">Execution Protocol:</h4>
+                    <p style="font-size: 15px; color: #94a3b8; line-height: 1.8; margin-top: 0; font-family: 'Georgia', serif;">{recipe['inst']}</p>
                 </div>
 
-                <div style="text-align: center; border-top: 1px solid #1e293b; padding-top: 30px;">
-                    <p style="font-family: sans-serif; font-size: 10px; color: #475569;">© 2026 Silvius Empire. Strictly Confidential.</p>
-                    <p style="font-family: sans-serif; font-size: 9px; color: #334155; line-height: 1.4; margin-top: 15px; text-align: justify;">FAIR USE & LEGAL DISCLAIMER: This is a curated intelligence digest. Silvius Empire does not claim ownership of linked content or original trademarks. Headlines, summaries, and images are aggregated and presented under Fair Use for commentary, research, and educational purposes.</p>
+                <div style="text-align: center; padding-top: 20px;">
+                    <div style="margin-bottom: 30px; color: #34d399; letter-spacing: 4px;">★ ★ ★ ★ ★</div>
+                    <p style="font-family: -apple-system, BlinkMacSystemFont, sans-serif; font-size: 10px; color: #475569; margin-bottom: 20px;">© 2026 Silvius Empire. Strictly Confidential.</p>
+                    <p style="font-family: -apple-system, BlinkMacSystemFont, sans-serif; font-size: 9px; color: #334155; line-height: 1.6; text-align: justify;">FAIR USE & LEGAL DISCLAIMER: This is a curated intelligence digest. Silvius Empire does not claim ownership of linked content or original trademarks. Headlines, summaries, and images are aggregated and presented under Fair Use for commentary, research, and educational purposes.</p>
+                    <p style="font-family: monospace; font-size: 9px; color: #64748b; text-align: right; margin-top: 20px; text-transform: uppercase;">ENGINE: {CURRENT_ENGINE_VERSION}</p>
                 </div>
             </div>
             """
