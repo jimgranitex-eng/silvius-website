@@ -68,6 +68,7 @@ app = Flask(__name__)
 app.secret_key = os.environ.get('ADMIN_COOKIE_SECRET') or os.environ.get('APP_SECRET') or 'dev-silvius-secret'
 # Default office theme if not provided in environment (safe fallback for frontend stubs)
 OFFICE_THEME = os.environ.get('OFFICE_THEME', 'General Market Radar')
+CURRENT_ENGINE_VERSION = os.environ.get('CURRENT_ENGINE_VERSION', 'XNS_Base_v1.0.0 | 2026-04-27')
 # Configure CORS: by default do NOT enable wide-open CORS. Set CORS_ORIGINS env to a comma-separated
 # list of allowed origins to enable cross-origin requests for API paths.
 cors_env = os.environ.get('CORS_ORIGINS', '').strip()
@@ -474,7 +475,7 @@ def serve_admin_dashboard():
         return "Unauthorized. Invalid Admin Key.", 403
 
     if os.path.exists(os.path.join(app.root_path, 'templates', 'admin.html')):
-        return render_template('admin.html')
+        return render_template('admin.html', current_engine_version=CURRENT_ENGINE_VERSION)
     elif os.path.exists(os.path.join(app.root_path, 'admin.html')):
         return send_from_directory(app.root_path, 'admin.html')
     elif os.path.exists(os.path.join(app.root_path, 'Admin007X$.html')):
@@ -502,6 +503,11 @@ def api_storefront_preview():
     if request.method == 'OPTIONS':
         return jsonify({'ok': True}), 200
     return jsonify({'html': '<p>Preview unavailable</p>'}), 200
+
+@app.route('/api/version', methods=['GET'])
+def api_version():
+    return jsonify({'version': CURRENT_ENGINE_VERSION, 'status': 'ok'}), 200
+
 
 def delivery_agent_send(target_email, subject, html_content):
     """Send email via Resend; loud logging and optional DB recording."""
@@ -584,7 +590,8 @@ def start_trial():
         html = f"""
         <h1 style='color:#22c55e'>Welcome to Silvius Empire!</h1>
         <p>Your briefing is ready.</p>
-        <a href='https://silvius.world/api/unlock-edition?email={email}'>Unlock My Edition</a>
+        <p style='font-size:12px; color:#94a3b8;'>Engine version: {CURRENT_ENGINE_VERSION}</p>
+        <a href='https://silvius.world/api/unlock-edition?email={quote_plus(email)}'>Unlock My Edition</a>
         """
 
         try:
@@ -615,10 +622,11 @@ def unlock_edition():
     except Exception as e:
         logger.error(f"Error fetching edition: {e}")
     # Fixed Fallback Screen: Added a dark background so the white text is visible
-    return """
+    return f"""
     <body style='background-color: #0f172a; margin: 0; font-family: sans-serif;'>
         <h1 style='color:white; text-align:center; padding-top:150px;'>Your Silvius Empire Briefing is being generated...</h1>
         <p style='color:#94a3b8; text-align:center;'>Please check back in a few moments.</p>
+        <p style='font-size:12px; color:#475569; text-align:center; margin-top:20px;'>Engine version: {CURRENT_ENGINE_VERSION}</p>
     </body>
     """
 
