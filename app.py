@@ -322,32 +322,6 @@ def generate_article_batch(topic):
         clean_title = html.escape(title_text)
         lead_link = str(entry.get('link', '#') or '#')
         safe_source = html.escape(urlparse(lead_link).netloc.upper() if lead_link != '#' else 'MARKET SOURCE')
-import feedparser
-from bs4 import BeautifulSoup
-import urllib.parse
-
-# Condensed Content Factory: Generate article batches and seed reservoir
-def generate_article_batch(topic="General"):
-    logger.info(f"Generating article batch for topic: {topic}")
-    try:
-        encoded_topic = urllib.parse.quote(topic)
-        feed_url = f"https://news.google.com/rss/search?q={encoded_topic}&hl=en-US&gl=US&ceid=US:en"
-
-        parsed_feed = feedparser.parse(feed_url)
-        articles = []
-        for entry in getattr(parsed_feed, 'entries', [])[:3]:
-            html_content = f"""
-            <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 20px auto; padding: 20px; background-color: #1a202c; color: #f8fafc; border-radius: 8px;">
-                <h2 style="color: #38bdf8;">{entry.get('title', 'Untitled')}</h2>
-                <p style="color: #94a3b8; font-size: 12px;">Source: {entry.get('link', '')}</p>
-                <p>{entry.get('summary', 'Detailed summary unavailable.')}</p>
-            </div>
-            """
-            articles.append({'title': entry.get('title', 'Untitled'), 'html': html_content})
-        return articles
-    except Exception as e:
-        logger.error(f"Failed to generate articles: {e}")
-        return []
 
 
 def seed_reservoir_if_empty(topic):
@@ -384,6 +358,101 @@ def seed_reservoir_if_empty(topic):
     except Exception as e:
         logger.error(f"Failed to seed reservoir: {e}")
         return False
+
+# Condensed Content Factory: Generate article batches and seed reservoir
+import feedparser
+import urllib.parse
+import datetime
+import logging
+
+def generate_article_batch(topic="General"):
+    logger = logging.getLogger('silvius')
+    logger.info(f"Generating high-fidelity article batch for topic: {topic}")
+    
+    try:
+        from newspaper import Article
+    except ImportError:
+        logger.error("newspaper3k is not installed. Aborting deep extraction.")
+        return []
+
+    encoded_topic = urllib.parse.quote(topic)
+    feed_url = f"https://news.google.com/rss/search?q={encoded_topic}&hl=en-US&gl=US&ceid=US:en"
+    parsed_feed = feedparser.parse(feed_url)
+    articles = []
+    
+    # Operator Bonus: Seasonal Recipe Logic
+    current_month = datetime.datetime.now().month
+    if current_month in [3, 4, 5]:
+        recipe = {"name": "Spring Pea & Mint Risotto", "ing": "Arborio rice, fresh peas, mint, parmesan.", "inst": "Slowly ladle broth into rice. Fold in peas and mint at the end.", "img": "https://images.unsplash.com/photo-1633964913295-ceb43826e7cf?w=800&h=400&fit=crop"}
+    elif current_month in [6, 7, 8]:
+        recipe = {"name": "Blistered Heirloom Tomato Salad", "ing": "Mixed heirlooms, burrata, basil, balsamic.", "inst": "Thickly slice tomatoes. Layer with burrata. Drizzle with balsamic.", "img": "https://images.unsplash.com/photo-1592417817098-8fd3d9eb14a5?w=800&h=400&fit=crop"}
+    else:
+        recipe = {"name": "Espresso-Rubbed Winter Ribeye", "ing": "2 thick-cut ribeyes, 2 tbsp ground espresso.", "inst": "Coat heavily. Sear in cast-iron for 4 mins per side. Rest 10 mins.", "img": "https://images.unsplash.com/photo-1600891964092-4316c288032e?w=800&h=400&fit=crop"}
+
+    # Process the top lead story for the main briefing
+    for entry in getattr(parsed_feed, 'entries', [])[:1]:
+        try:
+            article = Article(entry.link)
+            article.download()
+            article.parse()
+            
+            # Extract Hero Image and Domain
+            hero_image = article.top_image if article.top_image else "https://images.unsplash.com/photo-1451187580459-43490279c0fa?w=800&h=400&fit=crop"
+            domain = urllib.parse.urlparse(entry.link).netloc.replace('www.', '').upper()
+            
+            # Deep Text Extraction & Chunking
+            raw_text = article.text
+            paragraphs = [p.strip() for p in raw_text.split('\n') if len(p.strip()) > 50]
+            
+            core_intel = paragraphs[0] if len(paragraphs) > 0 else entry.get('summary', 'Telemetry data currently unavailable.')
+            sieve_text = paragraphs[1] if len(paragraphs) > 1 else "Field operatives point to a rapid consolidation of resources."
+            trajectory = "<br><br>".join(paragraphs[2:6]) if len(paragraphs) > 2 else core_intel
+
+            # High-Fidelity VIP Layout
+            html_content = f"""
+            <div style="font-family: 'Georgia', serif; max-width: 800px; margin: 0 auto; background-color: #0f172a; color: #f8fafc; padding: 40px; border-radius: 8px;">
+                <div style="display: flex; justify-content: space-between; border-bottom: 1px solid #1e293b; padding-bottom: 10px; margin-bottom: 30px; font-family: sans-serif; font-size: 10px; color: #94a3b8; text-transform: uppercase; letter-spacing: 1px;">
+                    <span>ISSUE #1 | {topic.upper()}</span>
+                    <span>DATE: {datetime.datetime.now().strftime('%Y-%m-%d')}</span>
+                </div>
+
+                <p style="color: #10b981; font-family: sans-serif; font-size: 10px; text-transform: uppercase; letter-spacing: 1px;">Silvius Empire : Field Intel</p>
+                <h1 style="font-size: 32px; color: #f1f5f9; margin-bottom: 20px; line-height: 1.2;">{entry.title}</h1>
+                
+                <img src="{hero_image}" style="width: 100%; border-radius: 8px; margin-bottom: 15px; box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.3);" />
+                <p style="font-family: sans-serif; font-size: 11px; color: #64748b; text-transform: uppercase; margin-bottom: 40px; border-bottom: 1px solid #1e293b; padding-bottom: 15px;">Source Domain: {domain}</p>
+
+                <h3 style="font-size: 18px; color: #e2e8f0; margin-bottom: 15px; font-weight: normal;">I. Core Intelligence</h3>
+                <p style="line-height: 1.8; color: #cbd5e1; margin-bottom: 30px; font-size: 15px;">{core_intel}</p>
+
+                <blockquote style="border-left: 3px solid #10b981; margin: 0 0 30px 0; padding: 15px 20px; background-color: #1e293b; font-style: italic; color: #94a3b8; line-height: 1.6; font-size: 15px;">
+                    "{sieve_text}"
+                </blockquote>
+
+                <h3 style="font-size: 18px; color: #e2e8f0; margin-bottom: 15px; font-weight: normal;">II. Market Trajectory</h3>
+                <p style="line-height: 1.8; color: #cbd5e1; margin-bottom: 50px; font-size: 15px;">{trajectory}</p>
+
+                <div style="border: 1px solid #059669; border-radius: 8px; padding: 25px; margin-bottom: 40px; background-color: rgba(5, 150, 105, 0.05);">
+                    <p style="color: #10b981; font-family: sans-serif; font-size: 10px; text-transform: uppercase; letter-spacing: 1px; margin-bottom: 10px;">Operator Bonus: Culinary Intel</p>
+                    <h2 style="font-size: 24px; color: #f1f5f9; margin-top: 0; margin-bottom: 15px;">{recipe['name']}</h2>
+                    <img src="{recipe['img']}" style="width: 100%; border-radius: 8px; margin-bottom: 15px;" />
+                    <h4 style="font-size: 14px; color: #e2e8f0; margin-bottom: 5px; font-family: sans-serif;">Hardware & Elements:</h4>
+                    <p style="font-size: 14px; color: #94a3b8; line-height: 1.6; margin-top: 0; margin-bottom: 15px; font-family: sans-serif;">{recipe['ing']}</p>
+                    <h4 style="font-size: 14px; color: #e2e8f0; margin-bottom: 5px; font-family: sans-serif;">Execution Protocol:</h4>
+                    <p style="font-size: 14px; color: #94a3b8; line-height: 1.6; margin-top: 0; font-family: sans-serif;">{recipe['inst']}</p>
+                </div>
+
+                <div style="text-align: center; border-top: 1px solid #1e293b; padding-top: 30px;">
+                    <p style="font-family: sans-serif; font-size: 10px; color: #475569;">© 2026 Silvius Empire. Strictly Confidential.</p>
+                    <p style="font-family: sans-serif; font-size: 9px; color: #334155; line-height: 1.4; margin-top: 15px; text-align: justify;">FAIR USE & LEGAL DISCLAIMER: This is a curated intelligence digest. Silvius Empire does not claim ownership of linked content or original trademarks. Headlines, summaries, and images are aggregated and presented under Fair Use for commentary, research, and educational purposes.</p>
+                </div>
+            </div>
+            """
+            articles.append({'title': entry.title, 'html': html_content})
+        except Exception as e:
+            logger.error(f"Failed to process article {entry.link}: {e}")
+            
+    return articles
 
         # ================================================
         # REPAIR ROUTES — Added April 26, 2026
