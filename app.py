@@ -397,6 +397,23 @@ def index():
         return send_from_directory(os.path.join(app.root_path, 'templates'), 'index.html')
 
 
+@app.route('/admin')
+@app.route('/command-center')
+def serve_admin_dashboard():
+    key = request.args.get('key')
+    if key != 'empire_master_key_2026':
+        return "Unauthorized. Invalid Admin Key.", 403
+
+    if os.path.exists(os.path.join(app.root_path, 'templates', 'admin.html')):
+        return render_template('admin.html')
+    elif os.path.exists(os.path.join(app.root_path, 'admin.html')):
+        return send_from_directory(app.root_path, 'admin.html')
+    elif os.path.exists(os.path.join(app.root_path, 'Admin007X$.html')):
+        return send_from_directory(app.root_path, 'Admin007X$.html')
+
+    return "System Error: Admin dashboard template not found on server.", 404
+
+
 @app.route('/api/stats', methods=['GET', 'OPTIONS'])
 def api_stats():
     if request.method == 'OPTIONS':
