@@ -1,3 +1,41 @@
+def ensure_basic_tables():
+    try:
+        execute_sql('''
+            CREATE TABLE IF NOT EXISTS subscribers (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                email TEXT UNIQUE,
+                plan TEXT,
+                join_date TEXT,
+                last_engaged TEXT,
+                status TEXT,
+                topic_preference TEXT,
+                verified_at TEXT
+            )
+        ''', commit=True)
+        
+        execute_sql('''
+            CREATE TABLE IF NOT EXISTS delivery_logs (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                target_email TEXT,
+                subject TEXT,
+                status TEXT,
+                provider_response TEXT,
+                created_at TEXT DEFAULT CURRENT_TIMESTAMP
+            )
+        ''', commit=True)
+        
+        execute_sql('''
+            CREATE TABLE IF NOT EXISTS content_reservoir (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                niche_topic TEXT,
+                finished_newsletter TEXT,
+                is_used INTEGER DEFAULT 0,
+                created_at TEXT DEFAULT CURRENT_TIMESTAMP
+            )
+        ''', commit=True)
+        logger.info("Successfully ensured basic tables exist.")
+    except Exception as e:
+        logger.error(f"Failed to ensure basic tables: {e}")
 import os
 import sqlite3
 
@@ -492,3 +530,9 @@ def unlock_edition():
     except Exception:
         pass
     return "<h1 style='color:white;text-align:center;padding:100px;'>Your Silvius Empire Briefing is loading...</h1>"
+
+# Ensure tables exist for WSGI deployments (like Render)
+ensure_basic_tables()
+
+if __name__ == '__main__':
+    app.run(host='0.0.0.0', port=int(os.environ.get('PORT', 5000)), debug=os.environ.get('FLASK_DEBUG', '0') in ('1', 'true', 'True'))
