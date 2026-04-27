@@ -512,6 +512,7 @@ def start_trial():
         return jsonify({"error": str(e)}), 500
 
 
+
 @app.route('/api/unlock-edition')
 def unlock_edition():
     try:
@@ -522,14 +523,18 @@ def unlock_edition():
             ORDER BY created_at ASC LIMIT 1
         """)
         if row and row.get('finished_newsletter'):
-            try:
-                execute_sql("UPDATE content_reservoir SET is_used = 1 WHERE id = ?", (row['id'],), commit=True)
-            except Exception:
-                pass
+            # TEMPORARILY DISABLED: Do not mark as used during testing so the CEO can refresh the page
+            # execute_sql("UPDATE content_reservoir SET is_used = 1 WHERE id = ?", (row['id'],), commit=True)
             return row['finished_newsletter']
-    except Exception:
-        pass
-    return "<h1 style='color:white;text-align:center;padding:100px;'>Your Silvius Empire Briefing is loading...</h1>"
+    except Exception as e:
+        logger.error(f"Error fetching edition: {e}")
+    # Fixed Fallback Screen: Added a dark background so the white text is visible
+    return """
+    <body style='background-color: #0f172a; margin: 0; font-family: sans-serif;'>
+        <h1 style='color:white; text-align:center; padding-top:150px;'>Your Silvius Empire Briefing is being generated...</h1>
+        <p style='color:#94a3b8; text-align:center;'>Please check back in a few moments.</p>
+    </body>
+    """
 
 # Ensure tables exist for WSGI deployments (like Render)
 ensure_basic_tables()
