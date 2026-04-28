@@ -241,6 +241,8 @@ def activate_trial_inline():
     except Exception as e:
         return jsonify({"error": str(e)}), 500
 
+<<<<<<< HEAD
+
 # ==========================================
 # RESTORED UI & LEGACY FRONTEND ROUTES
 # ==========================================
@@ -269,5 +271,35 @@ def serve_privacy():
 
 # ...existing code for /start-trial, /api/marketing/metrics, /api/schedules...
 
+=======
+# ==========================================
+# RESTORED UI & LEGACY FRONTEND ROUTES
+# ==========================================
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+
+@app.route('/')
+def serve_index():
+    try:
+        return send_from_directory(BASE_DIR, 'index.html')
+    except Exception:
+        return "Index Page Not Found", 404
+
+@app.route('/admin')
+def serve_admin():
+    try:
+        return send_from_directory(BASE_DIR, 'admin.html')
+    except Exception:
+        return "Admin Page Not Found", 404
+
+@app.route('/privacy')
+def serve_privacy():
+    try:
+        return send_from_directory(BASE_DIR, 'privacy.html')
+    except Exception:
+        return "Privacy Policy: Under Construction", 200
+
+# ...existing code for /start-trial, /api/marketing/metrics, /api/schedules...
+
+>>>>>>> 52c904920560bc995d758e38cc7d6dfdd225e712
 if __name__ == '__main__':
     app.run(debug=True, port=5000)
