@@ -244,41 +244,30 @@ def activate_trial_inline():
 # ==========================================
 # RESTORED UI & LEGACY FRONTEND ROUTES
 # ==========================================
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+
 @app.route('/')
 def serve_index():
     try:
-        return send_from_directory(app.root_path, 'index.html')
+        return send_from_directory(BASE_DIR, 'index.html')
     except Exception:
         return "Index Page Not Found", 404
 
 @app.route('/admin')
 def serve_admin():
     try:
-        return send_from_directory(app.root_path, 'admin.html')
+        return send_from_directory(BASE_DIR, 'admin.html')
     except Exception:
         return "Admin Page Not Found", 404
 
 @app.route('/privacy')
 def serve_privacy():
     try:
-        return send_from_directory(app.root_path, 'privacy.html')
+        return send_from_directory(BASE_DIR, 'privacy.html')
     except Exception:
         return "Privacy Policy: Under Construction", 200
 
-@app.route('/start-trial', methods=['POST'])
-def legacy_start_trial():
-    # Legacy form submission fallback for index.html
-    return jsonify({"success": True, "message": "Trial initiated via legacy route."})
-
-@app.route('/api/marketing/metrics')
-def mock_metrics():
-    # Prevents admin dashboard 404s
-    return jsonify({"status": "active", "live_revenue": "Connected"})
-
-@app.route('/api/schedules')
-def mock_schedules():
-    # Prevents admin dashboard 404s
-    return jsonify({"active_schedules": []})
+# ...existing code for /start-trial, /api/marketing/metrics, /api/schedules...
 
 if __name__ == '__main__':
     app.run(debug=True, port=5000)
