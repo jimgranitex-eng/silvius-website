@@ -128,4 +128,3 @@ except Exception:
     # If running in development or non-standard envs, do not abort startup here.
     if os.environ.get('FLASK_ENV', '').lower() == 'production':
         raise
-
