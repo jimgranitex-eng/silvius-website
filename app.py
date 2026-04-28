@@ -8,7 +8,7 @@ from datetime import datetime
 app = Flask(__name__, static_folder='')
 
 # Engine version (vaulted/experimental workflows rely on this variable)
-CURRENT_ENGINE_VERSION = os.environ.get('CURRENT_ENGINE_VERSION') or "XNS_v1.0.3a | Experimental Canvas"
+CURRENT_ENGINE_VERSION = "XNS_v1.0.3a | Experimental Canvas"
 
 # --- Audit & Admin helpers -------------------------------------------------
 AUDIT_LOG = os.path.join(os.path.dirname(__file__), 'agent_audit.log')
