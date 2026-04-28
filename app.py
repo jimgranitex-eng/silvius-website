@@ -8,7 +8,7 @@ from datetime import datetime
 app = Flask(__name__, static_folder='')
 
 # Engine version (vaulted/experimental workflows rely on this variable)
-CURRENT_ENGINE_VERSION = "XNS_v1.0.3a | Experimental Canvas"
+CURRENT_ENGINE_VERSION = "XNS_v1.0.3b | Experimental Canvas"
 
 # --- Audit & Admin helpers -------------------------------------------------
 AUDIT_LOG = os.path.join(os.path.dirname(__file__), 'agent_audit.log')
@@ -147,99 +147,104 @@ def activate_trial_inline():
         if not email or '@' not in email:
             return jsonify({"error": "Invalid email address"}), 400
 
-        # enqueue similar background work
-        def _activate_bg(payload):
-            try:
-                em = payload.get('email')
-                tp = payload.get('topic')
-                src = payload.get('source')
-                rf = payload.get('referrer')
-
-                # Persist and send if available
-                try:
-                    if 'db' in globals() and hasattr(db, 'session'):
-                        db.session.execute("""
-                            INSERT INTO subscribers (email, plan, status, join_date, source, subject_preference, landing_page)
-                            VALUES (:email, 'trial', 'trial_active', CURRENT_TIMESTAMP, :source, :topic, :landing)
-                            ON CONFLICT (email) DO UPDATE SET
-                                status = 'trial_active',
-                                subject_preference = :topic,
-                                trial_start = CURRENT_TIMESTAMP,
-                                landing_page = :landing
-                        """, {
-                            'email': em,
-                            'source': f'inline_{src}',
-                            'topic': tp,
-                            'landing': src
-                        })
-                        db.session.commit()
-                except Exception:
-                    pass
-
-                # send welcome email if resend available
-                try:
-                    if 'resend' in globals() and hasattr(resend, 'Emails'):
-                        topic_content = {
-                            'cooking': {'headline': 'Your Cooking Briefing Awaits', 'preview': "Tonight's dinner inspiration is on its way."},
-                            'tech': {'headline': 'Tech Intelligence Activated', 'preview': 'Your daily tech briefing starts tomorrow at 7 AM.'},
-                            'finance': {'headline': 'Finance Protection Active', 'preview': 'Your retirement security briefing is being prepared.'},
-                            'health': {'headline': 'Wellness Protocol Started', 'preview': 'Your 7-minute morning routine arrives tomorrow.'},
-                            'travel': {'headline': 'Travel Hacks Unlocked', 'preview': 'Your senior travel guide is being compiled.'},
-                            'general': {'headline': 'Welcome to the Empire', 'preview': 'Your daily briefing arrives tomorrow.'}
-                        }
-                        content = topic_content.get(tp, topic_content['general'])
-                        html = f"""
-                        <div style='font-family: Georgia, serif; max-width: 600px; margin: 0 auto; padding: 20px;'>
-                            <div style='text-align: center; margin-bottom: 30px;'>
-                                <h1 style='color: #10b981; font-size: 28px;'>{content['headline']}</h1>
-                                <p style='color: #64748b; font-size: 16px;'>{content['preview']}</p>
-                            </div>
-                            <div style='background: #f0fdf4; border-left: 4px solid #10b981; padding: 20px; margin: 20px 0;'>
-                                <h3 style='margin-top: 0; color: #065f46;'>Your 3-Day Trial Includes:</h3>
-                                <ul style='color: #065f46; line-height: 1.8;'>
-                                    <li>Daily {tp.title()} briefings at 7:00 AM</li>
-                                    <li>Full archive access</li>
-                                    <li>Reply-to-any-email support</li>
-                                </ul>
-                            </div>
-                            <div style='margin-top: 40px; padding-top: 20px; border-top: 1px solid #e2e8f0; font-size: 12px; color: #94a3b8; text-align: center;'>
-                                <p>You received this because you started a trial on {src}</p>
-                                <p>123 Your Street, City, ST 12345 | <a href='https://silvius.world/unsubscribe?email={em}'>Unsubscribe</a></p>
-                            </div>
-                        </div>
-                        """
-                        resend.Emails.send({
-                            'from': 'welcome@silvius.world',
-                            'to': em,
-                            'subject': f"Trial Activated: {content['headline']}",
-                            'html': html,
-                            'tags': ['trial', tp, src]
-                        })
-                except Exception:
-                    pass
-
-                # audit log fallback
-                try:
-                    with open(os.path.join(os.path.dirname(__file__), 'instant_deliveries.log'), 'a', encoding='utf-8') as f:
-                        f.write(f"{em}\t{tp}\t{src}\t{rf}\t{int(time.time())}\n")
-                except Exception:
-                    pass
-                # audit
-                try:
-                    log_agent_action(em, 'activate_trial_inline', {'topic': tp, 'source': src, 'referrer': rf})
-                except Exception:
-                    pass
-            except Exception:
-                pass
-
         payload = {'email': email, 'topic': topic, 'source': source, 'referrer': referrer}
-        t = threading.Thread(target=_activate_bg, args=(payload,))
-        t.daemon = True
-        t.start()
+        # enqueue the background work via shared helper
+        _enqueue_trial_activation(payload)
 
         return jsonify({"success": True, "message": "Trial activated successfully", "topic": topic, "email": email}), 200
     except Exception as e:
         return jsonify({"error": str(e)}), 500
+
+
+def _enqueue_trial_activation(payload):
+    """Start a background thread to persist subscriber and attempt welcome delivery."""
+    def _activate_bg(pl):
+        try:
+            em = pl.get('email')
+            tp = pl.get('topic')
+            src = pl.get('source')
+            rf = pl.get('referrer')
+
+            # Persist and send if available
+            try:
+                if 'db' in globals() and hasattr(db, 'session'):
+                    db.session.execute("""
+                        INSERT INTO subscribers (email, plan, status, join_date, source, subject_preference, landing_page)
+                        VALUES (:email, 'trial', 'trial_active', CURRENT_TIMESTAMP, :source, :topic, :landing)
+                        ON CONFLICT (email) DO UPDATE SET
+                            status = 'trial_active',
+                            subject_preference = :topic,
+                            trial_start = CURRENT_TIMESTAMP,
+                            landing_page = :landing
+                    """, {
+                        'email': em,
+                        'source': f'inline_{src}',
+                        'topic': tp,
+                        'landing': src
+                    })
+                    db.session.commit()
+            except Exception:
+                pass
+
+            # send welcome email if resend available
+            try:
+                if 'resend' in globals() and hasattr(resend, 'Emails'):
+                    topic_content = {
+                        'cooking': {'headline': 'Your Cooking Briefing Awaits', 'preview': "Tonight's dinner inspiration is on its way."},
+                        'tech': {'headline': 'Tech Intelligence Activated', 'preview': 'Your daily tech briefing starts tomorrow at 7 AM.'},
+                        'finance': {'headline': 'Finance Protection Active', 'preview': 'Your retirement security briefing is being prepared.'},
+                        'health': {'headline': 'Wellness Protocol Started', 'preview': 'Your 7-minute morning routine arrives tomorrow.'},
+                        'travel': {'headline': 'Travel Hacks Unlocked', 'preview': 'Your senior travel guide is being compiled.'},
+                        'general': {'headline': 'Welcome to the Empire', 'preview': 'Your daily briefing arrives tomorrow.'}
+                    }
+                    content = topic_content.get(tp, topic_content['general'])
+                    html = f"""
+                    <div style='font-family: Georgia, serif; max-width: 600px; margin: 0 auto; padding: 20px;'>
+                        <div style='text-align: center; margin-bottom: 30px;'>
+                            <h1 style='color: #10b981; font-size: 28px;'>{content['headline']}</h1>
+                            <p style='color: #64748b; font-size: 16px;'>{content['preview']}</p>
+                        </div>
+                        <div style='background: #f0fdf4; border-left: 4px solid #10b981; padding: 20px; margin: 20px 0;'>
+                            <h3 style='margin-top: 0; color: #065f46;'>Your 3-Day Trial Includes:</h3>
+                            <ul style='color: #065f46; line-height: 1.8;'>
+                                <li>Daily {tp.title()} briefings at 7:00 AM</li>
+                                <li>Full archive access</li>
+                                <li>Reply-to-any-email support</li>
+                            </ul>
+                        </div>
+                        <div style='margin-top: 40px; padding-top: 20px; border-top: 1px solid #e2e8f0; font-size: 12px; color: #94a3b8; text-align: center;'>
+                            <p>You received this because you started a trial on {src}</p>
+                            <p>123 Your Street, City, ST 12345 | <a href='https://silvius.world/unsubscribe?email={em}'>Unsubscribe</a></p>
+                        </div>
+                    </div>
+                    """
+                    resend.Emails.send({
+                        'from': 'welcome@silvius.world',
+                        'to': em,
+                        'subject': f"Trial Activated: {content['headline']}",
+                        'html': html,
+                        'tags': ['trial', tp, src]
+                    })
+            except Exception:
+                pass
+
+            # audit log fallback
+            try:
+                with open(os.path.join(os.path.dirname(__file__), 'instant_deliveries.log'), 'a', encoding='utf-8') as f:
+                    f.write(f"{em}\t{tp}\t{src}\t{rf}\t{int(time.time())}\n")
+            except Exception:
+                pass
+            # audit
+            try:
+                log_agent_action(em, 'activate_trial_inline', {'topic': tp, 'source': src, 'referrer': rf})
+            except Exception:
+                pass
+        except Exception:
+            pass
+
+    t = threading.Thread(target=_activate_bg, args=(payload,))
+    t.daemon = True
+    t.start()
 
 
 # ==========================================
@@ -268,9 +273,28 @@ def serve_privacy():
     except Exception:
         return "Privacy Policy: Under Construction", 200
 
-@app.route('/start-trial', methods=['POST'])
+@app.route('/start-trial', methods=['POST', 'OPTIONS'])
 def legacy_start_trial():
-    return jsonify({"success": True, "message": "Legacy trial initiated."})
+    # Support simple OPTIONS preflight and accept JSON or FormData
+    if request.method == 'OPTIONS':
+        return '', 204
+
+    data = request.get_json(silent=True)
+    if not data:
+        # try form-encoded body
+        data = {k: v for k, v in request.form.items()}
+
+    email = (data.get('email') or data.get('email_address') or '').strip() if data else ''
+    topic = (data.get('topic') or data.get('preferred_topic') or 'general') if data else 'general'
+    source = (data.get('source') or 'legacy')
+    referrer = request.referrer or 'legacy'
+
+    if not email or '@' not in email:
+        return jsonify({"success": False, "error": "Invalid email address"}), 400
+
+    payload = {'email': email, 'topic': topic, 'source': source, 'referrer': referrer}
+    _enqueue_trial_activation(payload)
+    return jsonify({"success": True, "message": "Trial activated successfully", "email": email, "topic": topic}), 200
 
 @app.route('/api/stats')
 def mock_api_stats():
