@@ -68,7 +68,7 @@ app = Flask(__name__)
 app.secret_key = os.environ.get('ADMIN_COOKIE_SECRET') or os.environ.get('APP_SECRET') or 'dev-silvius-secret'
 # Default office theme if not provided in environment (safe fallback for frontend stubs)
 OFFICE_THEME = os.environ.get('OFFICE_THEME', 'General Market Radar')
-CURRENT_ENGINE_VERSION = os.environ.get('CURRENT_ENGINE_VERSION', 'XNS_v1.0.1 | Ethereal Glass CSS')
+CURRENT_ENGINE_VERSION = os.environ.get('CURRENT_ENGINE_VERSION', 'XNS_v1.0.2 | Ethereal Glass (Contrast Fix)')
 # Configure CORS: by default do NOT enable wide-open CORS. Set CORS_ORIGINS env to a comma-separated
 # list of allowed origins to enable cross-origin requests for API paths.
 cors_env = os.environ.get('CORS_ORIGINS', '').strip()
@@ -409,9 +409,9 @@ def generate_article_batch(topic="General"):
             sieve_text = paragraphs[1] if len(paragraphs) > 1 else "Field operatives point to a rapid consolidation of resources."
             trajectory = "<br><br>".join(paragraphs[2:6]) if len(paragraphs) > 2 else core_intel
 
-            # Refined High-Fidelity VIP Layout (Ethereal Glass Aesthetic)
+            # Refined High-Fidelity VIP Layout (Ethereal Glass Aesthetic - Contrast Fix)
             html_content = f"""
-            <div style="font-family: 'Georgia', serif; max-width: 800px; margin: 0 auto; background-color: transparent; color: #f8fafc; padding: 20px 0;">
+            <div style="font-family: 'Georgia', serif; max-width: 800px; margin: 0 auto; background-color: #0f172a; color: #f8fafc; padding: 40px;">
                 <div style="display: flex; justify-content: space-between; border-bottom: 1px solid rgba(148, 163, 184, 0.2); padding-bottom: 15px; margin-bottom: 40px; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; font-size: 11px; color: #94a3b8; text-transform: uppercase; letter-spacing: 2px;">
                     <span>ISSUE #1 | {topic.upper()}</span>
                     <span>DATE: {datetime.datetime.now().strftime('%Y-%m-%d')}</span>
