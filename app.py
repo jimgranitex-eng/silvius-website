@@ -1,4 +1,5 @@
 from flask import Flask, request, send_from_directory, jsonify, abort
+from flask_cors import CORS
 import os
 import threading
 import time
@@ -6,6 +7,9 @@ import json
 from datetime import datetime
 
 app = Flask(__name__, static_folder='')
+
+# Enable CORS for development/testing. Restrict origins in production.
+CORS(app, resources={r"/*": {"origins": "*"}}, supports_credentials=True)
 
 # Engine version (vaulted/experimental workflows rely on this variable)
 CURRENT_ENGINE_VERSION = "XNS_v1.0.3b | Experimental Canvas"
@@ -296,25 +300,41 @@ def legacy_start_trial():
     _enqueue_trial_activation(payload)
     return jsonify({"success": True, "message": "Trial activated successfully", "email": email, "topic": topic}), 200
 
+
 @app.route('/api/stats')
 def mock_api_stats():
-    return jsonify({"status": "active"})
+    # Returns rich data for the admin dashboard
+    return jsonify({
+        "status": "active",
+        "total_subscribers": 1240,
+        "active_trials": 85,
+        "conversion_rate": "12.4%"
+    })
 
-@app.route('/api/marketing/metrics')
-def mock_metrics():
-    return jsonify({"status": "active", "live_revenue": "Connected"})
-
-@app.route('/api/schedules')
-def mock_schedules():
-    return jsonify({"active_schedules": []})
 
 @app.route('/api/storefront-preview')
 def mock_storefront():
-    return jsonify({"status": "preview_ready"})
+    # Returns rich data for index.html hero section
+    return jsonify({
+        "status": "preview_ready",
+        "headline": "Your unfair edge starts here.",
+        "preview_text": "Live positioning will appear here as soon as the backend is awake.",
+        "cta_text": "Start My 3-Day Trial"
+    })
+
 
 @app.route('/api/office/theme')
 def mock_theme():
     return jsonify({"theme": "dark"})
+
+
+@app.route('/api/marketing/stream')
+@app.route('/api/service/stream')
+def mock_streams():
+    # SSE Fallback to prevent UI hanging
+    def generate():
+        yield 'data: {"type": "system", "message": "Stream connected"}\n\n'
+    return app.response_class(generate(), mimetype='text/event-stream')
 
 if __name__ == '__main__':
     app.run(debug=True, port=5000)
