@@ -1,327 +1,334 @@
-def ensure_basic_tables():
-    try:
-        execute_sql('''
-            CREATE TABLE IF NOT EXISTS subscribers (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                email TEXT UNIQUE,
-                plan TEXT,
-                join_date TEXT,
-                last_engaged TEXT,
-                status TEXT,
-                topic_preference TEXT,
-                verified_at TEXT
-            )
-        ''', commit=True)
-        
-        execute_sql('''
-            CREATE TABLE IF NOT EXISTS delivery_logs (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                target_email TEXT,
-                subject TEXT,
-                status TEXT,
-                provider_response TEXT,
-                created_at TEXT DEFAULT CURRENT_TIMESTAMP
-            )
-        ''', commit=True)
-        
-        execute_sql('''
-            CREATE TABLE IF NOT EXISTS content_reservoir (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                niche_topic TEXT,
-                finished_newsletter TEXT,
-                is_used INTEGER DEFAULT 0,
-                created_at TEXT DEFAULT CURRENT_TIMESTAMP
-            )
-        ''', commit=True)
-        logger.info("Successfully ensured basic tables exist.")
-    except Exception as e:
-        logger.error(f"Failed to ensure basic tables: {e}")
+from flask import Flask, request, send_from_directory, jsonify, abort
 import os
-import sqlite3
-
-import datetime
-from datetime import datetime as _dt
 import threading
 import time
-import requests
-import base64
-import random
-import re
-import feedparser
-from urllib.parse import urlparse, quote_plus
-from flask import Flask, request, jsonify, make_response, send_from_directory, redirect, render_template, session
-from flask_cors import CORS
-import logging
-from contextlib import contextmanager
-import functools
+import json
+from datetime import datetime
 
-# Configure logging
-LOG_LEVEL = logging.DEBUG if os.environ.get('DEBUG', 'false').lower() in ('1', 'true', 'yes') else logging.INFO
-logging.basicConfig(format='%(asctime)s %(levelname)s %(name)s: %(message)s')
+app = Flask(__name__, static_folder='')
 
-# Logger and Flask app
-logger = logging.getLogger('silvius')
-logger.setLevel(LOG_LEVEL)
+# Engine version (vaulted/experimental workflows rely on this variable)
+CURRENT_ENGINE_VERSION = os.environ.get('CURRENT_ENGINE_VERSION') or "XNS_v1.0.3a | Experimental Canvas"
 
-app = Flask(__name__)
-# Session secret for admin login cookie (use a real secret in production)
-app.secret_key = os.environ.get('ADMIN_COOKIE_SECRET') or os.environ.get('APP_SECRET') or 'dev-silvius-secret'
-# Default office theme if not provided in environment (safe fallback for frontend stubs)
-# Default office theme if not provided in environment (safe fallback for frontend stubs)
-OFFICE_THEME = os.environ.get('OFFICE_THEME', 'General Market Radar')
-CURRENT_ENGINE_VERSION = "XNS_v1.0.3a | Experimental Canvas"
-# Configure CORS: by default do NOT enable wide-open CORS. Set CORS_ORIGINS env to a comma-separated
-# list of allowed origins to enable cross-origin requests for API paths.
-cors_env = os.environ.get('CORS_ORIGINS', '').strip()
-if cors_env:
-    try:
-        _origins = [o.strip() for o in cors_env.split(',') if o.strip()]
-    except Exception:
-        _origins = cors_env
-    # Only enable CORS for API routes when explicitly configured
-    CORS(app, resources={r"/api/*": {"origins": _origins}}, supports_credentials=True)
-else:
-    # No CORS origins specified — keep same-origin only.
-    pass
+# --- Audit & Admin helpers -------------------------------------------------
+AUDIT_LOG = os.path.join(os.path.dirname(__file__), 'agent_audit.log')
+MASTER_POWER_FILE = os.path.join(os.path.dirname(__file__), 'master_power.json')
 
-# Harden session cookie settings. In production enforce secure cookies; in
-# development we at least enable HttpOnly and SameSite to reduce CSRF exposure.
-try:
-    if os.environ.get('FLASK_ENV', '').lower() == 'production':
-        app.config.update(SESSION_COOKIE_SECURE=True, SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE='Lax')
-    else:
-        # Development: avoid forcing Secure (non-HTTPS) cookies, but enable HttpOnly and SameSite.
-        app.config.update(SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE='Lax')
-except Exception:
-    # Don't blow up startup for obscure platforms — best-effort only.
-    pass
+def _admin_key_ok():
+    key = os.environ.get('ADMIN_API_KEY')
+    if not key:
+        return True
+    header = request.headers.get('X-ADMIN-KEY') or request.args.get('admin_key')
+    return header == key
 
-
-# === CRITICAL: RESTORE SQLITE HELPERS ===
-DB_PATH = os.environ.get('SILVIUS_DB_PATH') or os.environ.get('DB_PATH') or os.path.join(os.getcwd(), 'silvius_data.db')
-
-def get_db():
-    conn = sqlite3.connect(DB_PATH, timeout=10)
-    conn.row_factory = sqlite3.Row
-    return conn
-
-def execute_sql(query, params=(), commit=False):
-    with get_db() as conn:
-        cursor = conn.cursor()
-        cursor.execute(query, params)
-        if commit:
-            conn.commit()
-        return cursor.lastrowid
-
-def fetch_one(query, params=()):
-    with get_db() as conn:
-        cursor = conn.cursor()
-        cursor.execute(query, params)
-        row = cursor.fetchone()
-        return dict(row) if row else None
-
-# Fail-fast in production if admin API key is not configured. This avoids
-# running with an accidental dev fallback in sensitive environments.
-try:
-    if os.environ.get('FLASK_ENV', '').lower() == 'production' and not (os.environ.get('ADMIN_API_KEY') or os.environ.get('ADMIN_KEY')):
-        raise RuntimeError('ADMIN_API_KEY must be set in the environment when FLASK_ENV=production')
-except Exception:
-    # If running in development or non-standard envs, do not abort startup here.
-    if os.environ.get('FLASK_ENV', '').lower() == 'production':
-        raise
-
-def generate_article_batch(topic):
-    """Build rights-safe long-form dossiers with deep extraction and guaranteed premium expansion."""
-    import base64
-    import html
-    import importlib
-    import logging
-    import re
-    import time
-    import requests
-    import feedparser
-    from urllib.parse import quote_plus, urlparse
-    from bs4 import BeautifulSoup
-
-    logger = logging.getLogger(__name__)
-    topic_text = str(topic or 'General').strip()
-    topic_lower = topic_text.lower()
-
-    feed_urls = {
-        'food': ['https://www.eater.com/rss/index.xml'],
-        'travel': ['https://www.cntraveler.com/feed/rss'],
-        'fashion': ['https://www.vogue.com/feed/rss'],
-        'lifestyle': ['https://www.apartmenttherapy.com/rss'],
-        'home renovation': ['https://news.google.com/rss/search?q=home+renovation+ideas&hl=en-US&gl=US&ceid=US:en'],
-        'tech': ['https://techcrunch.com/feed/'],
-        'kitchen': ['https://news.google.com/rss/search?q=kitchen+design+trends&hl=en-US&gl=US&ceid=US:en'],
+def log_agent_action(agent_id, action, details=None):
+    entry = {
+        'ts': datetime.utcnow().isoformat() + 'Z',
+        'agent': agent_id,
+        'action': action,
+        'details': details or {}
     }
-    strict_query = f'\"{topic_text}\"'
-    google_fallback = f'https://news.google.com/rss/search?q={quote_plus(strict_query)}&hl=en-US&gl=US&ceid=US:en'
-    target_feeds = list(feed_urls.get(topic_lower, [])) or [google_fallback]
-    if google_fallback not in target_feeds:
-        target_feeds.append(google_fallback)
+    try:
+        if 'db' in globals() and hasattr(db, 'session'):
+            try:
+                db.session.execute("""
+                    INSERT INTO agent_audit (ts, agent_id, action, details)
+                    VALUES (CURRENT_TIMESTAMP, :agent, :action, :details)
+                """, {
+                    'agent': agent_id,
+                    'action': action,
+                    'details': json.dumps(entry['details'])
+                })
+                db.session.commit()
+                return
+            except Exception:
+                pass
+        # fallback to file append
+        with open(AUDIT_LOG, 'a', encoding='utf-8') as f:
+            f.write(json.dumps(entry, ensure_ascii=False) + '\n')
+    except Exception:
+        pass
 
-    headers = {'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)'}
-    all_entries = []
-    for url in target_feeds:
-        if len(all_entries) >= 7:
-            break
+def read_audit_tail(limit=200):
+    if os.path.exists(AUDIT_LOG):
         try:
-            with requests.Session() as s:
-                resp = s.get(url, headers=headers, timeout=6)
-            parsed = feedparser.parse(resp.content)
-            for entry in getattr(parsed, 'entries', [])[:6]:
-                if len(all_entries) >= 7:
-                    break
-                all_entries.append(dict(entry))
+            with open(AUDIT_LOG, 'r', encoding='utf-8') as f:
+                lines = f.readlines()[-limit:]
+                return [json.loads(l) for l in lines if l.strip()]
         except Exception:
-            logger.debug('Feed parse failed for %s', url, exc_info=True)
-
-    def _clean_text(value):
-        text = str(value or '').replace('&nbsp;', ' ').replace('&#8230;', '…').replace('&hellip;', '…').replace('&amp;', '&')
-        return re.sub(r'\s+', ' ', html.unescape(text)).strip()
-
-    def get_fallback_image(index=0):
-        pool = [
-            'https://images.unsplash.com/photo-1451187580459-43490279c0fa?w=800&h=400&fit=crop', # Earth/Tech
-            'https://images.unsplash.com/photo-1518770660439-4636190af475?w=800&h=400&fit=crop', # Circuit/Tech
-            'https://images.unsplash.com/photo-1486406146926-c627a92ad1ab?w=800&h=400&fit=crop', # Corporate/Architecture
-            'https://images.unsplash.com/photo-1504384308090-c894fdcc538d?w=800&h=400&fit=crop', # Desk/Productivity
-            'https://images.unsplash.com/photo-1581094794329-c8112a89af12?w=800&h=400&fit=crop', # Workshop/Reno
-        ]
-        return pool[index % len(pool)]
-
-    def get_topic_image(topic_str, seed_string='fallback'):
-        topic_images = {
-            'fashion': ['https://images.unsplash.com/photo-1490481651871-ab68de25d43d?w=800&h=400&fit=crop'],
-            'travel': ['https://images.unsplash.com/photo-1436491865332-7a61a109cc05?w=800&h=400&fit=crop'],
-            'food': ['https://images.unsplash.com/photo-1547592180-85f173990554?w=800&h=400&fit=crop'],
-            'kitchen': ['https://images.unsplash.com/photo-1556910103-1c02745aae4d?w=800&h=400&fit=crop'],
-        }
-        defaults = [
-            'https://images.unsplash.com/photo-1451187580459-43490279c0fa?w=800&h=400&fit=crop',
-            'https://images.unsplash.com/photo-1518770660439-4636190af475?w=800&h=400&fit=crop',
-            'https://images.unsplash.com/photo-1504384308090-c894fdcc538d?w=800&h=400&fit=crop',
-        ]
-        pool = topic_images.get(str(topic_str or '').strip().lower(), defaults)
-        seed = sum(ord(c) for c in str(seed_string or 'fallback'))
-        try:
-            return pool[seed % len(pool)]
-        except Exception:
-            return get_fallback_image(seed)
-
-    def extract_long_text(link):
-        if not link or link == '#':
             return []
+    # try DB
+    try:
+        if 'db' in globals() and hasattr(db, 'session'):
+            rows = db.session.execute("SELECT ts, agent_id, action, details FROM agent_audit ORDER BY ts DESC LIMIT :l", {'l': limit}).fetchall()
+            out = []
+            for r in rows:
+                out.append({'ts': str(r[0]), 'agent': r[1], 'action': r[2], 'details': json.loads(r[3]) if r[3] else {}})
+            return out
+    except Exception:
+        pass
+    return []
 
-        cleaned = []
+def get_master_power():
+    try:
+        if os.path.exists(MASTER_POWER_FILE):
+            with open(MASTER_POWER_FILE, 'r', encoding='utf-8') as f:
+                return json.load(f)
+    except Exception:
+        pass
+    return {'enabled': False, 'updated': None}
+
+def set_master_power(enabled, by='unknown'):
+    payload = {'enabled': bool(enabled), 'updated': datetime.utcnow().isoformat() + 'Z', 'by': by}
+    try:
+        with open(MASTER_POWER_FILE, 'w', encoding='utf-8') as f:
+            json.dump(payload, f)
+    except Exception:
+        pass
+    return payload
+
+# Admin endpoints
+@app.route('/api/admin/audit')
+def api_admin_audit():
+    if not _admin_key_ok():
+        return jsonify({'error': 'unauthorized'}), 403
+    limit = int(request.args.get('limit', 200))
+    return jsonify({'entries': read_audit_tail(limit)})
+
+@app.route('/api/admin/ai-errors')
+def api_admin_ai_errors():
+    if not _admin_key_ok():
+        return jsonify({'error': 'unauthorized'}), 403
+    path = os.path.join(os.path.dirname(__file__), 'ai_errors.log')
+    if not os.path.exists(path):
+        return jsonify({'errors': []})
+    try:
+        with open(path, 'r', encoding='utf-8') as f:
+            lines = f.readlines()[-200:]
+            return jsonify({'errors': [l.strip() for l in lines if l.strip()]})
+    except Exception:
+        return jsonify({'errors': []})
+
+
+@app.route('/api/version')
+def api_version():
+    """Return the current engine version for UI and health checks."""
+    return jsonify({'version': CURRENT_ENGINE_VERSION})
+
+@app.route('/api/master/power', methods=['GET','POST'])
+def api_master_power():
+    if request.method == 'GET':
+        return jsonify(get_master_power())
+    if not _admin_key_ok():
+        return jsonify({'error': 'unauthorized'}), 403
+    data = request.get_json(silent=True) or {}
+    enabled = data.get('enabled')
+    by = data.get('by') or 'admin'
+    if enabled is None:
+        return jsonify({'error': 'missing enabled field'}), 400
+    payload = set_master_power(bool(enabled), by=by)
+    log_agent_action(by, 'master_power_set', {'enabled': payload['enabled']})
+    return jsonify(payload)
+            nm = payload.get('name')
+            subj = payload.get('subject')
+            inum = payload.get('issue_number')
+            lv = payload.get('landing_version')
+
+            persisted = False
+            sent = False
+
+            # Persist to DB if available
+            try:
+                if 'db' in globals() and hasattr(db, 'session'):
+                    db.session.execute("""
+                        INSERT INTO subscribers (email, name, plan, status, join_date, source, subject_preference, landing_version)
+                        VALUES (:email, :name, 'trial', 'trial_active', CURRENT_TIMESTAMP, 'instant_landing', :subject, :version)
+                        ON CONFLICT (email) DO UPDATE SET
+                            status = 'trial_active',
+                            subject_preference = :subject,
+                            landing_version = :version,
+                            trial_start = CURRENT_TIMESTAMP
+                    """, {
+                        'email': em,
+                        'name': nm,
+                        'subject': subj,
+                        'version': lv
+                    })
+                    db.session.commit()
+                    persisted = True
+            except Exception:
+                persisted = False
+
+            # Send email via Resend if available
+            try:
+                if 'resend' in globals() and hasattr(resend, 'Emails'):
+                    content_map = {
+                        'cooking': {'headline': "The Sunday Dinner Secret", 'body': "Full recipe and technique...", 'cta': "Get 3 more days free"},
+                        'tech': {'headline': "Your Phone Is Listening (Here's the Fix)", 'body': "Step-by-step security...", 'cta': "Protect your device"},
+                        'finance': {'headline': "The $2,400 Social Security Mistake", 'body': "Full breakeven analysis...", 'cta': "Maximize your benefits"},
+                        'health': {'headline': "The 7-Minute Arthritis Relief", 'body': "Complete morning protocol...", 'cta': "Continue wellness plan"},
+                        'travel': {'headline': "The Hidden Senior Travel Hack", 'body': "Booking calendar...", 'cta': "Plan your trip"}
+                    }
+                    content = content_map.get(subj, content_map['cooking'])
+                    resend.Emails.send({
+                        "from": "today@silvius.world",
+                        "to": em,
+                        "subject": f"Issue #{inum}: {content['headline']}",
+                        "html": f"<div><h1>{content['headline']}</h1><p>Dear {nm}, {content['body']}</p></div>",
+                        "tags": ["trial", subj, lv, f"issue_{inum}"]
+                    })
+                    sent = True
+            except Exception:
+                sent = False
+
+            # Fallback logging
+            try:
+                with open(os.path.join(os.path.dirname(__file__), 'instant_deliveries.log'), 'a', encoding='utf-8') as f:
+                    f.write(f"{em}\t{subj}\t{inum}\t{lv}\t{sent}\t{int(time.time())}\n")
+            except Exception:
+                pass
+
+        # Write an audit entry for the instant delivery
         try:
-            newspaper = importlib.import_module('newspaper')
-            article_cls = getattr(newspaper, 'Article', None)
-            if article_cls:
-                article = article_cls(link)
-                article.download()
-                article.parse()
-                raw_text = getattr(article, 'text', '') or ''
-                for chunk in raw_text.split('\n'):
-                    text = _clean_text(chunk)
-                    if len(text) > 40:
-                        cleaned.append(text)
+            log_agent_action(payload.get('email'), 'instant_deliver', {
+                'issue_number': payload.get('issue_number'),
+                'landing_version': payload.get('landing_version')
+            })
         except Exception:
-            logger.debug('newspaper extraction failed for %s', link, exc_info=True)
+            pass
 
-        if len(cleaned) >= 8:
-            return cleaned[:18]
-
-        try:
-            with requests.Session() as s:
-                resp = s.get(link, headers=headers, timeout=6)
-            soup = BeautifulSoup(resp.content, 'html.parser')
-            for node in soup(['script', 'style', 'nav', 'footer', 'header', 'aside', 'form']):
-                node.extract()
-
-            candidates = []
-            selectors = [
-                'article p', 'main p', 'section p',
-                'div[class*="content"] p', 'div[class*="body"] p', 'div[class*="article"] p',
-                'div[data-testid*="body"] p', 'div[data-component*="body"] p'
-            ]
-            for selector in selectors:
-                for node in soup.select(selector):
-                    text = _clean_text(node.get_text(' ', strip=True))
-                    if len(text) > 40:
-                        candidates.append(text)
         except Exception:
-            logger.debug('BeautifulSoup extraction failed for %s', link, exc_info=True)
+            pass
 
-        deduped = []
-        seen = set()
-        for text in cleaned:
-            key = text.lower()
-            if key not in seen:
-                seen.add(key)
-                deduped.append(text)
-        return deduped[:18]
+    payload = {
+        'email': email,
+        'name': name,
+        'subject': subject,
+        'issue_number': issue_number,
+        'landing_version': landing_version
+    }
 
-    def the_gold_sieve(raw_paragraphs):
-        """A mechanical filter that weighs sentences and extracts the single most factual nugget."""
-        if not raw_paragraphs:
-            return ""
+    thread = threading.Thread(target=_background_work, args=(payload,))
+    thread.daemon = True
+    thread.start()
 
-        full_text = " ".join([str(p or '').strip() for p in raw_paragraphs if str(p or '').strip()])
-        sentences = [s.strip().rstrip('.!?') + '.' for s in re.split(r'(?<=[.!?]) +', full_text) if len(s.strip()) > 20]
-        if not sentences:
-            return ""
+    # Immediate, non-blocking response
+    return jsonify({
+        "success": True,
+        "message": "Trial activated; delivery enqueued",
+        "issue_number": issue_number,
+        "sent": False,
+        "persisted": False,
+        "subject": subject
+    })
 
-        best_sentence = ""
-        highest_score = -99
-        for sentence in sentences:
-            score = 0
-            length = len(sentence)
-            if re.search(r'\b(I|me|my|we|our|think|feel|believe)\b', sentence, re.IGNORECASE):
-                score -= 10
-            if 60 <= length <= 200:
-                score += 5
-            if re.search(r'\d+', sentence):
-                score += 3
-            if score > highest_score:
-                highest_score = score
-                best_sentence = sentence
 
-        return best_sentence if best_sentence else sentences[0]
+@app.route('/api/trial/activate', methods=['POST'])
+def activate_trial_inline():
+    """Handles trial activation from landing pages without redirect (safe backgrounded)."""
+    try:
+        data = request.get_json(force=True, silent=True) or {}
+        email = data.get('email')
+        topic = data.get('topic') or data.get('subject') or 'general'
+        source = data.get('source', 'unknown')
+        referrer = data.get('referrer', 'direct')
 
-    entries_for_render = all_entries if all_entries else [{} for _ in range(5)]
-    articles = []
-    is_culinary = any(k in topic_lower for k in ['food', 'kitchen', 'recipe', 'cooking', 'dining', 'restaurant'])
+        if not email or '@' not in email:
+            return jsonify({"error": "Invalid email address"}), 400
 
-    # --- SEASONAL RECIPES WITH FIXED IMAGERY ---
-    current_month = datetime.datetime.now().month
-    if current_month in [12, 1, 2]:
-        season_recipes = [
-            {"name": "Espresso-Rubbed Winter Ribeye", "ing": "2 thick-cut ribeyes, 2 tbsp ground espresso.", "inst": "Coat heavily. Sear in cast-iron for 4 mins per side. Rest 10 mins.", "img": "https://images.unsplash.com/photo-1600891964092-4316c288032e?w=800&h=400&fit=crop"},
-            {"name": "Braised Short Rib Ragu", "ing": "2 lbs short ribs, crushed tomatoes, red wine.", "inst": "Sear meat. Deglaze with wine. Slow braise for 3 hours.", "img": "https://images.unsplash.com/photo-1547592180-85f173990554?w=800&h=400&fit=crop"}
-        ]
-    elif current_month in [3, 4, 5]:
-        season_recipes = [
-            {"name": "Charred Lemon-Garlic Asparagus", "ing": "1 lb asparagus, 2 tbsp olive oil, 3 cloves garlic, 1 lemon.", "inst": "Blister in hot pan (6-8 mins). Squeeze lemon, toss with garlic off heat.", "img": "https://images.unsplash.com/photo-1515444743226-e17f041d8e1e?w=800&h=400&fit=crop"},
-            {"name": "Spring Pea & Mint Risotto", "ing": "Arborio rice, fresh peas, mint, parmesan.", "inst": "Slowly ladle broth into rice. Fold in peas and mint at the end.", "img": "https://images.unsplash.com/photo-1490645935967-10de6ba17061?w=800&h=400&fit=crop"}
-        ]
-    elif current_month in [6, 7, 8]:
-        season_recipes = [
-            {"name": "Blistered Heirloom Tomato Salad", "ing": "Mixed heirlooms, burrata, basil, balsamic.", "inst": "Thickly slice tomatoes. Layer with burrata. Drizzle with balsamic.", "img": "https://images.unsplash.com/photo-1592417817098-8fd3d9eb14a5?w=800&h=400&fit=crop"},
-            {"name": "Grilled Peach Caprese", "ing": "Firm peaches, fresh mozzarella, olive oil, sea salt.", "inst": "Halve peaches, grill face-down for 3 mins. Serve with mozzarella.", "img": "https://images.unsplash.com/photo-1603569283847-aa295f0d016a?w=800&h=400&fit=crop"}
-        ]
-    else:
-        season_recipes = [
-            {"name": "Roasted Butternut Squash Soup", "ing": "1 large squash, heavy cream, sage, broth.", "inst": "Roast squash until tender. Blend with warm broth and cream.", "img": "https://images.unsplash.com/photo-1547592166-23ac45744acd?w=800&h=400&fit=crop"},
-            {"name": "Maple-Glazed Pork Chop", "ing": "Bone-in pork chops, real maple syrup, mustard.", "inst": "Sear chops. Glaze with maple/mustard mix and finish in oven.", "img": "https://images.unsplash.com/photo-1432139555190-58524dae6a55?w=800&h=400&fit=crop"}
-        ]
+        # enqueue similar background work
+        def _activate_bg(payload):
+            try:
+                em = payload.get('email')
+                tp = payload.get('topic')
+                src = payload.get('source')
+                rf = payload.get('referrer')
 
-    for i in range(min(5, len(entries_for_render))):
-        entry = entries_for_render[i] if entries_for_render else {}
-        title_text = _clean_text(entry.get('title', f'Radar Sweep: {topic_text}')) or f'Radar Sweep: {topic_text}'
-        clean_title = html.escape(title_text)
-        lead_link = str(entry.get('link', '#') or '#')
-        safe_source = html.escape(urlparse(lead_link).netloc.upper() if lead_link != '#' else 'MARKET SOURCE')
+                # Persist and send if available
+                try:
+                    if 'db' in globals() and hasattr(db, 'session'):
+                        db.session.execute("""
+                            INSERT INTO subscribers (email, plan, status, join_date, source, subject_preference, landing_page)
+                            VALUES (:email, 'trial', 'trial_active', CURRENT_TIMESTAMP, :source, :topic, :landing)
+                            ON CONFLICT (email) DO UPDATE SET
+                                status = 'trial_active',
+                                subject_preference = :topic,
+                                trial_start = CURRENT_TIMESTAMP,
+                                landing_page = :landing
+                        """, {
+                            'email': em,
+                            'source': f'inline_{src}',
+                            'topic': tp,
+                            'landing': src
+                        })
+                        db.session.commit()
+                except Exception:
+                    pass
 
+                # send welcome email if resend available
+                try:
+                    if 'resend' in globals() and hasattr(resend, 'Emails'):
+                        topic_content = {
+                            'cooking': {'headline': 'Your Cooking Briefing Awaits', 'preview': "Tonight's dinner inspiration is on its way."},
+                            'tech': {'headline': 'Tech Intelligence Activated', 'preview': 'Your daily tech briefing starts tomorrow at 7 AM.'},
+                            'finance': {'headline': 'Finance Protection Active', 'preview': 'Your retirement security briefing is being prepared.'},
+                            'health': {'headline': 'Wellness Protocol Started', 'preview': 'Your 7-minute morning routine arrives tomorrow.'},
+                            'travel': {'headline': 'Travel Hacks Unlocked', 'preview': 'Your senior travel guide is being compiled.'},
+                            'general': {'headline': 'Welcome to the Empire', 'preview': 'Your daily briefing arrives tomorrow.'}
+                        }
+                        content = topic_content.get(tp, topic_content['general'])
+                        html = f"""
+                        <div style='font-family: Georgia, serif; max-width: 600px; margin: 0 auto; padding: 20px;'>
+                            <div style='text-align: center; margin-bottom: 30px;'>
+                                <h1 style='color: #10b981; font-size: 28px;'>{content['headline']}</h1>
+                                <p style='color: #64748b; font-size: 16px;'>{content['preview']}</p>
+                            </div>
+                            <div style='background: #f0fdf4; border-left: 4px solid #10b981; padding: 20px; margin: 20px 0;'>
+                                <h3 style='margin-top: 0; color: #065f46;'>Your 3-Day Trial Includes:</h3>
+                                <ul style='color: #065f46; line-height: 1.8;'>
+                                    <li>Daily {tp.title()} briefings at 7:00 AM</li>
+                                    <li>Full archive access</li>
+                                    <li>Reply-to-any-email support</li>
+                                </ul>
+                            </div>
+                            <div style='margin-top: 40px; padding-top: 20px; border-top: 1px solid #e2e8f0; font-size: 12px; color: #94a3b8; text-align: center;'>
+                                <p>You received this because you started a trial on {src}</p>
+                                <p>123 Your Street, City, ST 12345 | <a href='https://silvius.world/unsubscribe?email={em}'>Unsubscribe</a></p>
+                            </div>
+                        </div>
+                        """
+                        resend.Emails.send({
+                            'from': 'welcome@silvius.world',
+                            'to': em,
+                            'subject': f"Trial Activated: {content['headline']}",
+                            'html': html,
+                            'tags': ['trial', tp, src]
+                        })
+                except Exception:
+                    pass
+
+                # audit log fallback
+                try:
+                    with open(os.path.join(os.path.dirname(__file__), 'instant_deliveries.log'), 'a', encoding='utf-8') as f:
+                        f.write(f"{em}\t{tp}\t{src}\t{rf}\t{int(time.time())}\n")
+                except Exception:
+                    pass
+                # audit
+                try:
+                    log_agent_action(em, 'activate_trial_inline', {'topic': tp, 'source': src, 'referrer': rf})
+                except Exception:
+                    pass
+            except Exception:
+                pass
+
+        payload = {'email': email, 'topic': topic, 'source': source, 'referrer': referrer}
+        t = threading.Thread(target=_activate_bg, args=(payload,))
+        t.daemon = True
+        t.start()
+
+        return jsonify({"success": True, "message": "Trial activated successfully", "topic": topic, "email": email}), 200
+    except Exception as e:
+        return jsonify({"error": str(e)}), 500
+
+if __name__ == '__main__':
+    app.run(debug=True, port=5000)
