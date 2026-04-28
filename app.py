@@ -68,7 +68,7 @@ app = Flask(__name__)
 app.secret_key = os.environ.get('ADMIN_COOKIE_SECRET') or os.environ.get('APP_SECRET') or 'dev-silvius-secret'
 # Default office theme if not provided in environment (safe fallback for frontend stubs)
 OFFICE_THEME = os.environ.get('OFFICE_THEME', 'General Market Radar')
-CURRENT_ENGINE_VERSION = os.environ.get('CURRENT_ENGINE_VERSION', 'XNS_v1.0.2 | Ethereal Glass (Contrast Fix)')
+CURRENT_ENGINE_VERSION = os.environ.get('CURRENT_ENGINE_VERSION', 'XNS_v1.0.3 | Hyperlink & Image Polish')
 # Configure CORS: by default do NOT enable wide-open CORS. Set CORS_ORIGINS env to a comma-separated
 # list of allowed origins to enable cross-origin requests for API paths.
 cors_env = os.environ.get('CORS_ORIGINS', '').strip()
@@ -304,7 +304,7 @@ def generate_article_batch(topic):
     elif current_month in [3, 4, 5]:
         season_recipes = [
             {"name": "Charred Lemon-Garlic Asparagus", "ing": "1 lb asparagus, 2 tbsp olive oil, 3 cloves garlic, 1 lemon.", "inst": "Blister in hot pan (6-8 mins). Squeeze lemon, toss with garlic off heat.", "img": "https://images.unsplash.com/photo-1515444743226-e17f041d8e1e?w=800&h=400&fit=crop"},
-            {"name": "Spring Pea & Mint Risotto", "ing": "Arborio rice, fresh peas, mint, parmesan.", "inst": "Slowly ladle broth into rice. Fold in peas and mint at the end.", "img": "https://images.unsplash.com/photo-1633964913295-ceb43826e7cf?w=800&h=400&fit=crop"}
+            {"name": "Spring Pea & Mint Risotto", "ing": "Arborio rice, fresh peas, mint, parmesan.", "inst": "Slowly ladle broth into rice. Fold in peas and mint at the end.", "img": "https://images.unsplash.com/photo-1490645935967-10de6ba17061?w=800&h=400&fit=crop"}
         ]
     elif current_month in [6, 7, 8]:
         season_recipes = [
@@ -401,17 +401,23 @@ def generate_article_batch(topic="General"):
             hero_image = article.top_image if article.top_image else "https://images.unsplash.com/photo-1451187580459-43490279c0fa?w=800&h=400&fit=crop"
             domain = urllib.parse.urlparse(entry.link).netloc.replace('www.', '').upper()
             
-            # Deep Text Extraction & Chunking
+            # Deep Text Extraction & Chunking with Safety Net
             raw_text = article.text
             paragraphs = [p.strip() for p in raw_text.split('\n') if len(p.strip()) > 50]
             
-            core_intel = paragraphs[0] if len(paragraphs) > 0 else entry.get('summary', 'Telemetry data currently unavailable.')
-            sieve_text = paragraphs[1] if len(paragraphs) > 1 else "Field operatives point to a rapid consolidation of resources."
-            trajectory = "<br><br>".join(paragraphs[2:6]) if len(paragraphs) > 2 else core_intel
+            if len(paragraphs) < 3:
+                core_intel = entry.get('summary', 'Initial telemetry indicates a significant shift in sector dynamics, though primary source data is currently restricted.')
+                sieve_text = "Field operatives point to a rapid consolidation of resources, demanding immediate structural review."
+                trajectory = f"Further localized data collection is required to completely solidify the definitive trajectory over the coming quarter. Until secondary metrics can be fully verified, operators are advised to maintain a strict holding pattern regarding <strong>{entry.title}</strong>."
+            else:
+                core_intel = paragraphs[0]
+                sieve_text = paragraphs[1]
+                trajectory = "<br><br>".join(paragraphs[2:6])
 
             # Refined High-Fidelity VIP Layout (Ethereal Glass Aesthetic - Contrast Fix)
             html_content = f"""
             <div style="font-family: 'Georgia', serif; max-width: 800px; margin: 0 auto; background-color: #0f172a; color: #f8fafc; padding: 40px;">
+                <style> a { color: #38bdf8 !important; text-decoration: none !important; border-bottom: 1px solid rgba(56, 189, 248, 0.3); } a:hover { color: #7dd3fc !important; border-bottom-color: #7dd3fc; } </style>
                 <div style="display: flex; justify-content: space-between; border-bottom: 1px solid rgba(148, 163, 184, 0.2); padding-bottom: 15px; margin-bottom: 40px; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; font-size: 11px; color: #94a3b8; text-transform: uppercase; letter-spacing: 2px;">
                     <span>ISSUE #1 | {topic.upper()}</span>
                     <span>DATE: {datetime.datetime.now().strftime('%Y-%m-%d')}</span>
