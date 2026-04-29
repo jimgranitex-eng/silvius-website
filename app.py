@@ -5,6 +5,7 @@ import json
 from datetime import datetime
 from flask import Flask, request, send_from_directory, jsonify, abort
 from flask_cors import CORS
+import sqlite3
 
 app = Flask(__name__, static_folder='')
 CORS(app, resources={r"/*": {"origins": "*"}}, supports_credentials=True)
@@ -19,13 +20,20 @@ def _enqueue_trial_activation(payload):
     src = payload.get('source', 'legacy')
     rf = payload.get('referrer', '')
 
-    log_path = os.path.join(BASE_DIR, 'instant_deliveries.log')
+    # Persist to SQLite local fallback database (robust against Render FS IO issues)
+    db_path = os.path.join(BASE_DIR, 'empire_customers.db')
     try:
-        with open(log_path, 'a', encoding='utf-8') as f:
-            f.write(f"{em}\t{tp}\t{src}\t{rf}\t{int(time.time())}\n")
-    except Exception:
-        # best-effort local logging
-        pass
+        conn = sqlite3.connect(db_path, timeout=5)
+        cur = conn.cursor()
+        cur.execute(
+            "INSERT INTO delivery_logs (email, topic, source, referrer, timestamp) VALUES (?,?,?,?,?)",
+            (em, tp, src, rf, int(time.time()))
+        )
+        conn.commit()
+        conn.close()
+    except Exception as e:
+        # Make DB failures visible in logs so they are not silent
+        print(f"DB Error: {e}")
 
     resend_key = os.environ.get('RESEND_API_KEY')
     if resend_key and resend_key.lower() != 'change-me' and 'resend' in globals():
@@ -105,23 +113,25 @@ def mock_streams():
 
 @app.route('/api/admin/delivery-status')
 def live_delivery_status():
-    log_path = os.path.join(BASE_DIR, 'instant_deliveries.log')
+    db_path = os.path.join(BASE_DIR, 'empire_customers.db')
     recent_logs = []
-    lines = []
+    total = 0
     try:
-        if os.path.exists(log_path):
-            with open(log_path, 'r', encoding='utf-8') as f:
-                lines = f.readlines()
-                for line in reversed(lines[-10:]):
-                    parts = line.strip().split('\t')
-                    if len(parts) >= 1:
-                        recent_logs.append(f"Local signup: {parts[0]}")
-    except Exception:
-        recent_logs.append("Error reading local logs.")
+        if os.path.exists(db_path):
+            conn = sqlite3.connect(db_path)
+            cur = conn.cursor()
+            cur.execute("SELECT email FROM delivery_logs ORDER BY timestamp DESC LIMIT 10")
+            rows = cur.fetchall()
+            recent_logs = [f"Local signup: {r[0]}" for r in rows]
+            cur.execute("SELECT COUNT(1) FROM delivery_logs")
+            total = cur.fetchone()[0] or 0
+            conn.close()
+    except Exception as e:
+        recent_logs.append(f"Error reading local logs: {e}")
     return jsonify({
         "status": "online",
         "mode": "local_fallback",
-        "deliveries_today": len(lines) if os.path.exists(log_path) else 0,
+        "deliveries_today": total,
         "pending_queue": 0,
         "recent_logs": recent_logs if recent_logs else ["No local trials logged yet."]
     })
