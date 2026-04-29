@@ -1,151 +1,447 @@
 import os
+import sqlite3
 import threading
 import time
 import json
-from datetime import datetime
-from flask import Flask, request, send_from_directory, jsonify, abort
+import logging
+import datetime
+import functools
+import requests
+from flask import (
+    Flask,
+    request,
+    jsonify,
+    make_response,
+    send_from_directory,
+    redirect,
+    render_template,
+    session,
+    send_file,
+)
 from flask_cors import CORS
-import sqlite3
+
+
+# --- App & Logging -------------------------------------------------
+LOG_LEVEL = logging.DEBUG if os.environ.get('DEBUG', 'false').lower() in ('1', 'true', 'yes') else logging.INFO
+logging.basicConfig(format='%(asctime)s %(levelname)s %(name)s: %(message)s')
+logger = logging.getLogger('silvius')
+logger.setLevel(LOG_LEVEL)
+
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+DB_PATH = os.environ.get('SILVIUS_DB_PATH') or os.environ.get('DB_PATH') or os.path.join(BASE_DIR, 'empire_customers.db')
 
 app = Flask(__name__, static_folder='')
+# Wide-open CORS for admin / API interactions per recovery directive
 CORS(app, resources={r"/*": {"origins": "*"}}, supports_credentials=True)
+app.secret_key = os.environ.get('FLASK_SECRET_KEY') or os.environ.get('ADMIN_COOKIE_SECRET') or 'dev-silvius-secret'
 
-CURRENT_ENGINE_VERSION = "XNS_v1.0.3e | Render Sync Patch"
-BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+CURRENT_ENGINE_VERSION = os.environ.get('CURRENT_ENGINE_VERSION') or "XNS_v1.0.3e | Render Sync Patch"
 
 
+# --- DB helpers ----------------------------------------------------
+def get_db():
+    conn = sqlite3.connect(DB_PATH, timeout=10, check_same_thread=False)
+    conn.row_factory = sqlite3.Row
+    return conn
+
+
+def execute_sql(query, params=(), commit=False, fetch_lastrowid=False):
+    conn = get_db()
+    cur = conn.cursor()
+    try:
+        cur.execute(query, params)
+        if commit:
+            conn.commit()
+            if fetch_lastrowid:
+                return cur.lastrowid
+            return True
+        rows = cur.fetchall()
+        return rows
+    finally:
+        try:
+            cur.close()
+        except Exception:
+            pass
+        try:
+            conn.close()
+        except Exception:
+            pass
+
+
+def query_sql(query, params=(), one=False):
+    rows = execute_sql(query, params)
+    if one:
+        return dict(rows[0]) if rows else None
+    return [dict(r) for r in rows]
+
+
+def fetch_one(query, params=()):
+    return query_sql(query, params, one=True)
+
+
+def scalar(query, params=()):
+    row = fetch_one(query, params)
+    if row:
+        return list(row.values())[0]
+    return None
+
+
+def ensure_basic_tables():
+    # Create conservative, compatible schemas used by admin UI and delivery helpers
+    try:
+        execute_sql('''
+            CREATE TABLE IF NOT EXISTS app_settings (
+                key TEXT PRIMARY KEY,
+                value TEXT,
+                updated_at TEXT
+            )
+        ''', commit=True)
+
+        execute_sql('''
+            CREATE TABLE IF NOT EXISTS subscribers (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                email TEXT UNIQUE,
+                plan TEXT,
+                join_date TEXT,
+                last_engaged TEXT,
+                status TEXT,
+                topic_preference TEXT,
+                verified_at TEXT,
+                created_at TEXT DEFAULT CURRENT_TIMESTAMP
+            )
+        ''', commit=True)
+
+        execute_sql('''
+            CREATE TABLE IF NOT EXISTS delivery_logs (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                email TEXT,
+                target_email TEXT,
+                subject TEXT,
+                topic TEXT,
+                source TEXT,
+                referrer TEXT,
+                status TEXT,
+                provider_response TEXT,
+                timestamp INTEGER,
+                created_at TEXT DEFAULT CURRENT_TIMESTAMP
+            )
+        ''', commit=True)
+
+        execute_sql('''
+            CREATE TABLE IF NOT EXISTS content_reservoir (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                niche_topic TEXT,
+                finished_newsletter TEXT,
+                is_used INTEGER DEFAULT 0,
+                created_at TEXT DEFAULT CURRENT_TIMESTAMP
+            )
+        ''', commit=True)
+
+        # Optional tables used by some admin flows; non-fatal if left empty
+        execute_sql('''
+            CREATE TABLE IF NOT EXISTS legal_reviews (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                article_id INTEGER,
+                topic TEXT,
+                original_title TEXT,
+                display_title TEXT,
+                source_url TEXT,
+                source_domain TEXT,
+                image_mode TEXT,
+                text_mode TEXT,
+                status TEXT,
+                auto_approved INTEGER DEFAULT 0,
+                notes TEXT,
+                checked_at TEXT,
+                approved_at TEXT
+            )
+        ''', commit=True)
+
+    except Exception as e:
+        logger.error('Failed to ensure basic tables: %s', e)
+
+
+# --- Admin helpers / auth -----------------------------------------
+def current_admin_api_key():
+    return (os.environ.get('ADMIN_API_KEY') or os.environ.get('ADMIN_KEY') or '').strip()
+
+
+def _admin_key_valid(req):
+    configured = current_admin_api_key()
+    if not configured:
+        return False
+    header_key = (req.headers.get('X-Admin-Key') or '').strip()
+    auth_header = (req.headers.get('Authorization') or '').strip()
+    bearer_key = auth_header.split(' ', 1)[1].strip() if auth_header.lower().startswith('bearer ') else ''
+    return header_key == configured or bearer_key == configured
+
+
+def require_admin_key(func):
+    @functools.wraps(func)
+    def wrapper(*args, **kwargs):
+        if request.method == 'OPTIONS':
+            return make_response('', 200)
+        if session.get('admin_authenticated'):
+            return func(*args, **kwargs)
+        if not _admin_key_valid(request):
+            return jsonify({'error': 'unauthorized'}), 401
+        return func(*args, **kwargs)
+
+    return wrapper
+
+
+# --- Resend client initialization (safe) --------------------------
+resend_client = None
+try:
+    import resend as _resend_pkg
+    _api_key = os.environ.get('RESEND_API_KEY') or ''
+    if _api_key and hasattr(_resend_pkg, 'Resend'):
+        try:
+            resend_client = _resend_pkg.Resend(_api_key)
+            logger.info('Resend client initialized')
+        except Exception as _e:
+            logger.warning('Resend client failed to initialize: %s', _e)
+except Exception:
+    resend_client = None
+
+
+# --- Delivery helper ----------------------------------------------
+def delivery_agent_send(target_email, subject, html_content):
+    """Send email via Resend SDK if available, otherwise fall back to HTTP.
+    Always record an entry in `delivery_logs`.
+    """
+    sender = os.environ.get('SENDER_EMAIL', 'onboarding@resend.dev')
+    display = os.environ.get('SENDER_DISPLAY_NAME', 'Silvius Empire')
+    api_key = os.environ.get('RESEND_API_KEY', '')
+
+    # Create an initial audit row (best-effort)
+    log_id = None
+    try:
+        log_id = execute_sql(
+            """
+            INSERT INTO delivery_logs (target_email, subject, status, provider_response, created_at)
+            VALUES (?, ?, 'pending', ?, CURRENT_TIMESTAMP)
+            """,
+            (target_email, subject, 'queued'),
+            commit=True,
+            fetch_lastrowid=True,
+        )
+    except Exception as e:
+        logger.debug('Failed to insert initial delivery log: %s', e)
+
+    # Attempt Resend SDK first if available
+    if resend_client:
+        try:
+            if hasattr(resend_client, 'emails') and hasattr(resend_client.emails, 'send'):
+                # SDK call - best-effort
+                resp = resend_client.emails.send({
+                    'from': f"{display} <{sender}>",
+                    'to': target_email,
+                    'subject': subject,
+                    'html': html_content,
+                })
+                provider_response = str(resp)
+                try:
+                    execute_sql(
+                        "UPDATE delivery_logs SET status = ?, provider_response = ? WHERE id = ?",
+                        ('sent', provider_response[:400], log_id),
+                        commit=True,
+                    )
+                except Exception:
+                    pass
+                return True
+        except Exception as e:
+            logger.warning('Resend SDK send failed, falling back to HTTP: %s', e)
+
+    # Fallback to HTTP POST to Resend API
+    if api_key and api_key.lower() != 'change-me':
+        try:
+            payload = {
+                'from': f"{display} <{sender}>",
+                'to': target_email,
+                'subject': subject,
+                'html': html_content,
+            }
+            headers = {'Authorization': f'Bearer {api_key}', 'Content-Type': 'application/json'}
+            r = requests.post('https://api.resend.com/emails', json=payload, headers=headers, timeout=15)
+            status = 'sent' if r.ok else 'failed'
+            prov = f"{r.status_code}:{(r.text or '')[:400]}"
+            try:
+                execute_sql(
+                    "UPDATE delivery_logs SET status = ?, provider_response = ? WHERE id = ?",
+                    (status, prov, log_id),
+                    commit=True,
+                )
+            except Exception:
+                pass
+            return r.ok
+        except Exception as e:
+            logger.error('HTTP send to Resend failed: %s', e)
+            try:
+                execute_sql(
+                    "UPDATE delivery_logs SET status = ?, provider_response = ? WHERE id = ?",
+                    ('failed', str(e)[:400], log_id),
+                    commit=True,
+                )
+            except Exception:
+                pass
+            return False
+
+    # Simulation / no key
+    try:
+        sim_resp = f"SIMULATED - {datetime.datetime.utcnow().isoformat()}"
+        execute_sql(
+            "UPDATE delivery_logs SET status = ?, provider_response = ? WHERE id = ?",
+            ('simulated', sim_resp[:400], log_id),
+            commit=True,
+        )
+    except Exception:
+        pass
+    logger.info('[SIMULATION] Would have sent email to %s', target_email)
+    return True
+
+
+# --- Trial activation (durable fallback) -------------------------
 def _enqueue_trial_activation(payload):
-    em = payload.get('email', '')
+    em = (payload.get('email') or '').strip()
     tp = payload.get('topic', 'general')
     src = payload.get('source', 'legacy')
     rf = payload.get('referrer', '')
 
-    # Persist to SQLite local fallback database (robust against Render FS IO issues)
-    db_path = os.path.join(BASE_DIR, 'empire_customers.db')
+    # Persist to delivery_logs for durable auditing
     try:
-        conn = sqlite3.connect(db_path, timeout=5)
-        cur = conn.cursor()
-        cur.execute(
-            "INSERT INTO delivery_logs (email, topic, source, referrer, timestamp) VALUES (?,?,?,?,?)",
-            (em, tp, src, rf, int(time.time()))
+        execute_sql(
+            "INSERT INTO delivery_logs (email, topic, source, referrer, timestamp, created_at) VALUES (?, ?, ?, ?, ?, CURRENT_TIMESTAMP)",
+            (em, tp, src, rf, int(time.time())),
+            commit=True,
         )
-        conn.commit()
-        conn.close()
     except Exception as e:
-        # Make DB failures visible in logs so they are not silent
         print(f"DB Error: {e}")
 
-    resend_key = os.environ.get('RESEND_API_KEY')
-    if resend_key and resend_key.lower() != 'change-me' and 'resend' in globals():
-        try:
-            resend.Emails.send({
-                "from": os.environ.get('SENDER_EMAIL', 'onboarding@resend.dev'),
-                "to": em,
-                "subject": "Your Silvius Trial",
-                "html": "<p>Welcome to Silvius.</p>"
-            })
-        except Exception:
-            # swallow provider errors in local fallback
-            pass
-
-
-@app.route('/')
-def serve_index():
+    # Attempt live send (best-effort)
     try:
-        return send_from_directory(BASE_DIR, 'index.html')
+        delivery_agent_send(em, "Your Silvius Trial", "<p>Welcome to Silvius.</p>")
     except Exception:
-        return "Index Page Not Found", 404
+        pass
+
+
+# --- Routes (subset pulled from the full backup to restore Admin UI) ---
+@app.route('/')
+def index():
+    try:
+        return send_from_directory(app.root_path, 'index.html')
+    except Exception:
+        return send_from_directory(os.path.join(app.root_path, 'templates'), 'index.html')
 
 
 @app.route('/admin')
-def serve_admin():
-    try:
-        return send_from_directory(os.path.join(BASE_DIR, 'templates'), 'admin.html')
-    except Exception:
-        return "Admin Page Not Found", 404
+@app.route('/command-center')
+def serve_admin_dashboard():
+    key = request.args.get('key')
+    if key != 'empire_master_key_2026':
+        return "Unauthorized. Invalid Admin Key.", 403
+    if os.path.exists(os.path.join(app.template_folder, 'admin.html')):
+        return render_template('admin.html')
+    if os.path.exists('admin.html'):
+        return send_file('admin.html')
+    if os.path.exists('Admin007X$.html'):
+        return send_file('Admin007X$.html')
+    return "System Error: Admin dashboard template not found.", 404
 
 
 @app.route('/start-trial', methods=['POST', 'OPTIONS'])
-def legacy_start_trial():
+def start_trial():
     if request.method == 'OPTIONS':
-        return '', 204
-    data = request.get_json(silent=True)
-    if not data:
-        data = {k: v for k, v in request.form.items()}
-    email = (data.get('email') or data.get('email_address') or '').strip() if data else ''
+        return jsonify({'ok': True}), 200
+    data = request.get_json(silent=True) or (request.form.to_dict() if request.form else {}) or {}
+    def _safe_strip(v):
+        try:
+            if isinstance(v, str):
+                return v.strip()
+            if v is None:
+                return ''
+            return str(v).strip()
+        except Exception:
+            return ''
+
+    email = (_safe_strip(data.get('email') or '')).lower()
     if not email or '@' not in email:
-        return jsonify({"success": False, "error": "Invalid email address"}), 400
-    payload = {'email': email, 'topic': data.get('topic', 'general'), 'source': data.get('source', 'legacy'), 'referrer': data.get('referrer', '')}
-    # enqueue background work (best-effort inline helper)
+        return jsonify({"error": "Email required"}), 400
+    expiry = (datetime.date.today() + datetime.timedelta(days=3)).isoformat()
+    plan = f'Free Trial (Expires: {expiry})'
+    preferred_topic = _safe_strip(data.get('preferred_topic') or data.get('topic') or '') or 'General'
+    now = datetime.datetime.utcnow().isoformat() + 'Z'
     try:
-        t = threading.Thread(target=_enqueue_trial_activation, args=(payload,))
-        t.daemon = True
-        t.start()
-    except Exception:
-        # fallback to synchronous write if threading fails
-        _enqueue_trial_activation(payload)
+        existing = fetch_one('SELECT id FROM subscribers WHERE email = ?', (email,))
+        if existing:
+            execute_sql('UPDATE subscribers SET plan = ?, last_engaged = ?, topic_preference = ? WHERE email = ?', (plan, now, preferred_topic, email), commit=True)
+        else:
+            execute_sql('INSERT INTO subscribers (email, plan, join_date, last_engaged, status, topic_preference) VALUES (?, ?, ?, ?, ?, ?)', (email, plan, now, now, 'trial', preferred_topic), commit=True)
 
-    return jsonify({"success": True, "message": "Trial activated successfully", "email": email, "topic": payload['topic']}), 200
+        # Durability: record delivery/log and enqueue background send
+        payload = {'email': email, 'topic': preferred_topic, 'source': data.get('source', 'legacy'), 'referrer': data.get('referrer', '')}
+        try:
+            t = threading.Thread(target=_enqueue_trial_activation, args=(payload,))
+            t.daemon = True
+            t.start()
+        except Exception:
+            _enqueue_trial_activation(payload)
 
-
-@app.route('/api/stats')
-def mock_api_stats():
-    return jsonify({"status": "active", "total_subscribers": 1240, "active_trials": 85, "conversion_rate": "12.4%"})
-
-
-@app.route('/api/storefront-preview')
-def mock_storefront():
-    return jsonify({"status": "preview_ready", "headline": "Your unfair edge starts here.", "preview_text": "Live positioning will appear here.", "cta_text": "Start My 3-Day Trial"})
-
-
-@app.route('/api/office/theme')
-def mock_theme():
-    return jsonify({"theme": "dark"})
-
-
-@app.route('/api/marketing/stream')
-@app.route('/api/service/stream')
-def mock_streams():
-    def generate():
-        yield "data: {\"type\": \"system\", \"message\": \"Stream connected\"}\n\n"
-    return app.response_class(generate(), mimetype='text/event-stream')
+        return jsonify({'ok': True, 'email': email, 'plan': plan}), 200
+    except Exception as e:
+        logger.exception('start-trial failed')
+        return jsonify({'error': 'server_error', 'detail': str(e)}), 500
 
 
 @app.route('/api/admin/delivery-status')
-def live_delivery_status():
-    db_path = os.path.join(BASE_DIR, 'empire_customers.db')
-    recent_logs = []
+@require_admin_key
+def admin_delivery_status():
+    recent = []
     total = 0
     try:
-        if os.path.exists(db_path):
-            conn = sqlite3.connect(db_path)
-            cur = conn.cursor()
-            cur.execute("SELECT email FROM delivery_logs ORDER BY timestamp DESC LIMIT 10")
-            rows = cur.fetchall()
-            recent_logs = [f"Local signup: {r[0]}" for r in rows]
-            cur.execute("SELECT COUNT(1) FROM delivery_logs")
-            total = cur.fetchone()[0] or 0
-            conn.close()
+        rows = execute_sql('SELECT target_email, email, subject, status, created_at FROM delivery_logs ORDER BY id DESC LIMIT 25') or []
+        for r in rows:
+            try:
+                # r may be a sqlite3.Row
+                recent.append(f"{r[0] or r['email'] or ''} | {r['subject'] or ''} | {r['status'] or ''} | {r['created_at'] or ''}")
+            except Exception:
+                recent.append(str(r))
+        total = execute_sql('SELECT COUNT(1) FROM delivery_logs')[0][0]
     except Exception as e:
-        recent_logs.append(f"Error reading local logs: {e}")
-    return jsonify({
-        "status": "online",
-        "mode": "local_fallback",
-        "deliveries_today": total,
-        "pending_queue": 0,
-        "recent_logs": recent_logs if recent_logs else ["No local trials logged yet."]
-    })
-
-
-@app.route('/api/admin/manager-status')
-def mock_manager_status():
-    return jsonify({"system_status": "nominal", "active_agents": 3, "cpu_load": "14%"})
+        recent.append(f"Error reading delivery logs: {e}")
+    return jsonify({'status': 'online', 'mode': 'durable_sqlite', 'deliveries_total': int(total or 0), 'recent': recent})
 
 
 @app.route('/api/health')
 def health_check():
-    return jsonify({"status": "healthy", "email_mode": "local"})
+    return jsonify({'status': 'healthy', 'engine_version': CURRENT_ENGINE_VERSION})
+
+
+@app.route('/api/billing/simulate-frontend', methods=['POST', 'OPTIONS'])
+def api_billing_simulate_frontend():
+    if request.method == 'OPTIONS':
+        return make_response('', 200)
+    try:
+        payload = request.get_json(silent=True) or {}
+    except Exception:
+        payload = {}
+    email = (payload.get('email') or '').strip().lower()
+    if email != 'uubjin@gmail.com':
+        return jsonify({'error': 'unauthorized', 'reason': 'simulator restricted'}), 403
+    plan = (payload.get('tier') or payload.get('plan') or 'premium').strip().lower()
+    now = datetime.datetime.utcnow().isoformat() + 'Z'
+    try:
+        existing = fetch_one('SELECT id FROM subscribers WHERE email = ?', (email,))
+        if existing:
+            execute_sql('UPDATE subscribers SET plan = ?, status = ?, last_engaged = ?, verified_at = ? WHERE email = ?', (plan, 'active', now, now, email), commit=True)
+        else:
+            execute_sql('INSERT INTO subscribers (email, plan, join_date, last_engaged, status, verified_at) VALUES (?, ?, ?, ?, ?, ?)', (email, plan, now, now, 'active', now), commit=True)
+        return jsonify({'ok': True, 'simulated': True, 'email': email, 'plan': plan, 'new_plan': plan}), 200
+    except Exception as e:
+        logger.exception('simulate-frontend failed')
+        return jsonify({'error': 'server_error', 'detail': str(e)}), 500
 
 
 if __name__ == '__main__':
-    app.run(debug=True, port=5000)
+    ensure_basic_tables()
+    app.run(host='0.0.0.0', port=int(os.environ.get('PORT', 5000)), debug=os.environ.get('FLASK_DEBUG', '0') in ('1', 'true', 'True'))
