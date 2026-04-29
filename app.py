@@ -382,10 +382,14 @@ def serve_index():
 def serve_admin():
     try:
 <<<<<<< HEAD
+        return send_from_directory(os.path.join(BASE_DIR, 'templates'), 'admin.html')
+=======
+<<<<<<< HEAD
         return send_from_directory(BASE_DIR, 'admin.html')
 =======
         return send_from_directory(app.root_path, 'admin.html')
 >>>>>>> 2f8e6c3 (Master Patch v1.0.3d: Explicit Local Mode fallback and restored Admin telemetry routes)
+>>>>>>> b557935c4eb18e0a41656925dd5811920d58d204
     except Exception:
         return "Admin Page Not Found", 404
 
@@ -458,14 +462,29 @@ def mock_streams():
 
 
 @app.route('/api/admin/delivery-status')
-def mock_delivery_status():
-    # Satisfies the Admin UI's request for local delivery telemetry
+def live_delivery_status():
+    # Read local instant_deliveries.log and present recent local trial signups
+    log_path = os.path.join(BASE_DIR, 'instant_deliveries.log')
+    recent_logs = []
+    lines = []
+    try:
+        if os.path.exists(log_path):
+            with open(log_path, 'r', encoding='utf-8') as f:
+                lines = f.readlines()
+                # Get the last 10 entries, reverse them for newest first
+                for line in reversed(lines[-10:]):
+                    parts = line.strip().split('\t')
+                    if len(parts) >= 1:
+                        recent_logs.append(f"Local signup: {parts[0]}")
+    except Exception:
+        recent_logs.append("Error reading local logs.")
+
     return jsonify({
         "status": "online",
         "mode": "local_fallback",
-        "deliveries_today": 12,
+        "deliveries_today": len(lines) if os.path.exists(log_path) else 0,
         "pending_queue": 0,
-        "recent_logs": ["Local trial logged successfully."]
+        "recent_logs": recent_logs if recent_logs else ["No local trials logged yet."]
     })
 
 
