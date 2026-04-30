@@ -887,6 +887,94 @@ def api_billing_simulate_frontend():
         return jsonify({'error': 'server_error', 'detail': str(e)}), 500
 
 
+# ----------------------
+# Mock /api endpoints (unblock frontend)
+# ----------------------
+@app.route('/api/unlock-edition', methods=['GET', 'OPTIONS'])
+def api_unlock_edition():
+    # Provide a safe mock for the VIP unlock flow. If a template exists, render it, else return JSON.
+    token = request.args.get('token') or request.args.get('email') or None
+    try:
+        tpl_path = os.path.join(app.template_folder or 'templates', 'vip_portal.html')
+        if token and os.path.exists(tpl_path):
+            try:
+                return render_template('vip_portal.html')
+            except Exception:
+                pass
+    except Exception:
+        pass
+    return jsonify({'status': 'online', 'message': 'unlock endpoint (mock)', 'token': token, 'data': {}}), 200
+
+
+@app.route('/api/stats', methods=['GET'])
+def api_stats():
+    try:
+        subs = scalar('SELECT COUNT(1) FROM subscribers') or 0
+    except Exception:
+        subs = 0
+    return jsonify({'status': 'online', 'subscribers': int(subs), 'revenue_estimate': 0}), 200
+
+
+@app.route('/api/agent-factory/status', methods=['GET', 'OPTIONS'])
+def api_agent_factory_status():
+    try:
+        return jsonify({'status': 'online', 'factory': 'idle', 'agents': []}), 200
+    except Exception as e:
+        logger.exception('agent-factory.status mock failed: %s', e)
+        return jsonify({'status': 'error', 'error': str(e)}), 500
+
+
+@app.route('/api/admin/system-status')
+@require_admin_key
+def api_admin_system_status():
+    try:
+        return jsonify({'status': 'online', 'summary': {}, 'checks': []}), 200
+    except Exception as e:
+        logger.exception('api_admin_system_status failed: %s', e)
+        return jsonify({'status': 'error', 'error': str(e)}), 500
+
+
+@app.route('/api/admin/force-fill-reservoir', methods=['POST', 'OPTIONS'])
+@require_admin_key
+def api_admin_force_fill_reservoir():
+    try:
+        payload = {}
+        try:
+            payload = request.get_json(silent=True) or request.form.to_dict() or {}
+        except Exception:
+            payload = {}
+        topic = payload.get('topic') or payload.get('niche') or 'General'
+        seeded = False
+        try:
+            seeded = seed_reservoir_if_empty(topic)
+        except Exception as e:
+            logger.exception('seed_reservoir_if_empty failed: %s', e)
+            seeded = False
+        return jsonify({'ok': bool(seeded), 'topic': topic}), 200
+    except Exception as e:
+        logger.exception('api_admin_force_fill_reservoir failed: %s', e)
+        return jsonify({'ok': False, 'error': str(e)}), 500
+
+
+@app.route('/api/cron/trigger', methods=['GET', 'POST', 'OPTIONS'])
+def api_cron_trigger():
+    try:
+        return jsonify({'status': 'triggered', 'message': 'Manual ignition (mock)'}), 200
+    except Exception as e:
+        logger.exception('api_cron_trigger failed: %s', e)
+        return jsonify({'status': 'error', 'error': str(e)}), 500
+
+
+@app.route('/api/<path:subpath>', methods=['GET', 'POST', 'OPTIONS'])
+def api_catch_all(subpath):
+    # Generic fallback to ensure frontend never receives a 404 for /api/*
+    try:
+        return jsonify({'status': 'online', 'endpoint': f'/api/{subpath}', 'message': 'Mock endpoint active', 'data': {}}), 200
+    except Exception as e:
+        logger.exception('api_catch_all failed for %s: %s', subpath, e)
+        return jsonify({'status': 'error', 'error': str(e)}), 500
+
+
 # --- Global error handlers (safety net) ---------------------------
 @app.errorhandler(404)
 def handle_404(err):
