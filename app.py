@@ -458,7 +458,7 @@ def delivery_agent_send(target_email, subject, html_content):
 # --- Trial activation (durable fallback) -------------------------
 def _enqueue_trial_activation(payload):
     em = (payload.get('email') or '').strip()
-    tp = payload.get('topic', 'general')
+    tp = (payload.get('topic') or 'general')
     src = payload.get('source', 'legacy')
     rf = payload.get('referrer', '')
 
@@ -472,9 +472,22 @@ def _enqueue_trial_activation(payload):
     except Exception as e:
         print(f"DB Error: {e}")
 
-    # Attempt live send (best-effort)
+    # Attempt live send (best-effort) — render premium template and send
     try:
-        delivery_agent_send(em, "Your Silvius Trial", "<p>Welcome to Silvius.</p>")
+        mock_content = "<p>Live positioning and spatial intelligence will appear here as the backend awakens.</p>"
+        try:
+            # Rendering templates from a background thread requires an application context
+            with app.app_context():
+                html_body = render_template('newsletter_premium.html', topic=tp, user_email=em, main_content=mock_content)
+        except Exception as e:
+            logger.warning('Template render failed, falling back to simple HTML: %s', e)
+            html_body = "<p>Welcome to Silvius.</p>"
+
+        subject = f"Silvius Intel: {tp.capitalize()}"
+        try:
+            delivery_agent_send(em, subject, html_body)
+        except Exception as e:
+            logger.warning('delivery_agent_send failed: %s', e)
     except Exception:
         pass
 
