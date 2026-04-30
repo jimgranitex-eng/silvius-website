@@ -359,6 +359,143 @@ else:
     resend_client = None
 
 
+# --- Scraper agent feature flags & imports (fail-safe) ----------
+HAS_FEEDPARSER = False
+HAS_NEWSPAPER = False
+HAS_BS4 = False
+
+try:
+    import feedparser as _feedparser
+    HAS_FEEDPARSER = True
+except Exception:
+    _feedparser = None
+
+try:
+    import newspaper as _newspaper_pkg
+    HAS_NEWSPAPER = True
+except Exception:
+    _newspaper_pkg = None
+
+try:
+    from bs4 import BeautifulSoup as _BeautifulSoup
+    HAS_BS4 = True
+except Exception:
+    _BeautifulSoup = None
+
+import re
+import html as _html
+from urllib.parse import urlparse, quote_plus
+
+
+def generate_article_batch(topic="General"):
+    logger_local = logging.getLogger('silvius')
+    logger_local.info(f"Generating high-fidelity article batch for topic: {topic}")
+    try:
+        # Try to use newspaper3k when available, else fallback to BeautifulSoup parsing
+        try:
+            from newspaper import Article
+        except Exception:
+            Article = None
+
+        encoded_topic = quote_plus(topic or '')
+        feed_url = f"https://news.google.com/rss/search?q={encoded_topic}&hl=en-US&gl=US&ceid=US:en"
+        parsed_feed = _feedparser.parse(feed_url) if _feedparser is not None else type('X', (), {'entries': []})()
+        articles = []
+
+        # Process the top lead story for the main briefing
+        for entry in getattr(parsed_feed, 'entries', [])[:5]:
+            try:
+                hero_image = ''
+                domain = urlparse(entry.get('link', '#')).netloc.replace('www.', '').upper() if entry.get('link') else 'MARKET SOURCE'
+
+                raw_text = ''
+                paragraphs = []
+                if Article is not None and entry.get('link'):
+                    try:
+                        art = Article(entry.get('link'))
+                        art.download()
+                        art.parse()
+                        raw_text = getattr(art, 'text', '') or ''
+                        hero_image = getattr(art, 'top_image', '') or ''
+                    except Exception:
+                        raw_text = ''
+
+                if not raw_text and _BeautifulSoup is not None and entry.get('link'):
+                    try:
+                        r = requests.get(entry.get('link'), timeout=8)
+                        soup = _BeautifulSoup(r.content, 'html.parser')
+                        for node in soup(['script', 'style', 'nav', 'footer', 'header', 'aside', 'form']):
+                            node.extract()
+                        paragraphs = [p.get_text(' ', strip=True) for p in soup.find_all('p') if len(p.get_text(' ', strip=True)) > 40]
+                    except Exception:
+                        paragraphs = []
+
+                if not paragraphs and raw_text:
+                    paragraphs = [p.strip() for p in raw_text.split('\n') if len(p.strip()) > 40]
+
+                core_intel = paragraphs[0] if len(paragraphs) > 0 else (entry.get('summary') or 'Telemetry data currently unavailable.')
+                sieve_text = paragraphs[1] if len(paragraphs) > 1 else "Field operatives point to a rapid consolidation of resources."
+                trajectory = "<br><br>".join(paragraphs[2:6]) if len(paragraphs) > 2 else core_intel
+
+                # Build premium HTML fragment
+                title_text = (entry.get('title') or f'Radar Sweep: {topic}').strip()
+                html_content = f"""
+                <div style="font-family: 'Georgia', serif; max-width: 800px; margin: 0 auto; background-color: #0f172a; color: #f8fafc; padding: 40px; border-radius: 8px;">
+                    <div style="display: flex; justify-content: space-between; border-bottom: 1px solid #1e293b; padding-bottom: 10px; margin-bottom: 30px; font-family: sans-serif; font-size: 10px; color: #94a3b8; text-transform: uppercase; letter-spacing: 1px;">
+                        <span>ISSUE | {topic.upper()}</span>
+                        <span>DATE: {datetime.datetime.now().strftime('%Y-%m-%d')}</span>
+                    </div>
+                    <h1 style="font-size: 24px; color: #f1f5f9; margin-bottom: 20px; line-height: 1.2;">{_html.escape(title_text)}</h1>
+                    {f'<img src="{hero_image}" style="width:100%; border-radius:8px; margin-bottom:15px;" />' if hero_image else ''}
+                    <p style="line-height: 1.8; color: #cbd5e1; margin-bottom: 30px; font-size: 15px;">{_html.escape(str(core_intel))}</p>
+                    <blockquote style="border-left: 3px solid #10b981; margin: 0 0 30px 0; padding: 15px 20px; background-color: #1e293b; font-style: italic; color: #94a3b8; line-height: 1.6; font-size: 15px;">"{_html.escape(str(sieve_text))}"</blockquote>
+                    <p style="line-height: 1.8; color: #cbd5e1; margin-bottom: 50px; font-size: 15px;">{_html.escape(str(trajectory))}</p>
+                </div>
+                """
+                articles.append({'title': title_text, 'html': html_content})
+            except Exception as e:
+                logger_local.debug('Failed to process feed entry: %s', e)
+        return articles
+    except Exception as e:
+        logger_local.error('generate_article_batch failed: %s', e)
+        return []
+
+
+def seed_reservoir_if_empty(topic):
+    logger.info(f"Checking reservoir for topic: {topic}")
+    try:
+        existing = fetch_one("SELECT COUNT(*) as count FROM content_reservoir WHERE niche_topic = ? AND is_used = 0", (topic,))
+        if existing and existing.get('count') and int(existing.get('count')) > 0:
+            logger.info("Reservoir already has unused content. Skipping seed.")
+            return True
+
+        logger.info("Reservoir is empty for topic. Triggering generation...")
+        articles = generate_article_batch(topic)
+
+        if not articles:
+            logger.warning("No articles generated. Reservoir remains empty.")
+            return False
+
+        full_newsletter_html = "<h1 style='text-align:center; color:#38bdf8;'>Your VIP Briefing</h1>"
+        for art in articles:
+            full_newsletter_html += art.get('html', '')
+
+        try:
+            execute_sql(
+                "INSERT INTO content_reservoir (niche_topic, finished_newsletter, is_used, created_at) VALUES (?, ?, 0, CURRENT_TIMESTAMP)",
+                (topic, full_newsletter_html),
+                commit=True,
+            )
+            logger.info("Successfully seeded reservoir with new VIP Briefing.")
+            return True
+        except Exception:
+            logger.error("Failed to persist seeded reservoir item", exc_info=True)
+            return False
+    except Exception as e:
+        logger.error(f"Failed to seed reservoir: {e}")
+        return False
+
+
 # --- Delivery helper ----------------------------------------------
 def delivery_agent_send(target_email, subject, html_content):
     """Send email via Resend SDK if available, otherwise fall back to HTTP.
@@ -472,24 +609,57 @@ def _enqueue_trial_activation(payload):
     except Exception as e:
         print(f"DB Error: {e}")
 
-    # Attempt live send (best-effort) — render premium template and send
+    # Attempt live send (best-effort) — fetch or seed content_reservoir and render
     try:
-        mock_content = "<p>Live positioning and spatial intelligence will appear here as the backend awakens.</p>"
+        content_html = None
+        article_id = None
         try:
-            # Rendering templates from a background thread requires an application context
+            row = fetch_one(
+                "SELECT id, finished_newsletter FROM content_reservoir WHERE niche_topic = ? AND is_used = 0 ORDER BY id ASC LIMIT 1",
+                (tp,),
+            )
+            if row:
+                article_id = row.get('id') if isinstance(row, dict) else (row[0] if len(row) > 0 else None)
+                content_html = row.get('finished_newsletter') if isinstance(row, dict) else (row[1] if len(row) > 1 else None)
+        except Exception as e:
+            logger.debug('Reservoir read failed: %s', e)
+
+        # If no unused article, attempt to seed (scrape) then re-query
+        if not content_html:
+            try:
+                seeded = seed_reservoir_if_empty(tp)
+                if seeded:
+                    row = fetch_one(
+                        "SELECT id, finished_newsletter FROM content_reservoir WHERE niche_topic = ? AND is_used = 0 ORDER BY id ASC LIMIT 1",
+                        (tp,),
+                    )
+                    if row:
+                        article_id = row.get('id') if isinstance(row, dict) else (row[0] if len(row) > 0 else None)
+                        content_html = row.get('finished_newsletter') if isinstance(row, dict) else (row[1] if len(row) > 1 else None)
+            except Exception as e:
+                logger.warning('Seeding reservoir failed: %s', e)
+
+        # Mark as used and prepare HTML body
+        if article_id and content_html:
+            try:
+                execute_sql("UPDATE content_reservoir SET is_used = 1 WHERE id = ?", (article_id,), commit=True)
+            except Exception:
+                logger.debug('Failed to mark reservoir item as used')
+
+        try:
             with app.app_context():
-                html_body = render_template('newsletter_premium.html', topic=tp, user_email=em, main_content=mock_content)
+                html_body = render_template('newsletter_premium.html', topic=tp, user_email=em, main_content=(content_html or "<p>Welcome to Silvius.</p>"))
         except Exception as e:
             logger.warning('Template render failed, falling back to simple HTML: %s', e)
-            html_body = "<p>Welcome to Silvius.</p>"
+            html_body = content_html or "<p>Welcome to Silvius.</p>"
 
         subject = f"Silvius Intel: {tp.capitalize()}"
         try:
             delivery_agent_send(em, subject, html_body)
         except Exception as e:
             logger.warning('delivery_agent_send failed: %s', e)
-    except Exception:
-        pass
+    except Exception as ex:
+        logger.exception('_enqueue_trial_activation final send failed: %s', ex)
 
 
 # --- Routes (subset pulled from the full backup to restore Admin UI) ---
