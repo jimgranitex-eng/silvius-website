@@ -19,6 +19,28 @@ from flask import (
     send_file,
 )
 from flask_cors import CORS
+# --- Optional third-party feature flags (fail-safe imports) ---
+HAS_RESEND = False
+HAS_CELERY = False
+HAS_REDIS = False
+
+try:
+    import resend as _resend_pkg  # optional Resend SDK
+    HAS_RESEND = True
+except Exception:
+    _resend_pkg = None
+
+try:
+    from celery import Celery  # optional Celery
+    HAS_CELERY = True
+except Exception:
+    Celery = None
+
+try:
+    import redis as _redis_pkg  # optional Redis client
+    HAS_REDIS = True
+except Exception:
+    _redis_pkg = None
 
 
 # --- App & Logging -------------------------------------------------
@@ -161,6 +183,134 @@ def ensure_basic_tables():
         logger.error('Failed to ensure basic tables: %s', e)
 
 
+def verify_global_schema():
+    """Ensure a comprehensive set of tables exist for the full application.
+    This function is idempotent and safe to run at import/startup.
+    """
+    master_tables = {
+        'app_settings': '''
+            CREATE TABLE IF NOT EXISTS app_settings (
+                key TEXT PRIMARY KEY,
+                value TEXT,
+                updated_at TEXT
+            )
+        ''',
+        'subscribers': '''
+            CREATE TABLE IF NOT EXISTS subscribers (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                email TEXT UNIQUE,
+                plan TEXT,
+                join_date TEXT,
+                last_engaged TEXT,
+                status TEXT,
+                topic_preference TEXT,
+                verified_at TEXT,
+                created_at TEXT DEFAULT CURRENT_TIMESTAMP
+            )
+        ''',
+        'delivery_logs': '''
+            CREATE TABLE IF NOT EXISTS delivery_logs (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                email TEXT,
+                target_email TEXT,
+                subject TEXT,
+                topic TEXT,
+                source TEXT,
+                referrer TEXT,
+                status TEXT,
+                provider_response TEXT,
+                timestamp INTEGER,
+                created_at TEXT DEFAULT CURRENT_TIMESTAMP
+            )
+        ''',
+        'delivery_log': '''
+            CREATE TABLE IF NOT EXISTS delivery_log (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                email TEXT,
+                provider_response TEXT,
+                status TEXT,
+                article_id INTEGER,
+                created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+            )
+        ''',
+        'content_reservoir': '''
+            CREATE TABLE IF NOT EXISTS content_reservoir (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                niche_topic TEXT,
+                finished_newsletter TEXT,
+                raw_source_data TEXT,
+                is_used INTEGER DEFAULT 0,
+                created_at TEXT DEFAULT CURRENT_TIMESTAMP
+            )
+        ''',
+        'legal_reviews': '''
+            CREATE TABLE IF NOT EXISTS legal_reviews (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                article_id INTEGER,
+                topic TEXT,
+                original_title TEXT,
+                display_title TEXT,
+                source_url TEXT,
+                source_domain TEXT,
+                image_mode TEXT,
+                text_mode TEXT,
+                status TEXT,
+                auto_approved INTEGER DEFAULT 0,
+                notes TEXT,
+                checked_at TEXT,
+                approved_at TEXT
+            )
+        ''',
+        'agent_audit': '''
+            CREATE TABLE IF NOT EXISTS agent_audit (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                timestamp TEXT,
+                agent TEXT,
+                task TEXT,
+                source TEXT,
+                output TEXT,
+                compliance INTEGER,
+                reason TEXT
+            )
+        ''',
+        'agent_shifts': '''
+            CREATE TABLE IF NOT EXISTS agent_shifts (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                agent_id TEXT,
+                division TEXT,
+                specialty TEXT,
+                clock_in TEXT,
+                clock_out TEXT,
+                tasks_count INTEGER DEFAULT 0,
+                conversions INTEGER DEFAULT 0,
+                performance_score REAL DEFAULT 0,
+                status TEXT DEFAULT 'active'
+            )
+        ''',
+        'system_logs': '''
+            CREATE TABLE IF NOT EXISTS system_logs (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                level TEXT,
+                message TEXT,
+                created_at TEXT DEFAULT CURRENT_TIMESTAMP
+            )
+        ''',
+    }
+
+    for name, ddl in master_tables.items():
+        try:
+            execute_sql(ddl, commit=True)
+        except Exception as e:
+            logger.warning('verify_global_schema failed for %s: %s', name, e)
+
+
+# Run the schema verifier at import/startup to heal missing tables
+try:
+    verify_global_schema()
+except Exception as _e:
+    logger.warning('verify_global_schema initial run failed: %s', _e)
+
+
 # --- Admin helpers / auth -----------------------------------------
 def current_admin_api_key():
     return (os.environ.get('ADMIN_API_KEY') or os.environ.get('ADMIN_KEY') or '').strip()
@@ -192,16 +342,20 @@ def require_admin_key(func):
 
 # --- Resend client initialization (safe) --------------------------
 resend_client = None
-try:
-    import resend as _resend_pkg
-    _api_key = os.environ.get('RESEND_API_KEY') or ''
-    if _api_key and hasattr(_resend_pkg, 'Resend'):
-        try:
-            resend_client = _resend_pkg.Resend(_api_key)
-            logger.info('Resend client initialized')
-        except Exception as _e:
-            logger.warning('Resend client failed to initialize: %s', _e)
-except Exception:
+if HAS_RESEND and _resend_pkg is not None:
+    try:
+        _api_key = os.environ.get('RESEND_API_KEY', '')
+        if _api_key and hasattr(_resend_pkg, 'Resend'):
+            try:
+                resend_client = _resend_pkg.Resend(_api_key)
+                logger.info('Resend client initialized')
+            except Exception as _e:
+                logger.warning('Resend client failed to initialize: %s', _e)
+        else:
+            logger.info('Resend SDK present but no RESEND_API_KEY provided')
+    except Exception as _e:
+        logger.warning('Resend init failed: %s', _e)
+else:
     resend_client = None
 
 
@@ -372,11 +526,15 @@ def start_trial():
     preferred_topic = _safe_strip(data.get('preferred_topic') or data.get('topic') or '') or 'General'
     now = datetime.datetime.utcnow().isoformat() + 'Z'
     try:
-        existing = fetch_one('SELECT id FROM subscribers WHERE email = ?', (email,))
-        if existing:
-            execute_sql('UPDATE subscribers SET plan = ?, last_engaged = ?, topic_preference = ? WHERE email = ?', (plan, now, preferred_topic, email), commit=True)
-        else:
-            execute_sql('INSERT INTO subscribers (email, plan, join_date, last_engaged, status, topic_preference) VALUES (?, ?, ?, ?, ?, ?)', (email, plan, now, now, 'trial', preferred_topic), commit=True)
+        try:
+            existing = fetch_one('SELECT id FROM subscribers WHERE email = ?', (email,))
+            if existing:
+                execute_sql('UPDATE subscribers SET plan = ?, last_engaged = ?, topic_preference = ? WHERE email = ?', (plan, now, preferred_topic, email), commit=True)
+            else:
+                execute_sql('INSERT INTO subscribers (email, plan, join_date, last_engaged, status, topic_preference) VALUES (?, ?, ?, ?, ?, ?)', (email, plan, now, now, 'trial', preferred_topic), commit=True)
+        except sqlite3.Error as db_err:
+            logger.error('Database error during start_trial: %s', db_err)
+            return jsonify({'ok': False, 'error': 'database_error', 'detail': str(db_err)}), 500
 
         # Durability: record delivery/log and enqueue background send
         payload = {'email': email, 'topic': preferred_topic, 'source': data.get('source', 'legacy'), 'referrer': data.get('referrer', '')}
@@ -399,16 +557,28 @@ def admin_delivery_status():
     recent = []
     total = 0
     try:
-        rows = execute_sql('SELECT target_email, email, subject, status, created_at FROM delivery_logs ORDER BY id DESC LIMIT 25') or []
+        try:
+            rows = execute_sql('SELECT target_email, email, subject, status, created_at FROM delivery_logs ORDER BY id DESC LIMIT 25') or []
+        except sqlite3.Error as db_err:
+            logger.error('Database read failed in admin_delivery_status: %s', db_err)
+            return jsonify({'status': 'error', 'message': 'database_error', 'recent': [], 'deliveries_total': 0}), 500
+
         for r in rows:
             try:
                 # r may be a sqlite3.Row
                 recent.append(f"{r[0] or r['email'] or ''} | {r['subject'] or ''} | {r['status'] or ''} | {r['created_at'] or ''}")
             except Exception:
                 recent.append(str(r))
-        total = execute_sql('SELECT COUNT(1) FROM delivery_logs')[0][0]
+
+        try:
+            total_row = execute_sql('SELECT COUNT(1) FROM delivery_logs')
+            total = total_row[0][0] if total_row and len(total_row) and len(total_row[0]) else 0
+        except sqlite3.Error as db_err:
+            logger.error('Count query failed in admin_delivery_status: %s', db_err)
+            total = 0
     except Exception as e:
         recent.append(f"Error reading delivery logs: {e}")
+
     return jsonify({'status': 'online', 'mode': 'durable_sqlite', 'deliveries_total': int(total or 0), 'recent': recent})
 
 
@@ -440,6 +610,23 @@ def api_billing_simulate_frontend():
     except Exception as e:
         logger.exception('simulate-frontend failed')
         return jsonify({'error': 'server_error', 'detail': str(e)}), 500
+
+
+# --- Global error handlers (safety net) ---------------------------
+@app.errorhandler(404)
+def handle_404(err):
+    logger.debug('404 handled: %s', err)
+    return jsonify({"status": "mock", "message": "Endpoint not yet implemented", "data": []}), 404
+
+
+@app.errorhandler(500)
+def handle_500(err):
+    # err may be an Exception or HTTPException; log and return safe JSON
+    try:
+        logger.exception('Unhandled exception: %s', err)
+    except Exception:
+        logger.error('Unhandled exception (logging failed)')
+    return jsonify({"success": False, "error": "Internal system recovered safely.", "details": str(err)}), 500
 
 
 if __name__ == '__main__':
