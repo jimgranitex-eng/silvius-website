@@ -5,17 +5,11 @@ import time
 import json
 import base64
 import logging
-<<<<<<< HEAD
 import re
 import html
-import base64
-
-=======
 import datetime
 import functools
 import requests
->>>>>>> fc159a59c5d0e861660b4896803ac0c156012dd6
-from flask import (
     Flask,
     request,
     jsonify,
@@ -895,136 +889,7 @@ def api_billing_simulate_frontend():
         return jsonify({'error': 'server_error', 'detail': str(e)}), 500
 
 
-<<<<<<< HEAD
-@app.route('/api/unlock-edition', methods=['GET'])
-def api_unlock_edition():
-    """Decode token or read email from args, fetch subscriber and article, build archive and render vip_portal.html."""
-    token = request.args.get('token')
-    article_param = request.args.get('article')
-    email = None
-    article_id = None
-
-    # Phase 1: Token decode with fallback to email arg
-    if token:
-        try:
-            decoded = base64.urlsafe_b64decode(token.encode('utf-8')).decode('utf-8')
-            parts = decoded.split('|')
-            if len(parts) >= 2:
-                email = parts[0].strip().lower()
-                article_id = parts[1].strip()
-        except Exception:
-            # invalid token, fall through to other fallbacks
-            email = None
-
-    # If explicit article param provided, prefer it
-    if article_param:
-        article_id = article_param
-
-    # Fallback: allow direct email in querystring
-    if not email:
-        email = (request.args.get('email') or request.args.get('e') or '').strip().lower()
-
-    # If still nothing, render legal gateway to collect acceptance / email
-    if not email:
-        return render_template('legal_gateway.html', token=token or '', article=article_id or '')
-
-    # Phase 2: DB extraction
-    # subscriber lookup
-    subscriber = fetch_one('SELECT email, join_date, topic_preference FROM subscribers WHERE email = ?', (email,))
-    member_days = 1
-    try:
-        if subscriber and subscriber.get('join_date'):
-            jd = subscriber.get('join_date')
-            # handle trailing Z in ISO timestamps
-            try:
-                if jd.endswith('Z'):
-                    jd_dt = datetime.datetime.fromisoformat(jd.replace('Z', '+00:00'))
-                else:
-                    jd_dt = datetime.datetime.fromisoformat(jd)
-                member_days = max(1, (datetime.datetime.now(datetime.timezone.utc).date() - jd_dt.date()).days)
-            except Exception:
-                member_days = 1
-    except Exception:
-        member_days = 1
-
-    # article lookup
-    finished_newsletter = ''
-    topic = request.args.get('topic') or (subscriber.get('topic_preference') if subscriber else None) or 'General'
-
-    if article_id:
-        try:
-            row = fetch_one('SELECT id, niche_topic, finished_newsletter FROM content_reservoir WHERE id = ?', (article_id,))
-        except Exception:
-            row = None
-    else:
-        row = None
-
-    if not row:
-        # try to find most recent used article for the topic
-        try:
-            row = fetch_one('SELECT id, niche_topic, finished_newsletter FROM content_reservoir WHERE is_used=1 AND niche_topic = ? ORDER BY id DESC LIMIT 1', (topic,))
-        except Exception:
-            row = None
-    if not row:
-        try:
-            row = fetch_one('SELECT id, niche_topic, finished_newsletter FROM content_reservoir WHERE is_used=1 ORDER BY id DESC LIMIT 1')
-        except Exception:
-            row = None
-
-    if row:
-        article_id = row.get('id')
-        finished_newsletter = row.get('finished_newsletter') or ''
-        topic = row.get('niche_topic') or topic
-    else:
-        finished_newsletter = '<p style="color:#cbd5e1;">No article is currently available.</p>'
-
-    # sanitize the content (ensure safety even if DB content is raw)
-    try:
-        finished_newsletter = sanitize_article_html(finished_newsletter)
-    except Exception:
-        # best-effort: escape
-        finished_newsletter = html.escape(finished_newsletter or '')
-
-    # archive list: last 5 used articles
-    archive_rows = query_sql('SELECT id, niche_topic, finished_newsletter, created_at FROM content_reservoir WHERE is_used=1 ORDER BY id DESC LIMIT 5')
-    archive_list = []
-    for r in archive_rows:
-        iid = r.get('id')
-        # token per-issue for the current email
-        try:
-            issue_token = base64.urlsafe_b64encode(f"{email}|{iid}".encode('utf-8')).decode('utf-8') if email else ''
-        except Exception:
-            issue_token = ''
-        # derive a short title from HTML by stripping tags
-        raw_html = r.get('finished_newsletter') or ''
-        title_text = re.sub('<[^<]+?>', '', raw_html or '')
-        title = (title_text.strip()[:80]) if title_text else f'Issue #{iid}'
-        archive_list.append({'id': iid, 'token': issue_token, 'title': title, 'date': r.get('created_at')})
-
-    # current token for the render (fallback for archive links that use `token` variable)
-    try:
-        current_token = base64.urlsafe_b64encode(f"{email}|{article_id}".encode('utf-8')).decode('utf-8') if email and article_id else ''
-    except Exception:
-        current_token = token or ''
-
-    # Phase 3: render template
-    return render_template(
-        'vip_portal.html',
-        user_name=(email.split('@')[0].upper() if email else 'GUEST'),
-        email=email,
-        member_days=member_days,
-        tonio_location="Clearwater Intelligence Hub",
-        article_id=article_id,
-        article_topic=topic,
-        display_date=datetime.datetime.now().strftime('%Y-%m-%d'),
-        current_date=datetime.datetime.now().isoformat(),
-        article_content=finished_newsletter,
-        archive=archive_list,
-        token=current_token,
-    )
-
-
-=======
+    
 # ----------------------
 # Mock /api endpoints (unblock frontend)
 # ----------------------
@@ -1235,7 +1100,6 @@ def handle_500(err):
     return jsonify({"success": False, "error": "Internal system recovered safely.", "details": str(err)}), 500
 
 
->>>>>>> fc159a59c5d0e861660b4896803ac0c156012dd6
 if __name__ == '__main__':
     ensure_basic_tables()
     app.run(host='0.0.0.0', port=int(os.environ.get('PORT', 5000)), debug=os.environ.get('FLASK_DEBUG', '0') in ('1', 'true', 'True'))
