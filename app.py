@@ -772,13 +772,7 @@ def serve_admin_dashboard():
     key = request.args.get('key')
     if key != 'empire_master_key_2026':
         return "Unauthorized. Invalid Admin Key.", 403
-    if os.path.exists(os.path.join(app.template_folder, 'admin.html')):
-        return render_template('admin.html')
-    if os.path.exists('admin.html'):
-        return send_file('admin.html')
-    if os.path.exists('Admin007X$.html'):
-        return send_file('Admin007X$.html')
-    return "System Error: Admin dashboard template not found.", 404
+    return render_template('admin.html', current_engine_version="v2.1")
 
 
 @app.route('/start-trial', methods=['POST', 'OPTIONS'])
@@ -1063,6 +1057,19 @@ def api_admin_force_fill_reservoir():
     except Exception as e:
         logger.exception('api_admin_force_fill_reservoir failed: %s', e)
         return jsonify({'ok': False, 'error': str(e)}), 500
+
+
+@app.route('/api/admin/flush-cache')
+def api_admin_flush_cache():
+    key = (request.args.get('key') or '').strip()
+    if key != 'empire_master_key_2026':
+        return jsonify({'error': 'unauthorized'}), 403
+    try:
+        execute_sql('UPDATE content_reservoir SET is_used = 1 WHERE is_used = 0', commit=True)
+        return jsonify({'status': 'flushed'}), 200
+    except Exception as e:
+        logger.exception('api_admin_flush_cache failed: %s', e)
+        return jsonify({'status': 'error', 'error': str(e)}), 500
 
 
 @app.route('/api/cron/trigger', methods=['GET', 'POST', 'OPTIONS'])
