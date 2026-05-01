@@ -972,11 +972,9 @@ def api_unlock_edition():
     else:
         finished_newsletter = '<p style="color:#cbd5e1;">No article is currently available.</p>'
 
-    # ensure sanitized HTML
-    try:
-        finished_newsletter = sanitize_article_html(finished_newsletter)
-    except Exception:
-        finished_newsletter = _html.escape(finished_newsletter or '')
+    # Do NOT re-sanitize stored HTML here — assume DB content is already sanitized when persisted.
+    # Preserve the stored HTML verbatim to avoid double-escaping that renders visible tags.
+    article_content = finished_newsletter
 
     # archive list (last 5 used articles)
     archive_rows = query_sql('SELECT id, niche_topic, finished_newsletter, created_at FROM content_reservoir WHERE is_used=1 ORDER BY id DESC LIMIT 5')
@@ -1008,7 +1006,7 @@ def api_unlock_edition():
         article_topic=topic,
         display_date=datetime.datetime.now().strftime('%Y-%m-%d'),
         current_date=datetime.datetime.now().isoformat(),
-        article_content=finished_newsletter,
+        article_content=article_content,
         archive=archive_list,
         token=current_token,
     )
@@ -1083,6 +1081,16 @@ def api_cron_trigger():
         return jsonify({'status': 'triggered', 'message': 'Manual ignition (mock)'}), 200
     except Exception as e:
         logger.exception('api_cron_trigger failed: %s', e)
+        return jsonify({'status': 'error', 'error': str(e)}), 500
+
+@app.route('/api/admin/stats')
+@require_admin_key
+def api_admin_stats_route():
+    # Query your DB for real stats here. For now, return safe placeholders to populate the UI.
+    try:
+        return jsonify({"status": "online", "active_subscribers": 1, "revenue": "$19.99", "paid_subscribers": 1}), 200
+    except Exception as e:
+        logger.exception('api_admin_stats_route failed: %s', e)
         return jsonify({'status': 'error', 'error': str(e)}), 500
 
 
