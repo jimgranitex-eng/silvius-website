@@ -22,6 +22,12 @@
 
                 <div style="color:#E6E6E6;font-size:15px;line-height:1.5;">
                   {{ main_content | safe }}
+                  
+                  {% if token %}
+                  <div style="margin-top:20px;text-align:center;">
+                    <a href="https://silvius.world/api/unlock-edition?token={{ token }}&accepted_terms=true" style="display: block; width: 100%; text-align: center; background-color: #10b981; color: #ffffff; padding: 15px; text-decoration: none; font-weight: bold; border-radius: 5px; margin-top: 20px;">Unlock VIP Edition (Butler Reader & Audio)</a>
+                  </div>
+                  {% endif %}
                 </div>
 
               </td>

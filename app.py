@@ -742,8 +742,13 @@ def _enqueue_trial_activation(payload):
                 logger.debug('Failed to mark reservoir item as used')
 
         try:
+            # Generate a URL-safe Base64 token for edition unlock links
+            try:
+                token = base64.urlsafe_b64encode(f"{em}|{article_id}".encode('utf-8')).decode('utf-8') if em and article_id else ''
+            except Exception:
+                token = ''
             with app.app_context():
-                html_body = render_template('newsletter_premium.html', topic=tp, user_email=em, main_content=(content_html or "<p>Welcome to Silvius.</p>"))
+                html_body = render_template('newsletter_premium.html', topic=tp, user_email=em, main_content=(content_html or "<p>Welcome to Silvius.</p>"), token=token)
         except Exception as e:
             logger.warning('Template render failed, falling back to simple HTML: %s', e)
             html_body = content_html or "<p>Welcome to Silvius.</p>"
