@@ -423,61 +423,47 @@ def the_gold_sieve(raw_paragraphs):
 
 
 def sanitize_article_html(article_text, top_image=None):
-    """Sanitize article HTML/text for inclusion in newsletters.
-
-    Uses BeautifulSoup if available, otherwise falls back to simple paragraph escaping.
-    """
+    """Aggressive local sanitizer for raw scraped content when AI is disabled."""
+    if not article_text:
+        return ""
     try:
-        bs = _BeautifulSoup if '_BeautifulSoup' in globals() and _BeautifulSoup is not None else None
-    except Exception:
-        bs = None
+        import bleach
+        import html as _html_local
 
-    if bs:
-        try:
-            soup = bs(article_text or '', 'html.parser')
-        except Exception:
-            return _html.escape(str(article_text or ''))
+        # 1. Unescape first in case the RSS feed double-escaped the HTML
+        raw_html = _html_local.unescape(str(article_text))
 
-        for node in soup(['script', 'style', 'nav', 'footer', 'header', 'aside', 'form', 'iframe']):
-            node.decompose()
+        # 2. Strictly allowed tags for a clean VIP reading experience
+        allowed_tags = ['p', 'h1', 'h2', 'h3', 'h4', 'strong', 'em', 'u', 'br', 'a', 'ul', 'ol', 'li', 'img', 'blockquote']
+        allowed_attrs = {
+            'a': ['href', 'title', 'target', 'rel'],
+            'img': ['src', 'alt', 'style']
+        }
 
-        for img in soup.find_all('img'):
-            img.attrs.pop('width', None)
-            img.attrs.pop('height', None)
-            base_style = img.get('style', '')
-            add_style = 'max-width:100%; border-radius:8px; margin-bottom:20px; display:block;'
-            img['style'] = (base_style + ';' + add_style).strip(';')
-            if not img.get('src'):
-                img.decompose()
+        # 3. Bleach the content
+        clean_html = bleach.clean(raw_html, tags=allowed_tags, attributes=allowed_attrs, strip=True)
 
-        for a in soup.find_all('a'):
-            href = a.get('href')
-            a['style'] = 'color:#ffffff; text-decoration:none;'
-            if href:
-                a['target'] = '_blank'
-                a['rel'] = 'noopener noreferrer'
-            else:
-                a.replace_with(a.get_text())
+        # 4. Ensure links open in new tabs (best-effort string replace; anchors without href are unlikely)
+        clean_html = clean_html.replace('<a href=', '<a target="_blank" rel="noopener noreferrer" style="color: #10b981; text-decoration: none;" href=')
 
-        if top_image and not soup.find('img'):
-            img_tag = soup.new_tag('img', src=str(top_image))
-            img_tag['style'] = 'max-width:100%; border-radius:8px; margin-bottom:20px; display:block;'
-            soup.insert(0, img_tag)
+        # 5. If there are no paragraph tags, wrap the text safely
+        if '<p>' not in clean_html.lower() and '<h' not in clean_html.lower():
+            clean_html = f"<p style='line-height: 1.6;'>{clean_html}</p>"
 
-        for p in soup.find_all('p'):
-            existing = p.get('style', '')
-            p['style'] = (existing + '; color:#cbd5e1; line-height:1.6; margin-bottom:16px; font-family: sans-serif;').strip(';')
+        # 6. Inject the hero image at the top if provided and not already present
+        if top_image and str(top_image) not in clean_html:
+            hero_html = f'<img src="{_html_local.escape(str(top_image))}" style="width:100%; border-radius:8px; margin-bottom:15px;" />'
+            clean_html = hero_html + "\n" + clean_html
 
-        return str(soup)
-
-    # Fallback: escape and wrap paragraphs
-    parts = [p.strip() for p in str(article_text or '').split('\n') if p.strip()]
-    html_parts = []
-    if top_image:
-        html_parts.append(f'<img src="{_html.escape(str(top_image))}" style="max-width:100%; border-radius:8px; margin-bottom:20px; display:block;" />')
-    for p in parts:
-        html_parts.append(f'<p style="color:#cbd5e1; line-height:1.6; margin-bottom:16px; font-family: sans-serif;">{_html.escape(p)}</p>')
-    return '\n'.join(html_parts)
+        return clean_html
+    except Exception as e:
+        logger.error(f"Sanitizer error: {e}")
+        # Ultimate safe fallback
+        import html as _html_local
+        safe_text = _html_local.escape(str(article_text))
+        if top_image:
+            return f'<img src="{_html_local.escape(str(top_image))}" style="width:100%; border-radius:8px; margin-bottom:15px;" /><p>{safe_text}</p>'
+        return f"<p>{safe_text}</p>"
 
 
 def run_ai_task(arg1, arg2=None, top_image=None, max_output_tokens=800, model_hint=None):
