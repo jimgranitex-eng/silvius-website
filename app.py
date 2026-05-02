@@ -1049,6 +1049,18 @@ def api_admin_force_fill_reservoir():
         return jsonify({'ok': False, 'error': str(e)}), 500
 
 
+@app.route('/api/admin/purge-reservoir')
+def api_purge_reservoir():
+    """Emergency valve to clear corrupted cache."""
+    try:
+        db = get_db()
+        db.execute("DELETE FROM content_reservoir")
+        db.commit()
+        return jsonify({"status": "success", "message": "Reservoir purged. Bad gas removed."}), 200
+    except Exception as e:
+        return jsonify({"status": "error", "message": str(e)}), 500
+
+
 @app.route('/api/cron/trigger', methods=['GET', 'POST', 'OPTIONS'])
 def api_cron_trigger():
     try:
