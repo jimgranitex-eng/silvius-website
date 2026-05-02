@@ -898,14 +898,6 @@ def _enqueue_trial_activation(payload):
 
 
 # --- Routes (subset pulled from the full backup to restore Admin UI) ---
-@app.route('/')
-def index():
-    try:
-        return send_from_directory(app.root_path, 'index.html')
-    except Exception:
-        return send_from_directory(os.path.join(app.root_path, 'templates'), 'index.html')
-
-
 @app.route('/admin')
 @app.route('/command-center')
 def serve_admin_dashboard():
