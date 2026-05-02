@@ -1054,15 +1054,25 @@ def api_cron_trigger():
 
 @app.route('/api/unlock-edition', methods=['GET'])
 def api_unlock_edition():
-    """Renders the VIP Portal with the requested article."""
-    article_id = request.args.get('article')
-    
+    """Renders the VIP Portal with the requested article, decoding the email token."""
+    token = request.args.get('token')
+    article_id = request.args.get('article')  # Fallback for old links
+
+    # Decode the base64 token if present (format: email|article_id)
+    if token:
+        try:
+            decoded = base64.urlsafe_b64decode(token).decode('utf-8')
+            parts = decoded.split('|')
+            if len(parts) >= 2:
+                article_id = parts[1]
+        except Exception as e:
+            logger.warning(f"Failed to decode token: {e}")
+
     try:
         db = get_db()
         if article_id:
             row = db.execute("SELECT finished_newsletter, niche_topic, created_at FROM content_reservoir WHERE id = ?", (article_id,)).fetchone()
         else:
-            # Fallback to the latest article if no ID is provided
             row = db.execute("SELECT id, finished_newsletter, niche_topic, created_at FROM content_reservoir ORDER BY id DESC LIMIT 1").fetchone()
             article_id = row['id'] if row else "N/A"
 
@@ -1073,9 +1083,8 @@ def api_unlock_edition():
         topic = row['niche_topic']
         created_at = row['created_at']
 
-        # Fetch archive for the sidebar
         archive_rows = db.execute("SELECT id, niche_topic, created_at FROM content_reservoir ORDER BY id DESC LIMIT 5").fetchall()
-        archive_list = [{"id": r[0] if isinstance(r, tuple) else r["id"], "title": f"Intelligence: {r[1] if isinstance(r, tuple) else r['niche_topic']}", "created_at": r[2] if isinstance(r, tuple) else r['created_at']} for r in archive_rows]
+        archive_list = [{"id": r["id"], "title": f"Intelligence: {r['niche_topic']}", "created_at": r["created_at"]} for r in archive_rows]
 
         return render_template('vip_portal.html', 
                                article_id=article_id,
@@ -1088,14 +1097,9 @@ def api_unlock_edition():
         return jsonify({"error": "Internal server error reading reservoir."}), 500
 
 
-@app.route('/api/<path:subpath>', methods=['GET', 'POST', 'OPTIONS'])
-def api_catch_all(subpath):
-    # Generic fallback to ensure frontend never receives a 404 for /api/*
-    try:
-        return jsonify({'status': 'online', 'endpoint': f'/api/{subpath}', 'message': 'Mock endpoint active', 'data': {}}), 200
-    except Exception as e:
-        logger.exception('api_catch_all failed for %s: %s', subpath, e)
-        return jsonify({'status': 'error', 'error': str(e)}), 500
+"""
+Duplicate catch-all removed by TTA: the original catch-all earlier in the file is retained.
+"""
 
 
 # --- Global error handlers (safety net) ---------------------------
