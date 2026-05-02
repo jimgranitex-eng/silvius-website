@@ -525,7 +525,11 @@ def run_ai_task(arg1, arg2=None, top_image=None, max_output_tokens=800, model_hi
             final_prompt += 'RAW_CONTENT_START\n' + str(raw_text).strip() + '\nRAW_CONTENT_END\n\n'
 
         if top_image:
-            final_prompt += f"IMPORTANT: If a primary hero image URL is provided, include it as an <img> tag at the very top of the returned HTML output and preserve the URL: {top_image}\n\n"
+            # Critical instruction: require the model to include the hero image and use strict HTML tags
+            final_prompt = (
+                f"Format the output as clean HTML using <h2> and <p> tags. "
+                f"You MUST include the following hero image at the very top of the article: <img src='{top_image}'>.\n\n"
+            ) + final_prompt
 
         # Attempt to call Gemini via google.generativeai if configured
         api_key = os.environ.get('GEMINI_API_KEY') or os.environ.get('GENAI_API_KEY') or os.environ.get('GOOGLE_API_KEY')
@@ -640,7 +644,7 @@ def generate_article_batch(topic="General"):
                         "If a primary hero image URL is provided, include it as an <img> tag at the very top of the returned HTML and preserve the URL. "
                         "Use inline styles only for images (max-width:100%; border-radius:8px; margin-bottom:20px; display:block). Return only the HTML fragment."
                     )
-                    ai_user_prompt = "Format the following raw article text into well-structured HTML."
+                    ai_user_prompt = f"Format the output as clean HTML using <h2> and <p> tags. You MUST include the following hero image at the very top of the article: <img src='{hero_image}'>. Then format the following raw article text into well-structured HTML."
                     clean_html = None
                     try:
                         ai_out = run_ai_task(article_text_for_sanitize, ai_user_prompt, top_image=hero_image)
