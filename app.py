@@ -898,15 +898,6 @@ def _enqueue_trial_activation(payload):
 
 
 # --- Routes (subset pulled from the full backup to restore Admin UI) ---
-@app.route('/admin')
-@app.route('/command-center')
-def serve_admin_dashboard():
-    key = request.args.get('key')
-    if key != 'empire_master_key_2026':
-        return "Unauthorized. Invalid Admin Key.", 403
-    return render_template('admin.html', current_engine_version="v2.1")
-
-
 @app.route('/start-trial', methods=['POST', 'OPTIONS'])
 def start_trial():
     if request.method == 'OPTIONS':
