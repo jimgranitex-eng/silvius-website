@@ -525,11 +525,7 @@ def run_ai_task(arg1, arg2=None, top_image=None, max_output_tokens=800, model_hi
             final_prompt += 'RAW_CONTENT_START\n' + str(raw_text).strip() + '\nRAW_CONTENT_END\n\n'
 
         if top_image:
-            # Critical instruction: require the model to include the hero image and use strict HTML tags
-            final_prompt = (
-                f"Format the output as clean HTML using <h2> and <p> tags. "
-                f"You MUST include the following hero image at the very top of the article: <img src='{top_image}'>.\n\n"
-            ) + final_prompt
+            final_prompt += f"IMPORTANT: If a primary hero image URL is provided, include it as an <img> tag at the very top of the returned HTML output and preserve the URL: {top_image}\n\n"
 
         # Attempt to call Gemini via google.generativeai if configured
         api_key = os.environ.get('GEMINI_API_KEY') or os.environ.get('GENAI_API_KEY') or os.environ.get('GOOGLE_API_KEY')
@@ -644,7 +640,7 @@ def generate_article_batch(topic="General"):
                         "If a primary hero image URL is provided, include it as an <img> tag at the very top of the returned HTML and preserve the URL. "
                         "Use inline styles only for images (max-width:100%; border-radius:8px; margin-bottom:20px; display:block). Return only the HTML fragment."
                     )
-                    ai_user_prompt = f"Format the output as clean HTML using <h2> and <p> tags. You MUST include the following hero image at the very top of the article: <img src='{hero_image}'>. Then format the following raw article text into well-structured HTML."
+                    ai_user_prompt = "Format the following raw article text into well-structured HTML."
                     clean_html = None
                     try:
                         ai_out = run_ai_task(article_text_for_sanitize, ai_user_prompt, top_image=hero_image)
@@ -689,439 +685,6 @@ def generate_article_batch(topic="General"):
     except Exception as e:
         logger_local.error('generate_article_batch failed: %s', e)
         return []
-
-
-def seed_reservoir_if_empty(topic):
-    logger.info(f"Checking reservoir for topic: {topic}")
-    try:
-        existing = fetch_one("SELECT COUNT(*) as count FROM content_reservoir WHERE niche_topic = ? AND is_used = 0", (topic,))
-        if existing and existing.get('count') and int(existing.get('count')) > 0:
-            logger.info("Reservoir already has unused content. Skipping seed.")
-            return True
-
-        logger.info("Reservoir is empty for topic. Triggering generation...")
-        articles = generate_article_batch(topic)
-
-        if not articles:
-            logger.warning("No articles generated. Reservoir remains empty.")
-            return False
-
-        full_newsletter_html = "<h1 style='text-align:center; color:#38bdf8;'>Your VIP Briefing</h1>"
-        for art in articles:
-            full_newsletter_html += art.get('html', '')
-
-        try:
-            execute_sql(
-                "INSERT INTO content_reservoir (niche_topic, finished_newsletter, is_used, created_at) VALUES (?, ?, 0, CURRENT_TIMESTAMP)",
-                (topic, full_newsletter_html),
-                commit=True,
-            )
-            logger.info("Successfully seeded reservoir with new VIP Briefing.")
-            return True
-        except Exception:
-            logger.error("Failed to persist seeded reservoir item", exc_info=True)
-            return False
-    except Exception as e:
-        logger.error(f"Failed to seed reservoir: {e}")
-        return False
-
-
-# --- Delivery helper ----------------------------------------------
-def delivery_agent_send(target_email, subject, html_content):
-    """Send email via Resend SDK if available, otherwise fall back to HTTP.
-    Always record an entry in `delivery_logs`.
-    """
-    sender = os.environ.get('SENDER_EMAIL', 'onboarding@resend.dev')
-    display = os.environ.get('SENDER_DISPLAY_NAME', 'Silvius Empire')
-    api_key = os.environ.get('RESEND_API_KEY', '')
-
-    # Create an initial audit row (best-effort)
-    log_id = None
-    try:
-        log_id = execute_sql(
-            """
-            INSERT INTO delivery_logs (target_email, subject, status, provider_response, created_at)
-            VALUES (?, ?, 'pending', ?, CURRENT_TIMESTAMP)
-            """,
-            (target_email, subject, 'queued'),
-            commit=True,
-            fetch_lastrowid=True,
-        )
-    except Exception as e:
-        logger.debug('Failed to insert initial delivery log: %s', e)
-
-    # Attempt Resend SDK first if available
-    if resend_client:
-        try:
-            if hasattr(resend_client, 'emails') and hasattr(resend_client.emails, 'send'):
-                # SDK call - best-effort
-                resp = resend_client.emails.send({
-                    'from': f"{display} <{sender}>",
-                    'to': target_email,
-                    'subject': subject,
-                    'html': html_content,
-                })
-                provider_response = str(resp)
-                try:
-                    execute_sql(
-                        "UPDATE delivery_logs SET status = ?, provider_response = ? WHERE id = ?",
-                        ('sent', provider_response[:400], log_id),
-                        commit=True,
-                    )
-                except Exception:
-                    pass
-                return True
-        except Exception as e:
-            logger.warning('Resend SDK send failed, falling back to HTTP: %s', e)
-
-    # Fallback to HTTP POST to Resend API
-    if api_key and api_key.lower() != 'change-me':
-        try:
-            payload = {
-                'from': f"{display} <{sender}>",
-                'to': target_email,
-                'subject': subject,
-                'html': html_content,
-            }
-            headers = {'Authorization': f'Bearer {api_key}', 'Content-Type': 'application/json'}
-            r = requests.post('https://api.resend.com/emails', json=payload, headers=headers, timeout=15)
-            status = 'sent' if r.ok else 'failed'
-            prov = f"{r.status_code}:{(r.text or '')[:400]}"
-            try:
-                execute_sql(
-                    "UPDATE delivery_logs SET status = ?, provider_response = ? WHERE id = ?",
-                    (status, prov, log_id),
-                    commit=True,
-                )
-            except Exception:
-                pass
-            return r.ok
-        except Exception as e:
-            logger.error('HTTP send to Resend failed: %s', e)
-            try:
-                execute_sql(
-                    "UPDATE delivery_logs SET status = ?, provider_response = ? WHERE id = ?",
-                    ('failed', str(e)[:400], log_id),
-                    commit=True,
-                )
-            except Exception:
-                pass
-            return False
-
-    # Simulation / no key
-    try:
-        sim_resp = f"SIMULATED - {datetime.datetime.utcnow().isoformat()}"
-        execute_sql(
-            "UPDATE delivery_logs SET status = ?, provider_response = ? WHERE id = ?",
-            ('simulated', sim_resp[:400], log_id),
-            commit=True,
-        )
-    except Exception:
-        pass
-    logger.info('[SIMULATION] Would have sent email to %s', target_email)
-    return True
-
-
-# --- Trial activation (durable fallback) -------------------------
-def _enqueue_trial_activation(payload):
-    em = (payload.get('email') or '').strip()
-    tp = (payload.get('topic') or 'general')
-    src = payload.get('source', 'legacy')
-    rf = payload.get('referrer', '')
-
-    # Persist to delivery_logs for durable auditing
-    try:
-        execute_sql(
-            "INSERT INTO delivery_logs (email, topic, source, referrer, timestamp, created_at) VALUES (?, ?, ?, ?, ?, CURRENT_TIMESTAMP)",
-            (em, tp, src, rf, int(time.time())),
-            commit=True,
-        )
-    except Exception as e:
-        print(f"DB Error: {e}")
-
-    # Attempt live send (best-effort) — fetch or seed content_reservoir and render
-    try:
-        content_html = None
-        article_id = None
-        try:
-            row = fetch_one(
-                "SELECT id, finished_newsletter FROM content_reservoir WHERE niche_topic = ? AND is_used = 0 ORDER BY id ASC LIMIT 1",
-                (tp,),
-            )
-            if row:
-                article_id = row.get('id') if isinstance(row, dict) else (row[0] if len(row) > 0 else None)
-                content_html = row.get('finished_newsletter') if isinstance(row, dict) else (row[1] if len(row) > 1 else None)
-        except Exception as e:
-            logger.debug('Reservoir read failed: %s', e)
-
-        # If no unused article, attempt to seed (scrape) then re-query
-        if not content_html:
-            try:
-                seeded = seed_reservoir_if_empty(tp)
-                if seeded:
-                    row = fetch_one(
-                        "SELECT id, finished_newsletter FROM content_reservoir WHERE niche_topic = ? AND is_used = 0 ORDER BY id ASC LIMIT 1",
-                        (tp,),
-                    )
-                    if row:
-                        article_id = row.get('id') if isinstance(row, dict) else (row[0] if len(row) > 0 else None)
-                        content_html = row.get('finished_newsletter') if isinstance(row, dict) else (row[1] if len(row) > 1 else None)
-            except Exception as e:
-                logger.warning('Seeding reservoir failed: %s', e)
-
-        # Mark as used and prepare HTML body
-        if article_id and content_html:
-            try:
-                execute_sql("UPDATE content_reservoir SET is_used = 1 WHERE id = ?", (article_id,), commit=True)
-            except Exception:
-                logger.debug('Failed to mark reservoir item as used')
-
-        try:
-            # Generate a URL-safe Base64 token for edition unlock links
-            try:
-                token = base64.urlsafe_b64encode(f"{em}|{article_id}".encode('utf-8')).decode('utf-8') if em and article_id else ''
-            except Exception:
-                token = ''
-            with app.app_context():
-                html_body = render_template('newsletter_premium.html', topic=tp, user_email=em, main_content=(content_html or "<p>Welcome to Silvius.</p>"), token=token)
-        except Exception as e:
-            logger.warning('Template render failed, falling back to simple HTML: %s', e)
-            html_body = content_html or "<p>Welcome to Silvius.</p>"
-
-        subject = f"Silvius Intel: {tp.capitalize()}"
-        try:
-            delivery_agent_send(em, subject, html_body)
-        except Exception as e:
-            logger.warning('delivery_agent_send failed: %s', e)
-    except Exception as ex:
-        logger.exception('_enqueue_trial_activation final send failed: %s', ex)
-
-
-# --- Routes (subset pulled from the full backup to restore Admin UI) ---
-@app.route('/start-trial', methods=['POST', 'OPTIONS'])
-def start_trial():
-    if request.method == 'OPTIONS':
-        return jsonify({'ok': True}), 200
-    data = request.get_json(silent=True) or (request.form.to_dict() if request.form else {}) or {}
-    def _safe_strip(v):
-        try:
-            if isinstance(v, str):
-                return v.strip()
-            if v is None:
-                return ''
-            return str(v).strip()
-        except Exception:
-            return ''
-
-    email = (_safe_strip(data.get('email') or '')).lower()
-    if not email or '@' not in email:
-        return jsonify({"error": "Email required"}), 400
-
-    expiry = (datetime.date.today() + datetime.timedelta(days=3)).isoformat()
-    plan = f'Free Trial (Expires: {expiry})'
-    preferred_topic = _safe_strip(data.get('preferred_topic') or data.get('topic') or '') or 'General'
-    now = datetime.datetime.utcnow().isoformat() + 'Z'
-    try:
-        try:
-            existing = fetch_one('SELECT id FROM subscribers WHERE email = ?', (email,))
-            if existing:
-                execute_sql('UPDATE subscribers SET plan = ?, last_engaged = ?, topic_preference = ? WHERE email = ?', (plan, now, preferred_topic, email), commit=True)
-            else:
-                execute_sql('INSERT INTO subscribers (email, plan, join_date, last_engaged, status, topic_preference) VALUES (?, ?, ?, ?, ?, ?)', (email, plan, now, now, 'trial', preferred_topic), commit=True)
-        except sqlite3.Error as db_err:
-            logger.error('Database error during start_trial: %s', db_err)
-            return jsonify({'ok': False, 'error': 'database_error', 'detail': str(db_err)}), 500
-
-        # Durability: record delivery/log and enqueue background send
-        payload = {'email': email, 'topic': preferred_topic, 'source': data.get('source', 'legacy'), 'referrer': data.get('referrer', '')}
-        try:
-            t = threading.Thread(target=_enqueue_trial_activation, args=(payload,))
-            t.daemon = True
-            t.start()
-        except Exception:
-            _enqueue_trial_activation(payload)
-
-        return jsonify({'ok': True, 'email': email, 'plan': plan}), 200
-    except Exception as e:
-        logger.exception('start-trial failed')
-        return jsonify({'error': 'server_error', 'detail': str(e)}), 500
-
-    # archive list (last 5 used articles)
-    archive_rows = query_sql('SELECT id, niche_topic, finished_newsletter, created_at FROM content_reservoir WHERE is_used=1 ORDER BY id DESC LIMIT 5')
-    archive_list = []
-    for r in archive_rows:
-        iid = r.get('id')
-        try:
-            issue_token = base64.urlsafe_b64encode(f"{email}|{iid}".encode('utf-8')).decode('utf-8') if email else ''
-        except Exception:
-            issue_token = ''
-        raw_html = r.get('finished_newsletter') or ''
-        title_text = re.sub('<[^<]+?>', '', raw_html or '')
-        title = (title_text.strip()[:80]) if title_text else f'Issue #{iid}'
-        archive_list.append({'id': iid, 'token': issue_token, 'title': title, 'date': r.get('created_at')})
-
-    try:
-        current_token = base64.urlsafe_b64encode(f"{email}|{article_id}".encode('utf-8')).decode('utf-8') if email and article_id else ''
-    except Exception:
-        current_token = token or ''
-
-    # Phase 3: render
-    return render_template(
-        'vip_portal.html',
-        user_name=(email.split('@')[0].upper() if email else 'GUEST'),
-        email=email,
-        member_days=member_days,
-        tonio_location="Clearwater Intelligence Hub",
-        article_id=article_id,
-        article_topic=topic,
-        display_date=datetime.datetime.now().strftime('%Y-%m-%d'),
-        current_date=datetime.datetime.now().isoformat(),
-        article_content=finished_newsletter,
-        archive=archive_list,
-        token=current_token,
-    )
-
-
-@app.route('/api/stats', methods=['GET'])
-def api_stats():
-    try:
-        subs = scalar('SELECT COUNT(1) FROM subscribers') or 0
-    except Exception:
-        subs = 0
-    return jsonify({'status': 'online', 'subscribers': int(subs), 'revenue_estimate': 0}), 200
-
-
-@app.route('/api/agent-factory/status', methods=['GET', 'OPTIONS'])
-def api_agent_factory_status():
-    try:
-        return jsonify({'status': 'online', 'factory': 'idle', 'agents': []}), 200
-    except Exception as e:
-        logger.exception('agent-factory.status mock failed: %s', e)
-        return jsonify({'status': 'error', 'error': str(e)}), 500
-
-
-@app.route('/api/admin/system-status')
-@require_admin_key
-def api_admin_system_status():
-    try:
-        return jsonify({'status': 'online', 'summary': {}, 'checks': []}), 200
-    except Exception as e:
-        logger.exception('api_admin_system_status failed: %s', e)
-        return jsonify({'status': 'error', 'error': str(e)}), 500
-
-
-@app.route('/api/admin/force-fill-reservoir', methods=['POST', 'OPTIONS'])
-@require_admin_key
-def api_admin_force_fill_reservoir():
-    try:
-        payload = {}
-        try:
-            payload = request.get_json(silent=True) or request.form.to_dict() or {}
-        except Exception:
-            payload = {}
-        topic = payload.get('topic') or payload.get('niche') or 'General'
-        seeded = False
-        try:
-            seeded = seed_reservoir_if_empty(topic)
-        except Exception as e:
-            logger.exception('seed_reservoir_if_empty failed: %s', e)
-            seeded = False
-        return jsonify({'ok': bool(seeded), 'topic': topic}), 200
-    except Exception as e:
-        logger.exception('api_admin_force_fill_reservoir failed: %s', e)
-        return jsonify({'ok': False, 'error': str(e)}), 500
-
-
-@app.route('/api/admin/purge-reservoir')
-def api_purge_reservoir():
-    """Emergency valve to clear corrupted cache."""
-    try:
-        db = get_db()
-        db.execute("DELETE FROM content_reservoir")
-        db.commit()
-        return jsonify({"status": "success", "message": "Reservoir purged. Bad gas removed."}), 200
-    except Exception as e:
-        return jsonify({"status": "error", "message": str(e)}), 500
-
-
-@app.route('/api/cron/trigger', methods=['GET', 'POST', 'OPTIONS'])
-def api_cron_trigger():
-    try:
-        return jsonify({'status': 'triggered', 'message': 'Manual ignition (mock)'}), 200
-    except Exception as e:
-        logger.exception('api_cron_trigger failed: %s', e)
-        return jsonify({'status': 'error', 'error': str(e)}), 500
-
-@app.route('/api/unlock-edition', methods=['GET'])
-def api_unlock_edition():
-    """Renders the VIP Portal with the requested article, decoding the email token."""
-    token = request.args.get('token')
-    article_id = request.args.get('article')  # Fallback for old links
-
-    # Decode the base64 token if present (format: email|article_id)
-    if token:
-        try:
-            decoded = base64.urlsafe_b64decode(token).decode('utf-8')
-            parts = decoded.split('|')
-            if len(parts) >= 2:
-                article_id = parts[1]
-        except Exception as e:
-            logger.warning(f"Failed to decode token: {e}")
-
-    try:
-        db = get_db()
-        if article_id:
-            row = db.execute("SELECT finished_newsletter, niche_topic, created_at FROM content_reservoir WHERE id = ?", (article_id,)).fetchone()
-        else:
-            row = db.execute("SELECT id, finished_newsletter, niche_topic, created_at FROM content_reservoir ORDER BY id DESC LIMIT 1").fetchone()
-            article_id = row['id'] if row else "N/A"
-
-        if not row:
-            return jsonify({"error": "Briefing not found or reservoir empty. Please request a fresh trial."}), 404
-
-        content = row['finished_newsletter']
-        topic = row['niche_topic']
-        created_at = row['created_at']
-
-        archive_rows = db.execute("SELECT id, niche_topic, created_at FROM content_reservoir ORDER BY id DESC LIMIT 5").fetchall()
-        archive_list = [{"id": r["id"], "title": f"Intelligence: {r['niche_topic']}", "created_at": r["created_at"]} for r in archive_rows]
-
-        return render_template('vip_portal.html', 
-                               article_id=article_id,
-                               topic=topic, 
-                               current_date=created_at,
-                               article_content=content,
-                               archive=archive_list)
-    except Exception as e:
-        logger.exception(f"Error rendering VIP portal: {e}")
-        return jsonify({"error": "Internal server error reading reservoir."}), 500
-
-
-"""
-Duplicate catch-all removed by TTA: the original catch-all earlier in the file is retained.
-"""
-
-
-# --- Global error handlers (safety net) ---------------------------
-@app.errorhandler(404)
-def handle_404(err):
-    logger.debug('404 handled: %s', err)
-    return jsonify({"status": "mock", "message": "Endpoint not yet implemented", "data": []}), 404
-
-
-@app.errorhandler(500)
-def handle_500(err):
-    # err may be an Exception or HTTPException; log and return safe JSON
-    try:
-        logger.exception('Unhandled exception: %s', err)
-    except Exception:
-        logger.error('Unhandled exception (logging failed)')
-    return jsonify({"success": False, "error": "Internal system recovered safely.", "details": str(err)}), 500
-
-
-if __name__ == '__main__':
-    ensure_basic_tables()
-    app.run(host='0.0.0.0', port=int(os.environ.get('PORT', 5000)), debug=os.environ.get('FLASK_DEBUG', '0') in ('1', 'true', 'True'))
 
 
 def seed_reservoir_if_empty(topic):
@@ -1482,6 +1045,19 @@ def api_admin_force_fill_reservoir():
         return jsonify({'ok': False, 'error': str(e)}), 500
 
 
+@app.route('/api/admin/purge-reservoir', methods=['GET', 'POST'])
+@require_admin_key
+def api_purge_reservoir():
+    """Emergency valve to clear corrupted cache."""
+    try:
+        db = get_db()
+        db.execute("DELETE FROM content_reservoir")
+        db.commit()
+        return jsonify({"status": "success", "message": "Reservoir purged. Bad gas removed."}), 200
+    except Exception as e:
+        return jsonify({"status": "error", "message": str(e)}), 500
+
+
 @app.route('/api/cron/trigger', methods=['GET', 'POST', 'OPTIONS'])
 def api_cron_trigger():
     try:
@@ -1489,6 +1065,45 @@ def api_cron_trigger():
     except Exception as e:
         logger.exception('api_cron_trigger failed: %s', e)
         return jsonify({'status': 'error', 'error': str(e)}), 500
+
+
+@app.route('/api/unlock-edition', methods=['GET'])
+def api_unlock_edition():
+    """Renders the VIP Portal with the requested article, decoding the email token."""
+    token = request.args.get('token')
+    article_id = request.args.get('article')
+    
+    if token:
+        try:
+            decoded = base64.urlsafe_b64decode(token).decode('utf-8')
+            parts = decoded.split('|')
+            if len(parts) >= 2:
+                article_id = parts[1]
+        except Exception as e:
+            logger.warning(f"Failed to decode token: {e}")
+    
+    try:
+        db = get_db()
+        if article_id:
+            row = db.execute("SELECT finished_newsletter, niche_topic, created_at FROM content_reservoir WHERE id = ?", (article_id,)).fetchone()
+        else:
+            row = db.execute("SELECT id, finished_newsletter, niche_topic, created_at FROM content_reservoir ORDER BY id DESC LIMIT 1").fetchone()
+            article_id = row['id'] if row else "N/A"
+
+        if not row:
+            return jsonify({"error": "Briefing not found. Please request a fresh trial."}), 404
+
+        content = row['finished_newsletter']
+        topic = row['niche_topic']
+        created_at = row['created_at']
+
+        archive_rows = db.execute("SELECT id, niche_topic, created_at FROM content_reservoir ORDER BY id DESC LIMIT 5").fetchall()
+        archive_list = [{"id": r["id"], "title": f"Intelligence: {r['niche_topic']}", "created_at": r["created_at"]} for r in archive_rows]
+
+        return render_template('vip_portal.html', article_id=article_id, topic=topic, current_date=created_at, article_content=content, archive=archive_list)
+    except Exception as e:
+        logger.exception(f"Error rendering VIP portal: {e}")
+        return jsonify({"error": "Internal server error."}), 500
 
 
 @app.route('/api/<path:subpath>', methods=['GET', 'POST', 'OPTIONS'])
