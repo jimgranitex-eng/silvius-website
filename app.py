@@ -1069,6 +1069,41 @@ def api_cron_trigger():
         logger.exception('api_cron_trigger failed: %s', e)
         return jsonify({'status': 'error', 'error': str(e)}), 500
 
+@app.route('/api/unlock-edition', methods=['GET'])
+def api_unlock_edition():
+    """Renders the VIP Portal with the requested article."""
+    article_id = request.args.get('article')
+    
+    try:
+        db = get_db()
+        if article_id:
+            row = db.execute("SELECT finished_newsletter, niche_topic, created_at FROM content_reservoir WHERE id = ?", (article_id,)).fetchone()
+        else:
+            # Fallback to the latest article if no ID is provided
+            row = db.execute("SELECT id, finished_newsletter, niche_topic, created_at FROM content_reservoir ORDER BY id DESC LIMIT 1").fetchone()
+            article_id = row['id'] if row else "N/A"
+
+        if not row:
+            return jsonify({"error": "Briefing not found or reservoir empty. Please request a fresh trial."}), 404
+
+        content = row['finished_newsletter']
+        topic = row['niche_topic']
+        created_at = row['created_at']
+
+        # Fetch archive for the sidebar
+        archive_rows = db.execute("SELECT id, niche_topic, created_at FROM content_reservoir ORDER BY id DESC LIMIT 5").fetchall()
+        archive_list = [{"id": r[0] if isinstance(r, tuple) else r["id"], "title": f"Intelligence: {r[1] if isinstance(r, tuple) else r['niche_topic']}", "created_at": r[2] if isinstance(r, tuple) else r['created_at']} for r in archive_rows]
+
+        return render_template('vip_portal.html', 
+                               article_id=article_id,
+                               topic=topic, 
+                               current_date=created_at,
+                               article_content=content,
+                               archive=archive_list)
+    except Exception as e:
+        logger.exception(f"Error rendering VIP portal: {e}")
+        return jsonify({"error": "Internal server error reading reservoir."}), 500
+
 
 @app.route('/api/<path:subpath>', methods=['GET', 'POST', 'OPTIONS'])
 def api_catch_all(subpath):
