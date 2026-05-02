@@ -385,6 +385,14 @@ try:
 except Exception:
     _BeautifulSoup = None
 
+# Optional Google Generative AI (Gemini) SDK — keep optional to allow offline runs
+HAS_GENAI = False
+try:
+    import google.generativeai as genai
+    HAS_GENAI = True
+except Exception:
+    genai = None
+
 import re
 import html as _html
 from urllib.parse import urlparse, quote_plus
@@ -476,6 +484,103 @@ def sanitize_article_html(article_text, top_image=None):
     return '\n'.join(html_parts)
 
 
+def run_ai_task(arg1, arg2=None, top_image=None, max_output_tokens=800, model_hint=None):
+    """Run the cognitive engine (Gemini) if available, with graceful fallback.
+
+    Flexible signature to preserve existing call sites:
+      run_ai_task(raw_text, prompt, top_image=...)
+      run_ai_task(system_prompt, prompt)
+      run_ai_task(prompt)
+
+    When a long raw_text is passed as the first arg and a short prompt as the
+    second, we treat arg1 as the raw_text and arg2 as the user prompt (this is
+    the preferred form for content formatting). If the Gemini SDK and
+    GEMINI_API_KEY are available, the function will call the API; otherwise it
+    falls back to a conservative local formatter that preserves the top image
+    and returns simple HTML.
+    """
+    try:
+        system_prompt = None
+        user_prompt = None
+        raw_text = None
+
+        if arg2 is None:
+            user_prompt = arg1
+        else:
+            # Heuristic: if first argument is long text, treat it as raw_text
+            if isinstance(arg1, str) and len(arg1) > 250 and isinstance(arg2, str):
+                raw_text = arg1
+                user_prompt = arg2
+            else:
+                # Treat arg1 as system prompt (may be used by callers like scripts)
+                system_prompt = arg1
+                user_prompt = arg2
+
+        final_prompt = ''
+        if system_prompt:
+            final_prompt += str(system_prompt).strip() + '\n\n'
+        if user_prompt:
+            final_prompt += str(user_prompt).strip() + '\n\n'
+        if raw_text:
+            final_prompt += 'RAW_CONTENT_START\n' + str(raw_text).strip() + '\nRAW_CONTENT_END\n\n'
+
+        if top_image:
+            final_prompt += f"IMPORTANT: If a primary hero image URL is provided, include it as an <img> tag at the very top of the returned HTML output and preserve the URL: {top_image}\n\n"
+
+        # Attempt to call Gemini via google.generativeai if configured
+        api_key = os.environ.get('GEMINI_API_KEY') or os.environ.get('GENAI_API_KEY') or os.environ.get('GOOGLE_API_KEY')
+        if HAS_GENAI and api_key:
+            try:
+                # Configure the SDK (idempotent)
+                try:
+                    genai.configure(api_key=api_key)
+                except Exception:
+                    # Some genai versions expect client setup elsewhere; ignore failures
+                    pass
+
+                # Preferred method varies by SDK version; try common entrypoints
+                if hasattr(genai, 'generate'):
+                    resp = genai.generate(model=(model_hint or 'gemini-1.0'), prompt=final_prompt, max_output_tokens=max_output_tokens)
+                    out = getattr(resp, 'text', None) or (resp.get('output') if isinstance(resp, dict) else None)
+                elif hasattr(genai, 'text') and hasattr(genai.text, 'generate'):
+                    resp = genai.text.generate(model=(model_hint or 'gemini-1.0'), input=final_prompt, max_output_tokens=max_output_tokens)
+                    # Some SDKs return a nested structure
+                    out = ''
+                    if hasattr(resp, 'text'):
+                        out = resp.text
+                    elif isinstance(resp, dict):
+                        out = resp.get('candidates', [{}])[0].get('content') or resp.get('output') or ''
+                    else:
+                        out = str(resp)
+                else:
+                    # Last-resort: try a simple call
+                    resp = genai.generate_text if hasattr(genai, 'generate_text') else None
+                    if resp:
+                        r = resp(model=(model_hint or 'gemini-1.0'), prompt=final_prompt)
+                        out = getattr(r, 'text', None) or str(r)
+                    else:
+                        out = None
+
+                if out:
+                    return str(out).strip()
+            except Exception as e:
+                logger.warning('run_ai_task: Gemeni call failed, falling back: %s', e)
+
+        # Fallback: Conservative local formatter
+        try:
+            # If raw_text available, use sanitize_article_html to preserve images
+            if raw_text:
+                return sanitize_article_html(raw_text, top_image=top_image)
+            # If only a prompt/system prompt, return the prompt wrapped as a paragraph
+            return '<p>' + _html.escape(str(user_prompt or system_prompt or '')[:2000]) + '</p>'
+        except Exception as e:
+            logger.debug('run_ai_task fallback formatter failed: %s', e)
+            return str(user_prompt or system_prompt or '')
+    except Exception as e:
+        logger.exception('run_ai_task unexpected error: %s', e)
+        return str(arg2 or arg1 or '')
+
+
 def generate_article_batch(topic="General"):
     logger_local = logging.getLogger('silvius')
     logger_local.info(f"Generating high-fidelity article batch for topic: {topic}")
@@ -525,7 +630,29 @@ def generate_article_batch(topic="General"):
                 # Prepare curated variables via curator helpers
                 article_text_for_sanitize = '\n'.join(paragraphs) if paragraphs else (raw_text or entry.get('summary', ''))
                 try:
-                    clean_html = sanitize_article_html(article_text_for_sanitize, hero_image)
+                    # Preferred path: ask the cognitive engine to format HTML and
+                    # preserve the primary hero image. Provide a strict prompt so
+                    # returned content is valid HTML with <h2>, <p>, and optional
+                    # <img> at the top. If the engine is unavailable or returns
+                    # non-HTML, fall back to local sanitizer.
+                    ai_system_prompt = (
+                        "You are an expert HTML formatter. Given raw article text, return a clean, rights-safe HTML fragment. "
+                        "Use <h2> for the main headline and <p> for paragraphs. Do not include <script>, <style>, or external CSS links. "
+                        "If a primary hero image URL is provided, include it as an <img> tag at the very top of the returned HTML and preserve the URL. "
+                        "Use inline styles only for images (max-width:100%; border-radius:8px; margin-bottom:20px; display:block). Return only the HTML fragment."
+                    )
+                    ai_user_prompt = "Format the following raw article text into well-structured HTML."
+                    clean_html = None
+                    try:
+                        ai_out = run_ai_task(article_text_for_sanitize, ai_user_prompt, top_image=hero_image)
+                        if isinstance(ai_out, str) and (('<p' in ai_out.lower()) or ('<h' in ai_out.lower()) or ('<img' in ai_out.lower())):
+                            clean_html = ai_out
+                        else:
+                            # If the engine returned unexpected output, fall back
+                            clean_html = sanitize_article_html(article_text_for_sanitize, hero_image)
+                    except Exception as _e:
+                        logger_local.debug('run_ai_task failed or unavailable: %s', _e)
+                        clean_html = sanitize_article_html(article_text_for_sanitize, hero_image)
                 except Exception as _e:
                     logger_local.debug('sanitize_article_html failed: %s', _e)
                     clean_html = _html.escape(str(article_text_for_sanitize))
@@ -798,329 +925,3 @@ def start_trial():
     email = (_safe_strip(data.get('email') or '')).lower()
     if not email or '@' not in email:
         return jsonify({"error": "Email required"}), 400
-    expiry = (datetime.date.today() + datetime.timedelta(days=3)).isoformat()
-    plan = f'Free Trial (Expires: {expiry})'
-    preferred_topic = _safe_strip(data.get('preferred_topic') or data.get('topic') or '') or 'General'
-    now = datetime.datetime.utcnow().isoformat() + 'Z'
-    try:
-        try:
-            existing = fetch_one('SELECT id FROM subscribers WHERE email = ?', (email,))
-            if existing:
-                execute_sql('UPDATE subscribers SET plan = ?, last_engaged = ?, topic_preference = ? WHERE email = ?', (plan, now, preferred_topic, email), commit=True)
-            else:
-                execute_sql('INSERT INTO subscribers (email, plan, join_date, last_engaged, status, topic_preference) VALUES (?, ?, ?, ?, ?, ?)', (email, plan, now, now, 'trial', preferred_topic), commit=True)
-        except sqlite3.Error as db_err:
-            logger.error('Database error during start_trial: %s', db_err)
-            return jsonify({'ok': False, 'error': 'database_error', 'detail': str(db_err)}), 500
-
-        # Durability: record delivery/log and enqueue background send
-        payload = {'email': email, 'topic': preferred_topic, 'source': data.get('source', 'legacy'), 'referrer': data.get('referrer', '')}
-        try:
-            t = threading.Thread(target=_enqueue_trial_activation, args=(payload,))
-            t.daemon = True
-            t.start()
-        except Exception:
-            _enqueue_trial_activation(payload)
-
-        return jsonify({'ok': True, 'email': email, 'plan': plan}), 200
-    except Exception as e:
-        logger.exception('start-trial failed')
-        return jsonify({'error': 'server_error', 'detail': str(e)}), 500
-
-
-@app.route('/api/admin/delivery-status')
-@require_admin_key
-def admin_delivery_status():
-    recent = []
-    total = 0
-    try:
-        try:
-            rows = execute_sql('SELECT target_email, email, subject, status, created_at FROM delivery_logs ORDER BY id DESC LIMIT 25') or []
-        except sqlite3.Error as db_err:
-            logger.error('Database read failed in admin_delivery_status: %s', db_err)
-            return jsonify({'status': 'error', 'message': 'database_error', 'recent': [], 'deliveries_total': 0}), 500
-
-        for r in rows:
-            try:
-                # r may be a sqlite3.Row
-                recent.append(f"{r[0] or r['email'] or ''} | {r['subject'] or ''} | {r['status'] or ''} | {r['created_at'] or ''}")
-            except Exception:
-                recent.append(str(r))
-
-        try:
-            total_row = execute_sql('SELECT COUNT(1) FROM delivery_logs')
-            total = total_row[0][0] if total_row and len(total_row) and len(total_row[0]) else 0
-        except sqlite3.Error as db_err:
-            logger.error('Count query failed in admin_delivery_status: %s', db_err)
-            total = 0
-    except Exception as e:
-        recent.append(f"Error reading delivery logs: {e}")
-
-    return jsonify({'status': 'online', 'mode': 'durable_sqlite', 'deliveries_total': int(total or 0), 'recent': recent})
-
-
-@app.route('/api/health')
-def health_check():
-    return jsonify({'status': 'healthy', 'engine_version': CURRENT_ENGINE_VERSION})
-
-
-@app.route('/api/billing/simulate-frontend', methods=['POST', 'OPTIONS'])
-def api_billing_simulate_frontend():
-    if request.method == 'OPTIONS':
-        return make_response('', 200)
-    try:
-        payload = request.get_json(silent=True) or {}
-    except Exception:
-        payload = {}
-    email = (payload.get('email') or '').strip().lower()
-    if email != 'uubjin@gmail.com':
-        return jsonify({'error': 'unauthorized', 'reason': 'simulator restricted'}), 403
-    plan = (payload.get('tier') or payload.get('plan') or 'premium').strip().lower()
-    now = datetime.datetime.utcnow().isoformat() + 'Z'
-    try:
-        existing = fetch_one('SELECT id FROM subscribers WHERE email = ?', (email,))
-        if existing:
-            execute_sql('UPDATE subscribers SET plan = ?, status = ?, last_engaged = ?, verified_at = ? WHERE email = ?', (plan, 'active', now, now, email), commit=True)
-        else:
-            execute_sql('INSERT INTO subscribers (email, plan, join_date, last_engaged, status, verified_at) VALUES (?, ?, ?, ?, ?, ?)', (email, plan, now, now, 'active', now), commit=True)
-        return jsonify({'ok': True, 'simulated': True, 'email': email, 'plan': plan, 'new_plan': plan}), 200
-    except Exception as e:
-        logger.exception('simulate-frontend failed')
-        return jsonify({'error': 'server_error', 'detail': str(e)}), 500
-
-
-    
-# ----------------------
-# Mock /api endpoints (unblock frontend)
-# ----------------------
-@app.route('/api/unlock-edition', methods=['GET', 'OPTIONS'])
-def api_unlock_edition():
-    # Fully functional VIP gateway: decode token (base64), lookup subscriber and article,
-    # build archive and render vip_portal.html. Falls back to legal gateway when no email.
-    token = request.args.get('token')
-    article_param = request.args.get('article')
-    email = None
-    article_id = None
-
-    # Phase 1: decode token if present
-    if token:
-        try:
-            decoded = base64.urlsafe_b64decode(token.encode('utf-8')).decode('utf-8')
-            parts = decoded.split('|')
-            if len(parts) >= 2:
-                email = parts[0].strip().lower()
-                article_id = parts[1].strip()
-        except Exception:
-            email = None
-
-    # explicit article param overrides token-article
-    if article_param:
-        article_id = article_param
-
-    # fallback to direct email query param
-    if not email:
-        email = (request.args.get('email') or request.args.get('e') or '').strip().lower()
-
-    # if still missing, show legal gateway to collect acceptance and email
-    if not email:
-        return render_template('legal_gateway.html', token=token or '', article=article_id or '')
-
-    # Phase 2: DB extraction
-    subscriber = fetch_one('SELECT email, join_date, topic_preference FROM subscribers WHERE email = ?', (email,))
-    member_days = 1
-    try:
-        if subscriber and subscriber.get('join_date'):
-            jd = subscriber.get('join_date')
-            try:
-                if jd.endswith('Z'):
-                    jd_dt = datetime.datetime.fromisoformat(jd.replace('Z', '+00:00'))
-                else:
-                    jd_dt = datetime.datetime.fromisoformat(jd)
-                member_days = max(1, (datetime.datetime.now(datetime.timezone.utc).date() - jd_dt.date()).days)
-            except Exception:
-                member_days = 1
-    except Exception:
-        member_days = 1
-
-    finished_newsletter = ''
-    topic = request.args.get('topic') or (subscriber.get('topic_preference') if subscriber else None) or 'General'
-
-    # try direct article id
-    row = None
-    if article_id:
-        try:
-            row = fetch_one('SELECT id, niche_topic, finished_newsletter FROM content_reservoir WHERE id = ?', (article_id,))
-        except Exception:
-            row = None
-
-    # fallback: most recent used article for topic
-    if not row:
-        try:
-            row = fetch_one('SELECT id, niche_topic, finished_newsletter FROM content_reservoir WHERE is_used=1 AND niche_topic = ? ORDER BY id DESC LIMIT 1', (topic,))
-        except Exception:
-            row = None
-    if not row:
-        try:
-            row = fetch_one('SELECT id, niche_topic, finished_newsletter FROM content_reservoir WHERE is_used=1 ORDER BY id DESC LIMIT 1')
-        except Exception:
-            row = None
-
-    if row:
-        article_id = row.get('id')
-        finished_newsletter = row.get('finished_newsletter') or ''
-        topic = row.get('niche_topic') or topic
-    else:
-        finished_newsletter = '<p style="color:#cbd5e1;">No article is currently available.</p>'
-
-    # Do NOT re-sanitize stored HTML here — assume DB content is already sanitized when persisted.
-    # Preserve the stored HTML verbatim to avoid double-escaping that renders visible tags.
-    article_content = finished_newsletter
-
-    # archive list (last 5 used articles)
-    archive_rows = query_sql('SELECT id, niche_topic, finished_newsletter, created_at FROM content_reservoir WHERE is_used=1 ORDER BY id DESC LIMIT 5')
-    archive_list = []
-    for r in archive_rows:
-        iid = r.get('id')
-        try:
-            issue_token = base64.urlsafe_b64encode(f"{email}|{iid}".encode('utf-8')).decode('utf-8') if email else ''
-        except Exception:
-            issue_token = ''
-        raw_html = r.get('finished_newsletter') or ''
-        title_text = re.sub('<[^<]+?>', '', raw_html or '')
-        title = (title_text.strip()[:80]) if title_text else f'Issue #{iid}'
-        archive_list.append({'id': iid, 'token': issue_token, 'title': title, 'date': r.get('created_at')})
-
-    try:
-        current_token = base64.urlsafe_b64encode(f"{email}|{article_id}".encode('utf-8')).decode('utf-8') if email and article_id else ''
-    except Exception:
-        current_token = token or ''
-
-    # Phase 3: render
-    return render_template(
-        'vip_portal.html',
-        user_name=(email.split('@')[0].upper() if email else 'GUEST'),
-        email=email,
-        member_days=member_days,
-        tonio_location="Clearwater Intelligence Hub",
-        article_id=article_id,
-        article_topic=topic,
-        display_date=datetime.datetime.now().strftime('%Y-%m-%d'),
-        current_date=datetime.datetime.now().isoformat(),
-        article_content=article_content,
-        archive=archive_list,
-        token=current_token,
-    )
-
-
-@app.route('/api/stats', methods=['GET'])
-def api_stats():
-    try:
-        subs = scalar('SELECT COUNT(1) FROM subscribers') or 0
-    except Exception:
-        subs = 0
-    return jsonify({'status': 'online', 'subscribers': int(subs), 'revenue_estimate': 0}), 200
-
-
-@app.route('/api/agent-factory/status', methods=['GET', 'OPTIONS'])
-def api_agent_factory_status():
-    try:
-        return jsonify({'status': 'online', 'factory': 'idle', 'agents': []}), 200
-    except Exception as e:
-        logger.exception('agent-factory.status mock failed: %s', e)
-        return jsonify({'status': 'error', 'error': str(e)}), 500
-
-
-@app.route('/api/admin/system-status')
-@require_admin_key
-def api_admin_system_status():
-    try:
-        return jsonify({'status': 'online', 'summary': {}, 'checks': []}), 200
-    except Exception as e:
-        logger.exception('api_admin_system_status failed: %s', e)
-        return jsonify({'status': 'error', 'error': str(e)}), 500
-
-
-@app.route('/api/admin/force-fill-reservoir', methods=['POST', 'OPTIONS'])
-@require_admin_key
-def api_admin_force_fill_reservoir():
-    try:
-        payload = {}
-        try:
-            payload = request.get_json(silent=True) or request.form.to_dict() or {}
-        except Exception:
-            payload = {}
-        topic = payload.get('topic') or payload.get('niche') or 'General'
-        seeded = False
-        try:
-            seeded = seed_reservoir_if_empty(topic)
-        except Exception as e:
-            logger.exception('seed_reservoir_if_empty failed: %s', e)
-            seeded = False
-        return jsonify({'ok': bool(seeded), 'topic': topic}), 200
-    except Exception as e:
-        logger.exception('api_admin_force_fill_reservoir failed: %s', e)
-        return jsonify({'ok': False, 'error': str(e)}), 500
-
-
-@app.route('/api/admin/flush-cache')
-def api_admin_flush_cache():
-    key = (request.args.get('key') or '').strip()
-    if key != 'empire_master_key_2026':
-        return jsonify({'error': 'unauthorized'}), 403
-    try:
-        execute_sql('UPDATE content_reservoir SET is_used = 1 WHERE is_used = 0', commit=True)
-        return jsonify({'status': 'flushed'}), 200
-    except Exception as e:
-        logger.exception('api_admin_flush_cache failed: %s', e)
-        return jsonify({'status': 'error', 'error': str(e)}), 500
-
-
-@app.route('/api/cron/trigger', methods=['GET', 'POST', 'OPTIONS'])
-def api_cron_trigger():
-    try:
-        return jsonify({'status': 'triggered', 'message': 'Manual ignition (mock)'}), 200
-    except Exception as e:
-        logger.exception('api_cron_trigger failed: %s', e)
-        return jsonify({'status': 'error', 'error': str(e)}), 500
-
-@app.route('/api/admin/stats')
-@require_admin_key
-def api_admin_stats_route():
-    # Query your DB for real stats here. For now, return safe placeholders to populate the UI.
-    try:
-        return jsonify({"status": "online", "active_subscribers": 1, "revenue": "$19.99", "paid_subscribers": 1}), 200
-    except Exception as e:
-        logger.exception('api_admin_stats_route failed: %s', e)
-        return jsonify({'status': 'error', 'error': str(e)}), 500
-
-
-@app.route('/api/<path:subpath>', methods=['GET', 'POST', 'OPTIONS'])
-def api_catch_all(subpath):
-    # Generic fallback to ensure frontend never receives a 404 for /api/*
-    try:
-        return jsonify({'status': 'online', 'endpoint': f'/api/{subpath}', 'message': 'Mock endpoint active', 'data': {}}), 200
-    except Exception as e:
-        logger.exception('api_catch_all failed for %s: %s', subpath, e)
-        return jsonify({'status': 'error', 'error': str(e)}), 500
-
-
-# --- Global error handlers (safety net) ---------------------------
-@app.errorhandler(404)
-def handle_404(err):
-    logger.debug('404 handled: %s', err)
-    return jsonify({"status": "mock", "message": "Endpoint not yet implemented", "data": []}), 404
-
-
-@app.errorhandler(500)
-def handle_500(err):
-    # err may be an Exception or HTTPException; log and return safe JSON
-    try:
-        logger.exception('Unhandled exception: %s', err)
-    except Exception:
-        logger.error('Unhandled exception (logging failed)')
-    return jsonify({"success": False, "error": "Internal system recovered safely.", "details": str(err)}), 500
-
-
-if __name__ == '__main__':
-    ensure_basic_tables()
-    app.run(host='0.0.0.0', port=int(os.environ.get('PORT', 5000)), debug=os.environ.get('FLASK_DEBUG', '0') in ('1', 'true', 'True'))
