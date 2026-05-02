@@ -583,7 +583,6 @@ def run_ai_task(arg1, arg2=None, top_image=None, max_output_tokens=800, model_hi
     except Exception as e:
         logger.exception('run_ai_task unexpected error: %s', e)
         return str(arg2 or arg1 or '')
-<<<<<<< HEAD
 
 def generate_article_batch(topic="General"):
     logger_local = logging.getLogger('silvius')
@@ -1090,114 +1089,6 @@ if __name__ == '__main__':
     ensure_basic_tables()
     app.run(host='0.0.0.0', port=int(os.environ.get('PORT', 5000)), debug=os.environ.get('FLASK_DEBUG', '0') in ('1', 'true', 'True'))
 
-=======
-
-def generate_article_batch(topic="General"):
-    logger_local = logging.getLogger('silvius')
-    logger_local.info(f"Generating high-fidelity article batch for topic: {topic}")
-    try:
-        # Try to use newspaper3k when available, else fallback to BeautifulSoup parsing
-        try:
-            from newspaper import Article
-        except Exception:
-            Article = None
-
-        encoded_topic = quote_plus(topic or '')
-        feed_url = f"https://news.google.com/rss/search?q={encoded_topic}&hl=en-US&gl=US&ceid=US:en"
-        parsed_feed = _feedparser.parse(feed_url) if _feedparser is not None else type('X', (), {'entries': []})()
-        articles = []
-
-        # Process the top lead story for the main briefing
-        for entry in getattr(parsed_feed, 'entries', [])[:5]:
-            try:
-                hero_image = ''
-                domain = urlparse(entry.get('link', '#')).netloc.replace('www.', '').upper() if entry.get('link') else 'MARKET SOURCE'
-
-                raw_text = ''
-                paragraphs = []
-                if Article is not None and entry.get('link'):
-                    try:
-                        art = Article(entry.get('link'))
-                        art.download()
-                        art.parse()
-                        raw_text = getattr(art, 'text', '') or ''
-                        hero_image = getattr(art, 'top_image', '') or ''
-                    except Exception:
-                        raw_text = ''
-
-                if not raw_text and _BeautifulSoup is not None and entry.get('link'):
-                    try:
-                        r = requests.get(entry.get('link'), timeout=8)
-                        soup = _BeautifulSoup(r.content, 'html.parser')
-                        for node in soup(['script', 'style', 'nav', 'footer', 'header', 'aside', 'form']):
-                            node.extract()
-                        paragraphs = [p.get_text(' ', strip=True) for p in soup.find_all('p') if len(p.get_text(' ', strip=True)) > 40]
-                    except Exception:
-                        paragraphs = []
-
-                if not paragraphs and raw_text:
-                    paragraphs = [p.strip() for p in raw_text.split('\n') if len(p.strip()) > 40]
-
-                # Prepare curated variables via curator helpers
-                article_text_for_sanitize = '\n'.join(paragraphs) if paragraphs else (raw_text or entry.get('summary', ''))
-                try:
-                    # Preferred path: ask the cognitive engine to format HTML and
-                    # preserve the primary hero image. Provide a strict prompt so
-                    # returned content is valid HTML with <h2>, <p>, and optional
-                    # <img> at the top. If the engine is unavailable or returns
-                    # non-HTML, fall back to local sanitizer.
-                    ai_system_prompt = (
-                        "You are an expert HTML formatter. Given raw article text, return a clean, rights-safe HTML fragment. "
-                        "Use <h2> for the main headline and <p> for paragraphs. Do not include <script>, <style>, or external CSS links. "
-                        "If a primary hero image URL is provided, include it as an <img> tag at the very top of the returned HTML and preserve the URL. "
-                        "Use inline styles only for images (max-width:100%; border-radius:8px; margin-bottom:20px; display:block). Return only the HTML fragment."
-                    )
-                    ai_user_prompt = "Format the following raw article text into well-structured HTML."
-                    clean_html = None
-                    try:
-                        ai_out = run_ai_task(article_text_for_sanitize, ai_user_prompt, top_image=hero_image)
-                        if isinstance(ai_out, str) and (('<p' in ai_out.lower()) or ('<h' in ai_out.lower()) or ('<img' in ai_out.lower())):
-                            # Always sanitize AI-produced HTML before using it
-                            try:
-                                clean_html = sanitize_article_html(ai_out, top_image=hero_image)
-                            except Exception:
-                                # If sanitization fails for any reason, fall back to conservative sanitizer of raw text
-                                clean_html = sanitize_article_html(article_text_for_sanitize, hero_image)
-                        else:
-                            # If the engine returned unexpected output, fall back
-                            clean_html = sanitize_article_html(article_text_for_sanitize, hero_image)
-                    except Exception as _e:
-                        logger_local.debug('run_ai_task failed or unavailable: %s', _e)
-                        clean_html = sanitize_article_html(article_text_for_sanitize, hero_image)
-                except Exception as _e:
-                    logger_local.debug('sanitize_article_html failed: %s', _e)
-                    clean_html = _html.escape(str(article_text_for_sanitize))
-
-                sieve_text = the_gold_sieve(paragraphs) if paragraphs else (entry.get('summary') or "Field operatives point to a rapid consolidation of resources.")
-                trajectory = "<br><br>".join(paragraphs[2:6]) if len(paragraphs) > 2 else (paragraphs[0] if paragraphs else '')
-
-                # Build premium HTML fragment using cleaned content
-                title_text = (entry.get('title') or f'Radar Sweep: {topic}').strip()
-                html_content = f"""
-                <div style="font-family: 'Georgia', serif; max-width: 800px; margin: 0 auto; background-color: #0f172a; color: #f8fafc; padding: 40px; border-radius: 8px;">
-                    <div style="display: flex; justify-content: space-between; border-bottom: 1px solid #1e293b; padding-bottom: 10px; margin-bottom: 30px; font-family: sans-serif; font-size: 10px; color: #94a3b8; text-transform: uppercase; letter-spacing: 1px;">
-                        <span>ISSUE | {topic.upper()}</span>
-                        <span>DATE: {datetime.datetime.now().strftime('%Y-%m-%d')}</span>
-                    </div>
-                    <h1 style="font-size: 24px; color: #f1f5f9; margin-bottom: 20px; line-height: 1.2;">{_html.escape(title_text)}</h1>
-                    {f'<img src="{hero_image}" style="width:100%; border-radius:8px; margin-bottom:15px;" />' if hero_image else ''}
-                    {clean_html}
-                    <blockquote style="border-left: 3px solid #10b981; margin: 0 0 30px 0; padding: 15px 20px; background-color: #1e293b; font-style: italic; color: #94a3b8; line-height: 1.6; font-size: 15px;">"{_html.escape(str(sieve_text))}"</blockquote>
-                </div>
-                """
-                articles.append({'title': title_text, 'html': html_content})
-            except Exception as e:
-                logger_local.debug('Failed to process feed entry: %s', e)
-        return articles
-    except Exception as e:
-        logger_local.error('generate_article_batch failed: %s', e)
-        return []
-
 
 def seed_reservoir_if_empty(topic):
     logger.info(f"Checking reservoir for topic: {topic}")
@@ -1596,4 +1487,3 @@ def handle_500(err):
 if __name__ == '__main__':
     ensure_basic_tables()
     app.run(host='0.0.0.0', port=int(os.environ.get('PORT', 5000)), debug=os.environ.get('FLASK_DEBUG', '0') in ('1', 'true', 'True'))
->>>>>>> 74b48e7ab6731a3d63c692d3249e01a3c749f537
