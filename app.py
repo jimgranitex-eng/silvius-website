@@ -385,13 +385,9 @@ try:
 except Exception:
     _BeautifulSoup = None
 
-# Optional Google Generative AI (Gemini) SDK — keep optional to allow offline runs
-HAS_GENAI = False
-try:
-    import google.generativeai as genai
-    HAS_GENAI = True
-except Exception:
-    genai = None
+# Aggressive AI Initialization
+import google.generativeai as genai
+HAS_GENAI = True
 
 import re
 import html as _html
@@ -525,7 +521,10 @@ def run_ai_task(arg1, arg2=None, top_image=None, max_output_tokens=800, model_hi
             final_prompt += 'RAW_CONTENT_START\n' + str(raw_text).strip() + '\nRAW_CONTENT_END\n\n'
 
         if top_image:
-            final_prompt += f"IMPORTANT: If a primary hero image URL is provided, include it as an <img> tag at the very top of the returned HTML output and preserve the URL: {top_image}\n\n"
+            final_prompt = (
+                f"You are a VIP Intelligence Analyst. Format the output as clean HTML using ONLY <h2> and <p> tags. "
+                f"You MUST include the following hero image at the very top of the article: <img src='{top_image}'>.\n\n"
+            ) + final_prompt
 
         # Attempt to call Gemini via google.generativeai if configured
         api_key = os.environ.get('GEMINI_API_KEY') or os.environ.get('GENAI_API_KEY') or os.environ.get('GOOGLE_API_KEY')
