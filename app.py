@@ -600,18 +600,14 @@ def generate_article_batch(topic="General"):
                         from newspaper import Config
                         config = Config()
                         config.browser_user_agent = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36'
-                        config.request_timeout = 10
                         art = Article(entry.get('link'), config=config)
                         art.download()
                         art.parse()
                         raw_text = getattr(art, 'text', '') or ''
                         hero_image = getattr(art, 'top_image', '') or ''
-
-                        # Reject generic Google News logos and favicons
-                        if hero_image and isinstance(hero_image, str):
-                            bad_keywords = ['news.google.com', 'favicon', 'logo', 'gstatic.com']
-                            if any(bad in hero_image.lower() for bad in bad_keywords):
-                                hero_image = ''  # Force fallback to Unsplash or default
+                        # Logo Assassin: Reject known Google placeholders
+                        if isinstance(hero_image, str) and ('googleusercontent.com' in hero_image or 'favicon' in hero_image):
+                            hero_image = ''
                     except Exception:
                         raw_text = ''
 
@@ -688,7 +684,7 @@ def generate_article_batch(topic="General"):
                     <h1 style="font-size: 24px; color: #f1f5f9; margin-bottom: 20px; line-height: 1.2;">{_html.escape(title_text)}</h1>
                     {f'<img src="{hero_image}" style="width:100%; border-radius:8px; margin-bottom:15px;" />' if hero_image else ''}
                     {clean_html}
-                    <blockquote style="border-left: 3px solid #10b981; margin: 0 0 30px 0; padding: 15px 20px; background-color: #1e293b; font-style: italic; color: #94a3b8; line-height: 1.6; font-size: 15px;">"{_html.escape(str(sieve_text))}"</blockquote>
+                    <blockquote style="border-left: 3px solid #10b981; margin: 0 0 30px 0; padding: 15px 20px; background-color: #1e293b; font-style: italic; color: #94a3b8; line-height: 1.6; font-size: 15px;">"{str(sieve_text)}"</blockquote>
                 </div>
                 """
                 articles.append({'title': title_text, 'html': html_content})
