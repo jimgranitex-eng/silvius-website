@@ -424,28 +424,24 @@ def the_gold_sieve(raw_paragraphs):
 
 
 def sanitize_article_html(article_text, top_image=None):
-    """Aggressive local sanitizer for raw scraped content when AI is disabled."""
+    """Aggressive local sanitizer for raw scraped content. Uses BS4 for guaranteed anchor styling."""
     if not article_text:
         return ""
     try:
         import bleach
         import html
+        from bs4 import BeautifulSoup
 
-        # 1. Unescape first in case the RSS feed double-escaped the HTML
         raw_html = html.unescape(str(article_text))
 
-        # 2. Strictly allowed tags for a clean VIP reading experience
         allowed_tags = ['p', 'h1', 'h2', 'h3', 'h4', 'strong', 'em', 'u', 'br', 'a', 'ul', 'ol', 'li', 'img', 'blockquote']
         allowed_attrs = {
             'a': ['href', 'title', 'target', 'rel'],
             'img': ['src', 'alt', 'style']
         }
-
-        # 3. Bleach the content
         clean_html = bleach.clean(raw_html, tags=allowed_tags, attributes=allowed_attrs, strip=True)
 
-        # 4. BeautifulSoup Post-Processor (The Sledgehammer for Anchors)
-        from bs4 import BeautifulSoup
+        # BeautifulSoup Post-Processor (The Sledgehammer for Anchors)
         soup = BeautifulSoup(clean_html, 'html.parser')
         for a in soup.find_all('a'):
             a['style'] = 'color: #10b981; text-decoration: none; word-break: break-all;'
@@ -453,11 +449,9 @@ def sanitize_article_html(article_text, top_image=None):
             a['rel'] = 'noopener noreferrer'
         clean_html = str(soup)
 
-        # 5. If there are no paragraph tags, wrap the text safely
         if '<p>' not in clean_html.lower() and '<h' not in clean_html.lower():
             clean_html = f"<p style='line-height: 1.6;'>{clean_html}</p>"
 
-        # 6. Inject the hero image at the top if provided and not already present
         if top_image and top_image not in clean_html:
             hero_html = f'<img src="{html.escape(str(top_image))}" style="width:100%; border-radius:8px; margin-bottom:15px;" />'
             clean_html = hero_html + "\n" + clean_html
@@ -465,7 +459,6 @@ def sanitize_article_html(article_text, top_image=None):
         return clean_html
     except Exception as e:
         logger.error(f"Sanitizer error: {e}")
-        # Ultimate safe fallback
         import html
         safe_text = html.escape(str(article_text))
         if top_image:
@@ -617,16 +610,15 @@ def generate_article_batch(topic="General"):
                         r = requests.get(entry.get('link'), timeout=8, headers=headers)
                         soup = _BeautifulSoup(r.content, 'html.parser')
                         
-                        # Aggressive Hero Image Hunt (if top_image failed)
+                        # Aggressive Hero Image Hunt & Logo Assassin
                         if not hero_image:
                             meta_img = soup.find('meta', property='og:image')
                             if meta_img and meta_img.get('content'):
-                                hero_image = meta_img['content']
-                                # Logo Assassin inside the hunt
+                                h_img = meta_img['content']
                                 bad_keywords = ['news.google.com', 'favicon', 'logo', 'gstatic.com']
-                                if any(bad in hero_image.lower() for bad in bad_keywords):
-                                    hero_image = ''
-                                        
+                                if not any(bad in h_img.lower() for bad in bad_keywords):
+                                    hero_image = h_img
+                                
                         for node in soup(['script', 'style', 'nav', 'footer', 'header', 'aside', 'form']):
                             node.extract()
                         paragraphs = [p.get_text(' ', strip=True) for p in soup.find_all('p') if len(p.get_text(' ', strip=True)) > 40]
