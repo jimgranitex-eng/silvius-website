@@ -444,8 +444,14 @@ def sanitize_article_html(article_text, top_image=None):
         # 3. Bleach the content
         clean_html = bleach.clean(raw_html, tags=allowed_tags, attributes=allowed_attrs, strip=True)
 
-        # 4. Ensure links open in new tabs
-        clean_html = clean_html.replace('<a href=', '<a target="_blank" rel="noopener noreferrer" style="color: #10b981; text-decoration: none;" href=')
+        # 4. BeautifulSoup Post-Processor (The Sledgehammer for Anchors)
+        from bs4 import BeautifulSoup
+        soup = BeautifulSoup(clean_html, 'html.parser')
+        for a in soup.find_all('a'):
+            a['style'] = 'color: #10b981; text-decoration: none; word-break: break-all;'
+            a['target'] = '_blank'
+            a['rel'] = 'noopener noreferrer'
+        clean_html = str(soup)
 
         # 5. If there are no paragraph tags, wrap the text safely
         if '<p>' not in clean_html.lower() and '<h' not in clean_html.lower():
@@ -607,8 +613,20 @@ def generate_article_batch(topic="General"):
 
                 if not raw_text and _BeautifulSoup is not None and entry.get('link'):
                     try:
-                        r = requests.get(entry.get('link'), timeout=8)
+                        headers = {'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36'}
+                        r = requests.get(entry.get('link'), timeout=8, headers=headers)
                         soup = _BeautifulSoup(r.content, 'html.parser')
+                        
+                        # Aggressive Hero Image Hunt (if top_image failed)
+                        if not hero_image:
+                            meta_img = soup.find('meta', property='og:image')
+                            if meta_img and meta_img.get('content'):
+                                hero_image = meta_img['content']
+                                # Logo Assassin inside the hunt
+                                bad_keywords = ['news.google.com', 'favicon', 'logo', 'gstatic.com']
+                                if any(bad in hero_image.lower() for bad in bad_keywords):
+                                    hero_image = ''
+                                        
                         for node in soup(['script', 'style', 'nav', 'footer', 'header', 'aside', 'form']):
                             node.extract()
                         paragraphs = [p.get_text(' ', strip=True) for p in soup.find_all('p') if len(p.get_text(' ', strip=True)) > 40]
