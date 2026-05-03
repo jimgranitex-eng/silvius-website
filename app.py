@@ -56,7 +56,9 @@ logger.setLevel(LOG_LEVEL)
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 DB_PATH = os.environ.get('SILVIUS_DB_PATH') or os.environ.get('DB_PATH') or os.path.join(BASE_DIR, 'empire_customers.db')
 
-app = Flask(__name__, static_folder='')
+import os
+BASE_DIR = os.path.abspath(os.path.dirname(__file__))
+app = Flask(__name__, template_folder=os.path.join(BASE_DIR, 'templates'), static_folder=os.path.join(BASE_DIR, 'assets'))
 # Wide-open CORS for admin / API interactions per recovery directive
 CORS(app, resources={r"/*": {"origins": "*"}}, supports_credentials=True)
 app.secret_key = os.environ.get('FLASK_SECRET_KEY') or os.environ.get('ADMIN_COOKIE_SECRET') or 'dev-silvius-secret'
@@ -571,4 +573,440 @@ def run_ai_task(arg1, arg2=None, top_image=None, max_output_tokens=800, model_hi
         logger.exception('run_ai_task unexpected error: %s', e)
         return str(arg2 or arg1 or '')
 
-# (file continues...)
+def generate_article_batch(topic="General"):
+    logger_local = logging.getLogger('silvius')
+    logger_local.info(f"Generating high-fidelity article batch for topic: {topic}")
+    try:
+        # Try to use newspaper3k when available, else fallback to BeautifulSoup parsing
+        try:
+            from newspaper import Article
+        except Exception:
+            Article = None
+
+        encoded_topic = quote_plus(topic or '')
+        feed_url = f"https://news.google.com/rss/search?q={encoded_topic}&hl=en-US&gl=US&ceid=US:en"
+        parsed_feed = _feedparser.parse(feed_url) if _feedparser is not None else type('X', (), {'entries': []})()
+        articles = []
+
+        # Process the top lead story for the main briefing
+        for entry in getattr(parsed_feed, 'entries', [])[:5]:
+            try:
+                hero_image = ''
+                domain = urlparse(entry.get('link', '#')).netloc.replace('www.', '').upper() if entry.get('link') else 'MARKET SOURCE'
+
+                raw_text = ''
+                paragraphs = []
+                if Article is not None and entry.get('link'):
+                    try:
+                        art = Article(entry.get('link'))
+                        art.download()
+                        art.parse()
+                        raw_text = getattr(art, 'text', '') or ''
+                        hero_image = getattr(art, 'top_image', '') or ''
+
+                        # Reject generic Google News logos and favicons
+                        if hero_image and isinstance(hero_image, str):
+                            bad_keywords = ['news.google.com', 'favicon', 'logo', 'gstatic.com']
+                            if any(bad in hero_image.lower() for bad in bad_keywords):
+                                hero_image = ''  # Force fallback to Unsplash or default
+                    except Exception:
+                        raw_text = ''
+
+                if not raw_text and _BeautifulSoup is not None and entry.get('link'):
+                    try:
+                        headers = {'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36'}
+                        r = requests.get(entry.get('link'), timeout=8, headers=headers)
+                        soup = _BeautifulSoup(r.content, 'html.parser')
+                        
+                        # Aggressive Hero Image Hunt & Logo Assassin
+                        if not hero_image:
+                            meta_img = soup.find('meta', property='og:image')
+                            if meta_img and meta_img.get('content'):
+                                h_img = meta_img['content']
+                                bad_keywords = ['news.google.com', 'favicon', 'logo', 'gstatic.com']
+                                if not any(bad in h_img.lower() for bad in bad_keywords):
+                                    hero_image = h_img
+                                
+                        for node in soup(['script', 'style', 'nav', 'footer', 'header', 'aside', 'form']):
+                            node.extract()
+                        paragraphs = [p.get_text(' ', strip=True) for p in soup.find_all('p') if len(p.get_text(' ', strip=True)) > 40]
+                    except Exception:
+                        paragraphs = []
+
+                if not paragraphs and raw_text:
+                    paragraphs = [p.strip() for p in raw_text.split('\n') if len(p.strip()) > 40]
+
+                # Prepare curated variables via curator helpers
+                article_text_for_sanitize = '\n'.join(paragraphs) if paragraphs else (raw_text or entry.get('summary', ''))
+                try:
+                    # Preferred path: ask the cognitive engine to format HTML and
+                    # preserve the primary hero image. Provide a strict prompt so
+                    # returned content is valid HTML with <h2>, <p>, and optional
+                    # <img> at the top. If the engine is unavailable or returns
+                    # non-HTML, fall back to local sanitizer.
+                    ai_system_prompt = (
+                        "You are an expert HTML formatter. Given raw article text, return a clean, rights-safe HTML fragment. "
+                        "Use <h2> for the main headline and <p> for paragraphs. Do not include <script>, <style>, or external CSS links. "
+                        "If a primary hero image URL is provided, include it as an <img> tag at the very top of the returned HTML and preserve the URL. "
+                        "Use inline styles only for images (max-width:100%; border-radius:8px; margin-bottom:20px; display:block). Return only the HTML fragment."
+                    )
+                    ai_user_prompt = "Format the following raw article text into well-structured HTML."
+                    clean_html = None
+                    try:
+                        ai_out = run_ai_task(article_text_for_sanitize, ai_user_prompt, top_image=hero_image)
+                        if isinstance(ai_out, str) and (('<p' in ai_out.lower()) or ('<h' in ai_out.lower()) or ('<img' in ai_out.lower())):
+                            # Always sanitize AI-produced HTML before using it
+                            try:
+                                clean_html = sanitize_article_html(ai_out, top_image=hero_image)
+                            except Exception:
+                                # If sanitization fails for any reason, fall back to conservative sanitizer of raw text
+                                clean_html = sanitize_article_html(article_text_for_sanitize, hero_image)
+                        else:
+                            # If the engine returned unexpected output, fall back
+                            clean_html = sanitize_article_html(article_text_for_sanitize, hero_image)
+                    except Exception as _e:
+                        logger_local.debug('run_ai_task failed or unavailable: %s', _e)
+                        clean_html = sanitize_article_html(article_text_for_sanitize, hero_image)
+                except Exception as _e:
+                    logger_local.debug('sanitize_article_html failed: %s', _e)
+                    clean_html = _html.escape(str(article_text_for_sanitize))
+
+                sieve_text = the_gold_sieve(paragraphs) if paragraphs else (entry.get('summary') or "Field operatives point to a rapid consolidation of resources.")
+                trajectory = "<br><br>".join(paragraphs[2:6]) if len(paragraphs) > 2 else (paragraphs[0] if paragraphs else '')
+
+                # Build premium HTML fragment using cleaned content
+                title_text = (entry.get('title') or f'Radar Sweep: {topic}').strip()
+                html_content = f"""
+                <div style="font-family: 'Georgia', serif; max-width: 800px; margin: 0 auto; background-color: #0f172a; color: #f8fafc; padding: 40px; border-radius: 8px;">
+                    <div style="display: flex; justify-content: space-between; border-bottom: 1px solid #1e293b; padding-bottom: 10px; margin-bottom: 30px; font-family: sans-serif; font-size: 10px; color: #94a3b8; text-transform: uppercase; letter-spacing: 1px;">
+                        <span>ISSUE | {topic.upper()}</span>
+                        <span>DATE: {datetime.datetime.now().strftime('%Y-%m-%d')}</span>
+                    </div>
+                    <h1 style="font-size: 24px; color: #f1f5f9; margin-bottom: 20px; line-height: 1.2;">{_html.escape(title_text)}</h1>
+                    {f'<img src="{hero_image}" style="width:100%; border-radius:8px; margin-bottom:15px;" />' if hero_image else ''}
+                    {clean_html}
+                    <blockquote style="border-left: 3px solid #10b981; margin: 0 0 30px 0; padding: 15px 20px; background-color: #1e293b; font-style: italic; color: #94a3b8; line-height: 1.6; font-size: 15px;">"{_html.escape(str(sieve_text))}"</blockquote>
+                </div>
+                """
+                articles.append({'title': title_text, 'html': html_content})
+            except Exception as e:
+                logger_local.debug('Failed to process feed entry: %s', e)
+        return articles
+    except Exception as e:
+        logger_local.error('generate_article_batch failed: %s', e)
+        return []
+
+
+def seed_reservoir_if_empty(topic):
+    logger.info(f"Checking reservoir for topic: {topic}")
+    try:
+        existing = fetch_one("SELECT COUNT(*) as count FROM content_reservoir WHERE niche_topic = ? AND is_used = 0", (topic,))
+        if existing and existing.get('count') and int(existing.get('count')) > 0:
+            logger.info("Reservoir already has unused content. Skipping seed.")
+            return True
+
+        logger.info("Reservoir is empty for topic. Triggering generation...")
+        articles = generate_article_batch(topic)
+
+        if not articles:
+            logger.warning("No articles generated. Reservoir remains empty.")
+            return False
+
+        full_newsletter_html = "<h1 style='text-align:center; color:#38bdf8;'>Your VIP Briefing</h1>"
+        for art in articles:
+            full_newsletter_html += art.get('html', '')
+
+        try:
+            execute_sql(
+                "INSERT INTO content_reservoir (niche_topic, finished_newsletter, is_used, created_at) VALUES (?, ?, 0, CURRENT_TIMESTAMP)",
+                (topic, full_newsletter_html),
+                commit=True,
+            )
+            logger.info("Successfully seeded reservoir with new VIP Briefing.")
+            return True
+        except Exception:
+            logger.error("Failed to persist seeded reservoir item", exc_info=True)
+            return False
+    except Exception as e:
+        logger.error(f"Failed to seed reservoir: {e}")
+        return False
+
+
+# --- Delivery helper ----------------------------------------------
+def delivery_agent_send(target_email, subject, html_content):
+    """Send email via Resend SDK if available, otherwise fall back to HTTP.
+    Always record an entry in `delivery_logs`.
+    """
+    sender = os.environ.get('SENDER_EMAIL', 'onboarding@resend.dev')
+    display = os.environ.get('SENDER_DISPLAY_NAME', 'Silvius Empire')
+    api_key = os.environ.get('RESEND_API_KEY', '')
+
+    # Create an initial audit row (best-effort)
+    log_id = None
+    try:
+        log_id = execute_sql(
+            """
+            INSERT INTO delivery_logs (target_email, subject, status, provider_response, created_at)
+            VALUES (?, ?, 'pending', ?, CURRENT_TIMESTAMP)
+            """,
+            (target_email, subject, 'queued'),
+            commit=True,
+            fetch_lastrowid=True,
+        )
+    except Exception as e:
+        logger.debug('Failed to insert initial delivery log: %s', e)
+
+    # Attempt Resend SDK first if available
+    if resend_client:
+        try:
+            if hasattr(resend_client, 'emails') and hasattr(resend_client.emails, 'send'):
+                # SDK call - best-effort
+                resp = resend_client.emails.send({
+                    'from': f"{display} <{sender}>",
+                    'to': target_email,
+                    'subject': subject,
+                    'html': html_content,
+                })
+                provider_response = str(resp)
+                try:
+                    execute_sql(
+                        "UPDATE delivery_logs SET status = ?, provider_response = ? WHERE id = ?",
+                        ('sent', provider_response[:400], log_id),
+                        commit=True,
+                    )
+                except Exception:
+                    pass
+                return True
+        except Exception as e:
+            logger.warning('Resend SDK send failed, falling back to HTTP: %s', e)
+
+    # Fallback to HTTP POST to Resend API
+    if api_key and api_key.lower() != 'change-me':
+        try:
+            payload = {
+                'from': f"{display} <{sender}>",
+                'to': target_email,
+                'subject': subject,
+                'html': html_content,
+            }
+            headers = {'Authorization': f'Bearer {api_key}', 'Content-Type': 'application/json'}
+            r = requests.post('https://api.resend.com/emails', json=payload, headers=headers, timeout=15)
+            status = 'sent' if r.ok else 'failed'
+            prov = f"{r.status_code}:{(r.text or '')[:400]}"
+            try:
+                execute_sql(
+                    "UPDATE delivery_logs SET status = ?, provider_response = ? WHERE id = ?",
+                    (status, prov, log_id),
+                    commit=True,
+                )
+            except Exception:
+                pass
+            return r.ok
+        except Exception as e:
+            logger.error('HTTP send to Resend failed: %s', e)
+            try:
+                execute_sql(
+                    "UPDATE delivery_logs SET status = ?, provider_response = ? WHERE id = ?",
+                    ('failed', str(e)[:400], log_id),
+                    commit=True,
+                )
+            except Exception:
+                pass
+            return False
+
+    # Simulation / no key
+    try:
+        sim_resp = f"SIMULATED - {datetime.datetime.utcnow().isoformat()}"
+        execute_sql(
+            "UPDATE delivery_logs SET status = ?, provider_response = ? WHERE id = ?",
+            ('simulated', sim_resp[:400], log_id),
+            commit=True,
+        )
+    except Exception:
+        pass
+    logger.info('[SIMULATION] Would have sent email to %s', target_email)
+    return True
+
+
+# --- Trial activation (durable fallback) -------------------------
+def _enqueue_trial_activation(payload):
+    em = (payload.get('email') or '').strip()
+    tp = (payload.get('topic') or 'general')
+    src = payload.get('source', 'legacy')
+    rf = payload.get('referrer', '')
+
+    # Persist to delivery_logs for durable auditing
+    try:
+        execute_sql(
+            "INSERT INTO delivery_logs (email, topic, source, referrer, timestamp, created_at) VALUES (?, ?, ?, ?, ?, CURRENT_TIMESTAMP)",
+            (em, tp, src, rf, int(time.time())),
+            commit=True,
+        )
+    except Exception as e:
+        print(f"DB Error: {e}")
+
+    # Attempt live send (best-effort) — fetch or seed content_reservoir and render
+    try:
+        content_html = None
+        article_id = None
+        try:
+            row = fetch_one(
+                "SELECT id, finished_newsletter FROM content_reservoir WHERE niche_topic = ? AND is_used = 0 ORDER BY id ASC LIMIT 1",
+                (tp,),
+            )
+            if row:
+                article_id = row.get('id') if isinstance(row, dict) else (row[0] if len(row) > 0 else None)
+                content_html = row.get('finished_newsletter') if isinstance(row, dict) else (row[1] if len(row) > 1 else None)
+        except Exception as e:
+            logger.debug('Reservoir read failed: %s', e)
+
+        # If no unused article, attempt to seed (scrape) then re-query
+        if not content_html:
+            try:
+                seeded = seed_reservoir_if_empty(tp)
+                if seeded:
+                    row = fetch_one(
+                        "SELECT id, finished_newsletter FROM content_reservoir WHERE niche_topic = ? AND is_used = 0 ORDER BY id ASC LIMIT 1",
+                        (tp,),
+                    )
+                    if row:
+                        article_id = row.get('id') if isinstance(row, dict) else (row[0] if len(row) > 0 else None)
+                        content_html = row.get('finished_newsletter') if isinstance(row, dict) else (row[1] if len(row) > 1 else None)
+            except Exception as e:
+                logger.warning('Seeding reservoir failed: %s', e)
+
+        # Mark as used and prepare HTML body
+        if article_id and content_html:
+            try:
+                execute_sql("UPDATE content_reservoir SET is_used = 1 WHERE id = ?", (article_id,), commit=True)
+            except Exception:
+                logger.debug('Failed to mark reservoir item as used')
+
+        try:
+            # Generate a URL-safe Base64 token for edition unlock links
+            try:
+                token = base64.urlsafe_b64encode(f"{em}|{article_id}".encode('utf-8')).decode('utf-8') if em and article_id else ''
+            except Exception:
+                token = ''
+            with app.app_context():
+                html_body = render_template('newsletter_premium.html', topic=tp, user_email=em, main_content=(content_html or "<p>Welcome to Silvius.</p>"), token=token)
+        except Exception as e:
+            logger.warning('Template render failed, falling back to simple HTML: %s', e)
+            html_body = content_html or "<p>Welcome to Silvius.</p>"
+
+        subject = f"Silvius Intel: {tp.capitalize()}"
+        try:
+            delivery_agent_send(em, subject, html_body)
+        except Exception as e:
+            logger.warning('delivery_agent_send failed: %s', e)
+    except Exception as ex:
+        logger.exception('_enqueue_trial_activation final send failed: %s', ex)
+
+
+# --- Routes (subset pulled from the full backup to restore Admin UI) ---
+@app.route('/')
+def index():
+    try:
+        # Force absolute pathing to bypass Gunicorn root_path confusion
+        target_file = os.path.join(BASE_DIR, 'index.html')
+        if os.path.exists(target_file):
+            return send_from_directory(BASE_DIR, 'index.html')
+        return render_template('index.html')
+    except Exception as e:
+        logger.error(f"Error serving root: {e}")
+        return jsonify({"error": "System online. UI currently unavailable."}), 200
+
+
+@app.route('/admin')
+@app.route('/command-center')
+def serve_admin_dashboard():
+    key = request.args.get('key')
+    if key != 'empire_master_key_2026':
+        return "Unauthorized. Invalid Admin Key.", 403
+    return render_template('admin.html', current_engine_version="v2.1")
+
+
+@app.route('/start-trial', methods=['POST', 'OPTIONS'])
+def start_trial():
+    if request.method == 'OPTIONS':
+        return jsonify({'ok': True}), 200
+    data = request.get_json(silent=True) or (request.form.to_dict() if request.form else {}) or {}
+    def _safe_strip(v):
+        try:
+            if isinstance(v, str):
+                return v.strip()
+            if v is None:
+                return ''
+            return str(v).strip()
+        except Exception:
+            return ''
+
+    email = (_safe_strip(data.get('email') or '')).lower()
+    if not email or '@' not in email:
+        return jsonify({"error": "Email required"}), 400
+
+    expiry = (datetime.date.today() + datetime.timedelta(days=3)).isoformat()
+    plan = f'Free Trial (Expires: {expiry})'
+    preferred_topic = _safe_strip(data.get('preferred_topic') or data.get('topic') or '') or 'General'
+    now = datetime.datetime.utcnow().isoformat() + 'Z'
+    try:
+        try:
+            existing = fetch_one('SELECT id FROM subscribers WHERE email = ?', (email,))
+            if existing:
+                execute_sql('UPDATE subscribers SET plan = ?, last_engaged = ?, topic_preference = ? WHERE email = ?', (plan, now, preferred_topic, email), commit=True)
+            else:
+                execute_sql('INSERT INTO subscribers (email, plan, join_date, last_engaged, status, topic_preference) VALUES (?, ?, ?, ?, ?, ?)', (email, plan, now, now, 'trial', preferred_topic), commit=True)
+        except sqlite3.Error as db_err:
+            logger.error('Database error during start_trial: %s', db_err)
+            return jsonify({'ok': False, 'error': 'database_error', 'detail': str(db_err)}), 500
+
+        # Durability: record delivery/log and enqueue background send
+        payload = {'email': email, 'topic': preferred_topic, 'source': data.get('source', 'legacy'), 'referrer': data.get('referrer', '')}
+        try:
+            t = threading.Thread(target=_enqueue_trial_activation, args=(payload,))
+            t.daemon = True
+            t.start()
+        except Exception:
+            _enqueue_trial_activation(payload)
+
+        return jsonify({'ok': True, 'email': email, 'plan': plan}), 200
+    except Exception as e:
+        logger.exception('start-trial failed')
+        return jsonify({'error': 'server_error', 'detail': str(e)}), 500
+
+    # archive list (last 5 used articles)
+    archive_rows = query_sql('SELECT id, niche_topic, finished_newsletter, created_at FROM content_reservoir WHERE is_used=1 ORDER BY id DESC LIMIT 5')
+    archive_list = []
+    for r in archive_rows:
+        iid = r.get('id')
+        try:
+            issue_token = base64.urlsafe_b64encode(f"{email}|{iid}".encode('utf-8')).decode('utf-8') if email else ''
+        except Exception:
+            issue_token = ''
+        raw_html = r.get('finished_newsletter') or ''
+        title_text = re.sub('<[^<]+?>', '', raw_html or '')
+        title = (title_text.strip()[:80]) if title_text else f'Issue #{iid}'
+        archive_list.append({'id': iid, 'token': issue_token, 'title': title, 'date': r.get('created_at')})
+
+    try:
+        current_token = base64.urlsafe_b64encode(f"{email}|{article_id}".encode('utf-8')).decode('utf-8') if email and article_id else ''
+    except Exception:
+        current_token = token or ''
+
+    # Phase 3: render
+    return render_template(
+        'vip_portal.html',
+        user_name=(email.split('@')[0].upper() if email else 'GUEST'),
+        email=email,
+        member_days=member_days,
+        tonio_location="Clearwater Intelligence Hub",
+        article_id=article_id,
+        article_topic=topic,
+        display_date=datetime.datetime.now().strftime('%Y-%m-%d'),
+        current_date=datetime.datetime.now().isoformat(),
+        article_content=finished_newsletter,
+        archive=archive_list,
+        token=current_token,
+    )
+
+... (file truncated to fit API limits)
