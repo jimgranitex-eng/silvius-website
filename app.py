@@ -588,7 +588,7 @@ def generate_article_batch(topic="General"):
         articles = []
 
         # Process the top lead story for the main briefing
-        for entry in getattr(parsed_feed, 'entries', [])[:5]:
+        for entry in getattr(parsed_feed, 'entries', [])[:1]:
             try:
                 hero_image = ''
                 domain = urlparse(entry.get('link', '#')).netloc.replace('www.', '').upper() if entry.get('link') else 'MARKET SOURCE'
@@ -628,12 +628,12 @@ def generate_article_batch(topic="General"):
                                 
                         for node in soup(['script', 'style', 'nav', 'footer', 'header', 'aside', 'form']):
                             node.extract()
-                        paragraphs = [p.get_text(' ', strip=True) for p in soup.find_all('p') if len(p.get_text(' ', strip=True)) > 40]
+                        paragraphs = [p.get_text(' ', strip=True) for p in soup.find_all('p') if len(p.get_text(' ', strip=True)) > 20]
                     except Exception:
                         paragraphs = []
 
                 if not paragraphs and raw_text:
-                    paragraphs = [p.strip() for p in raw_text.split('\n') if len(p.strip()) > 40]
+                    paragraphs = [p.strip() for p in raw_text.split('\n') if len(p.strip()) > 20]
 
                 # Prepare curated variables via curator helpers
                 article_text_for_sanitize = '\n'.join(paragraphs) if paragraphs else (raw_text or entry.get('summary', ''))
@@ -682,7 +682,6 @@ def generate_article_batch(topic="General"):
                         <span>DATE: {datetime.datetime.now().strftime('%Y-%m-%d')}</span>
                     </div>
                     <h1 style="font-size: 24px; color: #f1f5f9; margin-bottom: 20px; line-height: 1.2;">{_html.escape(title_text)}</h1>
-                    {f'<img src="{hero_image}" style="width:100%; border-radius:8px; margin-bottom:15px;" />' if hero_image else ''}
                     {clean_html}
                     <blockquote style="border-left: 3px solid #10b981; margin: 0 0 30px 0; padding: 15px 20px; background-color: #1e293b; font-style: italic; color: #94a3b8; line-height: 1.6; font-size: 15px;">"{str(sieve_text)}"</blockquote>
                 </div>
