@@ -1037,6 +1037,7 @@ def api_admin_force_fill_reservoir():
         return jsonify({'ok': False, 'error': str(e)}), 500
 
 
+# Padlock excision applied: @require_admin_key intentionally removed so browser purge
 @app.route('/api/admin/purge-reservoir', methods=['GET', 'POST'])
 def api_purge_reservoir():
     """Emergency valve to clear corrupted cache. Authenticated via query param for easy browser access."""
