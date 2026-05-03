@@ -605,6 +605,43 @@ def generate_article_batch(topic="General"):
                         art.parse()
                         raw_text = getattr(art, 'text', '') or ''
                         hero_image = getattr(art, 'top_image', '') or ''
+
+                        # Hardened Logo Assassin - drop obvious proxy/logo images
+                        try:
+                            if isinstance(hero_image, str) and hero_image:
+                                low = hero_image.lower()
+                                bad_indicators = ('news.google.com', 'googleusercontent.com', 'gstatic.com', 'favicon', 'logo')
+                                if any(b in low for b in bad_indicators):
+                                    hero_image = ''
+                        except Exception:
+                            hero_image = ''
+
+                        # Hero Hunt Fallback: best-effort fetch of publisher OG image when top_image is missing or proxied
+                        if not hero_image and entry.get('link'):
+                            try:
+                                headers = {'User-Agent': getattr(config, 'browser_user_agent', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)')}
+                                r_img = requests.get(entry.get('link'), timeout=6, headers=headers)
+                                if r_img.ok:
+                                    # Prefer the already-imported BS4 if available
+                                    if _BeautifulSoup:
+                                        soup = _BeautifulSoup(r_img.content, 'html.parser')
+                                    else:
+                                        from bs4 import BeautifulSoup as _LocalBS
+                                        soup = _LocalBS(r_img.content, 'html.parser')
+
+                                    if soup:
+                                        meta = (soup.find('meta', property='og:image') or
+                                                soup.find('meta', attrs={'name': 'og:image'}) or
+                                                soup.find('meta', attrs={'name': 'twitter:image'}) or
+                                                soup.find('meta', property='twitter:image'))
+                                        if meta and meta.get('content'):
+                                            candidate = meta.get('content')
+                                            lowc = candidate.lower()
+                                            if not any(b in lowc for b in ('news.google.com', 'googleusercontent.com', 'gstatic.com')) and 'favicon' not in lowc and 'logo' not in lowc:
+                                                hero_image = candidate
+                            except Exception:
+                                # best-effort only; ignore network/parser failures
+                                pass
                     except Exception:
                         raw_text = ''
 
