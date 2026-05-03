@@ -610,7 +610,7 @@ def generate_article_batch(topic="General"):
                         try:
                             if isinstance(hero_image, str) and hero_image:
                                 low = hero_image.lower()
-                                bad_indicators = ('news.google.com', 'googleusercontent.com', 'gstatic.com', 'favicon', 'logo')
+                                bad_indicators = ('news.google.com', 'googleusercontent.com', 'gstatic.com', 'favicon', 'logo', 'pixel')
                                 if any(b in low for b in bad_indicators):
                                     hero_image = ''
                         except Exception:
@@ -656,7 +656,7 @@ def generate_article_batch(topic="General"):
                             meta_img = soup.find('meta', property='og:image')
                             if meta_img and meta_img.get('content'):
                                 h_img = meta_img['content']
-                                bad_keywords = ['news.google.com', 'favicon', 'logo', 'gstatic.com']
+                                bad_keywords = ['news.google.com', 'googleusercontent.com', 'favicon', 'logo', 'gstatic.com', 'pixel']
                                 if not any(bad in h_img.lower() for bad in bad_keywords):
                                     hero_image = h_img
                                 
