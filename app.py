@@ -605,9 +605,6 @@ def generate_article_batch(topic="General"):
                         art.parse()
                         raw_text = getattr(art, 'text', '') or ''
                         hero_image = getattr(art, 'top_image', '') or ''
-                        # Logo Assassin: Reject known Google placeholders
-                        if isinstance(hero_image, str) and ('googleusercontent.com' in hero_image or 'favicon' in hero_image):
-                            hero_image = ''
                     except Exception:
                         raw_text = ''
 
