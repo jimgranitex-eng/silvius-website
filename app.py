@@ -678,10 +678,14 @@ def generate_article_batch(topic="General"):
                     # <img> at the top. If the engine is unavailable or returns
                     # non-HTML, fall back to local sanitizer.
                     ai_system_prompt = (
-                        "You are an expert HTML formatter. Given raw article text, return a clean, rights-safe HTML fragment. "
-                        "Use <h2> for the main headline and <p> for paragraphs. Do not include <script>, <style>, or external CSS links. "
-                        "If a primary hero image URL is provided, include it as an <img> tag at the very top of the returned HTML and preserve the URL. "
-                        "Use inline styles only for images (max-width:100%; border-radius:8px; margin-bottom:20px; display:block). Return only the HTML fragment."
+                        "You are a strict legal and brand compliance editor for a senior demographic newsletter. "
+                        "Review the following article text. Your goal is to transform it into a unique, factual, "
+                        "and engaging executive digest under Fair Use guidelines. "
+                        "1. If the content contains medical advice or medical claims, strip them or mark as 'UNVERIFIED'. "
+                        "2. REWRITE the text in your own words to avoid verbatim copyright infringement. "
+                        "3. Format the output as clean HTML using ONLY <h2> and <p> tags. "
+                        "4. If a primary hero image URL is provided, include it as an <img> tag at the very top. "
+                        "Return only the curated HTML fragment."
                     )
                     ai_user_prompt = "Format the following raw article text into well-structured HTML."
                     clean_html = None
@@ -721,6 +725,14 @@ def generate_article_batch(topic="General"):
                 </div>
                 """
                 articles.append({'title': title_text, 'html': html_content})
+                try:
+                    # Log the curation event in the legal_reviews table for audit
+                    execute_sql('''
+                        INSERT INTO legal_reviews (article_id, topic, original_title, display_title, source_url, status, auto_approved, checked_at)
+                        VALUES (?, ?, ?, ?, ?, 'approved', 1, CURRENT_TIMESTAMP)
+                    ''', (entry.get('id', 0), topic, entry.get('title'), title_text, entry.get('link')), commit=True)
+                except Exception as le:
+                    logger.debug(f"Legal log failed: {le}")
             except Exception as e:
                 logger_local.debug('Failed to process feed entry: %s', e)
         return articles
