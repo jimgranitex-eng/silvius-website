@@ -597,7 +597,11 @@ def generate_article_batch(topic="General"):
                 paragraphs = []
                 if Article is not None and entry.get('link'):
                     try:
-                        art = Article(entry.get('link'))
+                        from newspaper import Config
+                        config = Config()
+                        config.browser_user_agent = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36'
+                        config.request_timeout = 10
+                        art = Article(entry.get('link'), config=config)
                         art.download()
                         art.parse()
                         raw_text = getattr(art, 'text', '') or ''
