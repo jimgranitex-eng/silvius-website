@@ -597,7 +597,7 @@ def generate_article_batch(topic="General"):
             try:
                 hero_image = ''
                 domain = urlparse(entry.get('link', '#')).netloc.replace('www.', '').upper() if entry.get('link') else 'MARKET SOURCE'
-                real_url = entry.get('link')
+                final_publisher_url = entry.get('link')
 
                 raw_text = ''
                 paragraphs = []
@@ -607,14 +607,15 @@ def generate_article_batch(topic="General"):
                         config = Config()
                         config.browser_user_agent = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36'
                         config.request_timeout = 15
-                        # SILVIUS PRO-INTEL: Follow the redirect to the real publisher site
-                        target_url = entry.get('link')
+                        # THE SYNC WELD: Ensure one source of truth for the real URL
+                        final_publisher_url = entry.get('link')
                         try:
-                            r_res = requests.get(target_url, allow_redirects=True, timeout=10, headers={'User-Agent': config.browser_user_agent})
-                            target_url = r_res.url
+                            r_res = requests.get(final_publisher_url, allow_redirects=True, timeout=10, headers={'User-Agent': config.browser_user_agent})
+                            final_publisher_url = r_res.url
                         except:
                             pass
-                        art = Article(target_url, config=config)
+                        # Force all downstream logic to use final_publisher_url
+                        art = Article(final_publisher_url, config=config)
                         art.download()
                         art.parse()
                         raw_text = getattr(art, 'text', '') or ''
@@ -631,10 +632,10 @@ def generate_article_batch(topic="General"):
                             hero_image = ''
 
                         # Hero Hunt Fallback: best-effort fetch of publisher OG image when top_image is missing or proxied
-                        if not hero_image and real_url:
+                        if not hero_image and final_publisher_url:
                             try:
                                 headers = {'User-Agent': getattr(config, 'browser_user_agent', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)')}
-                                r_img = requests.get(real_url, timeout=6, headers=headers)
+                                r_img = requests.get(final_publisher_url, timeout=6, headers=headers)
                                 if r_img.ok:
                                     # Prefer the already-imported BS4 if available
                                     if _BeautifulSoup:
@@ -659,10 +660,10 @@ def generate_article_batch(topic="General"):
                     except Exception:
                         raw_text = ''
 
-                if not raw_text and _BeautifulSoup is not None and (real_url or entry.get('link')):
+                if not raw_text and _BeautifulSoup is not None and (final_publisher_url or entry.get('link')):
                     try:
                         headers = {'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36'}
-                        r = requests.get(real_url or entry.get('link'), timeout=8, headers=headers)
+                        r = requests.get(final_publisher_url or entry.get('link'), timeout=8, headers=headers)
                         soup = _BeautifulSoup(r.content, 'html.parser')
                         
                         # Aggressive Hero Image Hunt & Logo Assassin
@@ -751,7 +752,7 @@ def generate_article_batch(topic="General"):
                     execute_sql('''
                         INSERT INTO legal_reviews (article_id, topic, original_title, display_title, source_url, status, auto_approved, checked_at)
                         VALUES (?, ?, ?, ?, ?, 'approved', 1, CURRENT_TIMESTAMP)
-                    ''', (entry.get('id', 0), topic, entry.get('title'), title_text, real_url or entry.get('link')), commit=True)
+                    ''', (entry.get('id', 0), topic, entry.get('title'), title_text, final_publisher_url or entry.get('link')), commit=True)
                 except Exception as le:
                     logger.debug(f"Legal log failed: {le}")
             except Exception as e:
@@ -765,10 +766,11 @@ def generate_article_batch(topic="General"):
 def seed_reservoir_if_empty(topic):
     logger.info(f"Checking reservoir for topic: {topic}")
     try:
-        existing = fetch_one("SELECT COUNT(*) as count FROM content_reservoir WHERE niche_topic = ? AND is_used = 0", (topic,))
-        if existing and existing.get('count') and int(existing.get('count')) > 0:
-            logger.info("Reservoir already has unused content. Skipping seed.")
-            return True
+        # TEMPORARY PIPELINE WELD: force refresh regardless of current unused tank entries
+        # existing = fetch_one("SELECT COUNT(*) as count FROM content_reservoir WHERE niche_topic = ? AND is_used = 0", (topic,))
+        # if existing and existing.get('count') and int(existing.get('count')) > 0:
+        #     logger.info("Reservoir already has unused content. Skipping seed.")
+        #     return True
 
         logger.info("Reservoir is empty for topic. Triggering generation...")
         articles = generate_article_batch(topic)
