@@ -597,6 +597,7 @@ def generate_article_batch(topic="General"):
             try:
                 hero_image = ''
                 domain = urlparse(entry.get('link', '#')).netloc.replace('www.', '').upper() if entry.get('link') else 'MARKET SOURCE'
+                real_url = entry.get('link')
 
                 raw_text = ''
                 paragraphs = []
@@ -606,7 +607,16 @@ def generate_article_batch(topic="General"):
                         config = Config()
                         config.browser_user_agent = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36'
                         config.request_timeout = 15
-                        art = Article(entry.get('link'), config=config)
+                        # SILVIUS PRO-INTEL: Resolve the Google News redirect to the real site
+                        real_url = entry.get('link')
+                        try:
+                            # Follow redirects to get past the Google News wrapper
+                            r_resolve = requests.head(real_url, allow_redirects=True, timeout=10, headers={'User-Agent': config.browser_user_agent})
+                            real_url = r_resolve.url
+                        except Exception as e:
+                            logger.debug(f"URL Resolution failed: {e}")
+
+                        art = Article(real_url, config=config)
                         art.download()
                         art.parse()
                         raw_text = getattr(art, 'text', '') or ''
@@ -623,10 +633,10 @@ def generate_article_batch(topic="General"):
                             hero_image = ''
 
                         # Hero Hunt Fallback: best-effort fetch of publisher OG image when top_image is missing or proxied
-                        if not hero_image and entry.get('link'):
+                        if not hero_image and real_url:
                             try:
                                 headers = {'User-Agent': getattr(config, 'browser_user_agent', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)')}
-                                r_img = requests.get(entry.get('link'), timeout=6, headers=headers)
+                                r_img = requests.get(real_url, timeout=6, headers=headers)
                                 if r_img.ok:
                                     # Prefer the already-imported BS4 if available
                                     if _BeautifulSoup:
@@ -651,10 +661,10 @@ def generate_article_batch(topic="General"):
                     except Exception:
                         raw_text = ''
 
-                if not raw_text and _BeautifulSoup is not None and entry.get('link'):
+                if not raw_text and _BeautifulSoup is not None and (real_url or entry.get('link')):
                     try:
                         headers = {'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36'}
-                        r = requests.get(entry.get('link'), timeout=8, headers=headers)
+                        r = requests.get(real_url or entry.get('link'), timeout=8, headers=headers)
                         soup = _BeautifulSoup(r.content, 'html.parser')
                         
                         # Aggressive Hero Image Hunt & Logo Assassin
@@ -743,7 +753,7 @@ def generate_article_batch(topic="General"):
                     execute_sql('''
                         INSERT INTO legal_reviews (article_id, topic, original_title, display_title, source_url, status, auto_approved, checked_at)
                         VALUES (?, ?, ?, ?, ?, 'approved', 1, CURRENT_TIMESTAMP)
-                    ''', (entry.get('id', 0), topic, entry.get('title'), title_text, entry.get('link')), commit=True)
+                    ''', (entry.get('id', 0), topic, entry.get('title'), title_text, real_url or entry.get('link')), commit=True)
                 except Exception as le:
                     logger.debug(f"Legal log failed: {le}")
             except Exception as e:
