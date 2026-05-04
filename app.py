@@ -461,6 +461,11 @@ def sanitize_article_html(article_text, top_image=None):
             # Fallback if BS4 fails, just remove the raw href to prevent visual bleeding
             pass
 
+        # Structured fallback for plain text: convert newline-separated text into paragraphs
+        # so failed AI formatting doesn't collapse into one unreadable block.
+        if not clean_html.startswith('<') and '\n' in clean_html:
+            clean_html = ''.join(f'<p>{p.strip()}</p>' for p in clean_html.split('\n') if p.strip())
+
         if '<p>' not in clean_html.lower() and '<h' not in clean_html.lower():
             clean_html = f"<p style='line-height: 1.6;'>{clean_html}</p>"
 
@@ -625,7 +630,7 @@ def generate_article_batch(topic="General"):
                         try:
                             if isinstance(hero_image, str) and hero_image:
                                 low = hero_image.lower()
-                                bad_indicators = ('news.google.com', 'googleusercontent.com', 'gstatic.com', 'favicon', 'logo', 'pixel')
+                                bad_indicators = ('gstatic.com', 'favicon', 'logo', 'pixel')
                                 if any(b in low for b in bad_indicators):
                                     hero_image = ''
                         except Exception:
@@ -651,7 +656,7 @@ def generate_article_batch(topic="General"):
                                             candidate = og_img.get('content') if og_img.get('content') else (og_img.get('href') if og_img.get('href') else None)
                                             if candidate:
                                                 lowc = candidate.lower()
-                                                if not any(b in lowc for b in ('news.google.com', 'googleusercontent.com', 'gstatic.com')) and 'favicon' not in lowc and 'logo' not in lowc:
+                                                if not any(b in lowc for b in ('gstatic.com',)) and 'favicon' not in lowc and 'logo' not in lowc:
                                                     hero_image = candidate
                             except Exception:
                                 # best-effort only; ignore network/parser failures
@@ -672,7 +677,7 @@ def generate_article_batch(topic="General"):
                                 candidate = og_img.get('content') if og_img.get('content') else (og_img.get('href') if og_img.get('href') else None)
                                 if candidate:
                                     h_img = candidate
-                                    bad_keywords = ['news.google.com', 'googleusercontent.com', 'favicon', 'logo', 'gstatic.com', 'pixel']
+                                    bad_keywords = ['favicon', 'logo', 'gstatic.com', 'pixel']
                                     if not any(bad in h_img.lower() for bad in bad_keywords):
                                         hero_image = h_img
                                 
