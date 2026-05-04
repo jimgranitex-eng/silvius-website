@@ -387,9 +387,14 @@ try:
 except Exception:
     _BeautifulSoup = None
 
-# Aggressive AI Initialization
-import google.generativeai as genai
-HAS_GENAI = True
+# Aggressive AI Initialization (best-effort import)
+HAS_GENAI = False
+try:
+    import google.generativeai as genai
+    HAS_GENAI = True
+except Exception:
+    genai = None
+    HAS_GENAI = False
 
 import re
 import html as _html
@@ -521,7 +526,7 @@ def run_ai_task(arg1, arg2=None, top_image=None, max_output_tokens=800, model_hi
 
         # Attempt to call Gemini via google.generativeai if configured
         api_key = os.environ.get('GEMINI_API_KEY') or os.environ.get('GENAI_API_KEY') or os.environ.get('GOOGLE_API_KEY')
-        if HAS_GENAI and api_key:
+        if False and HAS_GENAI and api_key:
             try:
                 # Configure the SDK (idempotent)
                 try:
@@ -662,12 +667,12 @@ def generate_article_batch(topic="General"):
                                 
                         for node in soup(['script', 'style', 'nav', 'footer', 'header', 'aside', 'form']):
                             node.extract()
-                        paragraphs = [p.get_text(' ', strip=True) for p in soup.find_all('p') if len(p.get_text(' ', strip=True)) > 20]
+                        paragraphs = [p.get_text(' ', strip=True) for p in soup.find_all('p') if len(p.get_text(' ', strip=True)) > 10]
                     except Exception:
                         paragraphs = []
 
                 if not paragraphs and raw_text:
-                    paragraphs = [p.strip() for p in raw_text.split('\n') if len(p.strip()) > 20]
+                    paragraphs = [p.strip() for p in raw_text.split('\n') if len(p.strip()) > 10]
 
                 # Prepare curated variables via curator helpers
                 article_text_for_sanitize = '\n'.join(paragraphs) if paragraphs else (raw_text or entry.get('summary', ''))
@@ -708,7 +713,14 @@ def generate_article_batch(topic="General"):
                     logger_local.debug('sanitize_article_html failed: %s', _e)
                     clean_html = _html.escape(str(article_text_for_sanitize))
 
-                sieve_text = the_gold_sieve(paragraphs) if paragraphs else (entry.get('summary') or "Field operatives point to a rapid consolidation of resources.")
+                if paragraphs:
+                        sieve_text = "\n\n".join(paragraphs[:3])
+                elif entry.get('summary'):
+                        # Strip HTML from RSS summary and use it as a clean fallback
+                        from bs4 import BeautifulSoup
+                        sieve_text = BeautifulSoup(entry.get('summary'), 'html.parser').get_text()
+                else:
+                        sieve_text = "Intelligence feed active. Primary source extraction pending."
                 trajectory = "<br><br>".join(paragraphs[2:6]) if len(paragraphs) > 2 else (paragraphs[0] if paragraphs else '')
 
                 # Build premium HTML fragment using cleaned content
