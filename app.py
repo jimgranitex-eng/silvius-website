@@ -645,15 +645,14 @@ def generate_article_batch(topic="General"):
                                         soup = _LocalBS(r_img.content, 'html.parser')
 
                                     if soup:
-                                        meta = (soup.find('meta', property='og:image') or
-                                                soup.find('meta', attrs={'name': 'og:image'}) or
-                                                soup.find('meta', attrs={'name': 'twitter:image'}) or
-                                                soup.find('meta', property='twitter:image'))
-                                        if meta and meta.get('content'):
-                                            candidate = meta.get('content')
-                                            lowc = candidate.lower()
-                                            if not any(b in lowc for b in ('news.google.com', 'googleusercontent.com', 'gstatic.com')) and 'favicon' not in lowc and 'logo' not in lowc:
-                                                hero_image = candidate
+                                        og_img = soup.find("meta", property="og:image") or soup.find("meta", attrs={"name": "twitter:image"}) or soup.find("link", rel="image_src")
+                                        if og_img:
+                                            # support both <meta content="..."> and <link href="...">
+                                            candidate = og_img.get('content') if og_img.get('content') else (og_img.get('href') if og_img.get('href') else None)
+                                            if candidate:
+                                                lowc = candidate.lower()
+                                                if not any(b in lowc for b in ('news.google.com', 'googleusercontent.com', 'gstatic.com')) and 'favicon' not in lowc and 'logo' not in lowc:
+                                                    hero_image = candidate
                             except Exception:
                                 # best-effort only; ignore network/parser failures
                                 pass
@@ -668,12 +667,14 @@ def generate_article_batch(topic="General"):
                         
                         # Aggressive Hero Image Hunt & Logo Assassin
                         if not hero_image:
-                            meta_img = soup.find('meta', property='og:image')
-                            if meta_img and meta_img.get('content'):
-                                h_img = meta_img['content']
-                                bad_keywords = ['news.google.com', 'googleusercontent.com', 'favicon', 'logo', 'gstatic.com', 'pixel']
-                                if not any(bad in h_img.lower() for bad in bad_keywords):
-                                    hero_image = h_img
+                            og_img = soup.find("meta", property="og:image") or soup.find("meta", attrs={'name': 'twitter:image'}) or soup.find("link", rel="image_src")
+                            if og_img:
+                                candidate = og_img.get('content') if og_img.get('content') else (og_img.get('href') if og_img.get('href') else None)
+                                if candidate:
+                                    h_img = candidate
+                                    bad_keywords = ['news.google.com', 'googleusercontent.com', 'favicon', 'logo', 'gstatic.com', 'pixel']
+                                    if not any(bad in h_img.lower() for bad in bad_keywords):
+                                        hero_image = h_img
                                 
                         for node in soup(['script', 'style', 'nav', 'footer', 'header', 'aside', 'form']):
                             node.extract()
@@ -685,7 +686,16 @@ def generate_article_batch(topic="General"):
                     paragraphs = [p.strip() for p in raw_text.split('\n') if len(p.strip()) > 10]
 
                 # Prepare curated variables via curator helpers
-                article_text_for_sanitize = '\n'.join(paragraphs) if paragraphs else (raw_text or entry.get('summary', ''))
+                # MASTER KEY: Combine Scraped Text + RSS Summary to ensure the AI has fuel
+                scraped_body = '\n'.join(paragraphs) if paragraphs else ""
+                try:
+                    rss_summary = BeautifulSoup(entry.get('summary', ''), 'html.parser').get_text() if entry.get('summary') else ""
+                except Exception:
+                    rss_summary = entry.get('summary', '') or ""
+
+                # Merge them to give the AI the maximum possible context
+                article_text_for_sanitize = f"{scraped_body}\n\n[FEED SUMMARY]: {rss_summary}"
+
                 try:
                     # Preferred path: ask the cognitive engine to format HTML and
                     # preserve the primary hero image. Provide a strict prompt so
@@ -766,11 +776,14 @@ def generate_article_batch(topic="General"):
 def seed_reservoir_if_empty(topic):
     logger.info(f"Checking reservoir for topic: {topic}")
     try:
-        # TEMPORARY PIPELINE WELD: force refresh regardless of current unused tank entries
-        # existing = fetch_one("SELECT COUNT(*) as count FROM content_reservoir WHERE niche_topic = ? AND is_used = 0", (topic,))
-        # if existing and existing.get('count') and int(existing.get('count')) > 0:
-        #     logger.info("Reservoir already has unused content. Skipping seed.")
-        #     return True
+        # Re-enable reservoir check: if unused content exists we skip seeding
+        try:
+            if scalar("SELECT COUNT(*) FROM content_reservoir WHERE niche_topic = ? AND is_used = 0", (topic,)) > 0:
+                logger.info("Reservoir already has unused content. Skipping seed.")
+                return True
+        except Exception:
+            # If table/schema missing or query fails, fall through to seeding
+            pass
 
         logger.info("Reservoir is empty for topic. Triggering generation...")
         articles = generate_article_batch(topic)
