@@ -526,7 +526,7 @@ def run_ai_task(arg1, arg2=None, top_image=None, max_output_tokens=800, model_hi
 
         # Attempt to call Gemini via google.generativeai if configured
         api_key = os.environ.get('GEMINI_API_KEY') or os.environ.get('GENAI_API_KEY') or os.environ.get('GOOGLE_API_KEY')
-        if False and HAS_GENAI and api_key:
+        if True:
             try:
                 # Configure the SDK (idempotent)
                 try:
@@ -607,16 +607,14 @@ def generate_article_batch(topic="General"):
                         config = Config()
                         config.browser_user_agent = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36'
                         config.request_timeout = 15
-                        # SILVIUS PRO-INTEL: Resolve the Google News redirect to the real site
-                        real_url = entry.get('link')
+                        # SILVIUS PRO-INTEL: Follow the redirect to the real publisher site
+                        target_url = entry.get('link')
                         try:
-                            # Follow redirects to get past the Google News wrapper
-                            r_resolve = requests.head(real_url, allow_redirects=True, timeout=10, headers={'User-Agent': config.browser_user_agent})
-                            real_url = r_resolve.url
-                        except Exception as e:
-                            logger.debug(f"URL Resolution failed: {e}")
-
-                        art = Article(real_url, config=config)
+                            r_res = requests.get(target_url, allow_redirects=True, timeout=10, headers={'User-Agent': config.browser_user_agent})
+                            target_url = r_res.url
+                        except:
+                            pass
+                        art = Article(target_url, config=config)
                         art.download()
                         art.parse()
                         raw_text = getattr(art, 'text', '') or ''
