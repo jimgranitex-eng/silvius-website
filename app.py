@@ -689,7 +689,7 @@ def generate_article_batch(topic="General"):
                 # MASTER KEY: Combine Scraped Text + RSS Summary to ensure the AI has fuel
                 scraped_body = '\n'.join(paragraphs) if paragraphs else ""
                 try:
-                    rss_summary = BeautifulSoup(entry.get('summary', ''), 'html.parser').get_text() if entry.get('summary') else ""
+                    rss_summary = _BeautifulSoup(entry.get('summary', ''), 'html.parser').get_text() if entry.get('summary') and _BeautifulSoup else ""
                 except Exception:
                     rss_summary = entry.get('summary', '') or ""
 
@@ -835,63 +835,63 @@ def delivery_agent_send(target_email, subject, html_content):
         )
     except Exception as e:
         logger.debug('Failed to insert initial delivery log: %s', e)
+                if Article is not None and entry.get('link'):
+                    try:
+                        from newspaper import Config
+                        config = Config()
+                        config.browser_user_agent = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36'
+                        config.request_timeout = 15
+                        # THE SYNC WELD: Ensure one source of truth for the real URL
+                        final_publisher_url = entry.get('link')
+                        try:
+                            r_res = requests.get(final_publisher_url, allow_redirects=True, timeout=10, headers={'User-Agent': config.browser_user_agent})
+                            final_publisher_url = r_res.url
+                        except Exception:
+                            pass
+                        # Force all downstream logic to use final_publisher_url
+                        art = Article(final_publisher_url, config=config)
+                        art.download()
+                        art.parse()
+                        raw_text = getattr(art, 'text', '') or ''
+                        hero_image = getattr(art, 'top_image', '') or ''
 
-    # Attempt Resend SDK first if available
-    if resend_client:
-        try:
-            if hasattr(resend_client, 'emails') and hasattr(resend_client.emails, 'send'):
-                # SDK call - best-effort
-                resp = resend_client.emails.send({
-                    'from': f"{display} <{sender}>",
-                    'to': target_email,
-                    'subject': subject,
-                    'html': html_content,
-                })
-                provider_response = str(resp)
-                try:
-                    execute_sql(
-                        "UPDATE delivery_logs SET status = ?, provider_response = ? WHERE id = ?",
-                        ('sent', provider_response[:400], log_id),
-                        commit=True,
-                    )
-                except Exception:
-                    pass
-                return True
-        except Exception as e:
-            logger.warning('Resend SDK send failed, falling back to HTTP: %s', e)
+                        # Hardened Logo Assassin - drop obvious proxy/logo images
+                        try:
+                            if isinstance(hero_image, str) and hero_image:
+                                low = hero_image.lower()
+                                bad_indicators = ('news.google.com', 'googleusercontent.com', 'gstatic.com', 'favicon', 'logo', 'pixel')
+                                if any(b in low for b in bad_indicators):
+                                    hero_image = ''
+                        except Exception:
+                            hero_image = ''
 
-    # Fallback to HTTP POST to Resend API
-    if api_key and api_key.lower() != 'change-me':
-        try:
-            payload = {
-                'from': f"{display} <{sender}>",
-                'to': target_email,
-                'subject': subject,
-                'html': html_content,
-            }
-            headers = {'Authorization': f'Bearer {api_key}', 'Content-Type': 'application/json'}
-            r = requests.post('https://api.resend.com/emails', json=payload, headers=headers, timeout=15)
-            status = 'sent' if r.ok else 'failed'
-            prov = f"{r.status_code}:{(r.text or '')[:400]}"
-            try:
-                execute_sql(
-                    "UPDATE delivery_logs SET status = ?, provider_response = ? WHERE id = ?",
-                    (status, prov, log_id),
-                    commit=True,
-                )
-            except Exception:
-                pass
-            return r.ok
-        except Exception as e:
-            logger.error('HTTP send to Resend failed: %s', e)
-            try:
-                execute_sql(
-                    "UPDATE delivery_logs SET status = ?, provider_response = ? WHERE id = ?",
-                    ('failed', str(e)[:400], log_id),
-                    commit=True,
-                )
-            except Exception:
-                pass
+                        # Hero Hunt Fallback: best-effort fetch of publisher OG image when top_image is missing or proxied
+                        if not hero_image and final_publisher_url:
+                            try:
+                                headers = {'User-Agent': getattr(config, 'browser_user_agent', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)')}
+                                r_img = requests.get(final_publisher_url, timeout=6, headers=headers)
+                                if r_img.ok:
+                                    # Prefer the already-imported BS4 if available
+                                    if _BeautifulSoup:
+                                        soup = _BeautifulSoup(r_img.content, 'html.parser')
+                                    else:
+                                        from bs4 import BeautifulSoup as _LocalBS
+                                        soup = _LocalBS(r_img.content, 'html.parser')
+
+                                    if soup:
+                                        og_img = soup.find("meta", property="og:image") or soup.find("meta", attrs={"name": "twitter:image"}) or soup.find("link", rel="image_src")
+                                        if og_img:
+                                            # support both <meta content="..."> and <link href="...">
+                                            candidate = og_img.get('content') if og_img.get('content') else (og_img.get('href') if og_img.get('href') else None)
+                                            if candidate:
+                                                lowc = candidate.lower()
+                                                if not any(b in lowc for b in ('news.google.com', 'googleusercontent.com', 'gstatic.com')) and 'favicon' not in lowc and 'logo' not in lowc:
+                                                    hero_image = candidate
+                            except Exception:
+                                # best-effort only; ignore network/parser failures
+                                pass
+                    except Exception:
+                        raw_text = ''
             return False
 
     # Simulation / no key
