@@ -416,11 +416,11 @@ def the_gold_sieve(raw_paragraphs):
     for sentence in sentences:
         score = 0
         length = len(sentence)
-        if re.search(r'\\b(I|me|my|we|our|think|feel|believe)\\b', sentence, re.IGNORECASE):
+        if re.search(r'\b(I|me|my|we|our|think|feel|believe)\b', sentence, re.IGNORECASE):
             score -= 10
         if 60 <= length <= 200:
             score += 5
-        if re.search(r'\\d+', sentence):
+        if re.search(r'\d+', sentence):
             score += 3
         if score > highest_score:
             highest_score = score
@@ -428,7 +428,6 @@ def the_gold_sieve(raw_paragraphs):
 
     return best_sentence or sentences[0]
 
-<<<<<<< HEAD
 
 def sanitize_article_html(article_text, top_image=None):
     """Aggressive local sanitizer for raw scraped content. Uses BS4 for guaranteed anchor styling."""
@@ -836,44 +835,77 @@ def delivery_agent_send(target_email, subject, html_content):
         )
     except Exception as e:
         logger.debug('Failed to insert initial delivery log: %s', e)
-        # If inserting the audit row fails, continue; we won't block sending,
-        # but do not attempt any unrelated article parsing here (that block was
-        # a stray copy/paste and has been removed for clarity).
+                if Article is not None and entry.get('link'):
+                    try:
+                        from newspaper import Config
+                        config = Config()
+                        config.browser_user_agent = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36'
+                        config.request_timeout = 15
+                        # THE SYNC WELD: Ensure one source of truth for the real URL
+                        final_publisher_url = entry.get('link')
+                        try:
+                            r_res = requests.get(final_publisher_url, allow_redirects=True, timeout=10, headers={'User-Agent': config.browser_user_agent})
+                            final_publisher_url = r_res.url
+                        except Exception:
+                            pass
+                        # Force all downstream logic to use final_publisher_url
+                        art = Article(final_publisher_url, config=config)
+                        art.download()
+                        art.parse()
+                        raw_text = getattr(art, 'text', '') or ''
+                        hero_image = getattr(art, 'top_image', '') or ''
 
-    # LIVE FIRE: Attempt real delivery via Resend
-    try:
-        import resend
-        resend.api_key = os.environ.get('RESEND_API_KEY')
-        # If no key, fall back to logger and don't pretend it sent
-        if not resend.api_key or resend.api_key == 'change-me':
-            logger.warning("[OFFLINE] No RESEND_API_KEY found. Email skipped.")
+                        # Hardened Logo Assassin - drop obvious proxy/logo images
+                        try:
+                            if isinstance(hero_image, str) and hero_image:
+                                low = hero_image.lower()
+                                bad_indicators = ('news.google.com', 'googleusercontent.com', 'gstatic.com', 'favicon', 'logo', 'pixel')
+                                if any(b in low for b in bad_indicators):
+                                    hero_image = ''
+                        except Exception:
+                            hero_image = ''
+
+                        # Hero Hunt Fallback: best-effort fetch of publisher OG image when top_image is missing or proxied
+                        if not hero_image and final_publisher_url:
+                            try:
+                                headers = {'User-Agent': getattr(config, 'browser_user_agent', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)')}
+                                r_img = requests.get(final_publisher_url, timeout=6, headers=headers)
+                                if r_img.ok:
+                                    # Prefer the already-imported BS4 if available
+                                    if _BeautifulSoup:
+                                        soup = _BeautifulSoup(r_img.content, 'html.parser')
+                                    else:
+                                        from bs4 import BeautifulSoup as _LocalBS
+                                        soup = _LocalBS(r_img.content, 'html.parser')
+
+                                    if soup:
+                                        og_img = soup.find("meta", property="og:image") or soup.find("meta", attrs={"name": "twitter:image"}) or soup.find("link", rel="image_src")
+                                        if og_img:
+                                            # support both <meta content="..."> and <link href="...">
+                                            candidate = og_img.get('content') if og_img.get('content') else (og_img.get('href') if og_img.get('href') else None)
+                                            if candidate:
+                                                lowc = candidate.lower()
+                                                if not any(b in lowc for b in ('news.google.com', 'googleusercontent.com', 'gstatic.com')) and 'favicon' not in lowc and 'logo' not in lowc:
+                                                    hero_image = candidate
+                            except Exception:
+                                # best-effort only; ignore network/parser failures
+                                pass
+                    except Exception:
+                        raw_text = ''
             return False
 
-        params = {
-            "from": f"{os.environ.get('SENDER_DISPLAY_NAME', 'Silvius Empire')} <{os.environ.get('SENDER_EMAIL')}>",
-            "to": [target_email],
-            "subject": subject,
-            "html": html_content
-        }
-        r = resend.Emails.send(params)
-        provider_res = str(r)
-        status = "delivered"
-    except Exception as e:
-        logger.error(f"Resend API Failure: {e}")
-        status = "failed"
-        provider_res = str(e)
-
-    # Persist final delivery status
+    # Simulation / no key
     try:
+        sim_resp = f"SIMULATED - {datetime.datetime.utcnow().isoformat()}"
         execute_sql(
             "UPDATE delivery_logs SET status = ?, provider_response = ? WHERE id = ?",
-            (status, provider_res[:400], log_id),
+            ('simulated', sim_resp[:400], log_id),
             commit=True,
         )
     except Exception:
         pass
-    logger.info('[SEND] Email to %s status=%s', target_email, status)
-    return True if status == 'delivered' else False
+    logger.info('[SIMULATION] Would have sent email to %s', target_email)
+    return True
 
 
 # --- Trial activation (durable fallback) -------------------------
@@ -1262,5 +1294,3 @@ def handle_500(err):
 if __name__ == '__main__':
     ensure_basic_tables()
     app.run(host='0.0.0.0', port=int(os.environ.get('PORT', 5000)), debug=os.environ.get('FLASK_DEBUG', '0') in ('1', 'true', 'True'))
-=======
->>>>>>> 385720045e834445c8e387fb90c1b36918b85347
