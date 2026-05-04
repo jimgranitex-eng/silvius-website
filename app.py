@@ -835,77 +835,38 @@ def delivery_agent_send(target_email, subject, html_content):
         )
     except Exception as e:
         logger.debug('Failed to insert initial delivery log: %s', e)
-                if Article is not None and entry.get('link'):
-                    try:
-                        from newspaper import Config
-                        config = Config()
-                        config.browser_user_agent = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36'
-                        config.request_timeout = 15
-                        # THE SYNC WELD: Ensure one source of truth for the real URL
-                        final_publisher_url = entry.get('link')
-                        try:
-                            r_res = requests.get(final_publisher_url, allow_redirects=True, timeout=10, headers={'User-Agent': config.browser_user_agent})
-                            final_publisher_url = r_res.url
-                        except Exception:
-                            pass
-                        # Force all downstream logic to use final_publisher_url
-                        art = Article(final_publisher_url, config=config)
-                        art.download()
-                        art.parse()
-                        raw_text = getattr(art, 'text', '') or ''
-                        hero_image = getattr(art, 'top_image', '') or ''
+        return False
 
-                        # Hardened Logo Assassin - drop obvious proxy/logo images
-                        try:
-                            if isinstance(hero_image, str) and hero_image:
-                                low = hero_image.lower()
-                                bad_indicators = ('news.google.com', 'googleusercontent.com', 'gstatic.com', 'favicon', 'logo', 'pixel')
-                                if any(b in low for b in bad_indicators):
-                                    hero_image = ''
-                        except Exception:
-                            hero_image = ''
-
-                        # Hero Hunt Fallback: best-effort fetch of publisher OG image when top_image is missing or proxied
-                        if not hero_image and final_publisher_url:
-                            try:
-                                headers = {'User-Agent': getattr(config, 'browser_user_agent', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)')}
-                                r_img = requests.get(final_publisher_url, timeout=6, headers=headers)
-                                if r_img.ok:
-                                    # Prefer the already-imported BS4 if available
-                                    if _BeautifulSoup:
-                                        soup = _BeautifulSoup(r_img.content, 'html.parser')
-                                    else:
-                                        from bs4 import BeautifulSoup as _LocalBS
-                                        soup = _LocalBS(r_img.content, 'html.parser')
-
-                                    if soup:
-                                        og_img = soup.find("meta", property="og:image") or soup.find("meta", attrs={"name": "twitter:image"}) or soup.find("link", rel="image_src")
-                                        if og_img:
-                                            # support both <meta content="..."> and <link href="...">
-                                            candidate = og_img.get('content') if og_img.get('content') else (og_img.get('href') if og_img.get('href') else None)
-                                            if candidate:
-                                                lowc = candidate.lower()
-                                                if not any(b in lowc for b in ('news.google.com', 'googleusercontent.com', 'gstatic.com')) and 'favicon' not in lowc and 'logo' not in lowc:
-                                                    hero_image = candidate
-                            except Exception:
-                                # best-effort only; ignore network/parser failures
-                                pass
-                    except Exception:
-                        raw_text = ''
-            return False
-
-    # Simulation / no key
+    # LIVE FIRE: Attempt real delivery via Resend
     try:
-        sim_resp = f"SIMULATED - {datetime.datetime.utcnow().isoformat()}"
+        import resend
+        # Configure the API key for the resend package
+        resend.api_key = os.environ.get('RESEND_API_KEY')
+        params = {
+            "from": f"{os.environ.get('SENDER_DISPLAY_NAME', 'Silvius Empire')} <{os.environ.get('SENDER_EMAIL')}>",
+            "to": [target_email],
+            "subject": subject,
+            "html": html_content,
+        }
+        # Attempt to send via Resend SDK
+        resend.Emails.send(params)
+        status = "delivered"
+        provider_response = "Resend: OK"
+    except Exception as e:
+        logger.error(f"Resend API Failure: {e}")
+        status = "failed"
+        provider_response = str(e)[:400]
+
+    try:
         execute_sql(
             "UPDATE delivery_logs SET status = ?, provider_response = ? WHERE id = ?",
-            ('simulated', sim_resp[:400], log_id),
+            (status, provider_response, log_id),
             commit=True,
         )
     except Exception:
         pass
-    logger.info('[SIMULATION] Would have sent email to %s', target_email)
-    return True
+    logger.info('[DELIVERY] Sent email to %s, status=%s', target_email, status)
+    return True if status == 'delivered' else False
 
 
 # --- Trial activation (durable fallback) -------------------------
