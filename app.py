@@ -775,17 +775,17 @@ def generate_article_batch(topic="General"):
 
 def seed_reservoir_if_empty(topic):
     logger.info(f"Checking reservoir for topic: {topic}")
+    try:
+        # Re-enable reservoir check: if unused content exists we skip seeding
         try:
-            # Re-enable reservoir check: if unused content exists we skip seeding
-            try:
-                if scalar("SELECT COUNT(*) FROM content_reservoir WHERE niche_topic = ? AND is_used = 0", (topic,)) > 0:
-                    logger.info("Reservoir already has unused content. Skipping seed.")
-                    return True
-            except Exception:
-                # If table/schema missing or query fails, fall through to seeding
-                pass
+            if scalar("SELECT COUNT(*) FROM content_reservoir WHERE niche_topic = ? AND is_used = 0", (topic,)) > 0:
+                logger.info("Reservoir already has unused content. Skipping seed.")
+                return True
+        except Exception:
+            # If table/schema missing or query fails, fall through to seeding
+            pass
 
-            logger.info("Reservoir is empty for topic. Triggering generation...")
+        logger.info("Reservoir is empty for topic. Triggering generation...")
         articles = generate_article_batch(topic)
 
         if not articles:
