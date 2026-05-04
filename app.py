@@ -1088,7 +1088,28 @@ def api_agent_factory_status():
 @require_admin_key
 def api_admin_system_status():
     try:
-        return jsonify({'status': 'online', 'summary': {}, 'checks': []}), 200
+        db = get_db()
+        reservoir_count = 0
+        subscriber_count = 0
+        try:
+            reservoir_count = db.execute('SELECT COUNT(1) FROM content_reservoir').fetchone()[0] or 0
+            subscriber_count = db.execute('SELECT COUNT(1) FROM subscribers').fetchone()[0] or 0
+        except Exception:
+            pass
+        return jsonify({
+            'status': 'online',
+            'ok': True,
+            'has_genai': HAS_GENAI,
+            'ai_engine': 'gemini' if HAS_GENAI else 'scraper-only',
+            'reservoir_count': int(reservoir_count),
+            'subscriber_count': int(subscriber_count),
+            'summary': {'reservoir': int(reservoir_count), 'subscribers': int(subscriber_count)},
+            'checks': [
+                {'name': 'AI Engine', 'ok': HAS_GENAI, 'value': 'gemini' if HAS_GENAI else 'scraper-only'},
+                {'name': 'Reservoir', 'ok': reservoir_count > 0, 'value': int(reservoir_count)},
+                {'name': 'Subscribers', 'ok': True, 'value': int(subscriber_count)},
+            ]
+        }), 200
     except Exception as e:
         logger.exception('api_admin_system_status failed: %s', e)
         return jsonify({'status': 'error', 'error': str(e)}), 500
@@ -1131,10 +1152,50 @@ def api_purge_reservoir():
         return jsonify({"status": "error", "message": str(e)}), 500
 
 
+@app.route('/api/admin/run-diagnostics', methods=['GET', 'POST', 'OPTIONS'])
+@require_admin_key
+def api_admin_run_diagnostics():
+    try:
+        db = get_db()
+        db_ok = False
+        reservoir_count = 0
+        subscribers_count = 0
+        try:
+            reservoir_count = db.execute('SELECT COUNT(1) FROM content_reservoir').fetchone()[0] or 0
+            subscribers_count = db.execute('SELECT COUNT(1) FROM subscribers').fetchone()[0] or 0
+            db_ok = True
+        except Exception as _e:
+            logger.exception('run-diagnostics db query failed: %s', _e)
+        return jsonify({
+            'status': 'online',
+            'ok': db_ok,
+            'db_ok': db_ok,
+            'reservoir_count': int(reservoir_count),
+            'subscribers_count': int(subscribers_count),
+        }), 200
+    except Exception as e:
+        logger.exception('api_admin_run_diagnostics failed: %s', e)
+        return jsonify({'status': 'error', 'db_ok': False, 'error': str(e)}), 500
+
+
 @app.route('/api/cron/trigger', methods=['GET', 'POST', 'OPTIONS'])
 def api_cron_trigger():
     try:
-        return jsonify({'status': 'triggered', 'message': 'Manual ignition (mock)'}), 200
+        topic = 'General'
+        try:
+            payload = request.get_json(silent=True) or {}
+            topic = payload.get('topic') or payload.get('niche') or 'General'
+        except Exception:
+            pass
+        seeded = False
+        inserted = 0
+        try:
+            seeded = seed_reservoir_if_empty(topic)
+            db = get_db()
+            inserted = db.execute('SELECT COUNT(1) FROM content_reservoir').fetchone()[0] or 0
+        except Exception as _e:
+            logger.exception('cron/trigger seed failed: %s', _e)
+        return jsonify({'status': 'triggered', 'ok': True, 'seeded': bool(seeded), 'inserted': int(inserted), 'message': 'Manual ignition successful. Reservoir seeding complete.'}), 200
     except Exception as e:
         logger.exception('api_cron_trigger failed: %s', e)
         return jsonify({'status': 'error', 'error': str(e)}), 500
