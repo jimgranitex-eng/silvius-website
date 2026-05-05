@@ -461,6 +461,9 @@ def sanitize_article_html(article_text, top_image=None):
             # Fallback if BS4 fails, just remove the raw href to prevent visual bleeding
             pass
 
+        if not clean_html.startswith('<') and '\n' in clean_html:
+            clean_html = ''.join(f'<p>{p.strip()}</p>' for p in clean_html.split('\n') if p.strip())
+
         if '<p>' not in clean_html.lower() and '<h' not in clean_html.lower():
             clean_html = f"<p style='line-height: 1.6;'>{clean_html}</p>"
 
@@ -625,7 +628,7 @@ def generate_article_batch(topic="General"):
                         try:
                             if isinstance(hero_image, str) and hero_image:
                                 low = hero_image.lower()
-                                bad_indicators = ('news.google.com', 'googleusercontent.com', 'gstatic.com', 'favicon', 'logo', 'pixel')
+                                bad_indicators = ('gstatic.com', 'favicon', 'logo', 'pixel')
                                 if any(b in low for b in bad_indicators):
                                     hero_image = ''
                         except Exception:
@@ -651,7 +654,7 @@ def generate_article_batch(topic="General"):
                                             candidate = og_img.get('content') if og_img.get('content') else (og_img.get('href') if og_img.get('href') else None)
                                             if candidate:
                                                 lowc = candidate.lower()
-                                                if not any(b in lowc for b in ('news.google.com', 'googleusercontent.com', 'gstatic.com')) and 'favicon' not in lowc and 'logo' not in lowc:
+                                                if not any(b in lowc for b in ('gstatic.com',)) and 'favicon' not in lowc and 'logo' not in lowc:
                                                     hero_image = candidate
                             except Exception:
                                 # best-effort only; ignore network/parser failures
@@ -672,7 +675,7 @@ def generate_article_batch(topic="General"):
                                 candidate = og_img.get('content') if og_img.get('content') else (og_img.get('href') if og_img.get('href') else None)
                                 if candidate:
                                     h_img = candidate
-                                    bad_keywords = ['news.google.com', 'googleusercontent.com', 'favicon', 'logo', 'gstatic.com', 'pixel']
+                                    bad_keywords = ['favicon', 'logo', 'gstatic.com', 'pixel']
                                     if not any(bad in h_img.lower() for bad in bad_keywords):
                                         hero_image = h_img
                                 
@@ -714,21 +717,28 @@ def generate_article_batch(topic="General"):
                     )
                     ai_user_prompt = "Format the following raw article text into well-structured HTML."
                     clean_html = None
-                    try:
-                        ai_out = run_ai_task(article_text_for_sanitize, ai_user_prompt, top_image=hero_image)
-                        if isinstance(ai_out, str) and (('<p' in ai_out.lower()) or ('<h' in ai_out.lower()) or ('<img' in ai_out.lower())):
-                            # Always sanitize AI-produced HTML before using it
-                            try:
-                                clean_html = sanitize_article_html(ai_out, top_image=hero_image)
-                            except Exception:
-                                # If sanitization fails for any reason, fall back to conservative sanitizer of raw text
+                    if is_ai_enabled():
+                        logger_local.info("[ENGINE] AI Curation is ON. Routing to Gemini.")
+                        try:
+                            ai_out = run_ai_task(article_text_for_sanitize, ai_user_prompt, top_image=hero_image)
+                            if isinstance(ai_out, str) and (('<p' in ai_out.lower()) or ('<h' in ai_out.lower()) or ('<img' in ai_out.lower())):
+                                # Always sanitize AI-produced HTML before using it
+                                try:
+                                    clean_html = sanitize_article_html(ai_out, top_image=hero_image)
+                                except Exception:
+                                    # If sanitization fails for any reason, fall back to conservative sanitizer of raw text
+                                    clean_html = sanitize_article_html(article_text_for_sanitize, hero_image)
+                            else:
+                                # If the engine returned unexpected output, fall back
                                 clean_html = sanitize_article_html(article_text_for_sanitize, hero_image)
-                        else:
-                            # If the engine returned unexpected output, fall back
+                        except Exception as _e:
+                            logger_local.debug('run_ai_task failed or unavailable: %s', _e)
                             clean_html = sanitize_article_html(article_text_for_sanitize, hero_image)
-                    except Exception as _e:
-                        logger_local.debug('run_ai_task failed or unavailable: %s', _e)
+                    else:
+                        logger_local.info("[ENGINE] AI Curation is OFF. Routing to Raw Extract.")
                         clean_html = sanitize_article_html(article_text_for_sanitize, hero_image)
+                        if isinstance(clean_html, str) and (not clean_html.startswith('<')) and ('\n' in clean_html):
+                            clean_html = ''.join(f'<p>{p.strip()}</p>' for p in clean_html.split('\n') if p.strip())
                 except Exception as _e:
                     logger_local.debug('sanitize_article_html failed: %s', _e)
                     clean_html = _html.escape(str(article_text_for_sanitize))
@@ -983,6 +993,23 @@ def _enqueue_trial_activation(payload):
         logger.exception('_enqueue_trial_activation final send failed: %s', ex)
 
 
+def is_ai_enabled():
+    """Feature flag for AI curation. Defaults to OFF (raw extract mode)."""
+    try:
+        config_path = os.path.join(BASE_DIR, 'engine_config.json')
+        with open(config_path, 'r', encoding='utf-8') as f:
+            return bool(json.load(f).get('ai_enabled', False))
+    except Exception:
+        return False
+
+
+def set_ai_state(state):
+    """Persist AI curation feature flag."""
+    config_path = os.path.join(BASE_DIR, 'engine_config.json')
+    with open(config_path, 'w', encoding='utf-8') as f:
+        json.dump({'ai_enabled': bool(state)}, f)
+
+
 # --- Routes (subset pulled from the full backup to restore Admin UI) ---
 @app.route('/')
 def index():
@@ -1124,6 +1151,7 @@ def api_admin_system_status():
             'status': 'online',
             'ok': True,
             'has_genai': HAS_GENAI,
+            'ai_enabled': is_ai_enabled(),
             'ai_engine': 'gemini' if HAS_GENAI else 'scraper-only',
             'reservoir_count': int(reservoir_count),
             'subscriber_count': int(subscriber_count),
@@ -1137,6 +1165,23 @@ def api_admin_system_status():
     except Exception as e:
         logger.exception('api_admin_system_status failed: %s', e)
         return jsonify({'status': 'error', 'error': str(e)}), 500
+
+
+@app.route('/api/admin/engine/ai-toggle', methods=['POST'])
+@require_admin_key
+def toggle_ai_engine():
+    try:
+        data = request.get_json(silent=True) or {}
+        enable = bool(data.get('enable', False))
+        set_ai_state(enable)
+        return jsonify({
+            'success': True,
+            'ai_enabled': enable,
+            'message': f"AI Engine is now {'ON' if enable else 'OFF'}"
+        }), 200
+    except Exception as e:
+        logger.exception('toggle_ai_engine failed: %s', e)
+        return jsonify({'success': False, 'error': str(e)}), 500
 
 
 @app.route('/api/admin/force-fill-reservoir', methods=['POST', 'OPTIONS'])
