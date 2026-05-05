@@ -461,8 +461,6 @@ def sanitize_article_html(article_text, top_image=None):
             # Fallback if BS4 fails, just remove the raw href to prevent visual bleeding
             pass
 
-        # Structured fallback for plain text: convert newline-separated text into paragraphs
-        # so failed AI formatting doesn't collapse into one unreadable block.
         if not clean_html.startswith('<') and '\n' in clean_html:
             clean_html = ''.join(f'<p>{p.strip()}</p>' for p in clean_html.split('\n') if p.strip())
 
@@ -694,7 +692,7 @@ def generate_article_batch(topic="General"):
                 # MASTER KEY: Combine Scraped Text + RSS Summary to ensure the AI has fuel
                 scraped_body = '\n'.join(paragraphs) if paragraphs else ""
                 try:
-                    rss_summary = _BeautifulSoup(entry.get('summary', ''), 'html.parser').get_text() if entry.get('summary') and _BeautifulSoup else ""
+                    rss_summary = BeautifulSoup(entry.get('summary', ''), 'html.parser').get_text() if entry.get('summary') else ""
                 except Exception:
                     rss_summary = entry.get('summary', '') or ""
 
@@ -719,21 +717,28 @@ def generate_article_batch(topic="General"):
                     )
                     ai_user_prompt = "Format the following raw article text into well-structured HTML."
                     clean_html = None
-                    try:
-                        ai_out = run_ai_task(article_text_for_sanitize, ai_user_prompt, top_image=hero_image)
-                        if isinstance(ai_out, str) and (('<p' in ai_out.lower()) or ('<h' in ai_out.lower()) or ('<img' in ai_out.lower())):
-                            # Always sanitize AI-produced HTML before using it
-                            try:
-                                clean_html = sanitize_article_html(ai_out, top_image=hero_image)
-                            except Exception:
-                                # If sanitization fails for any reason, fall back to conservative sanitizer of raw text
+                    if is_ai_enabled():
+                        logger_local.info("[ENGINE] AI Curation is ON. Routing to Gemini.")
+                        try:
+                            ai_out = run_ai_task(article_text_for_sanitize, ai_user_prompt, top_image=hero_image)
+                            if isinstance(ai_out, str) and (('<p' in ai_out.lower()) or ('<h' in ai_out.lower()) or ('<img' in ai_out.lower())):
+                                # Always sanitize AI-produced HTML before using it
+                                try:
+                                    clean_html = sanitize_article_html(ai_out, top_image=hero_image)
+                                except Exception:
+                                    # If sanitization fails for any reason, fall back to conservative sanitizer of raw text
+                                    clean_html = sanitize_article_html(article_text_for_sanitize, hero_image)
+                            else:
+                                # If the engine returned unexpected output, fall back
                                 clean_html = sanitize_article_html(article_text_for_sanitize, hero_image)
-                        else:
-                            # If the engine returned unexpected output, fall back
+                        except Exception as _e:
+                            logger_local.debug('run_ai_task failed or unavailable: %s', _e)
                             clean_html = sanitize_article_html(article_text_for_sanitize, hero_image)
-                    except Exception as _e:
-                        logger_local.debug('run_ai_task failed or unavailable: %s', _e)
+                    else:
+                        logger_local.info("[ENGINE] AI Curation is OFF. Routing to Raw Extract.")
                         clean_html = sanitize_article_html(article_text_for_sanitize, hero_image)
+                        if isinstance(clean_html, str) and (not clean_html.startswith('<')) and ('\n' in clean_html):
+                            clean_html = ''.join(f'<p>{p.strip()}</p>' for p in clean_html.split('\n') if p.strip())
                 except Exception as _e:
                     logger_local.debug('sanitize_article_html failed: %s', _e)
                     clean_html = _html.escape(str(article_text_for_sanitize))
@@ -840,38 +845,77 @@ def delivery_agent_send(target_email, subject, html_content):
         )
     except Exception as e:
         logger.debug('Failed to insert initial delivery log: %s', e)
-        return False
 
-    # LIVE FIRE: Attempt real delivery via Resend
-    try:
-        import resend
-        # Configure the API key for the resend package
-        resend.api_key = os.environ.get('RESEND_API_KEY')
-        params = {
-            "from": f"{os.environ.get('SENDER_DISPLAY_NAME', 'Silvius Empire')} <{os.environ.get('SENDER_EMAIL')}>",
-            "to": [target_email],
-            "subject": subject,
-            "html": html_content,
-        }
-        # Attempt to send via Resend SDK
-        resend.Emails.send(params)
-        status = "delivered"
-        provider_response = "Resend: OK"
-    except Exception as e:
-        logger.error(f"Resend API Failure: {e}")
-        status = "failed"
-        provider_response = str(e)[:400]
+    # Attempt Resend SDK first if available
+    if resend_client:
+        try:
+            if hasattr(resend_client, 'emails') and hasattr(resend_client.emails, 'send'):
+                # SDK call - best-effort
+                resp = resend_client.emails.send({
+                    'from': f"{display} <{sender}>",
+                    'to': target_email,
+                    'subject': subject,
+                    'html': html_content,
+                })
+                provider_response = str(resp)
+                try:
+                    execute_sql(
+                        "UPDATE delivery_logs SET status = ?, provider_response = ? WHERE id = ?",
+                        ('sent', provider_response[:400], log_id),
+                        commit=True,
+                    )
+                except Exception:
+                    pass
+                return True
+        except Exception as e:
+            logger.warning('Resend SDK send failed, falling back to HTTP: %s', e)
 
+    # Fallback to HTTP POST to Resend API
+    if api_key and api_key.lower() != 'change-me':
+        try:
+            payload = {
+                'from': f"{display} <{sender}>",
+                'to': target_email,
+                'subject': subject,
+                'html': html_content,
+            }
+            headers = {'Authorization': f'Bearer {api_key}', 'Content-Type': 'application/json'}
+            r = requests.post('https://api.resend.com/emails', json=payload, headers=headers, timeout=15)
+            status = 'sent' if r.ok else 'failed'
+            prov = f"{r.status_code}:{(r.text or '')[:400]}"
+            try:
+                execute_sql(
+                    "UPDATE delivery_logs SET status = ?, provider_response = ? WHERE id = ?",
+                    (status, prov, log_id),
+                    commit=True,
+                )
+            except Exception:
+                pass
+            return r.ok
+        except Exception as e:
+            logger.error('HTTP send to Resend failed: %s', e)
+            try:
+                execute_sql(
+                    "UPDATE delivery_logs SET status = ?, provider_response = ? WHERE id = ?",
+                    ('failed', str(e)[:400], log_id),
+                    commit=True,
+                )
+            except Exception:
+                pass
+            return False
+
+    # Simulation / no key
     try:
+        sim_resp = f"SIMULATED - {datetime.datetime.utcnow().isoformat()}"
         execute_sql(
             "UPDATE delivery_logs SET status = ?, provider_response = ? WHERE id = ?",
-            (status, provider_response, log_id),
+            ('simulated', sim_resp[:400], log_id),
             commit=True,
         )
     except Exception:
         pass
-    logger.info('[DELIVERY] Sent email to %s, status=%s', target_email, status)
-    return True if status == 'delivered' else False
+    logger.info('[SIMULATION] Would have sent email to %s', target_email)
+    return True
 
 
 # --- Trial activation (durable fallback) -------------------------
@@ -947,6 +991,23 @@ def _enqueue_trial_activation(payload):
             logger.warning('delivery_agent_send failed: %s', e)
     except Exception as ex:
         logger.exception('_enqueue_trial_activation final send failed: %s', ex)
+
+
+def is_ai_enabled():
+    """Feature flag for AI curation. Defaults to OFF (raw extract mode)."""
+    try:
+        config_path = os.path.join(BASE_DIR, 'engine_config.json')
+        with open(config_path, 'r', encoding='utf-8') as f:
+            return bool(json.load(f).get('ai_enabled', False))
+    except Exception:
+        return False
+
+
+def set_ai_state(state):
+    """Persist AI curation feature flag."""
+    config_path = os.path.join(BASE_DIR, 'engine_config.json')
+    with open(config_path, 'w', encoding='utf-8') as f:
+        json.dump({'ai_enabled': bool(state)}, f)
 
 
 # --- Routes (subset pulled from the full backup to restore Admin UI) ---
@@ -1090,6 +1151,7 @@ def api_admin_system_status():
             'status': 'online',
             'ok': True,
             'has_genai': HAS_GENAI,
+            'ai_enabled': is_ai_enabled(),
             'ai_engine': 'gemini' if HAS_GENAI else 'scraper-only',
             'reservoir_count': int(reservoir_count),
             'subscriber_count': int(subscriber_count),
@@ -1103,6 +1165,23 @@ def api_admin_system_status():
     except Exception as e:
         logger.exception('api_admin_system_status failed: %s', e)
         return jsonify({'status': 'error', 'error': str(e)}), 500
+
+
+@app.route('/api/admin/engine/ai-toggle', methods=['POST'])
+@require_admin_key
+def toggle_ai_engine():
+    try:
+        data = request.get_json(silent=True) or {}
+        enable = bool(data.get('enable', False))
+        set_ai_state(enable)
+        return jsonify({
+            'success': True,
+            'ai_enabled': enable,
+            'message': f"AI Engine is now {'ON' if enable else 'OFF'}"
+        }), 200
+    except Exception as e:
+        logger.exception('toggle_ai_engine failed: %s', e)
+        return jsonify({'success': False, 'error': str(e)}), 500
 
 
 @app.route('/api/admin/force-fill-reservoir', methods=['POST', 'OPTIONS'])
