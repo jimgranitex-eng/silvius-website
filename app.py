@@ -430,26 +430,54 @@ def the_gold_sieve(raw_paragraphs):
 
 
 def sanitize_article_html(article_text, top_image=None):
-    """Aggressive local sanitizer for raw scraped content. Uses BS4 for guaranteed anchor styling."""
+    """
+    Structured Raw Extract Parser. 
+    Formats raw text into an 'Executive Summary' layout when AI is disabled.
+    """
     if not article_text:
         return ""
+        
     try:
         import bleach
-        import html
         from bs4 import BeautifulSoup
-
-        raw_html = html.unescape(str(article_text))
-
-        allowed_tags = ['p', 'h1', 'h2', 'h3', 'h4', 'strong', 'em', 'u', 'br', 'a', 'ul', 'ol', 'li', 'img', 'blockquote']
-        allowed_attrs = {
-            'a': ['href', 'title', 'target', 'rel'],
-            'img': ['src', 'alt', 'style']
-        }
-        clean_html = bleach.clean(raw_html, tags=allowed_tags, attributes=allowed_attrs, strip=True)
-
-        # 4. BeautifulSoup Post-Processor (The Sledgehammer for Anchors)
+        import html
+        
+        # 1. Clean the incoming text (Remove prompt leakage and unescape)
+        text_to_process = html.unescape(str(article_text))
+        text_to_process = text_to_process.replace("Format the following raw article text into well-structured HTML.", "").strip()
+        
+        # 2. Split into RSS Summary and Scraped Body
+        parts = text_to_process.split("[FEED SUMMARY]:")
+        body_text = parts[0].strip()
+        rss_summary = parts[1].strip() if len(parts) > 1 else ""
+        
+        # 3. Build the Structured HTML
+        structured_html = "<h2>EXECUTIVE SUMMARY</h2>"
+        
+        # Add RSS Summary if it exists
+        if rss_summary:
+            structured_html += f"<p><strong>Primary Intel:</strong> {rss_summary}</p>"
+            
+        # Add the Body Text (Paragraphized)
+        if body_text:
+            structured_html += "<h2>SECONDARY DOSSIER</h2>"
+            for p in body_text.split('\n'):
+                if len(p.strip()) > 20: # Ignore tiny junk lines
+                    structured_html += f"<p>{p.strip()}</p>"
+                    
+        # 4. Apply Hero Image
+        hero_html = ""
+        if top_image:
+            hero_html = f'<img src="{html.escape(str(top_image))}" style="max-width:100%; height:auto; border-radius:8px; margin-bottom:20px;" alt="Intelligence Briefing Asset" />\n'
+            
+        # 5. Final Bleach Pass (Security)
+        allowed_tags = ['p', 'h2', 'h3', 'strong', 'em', 'u', 'br', 'ul', 'ol', 'li', 'a', 'img']
+        allowed_attrs = {'a': ['href', 'title', 'target', 'rel'], 'img': ['src', 'alt', 'style']}
+        
+        clean_html = bleach.clean(structured_html, tags=allowed_tags, attributes=allowed_attrs, strip=True)
+        
+        # 6. BeautifulSoup Post-Processor (Ensure Anchor Safety)
         try:
-            from bs4 import BeautifulSoup
             soup = BeautifulSoup(clean_html, 'html.parser')
             for a in soup.find_all('a'):
                 a['style'] = 'color: #10b981; text-decoration: none; word-break: break-all;'
@@ -458,26 +486,15 @@ def sanitize_article_html(article_text, top_image=None):
             clean_html = str(soup)
         except Exception as bs4_ex:
             logger.warning(f"BS4 anchor styling failed: {bs4_ex}")
-            # Fallback if BS4 fails, just remove the raw href to prevent visual bleeding
-            pass
-
-        if not clean_html.startswith('<') and '\n' in clean_html:
-            clean_html = ''.join(f'<p>{p.strip()}</p>' for p in clean_html.split('\n') if p.strip())
-
-        if '<p>' not in clean_html.lower() and '<h' not in clean_html.lower():
-            clean_html = f"<p style='line-height: 1.6;'>{clean_html}</p>"
-
-        if top_image and top_image not in clean_html:
-            hero_html = f'<img src="{html.escape(str(top_image))}" style="width:100%; border-radius:8px; margin-bottom:15px;" />'
-            clean_html = hero_html + "\n" + clean_html
-
-        return clean_html
+        
+        return hero_html + clean_html
+        
     except Exception as e:
         logger.error(f"Sanitizer error: {e}")
         import html
-        safe_text = html.escape(str(article_text))
+        safe_text = html.escape(str(article_text)).replace("Format the following raw article text into well-structured HTML.", "")
         if top_image:
-            return f'<img src="{html.escape(str(top_image))}" style="width:100%; border-radius:8px; margin-bottom:15px;" /><p>{safe_text}</p>'
+            return f'<img src="{html.escape(str(top_image))}" style="max-width:100%; border-radius:8px; margin-bottom:15px;" /><p>{safe_text}</p>'
         return f"<p>{safe_text}</p>"
 
 
