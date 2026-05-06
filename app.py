@@ -800,33 +800,42 @@ def generate_article_batch(topic="General"):
             else:
                 master_hero_image = random.choice(VAULT_MATRIX["default"])
 
-        # Route a single aggregated dossier through AI/sanitizer exactly once
-        ai_system_prompt = (
-            "You are a strict legal and brand compliance editor for a senior demographic newsletter. "
-            "Review the following article text. Your goal is to transform it into a unique, factual, "
-            "and engaging executive digest under Fair Use guidelines. "
-            "1. If the content contains medical advice or medical claims, strip them or mark as 'UNVERIFIED'. "
-            "2. REWRITE the text in your own words to avoid verbatim copyright infringement. "
-            "3. Format the output as clean HTML using ONLY <h2> and <p> tags. "
-            "4. If a primary hero image URL is provided, include it as an <img> tag at the very top. "
-            "Return only the curated HTML fragment."
-        )
-        ai_user_prompt = "Format the following raw article text into well-structured HTML."
-
+        # --- AI VS RAW EXTRACT ROUTING ---
         clean_html = None
         try:
             if is_ai_enabled():
-                logger_local.info("[ENGINE] AI Curation ON. Routing Master Dossier.")
-                ai_out = run_ai_task(master_dossier_text, ai_user_prompt, top_image=master_hero_image)
-                if isinstance(ai_out, str) and (("<p" in ai_out.lower()) or ("<h" in ai_out.lower()) or ("<img" in ai_out.lower())):
-                    clean_html = sanitize_article_html(ai_out, top_image=master_hero_image)
-                else:
-                    clean_html = sanitize_article_html(master_dossier_text, top_image=master_hero_image)
+                logger_local.info("[ENGINE] AI Curation ON. Synthesizing Master Dossier.")
+
+                # Feed the Old Book CSS directly to Gemini
+                ai_instruction = (
+                    "You are a VIP Intelligence Analyst. Synthesize the following raw market data into a cohesive, flowing executive digest. "
+                    "Do NOT output raw [SOURCE: ...] tags. Weave the facts together like a high-end financial newsletter. "
+                    "Format your output in clean HTML using ONLY <h2> and <p> tags. "
+                    "Apply this EXACT inline CSS to your tags to match our brand: "
+                    "For <h2>: style=\"font-family: 'Times New Roman', Times, serif; color: #ffffff; font-size: 28px; font-weight: normal; letter-spacing: 0.5px; border-bottom: 1px solid #334155; padding-bottom: 16px; margin-top: 48px; margin-bottom: 32px;\" "
+                    "For <p>: style=\"font-family: 'Times New Roman', Times, serif; font-size: 17px; line-height: 2.0; color: #f1f5f9; margin-bottom: 32px; text-align: justify; letter-spacing: 0.2px;\" "
+                    f"\n\nRAW DATA TO SYNTHESIZE:\n{master_dossier_text}"
+                )
+
+                ai_out = run_ai_task(ai_instruction, top_image=master_hero_image)
+
+                # Apply a gentle Bleach pass, completely bypassing the dumb parser
+                import bleach
+                allowed_tags = ['p', 'h2', 'h3', 'strong', 'em', 'u', 'br', 'ul', 'ol', 'li', 'img', 'div', 'blockquote', 'span']
+                allowed_attrs = {'*': ['style'], 'img': ['src', 'alt']}
+
+                # Manually inject the hero image with the classic frame
+                hero_html = f'<img src="{_html.escape(str(master_hero_image))}" style="width:100%; max-width:100%; height:auto; border-radius:4px; margin-bottom:40px; border: 1px solid #334155;" alt="Briefing Asset" />\n'
+
+                clean_html = hero_html + bleach.clean(str(ai_out), tags=allowed_tags, attributes=allowed_attrs, strip=True)
+
             else:
-                logger_local.info("[ENGINE] AI Curation OFF. Routing Master Dossier.")
+                logger_local.info("[ENGINE] AI Curation OFF. Routing to Raw Extract Parser.")
+                # Let the Python parser handle it if AI is disabled
                 clean_html = sanitize_article_html(master_dossier_text, top_image=master_hero_image)
                 if isinstance(clean_html, str) and (not clean_html.startswith('<')) and ('\n' in clean_html):
                     clean_html = ''.join(f'<p>{p.strip()}</p>' for p in clean_html.split('\n') if p.strip())
+
         except Exception as _e:
             logger_local.debug('Master dossier curation failed: %s', _e)
             clean_html = _html.escape(str(master_dossier_text))
