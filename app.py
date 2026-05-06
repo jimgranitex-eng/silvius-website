@@ -482,17 +482,17 @@ def sanitize_article_html(article_text, top_image=None):
         text_to_process = text_to_process.replace("Format the following raw article text into well-structured HTML.", "").strip()
         text_to_process = re.sub(r'http[s]?://(?:[a-zA-Z]|[0-9]|[$-_@.&+]|[!*\\(\\),]|(?:%[0-9a-fA-F][0-9a-fA-F]))+', '', text_to_process)
         
-        # 2. "Editorial Elegance" CSS Styles
-        h2_style = "font-family: 'Times New Roman', Times, serif; color: #ffffff; font-size: 28px; font-weight: normal; letter-spacing: 0.5px; border-bottom: 1px solid #334155; padding-bottom: 16px; margin-top: 48px; margin-bottom: 32px;"
+        # 2. "High-Contrast Reader" CSS Styles
+        h2_style = "font-family: Georgia, 'Times New Roman', serif; color: #ffffff; font-size: 26px; font-weight: normal; letter-spacing: 0.5px; border-bottom: 1px solid #334155; padding-bottom: 12px; margin-top: 40px; margin-bottom: 24px;"
 
-        # Massive line-height, higher contrast color, huge bottom margins for breathing room
-        p_style = "font-family: 'Times New Roman', Times, serif; font-size: 17px; line-height: 2.0; color: #f1f5f9; margin-bottom: 32px; text-align: justify; letter-spacing: 0.2px;"
+        # Massive line-height, bright white text for maximum readability
+        p_style = "font-family: Georgia, 'Times New Roman', serif; font-size: 17px; line-height: 2.0; color: #f8fafc; margin-bottom: 28px; text-align: left; letter-spacing: 0.2px;"
 
-        # The Quote block becomes the primary focal point
-        quote_style = "font-family: 'Times New Roman', Times, serif; border-left: 2px solid #64748b; margin: 32px 0 32px 0; padding: 12px 24px; color: #cbd5e1; font-style: italic; font-size: 18px; line-height: 1.8;"
+        # The Quote block
+        quote_style = "font-family: Georgia, 'Times New Roman', serif; border-left: 2px solid #64748b; margin: 32px 0; padding: 12px 24px; color: #cbd5e1; font-style: italic; font-size: 18px; line-height: 1.8;"
 
-        # Source tag becomes tiny, muted, and subordinate (like a footnote)
-        source_tag_style = "font-family: 'Times New Roman', Times, serif; color: #475569; font-size: 12px; font-style: italic; margin-top: 8px; margin-bottom: 32px; display: block; text-align: right;"
+        # Source tag becomes tiny and subordinate
+        source_tag_style = "font-family: Georgia, 'Times New Roman', serif; color: #64748b; font-size: 12px; font-style: italic; margin-top: 16px; margin-bottom: 40px; display: block; text-align: right;"
 
         structured_html = f"<h2 style='{h2_style}'>EXECUTIVE DOSSIER</h2>"
         
@@ -508,7 +508,10 @@ def sanitize_article_html(article_text, top_image=None):
         else:
             # Iterate through the Title / Body pairs dynamically
             for i in range(1, len(blocks), 2):
-                source_title = BeautifulSoup(blocks[i].strip(), "html.parser").get_text(strip=True)
+                raw_title = BeautifulSoup(blocks[i].strip(), "html.parser").get_text(strip=True)
+
+                # KILL SWITCH: Strip .com, .org, .net from the source title to prevent Gmail auto-linking!
+                source_title = re.sub(r'\.\s*(com|org|net|co|us|uk|io)', '', raw_title, flags=re.IGNORECASE)
                 source_body = blocks[i+1].strip()
 
                 # Extract FEED SUMMARY if it exists
@@ -529,10 +532,11 @@ def sanitize_article_html(article_text, top_image=None):
                         if len(clean_p) > 30:
                             structured_html += f"<p style='{p_style}'>{clean_p}</p>"
                 else:
-                    structured_html += f"<p style='{p_style}; font-style:italic; color:#64748b;'>Advanced telemetry blocked by publisher security protocols. Full unredacted briefing available via primary node.</p>"
+                    # Replace the clunky filler text with a tiny, professional notice
+                    structured_html += f"<p style='{p_style} font-size:14px; font-style:italic; color:#64748b;'>[Source data secured by publisher]</p>"
 
-                # Shove the source tag to the very end of the block, tiny and right-aligned
-                structured_html += f"<span style='{source_tag_style}'>— {source_title}</span>"
+                # Append the link-proofed source reference at the bottom
+                structured_html += f"<span style='{source_tag_style}'>— Reference: {source_title}</span>"
 
         # 4. Apply Hero Image with classic framing
         hero_html = ""
