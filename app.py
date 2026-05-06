@@ -441,8 +441,8 @@ def the_gold_sieve(raw_paragraphs):
 
 def sanitize_article_html(article_text, top_image=None):
     """
-    Structured Raw Extract Parser with Scraper-Proof Fallbacks.
-        Aggressively purges all links and normalizes text for a premium layout.
+    Premium Multi-Source Parser.
+    Transforms aggregated text into a spaced-out, high-end executive briefing.
     """
     if not article_text:
         return ""
@@ -453,48 +453,65 @@ def sanitize_article_html(article_text, top_image=None):
         import html
         import re
         
-        # 1. Clean incoming text (Remove prompt leakage and unescape)
+        # 1. Base Cleanup (Unescape and Strip Links)
         text_to_process = html.unescape(str(article_text))
         text_to_process = text_to_process.replace("Format the following raw article text into well-structured HTML.", "").strip()
-
-        # 2. Aggressive Pre-Purge (Strip raw URLs from text)
         text_to_process = re.sub(r'http[s]?://(?:[a-zA-Z]|[0-9]|[$-_@.&+]|[!*\\(\\),]|(?:%[0-9a-fA-F][0-9a-fA-F]))+', '', text_to_process)
         
-        # 3. Split into RSS Summary and Scraped Body
-        parts = text_to_process.split("[FEED SUMMARY]:")
-        body_text = parts[0].strip()
-        rss_summary = parts[1].strip() if len(parts) > 1 else ""
+        # 2. Premium CSS Styles (The "Pop" Feel)
+        h2_style = "color: #38bdf8; font-size: 18px; text-transform: uppercase; letter-spacing: 1.5px; border-bottom: 1px solid #334155; padding-bottom: 8px; margin-top: 32px; margin-bottom: 20px;"
+        source_tag_style = "display: inline-block; background-color: #1e293b; color: #10b981; padding: 6px 12px; border-radius: 4px; font-size: 12px; font-weight: bold; text-transform: uppercase; margin-top: 32px; margin-bottom: 16px; letter-spacing: 0.5px;"
+        p_style = "font-size: 16px; line-height: 1.8; color: #e2e8f0; margin-bottom: 18px;"
+        quote_style = "border-left: 3px solid #3b82f6; margin: 16px 0 24px 0; padding: 12px 16px; color: #94a3b8; font-style: italic; background-color: rgba(30, 41, 59, 0.5); border-radius: 0 6px 6px 0; font-size: 15px; line-height: 1.6;"
+
+        structured_html = f"<h2 style='{h2_style}'>EXECUTIVE DOSSIER</h2>"
         
-        # 4. Build the Structured HTML
-        structured_html = "<h2>EXECUTIVE SUMMARY</h2>"
-        
-        # Add RSS Summary (Cleaned)
-        if rss_summary:
-            # Use BS4 to strip any hidden HTML tags inside the RSS summary
-            clean_rss = BeautifulSoup(rss_summary, "html.parser").get_text(separator=" ", strip=True)
-            if clean_rss:
-                structured_html += f"<p><strong>Primary Intel:</strong> {clean_rss}</p>"
-            
-        # Add the Body Text (Paragraphized) OR the Fallback Warning
-        structured_html += "<h2>SECONDARY DOSSIER</h2>"
-        if body_text and len(body_text) > 50:
-            for p in body_text.split('\n'):
+        # 3. Parse Multi-Source Blocks
+        blocks = re.split(r'\[SOURCE:\s*(.*?)\]', text_to_process)
+
+        if len(blocks) < 3:
+            # Safety Fallback
+            for p in text_to_process.split('\n'):
                 clean_p = BeautifulSoup(p.strip(), "html.parser").get_text(separator=" ", strip=True)
-                if len(clean_p) > 30: # Stricter junk filter
-                    structured_html += f"<p style='margin-bottom:12px; line-height:1.6;'>{clean_p}</p>"
+                if len(clean_p) > 30:
+                    structured_html += f"<p style='{p_style}'>{clean_p}</p>"
         else:
-            # The Scraper Wall Fallback
-            structured_html += "<p style='font-style:italic; color:#888;'>Advanced telemetry blocked by publisher security protocols. Refer to the primary source link in the portal for the full unredacted briefing.</p>"
-                    
-        # 4. Apply Hero Image (Respect upstream selection)
+            # Iterate through the Title / Body pairs dynamically
+            for i in range(1, len(blocks), 2):
+                source_title = BeautifulSoup(blocks[i].strip(), "html.parser").get_text(strip=True)
+                source_body = blocks[i+1].strip()
+
+                # Inject the Premium Source Tag (Emerald Green Pill)
+                structured_html += f"<div style='{source_tag_style}'>SOURCE: {source_title}</div>"
+
+                # Extract FEED SUMMARY if it exists
+                feed_parts = source_body.split("[FEED SUMMARY]:")
+                main_paragraphs = feed_parts[0].strip()
+                rss_summary = feed_parts[1].strip() if len(feed_parts) > 1 else ""
+
+                # Format RSS Summary as a highlighted quote
+                if rss_summary:
+                    clean_rss = BeautifulSoup(rss_summary, "html.parser").get_text(separator=" ", strip=True)
+                    if len(clean_rss) > 10:
+                        structured_html += f"<blockquote style='{quote_style}'><strong>Primary Signal:</strong> {clean_rss}</blockquote>"
+
+                # Format the Main Paragraphs with heavy breathing room
+                if main_paragraphs and len(main_paragraphs) > 50:
+                    for p in main_paragraphs.split('\n'):
+                        clean_p = BeautifulSoup(p.strip(), "html.parser").get_text(separator=" ", strip=True)
+                        if len(clean_p) > 30:
+                            structured_html += f"<p style='{p_style}'>{clean_p}</p>"
+                else:
+                    structured_html += f"<p style='{p_style}; font-style:italic; color:#64748b;'>Advanced telemetry blocked by publisher security protocols. Full unredacted briefing available via primary node.</p>"
+
+        # 4. Apply Hero Image with heavy shadow and rounded corners
         hero_html = ""
         if top_image:
-            hero_html = f'<img src="{html.escape(str(top_image))}" style="max-width:100%; height:auto; border-radius:8px; margin-bottom:24px; box-shadow: 0 4px 15px rgba(0,0,0,0.2);" alt="Intelligence Briefing Asset" />\n'
+            hero_html = f'<img src="{html.escape(str(top_image))}" style="width:100%; max-width:100%; height:auto; border-radius:10px; margin-bottom:32px; box-shadow: 0 8px 24px rgba(0,0,0,0.5);" alt="Intelligence Briefing Asset" />\n'
             
-        # 6. Final Bleach Pass (Absolute Security - NO 'a' tags allowed)
-        # We strictly forbid <a> tags here to kill all links
-        allowed_tags = ['p', 'h2', 'h3', 'strong', 'em', 'u', 'br', 'ul', 'ol', 'li', 'img']
-        allowed_attrs = {'img': ['src', 'alt', 'style'], 'p': ['style']}
+        # 5. Final Bleach Pass (Allowing style attrs for our layout)
+        allowed_tags = ['p', 'h2', 'h3', 'strong', 'em', 'u', 'br', 'ul', 'ol', 'li', 'img', 'div', 'blockquote']
+        allowed_attrs = {'*': ['style'], 'img': ['src', 'alt']}
         
         clean_html = bleach.clean(structured_html, tags=allowed_tags, attributes=allowed_attrs, strip=True)
         
@@ -502,11 +519,7 @@ def sanitize_article_html(article_text, top_image=None):
         
     except Exception as e:
         import html
-        safe_text = html.escape(str(article_text)).replace("Format the following raw article text into well-structured HTML.", "")
-        hero_html = ""
-        if top_image:
-            hero_html = f'<img src="{html.escape(str(top_image))}" style="max-width:100%; height:auto; border-radius:8px; margin-bottom:20px;" />'
-        return f'{hero_html}<p>{safe_text}</p>'
+        return f"<p style='color:#e2e8f0; line-height:1.6;'>{html.escape(str(article_text))[:2000]}</p>"
 
 
 def run_ai_task(arg1, arg2=None, top_image=None, max_output_tokens=800, model_hint=None):
