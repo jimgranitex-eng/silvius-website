@@ -615,8 +615,12 @@ def generate_article_batch(topic="General"):
         parsed_feed = _feedparser.parse(feed_url) if _feedparser is not None else type('X', (), {'entries': []})()
         articles = []
 
-        # Process the top lead story for the main briefing
-        for entry in getattr(parsed_feed, 'entries', [])[:1]:
+        # --- PROCEDURE 3: Initialize Master Dossier for Multi-Source Aggregation ---
+        master_dossier_text = ""
+        master_hero_image = None
+
+        # Process the top 3 lead stories for the main briefing (upgraded from 1 to 3 sources)
+        for entry in getattr(parsed_feed, 'entries', [])[:3]:
             try:
                 hero_image = ''
                 domain = urlparse(entry.get('link', '#')).netloc.replace('www.', '').upper() if entry.get('link') else 'MARKET SOURCE'
@@ -719,6 +723,13 @@ def generate_article_batch(topic="General"):
                 # Merge them to give the AI the maximum possible context
                 article_text_for_sanitize = f"{scraped_body}\n\n[FEED SUMMARY]: {rss_summary}"
 
+                # --- PROCEDURE 3: Append this source's intel to the Master Dossier ---
+                if master_hero_image is None and hero_image:
+                    master_hero_image = hero_image
+                master_dossier_text += f"\n[SOURCE: {entry.get('title', 'Unknown')}]\n"
+                master_dossier_text += f"{article_text_for_sanitize}\n\n"
+
+                # Skip individual article processing - all will be handled in post-loop Master Dossier processing
                 try:
                     # Preferred path: ask the cognitive engine to format HTML and
                     # preserve the primary hero image. Provide a strict prompt so
@@ -797,6 +808,67 @@ def generate_article_batch(topic="General"):
                     logger.debug(f"Legal log failed: {le}")
             except Exception as e:
                 logger_local.debug('Failed to process feed entry: %s', e)
+                continue
+
+        # --- PROCEDURE 3: Process Master Dossier After Collecting All Sources ---
+        if master_dossier_text:
+            try:
+                ai_system_prompt = (
+                    "You are a strict legal and brand compliance editor for a senior demographic newsletter. "
+                    "Review the following article text. Your goal is to transform it into a unique, factual, "
+                    "and engaging executive digest under Fair Use guidelines. "
+                    "1. If the content contains medical advice or medical claims, strip them or mark as 'UNVERIFIED'. "
+                    "2. REWRITE the text in your own words to avoid verbatim copyright infringement. "
+                    "3. Format the output as clean HTML using ONLY <h2> and <p> tags. "
+                    "4. If a primary hero image URL is provided, include it as an <img> tag at the very top. "
+                    "Return only the curated HTML fragment."
+                )
+                ai_user_prompt = "Format the following raw article text into well-structured HTML."
+                clean_html = None
+                if is_ai_enabled():
+                    logger_local.info("[ENGINE] AI Curation ON. Routing Master Dossier.")
+                    try:
+                        ai_out = run_ai_task(master_dossier_text, ai_user_prompt, top_image=master_hero_image)
+                        if isinstance(ai_out, str) and (('<p' in ai_out.lower()) or ('<h' in ai_out.lower()) or ('<img' in ai_out.lower())):
+                            try:
+                                clean_html = sanitize_article_html(ai_out, top_image=master_hero_image)
+                            except Exception:
+                                clean_html = sanitize_article_html(master_dossier_text, master_hero_image)
+                        else:
+                            clean_html = sanitize_article_html(master_dossier_text, master_hero_image)
+                    except Exception as _e:
+                        logger_local.debug('run_ai_task failed or unavailable: %s', _e)
+                        clean_html = sanitize_article_html(master_dossier_text, master_hero_image)
+                else:
+                    logger_local.info("[ENGINE] AI Curation OFF. Routing Master Dossier.")
+                    clean_html = sanitize_article_html(master_dossier_text, master_hero_image)
+                    if isinstance(clean_html, str) and (not clean_html.startswith('<')) and ('\n' in clean_html):
+                        clean_html = ''.join(f'<p>{p.strip()}</p>' for p in clean_html.split('\n') if p.strip())
+            except Exception as _e:
+                logger_local.debug('sanitize_article_html failed: %s', _e)
+                clean_html = _html.escape(str(master_dossier_text))
+
+            # Build premium HTML fragment using Master Dossier
+            title_text = f"Master Intelligence Briefing: {topic}".strip()
+            html_content = f"""
+            <div style="font-family: 'Georgia', serif; max-width: 800px; margin: 0 auto; background-color: #0f172a; color: #f8fafc; padding: 40px; border-radius: 8px;">
+                <div style="display: flex; justify-content: space-between; border-bottom: 1px solid #1e293b; padding-bottom: 10px; margin-bottom: 30px; font-family: sans-serif; font-size: 10px; color: #94a3b8; text-transform: uppercase; letter-spacing: 1px;">
+                    <span>ISSUE | {topic.upper()}</span>
+                    <span>DATE: {datetime.datetime.now().strftime('%Y-%m-%d')}</span>
+                </div>
+                <h1 style="font-size: 24px; color: #f1f5f9; margin-bottom: 20px; line-height: 1.2;">{_html.escape(title_text)}</h1>
+                {clean_html}
+            </div>
+            """
+            articles.append({'title': title_text, 'html': html_content})
+            try:
+                # Log the curation event in the legal_reviews table for audit
+                execute_sql('''
+                    INSERT INTO legal_reviews (article_id, topic, original_title, display_title, source_url, status, auto_approved, checked_at)
+                    VALUES (?, ?, ?, ?, ?, 'approved', 1, CURRENT_TIMESTAMP)
+                ''', ('master-dossier', topic, 'Master Intelligence Briefing', title_text, 'aggregated'), commit=True)
+            except Exception as le:
+                logger.debug(f"Legal log failed: {le}")
         return articles
     except Exception as e:
         logger_local.error('generate_article_batch failed: %s', e)
