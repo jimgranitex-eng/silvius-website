@@ -402,6 +402,25 @@ import html as _html
 from urllib.parse import urlparse, quote_plus
 
 
+<<<<<<< HEAD
+# The Vault Matrix: Topic-specific premium fallbacks to prevent broken links
+VAULT_MATRIX = {
+    "travel": [
+        "https://images.unsplash.com/photo-1436491865332-7a61a109cc05?q=80&w=1200&auto=format&fit=crop",  # Classic Jet
+        "https://images.unsplash.com/photo-1476514525535-07fb3b4ae5f1?q=80&w=1200&auto=format&fit=crop"   # Luxury Boat
+    ],
+    "lifestyle": [
+        "https://images.unsplash.com/photo-1505330622279-bf7d7fc918f4?q=80&w=1200&auto=format&fit=crop",  # Fine Dining/Architecture
+        "https://images.unsplash.com/photo-1522708323590-d24dbb6b0267?q=80&w=1200&auto=format&fit=crop"   # Premium interior
+    ],
+    "default": [
+        "https://images.unsplash.com/photo-1486406146926-c627a92ad1ab?q=80&w=1200&auto=format&fit=crop",  # Clean abstract business
+        "https://images.unsplash.com/photo-1451187580459-43490279c0fa?q=80&w=1200&auto=format&fit=crop"   # Global network
+    ]
+}
+
+
+=======
 # The Vault Matrix: Expanded Topic Fallbacks
 VAULT_MATRIX = {
     "travel": [
@@ -435,6 +454,7 @@ VAULT_MATRIX = {
 }
 
 
+>>>>>>> 51c1388439559a049642cae4aa2dfa5765079ea4
 def the_gold_sieve(raw_paragraphs):
     """Extract a short, factual sentence from a list of paragraphs."""
     if not raw_paragraphs:
@@ -482,6 +502,15 @@ def sanitize_article_html(article_text, top_image=None):
         text_to_process = text_to_process.replace("Format the following raw article text into well-structured HTML.", "").strip()
         text_to_process = re.sub(r'http[s]?://(?:[a-zA-Z]|[0-9]|[$-_@.&+]|[!*\\(\\),]|(?:%[0-9a-fA-F][0-9a-fA-F]))+', '', text_to_process)
         
+<<<<<<< HEAD
+        # 2. Classic "Fine Written" CSS Styles
+        h2_style = "font-family: 'Times New Roman', Times, serif; color: #f8fafc; font-size: 26px; font-weight: normal; letter-spacing: 0.5px; border-bottom: 1px solid #334155; padding-bottom: 12px; margin-top: 40px; margin-bottom: 24px;"
+        source_tag_style = "font-family: 'Times New Roman', Times, serif; color: #94a3b8; font-size: 13px; font-style: italic; margin-top: 32px; margin-bottom: 16px; letter-spacing: 0.5px;"
+        p_style = "font-family: 'Times New Roman', Times, serif; font-size: 16px; line-height: 1.8; color: #cbd5e1; margin-bottom: 20px; text-align: justify;"
+        quote_style = "font-family: 'Times New Roman', Times, serif; border-left: 2px solid #64748b; margin: 24px 0 32px 0; padding: 12px 24px; color: #94a3b8; font-style: italic; font-size: 17px; line-height: 1.7;"
+
+        structured_html = f"<h2 style='{h2_style}'>EXECUTIVE DOSSIER</h2>"
+=======
         # 2. "High-Contrast Reader" CSS Styles
         h2_style = "font-family: Georgia, 'Times New Roman', serif; color: #ffffff; font-size: 26px; font-weight: normal; letter-spacing: 0.5px; border-bottom: 1px solid #334155; padding-bottom: 12px; margin-top: 40px; margin-bottom: 24px;"
 
@@ -495,6 +524,7 @@ def sanitize_article_html(article_text, top_image=None):
         source_tag_style = "font-family: Georgia, 'Times New Roman', serif; color: #64748b; font-size: 12px; font-style: italic; margin-top: 16px; margin-bottom: 40px; display: block; text-align: right;"
 
         structured_html = f"<h2 style='{h2_style}'>EXECUTIVE DOSSIER</h2>"
+>>>>>>> 51c1388439559a049642cae4aa2dfa5765079ea4
         
         # 3. Parse Multi-Source Blocks
         blocks = re.split(r'\[SOURCE:\s*(.*?)\]', text_to_process)
@@ -506,10 +536,44 @@ def sanitize_article_html(article_text, top_image=None):
                 if len(clean_p) > 30:
                     structured_html += f"<p style='{p_style}'>{clean_p}</p>"
         else:
+<<<<<<< HEAD
+            # Iterate through the Title / Body pairs dynamically
+            for i in range(1, len(blocks), 2):
+                source_title = BeautifulSoup(blocks[i].strip(), "html.parser").get_text(strip=True)
+                source_body = blocks[i+1].strip()
+=======
             # Iterate through the Title / Body pairs dynamically
             for i in range(1, len(blocks), 2):
                 raw_title = BeautifulSoup(blocks[i].strip(), "html.parser").get_text(strip=True)
+>>>>>>> 51c1388439559a049642cae4aa2dfa5765079ea4
 
+<<<<<<< HEAD
+                # Inject the Premium Source Tag (Emerald Green Pill)
+                structured_html += f"<div style='{source_tag_style}'>SOURCE: {source_title}</div>"
+
+                # Extract FEED SUMMARY if it exists
+                feed_parts = source_body.split("[FEED SUMMARY]:")
+                main_paragraphs = feed_parts[0].strip()
+                rss_summary = feed_parts[1].strip() if len(feed_parts) > 1 else ""
+
+                # Format RSS Summary as a highlighted quote
+                if rss_summary:
+                    clean_rss = BeautifulSoup(rss_summary, "html.parser").get_text(separator=" ", strip=True)
+                    if len(clean_rss) > 10:
+                        structured_html += f"<blockquote style='{quote_style}'><strong>Primary Signal:</strong> {clean_rss}</blockquote>"
+
+                # Format the Main Paragraphs with heavy breathing room
+                if main_paragraphs and len(main_paragraphs) > 50:
+                    for p in main_paragraphs.split('\n'):
+                        clean_p = BeautifulSoup(p.strip(), "html.parser").get_text(separator=" ", strip=True)
+                        if len(clean_p) > 30:
+                            structured_html += f"<p style='{p_style}'>{clean_p}</p>"
+                else:
+                    structured_html += f"<p style='{p_style}; font-style:italic; color:#64748b;'>Advanced telemetry blocked by publisher security protocols. Full unredacted briefing available via primary node.</p>"
+
+        # 4. Apply Hero Image with classic framing
+        hero_html = ""
+=======
                 # KILL SWITCH: Strip .com, .org, .net from the source title to prevent Gmail auto-linking!
                 source_title = re.sub(r'\.\s*(com|org|net|co|us|uk|io)', '', raw_title, flags=re.IGNORECASE)
                 source_body = blocks[i+1].strip()
@@ -540,6 +604,7 @@ def sanitize_article_html(article_text, top_image=None):
 
         # 4. Apply Hero Image with classic framing
         hero_html = ""
+>>>>>>> 51c1388439559a049642cae4aa2dfa5765079ea4
         if top_image:
             hero_html = f'<img src="{html.escape(str(top_image))}" style="width:100%; max-width:100%; height:auto; border-radius:4px; margin-bottom:40px; border: 1px solid #334155;" alt="Briefing Asset" />\n'
             
@@ -798,6 +863,30 @@ def generate_article_batch(topic="General"):
         if not master_dossier_text.strip():
             return articles
 
+<<<<<<< HEAD
+        # The loop is over. If no valid publisher image was found, route to the correct vault based on the topic.
+        if not master_hero_image:
+            safe_topic = str(topic).lower()
+            if 'travel' in safe_topic:
+                master_hero_image = random.choice(VAULT_MATRIX["travel"])
+            elif 'lifestyle' in safe_topic:
+                master_hero_image = random.choice(VAULT_MATRIX["lifestyle"])
+            else:
+                master_hero_image = random.choice(VAULT_MATRIX["default"])
+
+        # Route a single aggregated dossier through AI/sanitizer exactly once
+        ai_system_prompt = (
+            "You are a strict legal and brand compliance editor for a senior demographic newsletter. "
+            "Review the following article text. Your goal is to transform it into a unique, factual, "
+            "and engaging executive digest under Fair Use guidelines. "
+            "1. If the content contains medical advice or medical claims, strip them or mark as 'UNVERIFIED'. "
+            "2. REWRITE the text in your own words to avoid verbatim copyright infringement. "
+            "3. Format the output as clean HTML using ONLY <h2> and <p> tags. "
+            "4. If a primary hero image URL is provided, include it as an <img> tag at the very top. "
+            "Return only the curated HTML fragment."
+        )
+        ai_user_prompt = "Format the following raw article text into well-structured HTML."
+=======
         # Route to the correct vault based on the topic
         if not master_hero_image:
             safe_topic = str(topic).lower()
@@ -815,6 +904,7 @@ def generate_article_batch(topic="General"):
                 master_hero_image = random.choice(VAULT_MATRIX["productivity"])
             else:
                 master_hero_image = random.choice(VAULT_MATRIX["default"])
+>>>>>>> 51c1388439559a049642cae4aa2dfa5765079ea4
 
         # --- AI VS RAW EXTRACT ROUTING ---
         clean_html = None
