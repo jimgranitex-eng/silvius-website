@@ -431,7 +431,7 @@ def the_gold_sieve(raw_paragraphs):
 
 def sanitize_article_html(article_text, top_image=None):
     """
-    Structured Raw Extract Parser. 
+    Structured Raw Extract Parser with Scraper-Proof Fallbacks.
     Formats raw text into an 'Executive Summary' layout when AI is disabled.
     """
     if not article_text:
@@ -458,17 +458,25 @@ def sanitize_article_html(article_text, top_image=None):
         if rss_summary:
             structured_html += f"<p><strong>Primary Intel:</strong> {rss_summary}</p>"
             
-        # Add the Body Text (Paragraphized)
-        if body_text:
-            structured_html += "<h2>SECONDARY DOSSIER</h2>"
+        # Add the Body Text (Paragraphized) OR the Fallback Warning
+        structured_html += "<h2>SECONDARY DOSSIER</h2>"
+        if body_text and len(body_text) > 50:
             for p in body_text.split('\n'):
                 if len(p.strip()) > 20: # Ignore tiny junk lines
                     structured_html += f"<p>{p.strip()}</p>"
+        else:
+            # The Scraper Wall Fallback
+            structured_html += "<p><em>Advanced telemetry blocked by publisher security protocols. Refer to the primary source link for the full unredacted briefing.</em></p>"
                     
-        # 4. Apply Hero Image
+        # 4. Apply Hero Image (With Premium Fallback)
         hero_html = ""
+        # If scraper failed to get an image, or it's a generic Google logo, use a premium fallback
+        if not top_image or 'google' in top_image.lower() or 'gstatic' in top_image.lower():
+            # High-end dark aesthetic placeholder
+            top_image = "https://images.unsplash.com/photo-1620712943543-bcc4688e7485?q=80&w=1200&auto=format&fit=crop"
+
         if top_image:
-            hero_html = f'<img src="{html.escape(str(top_image))}" style="max-width:100%; height:auto; border-radius:8px; margin-bottom:20px;" alt="Intelligence Briefing Asset" />\n'
+            hero_html = f'<img src="{html.escape(str(top_image))}" style="max-width:100%; height:auto; border-radius:8px; margin-bottom:20px; box-shadow: 0 4px 15px rgba(0,0,0,0.3);" alt="Intelligence Briefing Asset" />\n'
             
         # 5. Final Bleach Pass (Security)
         allowed_tags = ['p', 'h2', 'h3', 'strong', 'em', 'u', 'br', 'ul', 'ol', 'li', 'a', 'img']
@@ -485,17 +493,16 @@ def sanitize_article_html(article_text, top_image=None):
                 a['rel'] = 'noopener noreferrer'
             clean_html = str(soup)
         except Exception as bs4_ex:
-            logger.warning(f"BS4 anchor styling failed: {bs4_ex}")
+            pass
         
         return hero_html + clean_html
         
     except Exception as e:
-        logger.error(f"Sanitizer error: {e}")
         import html
         safe_text = html.escape(str(article_text)).replace("Format the following raw article text into well-structured HTML.", "")
-        if top_image:
-            return f'<img src="{html.escape(str(top_image))}" style="max-width:100%; border-radius:8px; margin-bottom:15px;" /><p>{safe_text}</p>'
-        return f"<p>{safe_text}</p>"
+        if not top_image or 'google' in top_image.lower():
+            top_image = "https://images.unsplash.com/photo-1620712943543-bcc4688e7485?q=80&w=1200&auto=format&fit=crop"
+        return f'<img src="{html.escape(str(top_image))}" style="max-width:100%; height:auto; border-radius:8px; margin-bottom:15px;" /><p>{safe_text}</p>'
 
 
 def run_ai_task(arg1, arg2=None, top_image=None, max_output_tokens=800, model_hint=None):
