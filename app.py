@@ -614,9 +614,14 @@ def generate_article_batch(topic="General"):
         feed_url = f"https://news.google.com/rss/search?q={encoded_topic}&hl=en-US&gl=US&ceid=US:en"
         parsed_feed = _feedparser.parse(feed_url) if _feedparser is not None else type('X', (), {'entries': []})()
         articles = []
+        master_dossier_text = ""
+        master_hero_image = None
+        master_source_titles = []
+        master_sieve_paragraphs = []
+        master_primary_url = None
 
         # Process the top lead story for the main briefing
-        for entry in getattr(parsed_feed, 'entries', [])[:1]:
+        for entry in getattr(parsed_feed, 'entries', [])[:3]:
             try:
                 hero_image = ''
                 domain = urlparse(entry.get('link', '#')).netloc.replace('www.', '').upper() if entry.get('link') else 'MARKET SOURCE'
@@ -705,98 +710,99 @@ def generate_article_batch(topic="General"):
                     except Exception:
                         paragraphs = []
 
+                # Enforce One Hero Rule: lock first valid non-generic hero image only
+                if not master_hero_image and hero_image:
+                    low_hero = hero_image.lower()
+                    if 'google' not in low_hero and 'gstatic' not in low_hero:
+                        master_hero_image = hero_image
+
+                if not master_primary_url and final_publisher_url:
+                    master_primary_url = final_publisher_url
+
                 if not paragraphs and raw_text:
                     paragraphs = [p.strip() for p in raw_text.split('\n') if len(p.strip()) > 10]
 
-                # Prepare curated variables via curator helpers
-                # MASTER KEY: Combine Scraped Text + RSS Summary to ensure the AI has fuel
+                # Aggregate dossier content across sources
                 scraped_body = '\n'.join(paragraphs) if paragraphs else ""
                 try:
                     rss_summary = BeautifulSoup(entry.get('summary', ''), 'html.parser').get_text() if entry.get('summary') else ""
                 except Exception:
                     rss_summary = entry.get('summary', '') or ""
 
-                # Merge them to give the AI the maximum possible context
                 article_text_for_sanitize = f"{scraped_body}\n\n[FEED SUMMARY]: {rss_summary}"
-
-                try:
-                    # Preferred path: ask the cognitive engine to format HTML and
-                    # preserve the primary hero image. Provide a strict prompt so
-                    # returned content is valid HTML with <h2>, <p>, and optional
-                    # <img> at the top. If the engine is unavailable or returns
-                    # non-HTML, fall back to local sanitizer.
-                    ai_system_prompt = (
-                        "You are a strict legal and brand compliance editor for a senior demographic newsletter. "
-                        "Review the following article text. Your goal is to transform it into a unique, factual, "
-                        "and engaging executive digest under Fair Use guidelines. "
-                        "1. If the content contains medical advice or medical claims, strip them or mark as 'UNVERIFIED'. "
-                        "2. REWRITE the text in your own words to avoid verbatim copyright infringement. "
-                        "3. Format the output as clean HTML using ONLY <h2> and <p> tags. "
-                        "4. If a primary hero image URL is provided, include it as an <img> tag at the very top. "
-                        "Return only the curated HTML fragment."
-                    )
-                    ai_user_prompt = "Format the following raw article text into well-structured HTML."
-                    clean_html = None
-                    if is_ai_enabled():
-                        logger_local.info("[ENGINE] AI Curation is ON. Routing to Gemini.")
-                        try:
-                            ai_out = run_ai_task(article_text_for_sanitize, ai_user_prompt, top_image=hero_image)
-                            if isinstance(ai_out, str) and (('<p' in ai_out.lower()) or ('<h' in ai_out.lower()) or ('<img' in ai_out.lower())):
-                                # Always sanitize AI-produced HTML before using it
-                                try:
-                                    clean_html = sanitize_article_html(ai_out, top_image=hero_image)
-                                except Exception:
-                                    # If sanitization fails for any reason, fall back to conservative sanitizer of raw text
-                                    clean_html = sanitize_article_html(article_text_for_sanitize, hero_image)
-                            else:
-                                # If the engine returned unexpected output, fall back
-                                clean_html = sanitize_article_html(article_text_for_sanitize, hero_image)
-                        except Exception as _e:
-                            logger_local.debug('run_ai_task failed or unavailable: %s', _e)
-                            clean_html = sanitize_article_html(article_text_for_sanitize, hero_image)
-                    else:
-                        logger_local.info("[ENGINE] AI Curation is OFF. Routing to Raw Extract.")
-                        clean_html = sanitize_article_html(article_text_for_sanitize, hero_image)
-                        if isinstance(clean_html, str) and (not clean_html.startswith('<')) and ('\n' in clean_html):
-                            clean_html = ''.join(f'<p>{p.strip()}</p>' for p in clean_html.split('\n') if p.strip())
-                except Exception as _e:
-                    logger_local.debug('sanitize_article_html failed: %s', _e)
-                    clean_html = _html.escape(str(article_text_for_sanitize))
+                source_title = (entry.get('title') or 'Unknown Source').strip()
+                master_source_titles.append(source_title)
+                master_dossier_text += f"\n[SOURCE: {source_title}]\n"
+                master_dossier_text += f"{article_text_for_sanitize}\n\n"
 
                 if paragraphs:
-                        sieve_text = "\n\n".join(paragraphs[:3])
-                elif entry.get('summary'):
-                        # Strip HTML from RSS summary and use it as a clean fallback
-                        from bs4 import BeautifulSoup
-                        sieve_text = BeautifulSoup(entry.get('summary'), 'html.parser').get_text()
-                else:
-                        sieve_text = "Intelligence feed active. Primary source extraction pending."
-                trajectory = "<br><br>".join(paragraphs[2:6]) if len(paragraphs) > 2 else (paragraphs[0] if paragraphs else '')
-
-                # Build premium HTML fragment using cleaned content
-                title_text = (entry.get('title') or f'Radar Sweep: {topic}').strip()
-                html_content = f"""
-                <div style="font-family: 'Georgia', serif; max-width: 800px; margin: 0 auto; background-color: #0f172a; color: #f8fafc; padding: 40px; border-radius: 8px;">
-                    <div style="display: flex; justify-content: space-between; border-bottom: 1px solid #1e293b; padding-bottom: 10px; margin-bottom: 30px; font-family: sans-serif; font-size: 10px; color: #94a3b8; text-transform: uppercase; letter-spacing: 1px;">
-                        <span>ISSUE | {topic.upper()}</span>
-                        <span>DATE: {datetime.datetime.now().strftime('%Y-%m-%d')}</span>
-                    </div>
-                    <h1 style="font-size: 24px; color: #f1f5f9; margin-bottom: 20px; line-height: 1.2;">{_html.escape(title_text)}</h1>
-                    {clean_html}
-                    <blockquote style="border-left: 3px solid #10b981; margin: 0 0 30px 0; padding: 15px 20px; background-color: #1e293b; font-style: italic; color: #94a3b8; line-height: 1.6; font-size: 15px;">"{str(sieve_text)}"</blockquote>
-                </div>
-                """
-                articles.append({'title': title_text, 'html': html_content})
-                try:
-                    # Log the curation event in the legal_reviews table for audit
-                    execute_sql('''
-                        INSERT INTO legal_reviews (article_id, topic, original_title, display_title, source_url, status, auto_approved, checked_at)
-                        VALUES (?, ?, ?, ?, ?, 'approved', 1, CURRENT_TIMESTAMP)
-                    ''', (entry.get('id', 0), topic, entry.get('title'), title_text, final_publisher_url or entry.get('link')), commit=True)
-                except Exception as le:
-                    logger.debug(f"Legal log failed: {le}")
+                    master_sieve_paragraphs.extend(paragraphs[:2])
             except Exception as e:
                 logger_local.debug('Failed to process feed entry: %s', e)
+
+        if not master_dossier_text.strip():
+            return articles
+
+        # Route a single aggregated dossier through AI/sanitizer exactly once
+        ai_system_prompt = (
+            "You are a strict legal and brand compliance editor for a senior demographic newsletter. "
+            "Review the following article text. Your goal is to transform it into a unique, factual, "
+            "and engaging executive digest under Fair Use guidelines. "
+            "1. If the content contains medical advice or medical claims, strip them or mark as 'UNVERIFIED'. "
+            "2. REWRITE the text in your own words to avoid verbatim copyright infringement. "
+            "3. Format the output as clean HTML using ONLY <h2> and <p> tags. "
+            "4. If a primary hero image URL is provided, include it as an <img> tag at the very top. "
+            "Return only the curated HTML fragment."
+        )
+        ai_user_prompt = "Format the following raw article text into well-structured HTML."
+
+        clean_html = None
+        try:
+            if is_ai_enabled():
+                logger_local.info("[ENGINE] AI Curation ON. Routing Master Dossier.")
+                ai_out = run_ai_task(master_dossier_text, ai_user_prompt, top_image=master_hero_image)
+                if isinstance(ai_out, str) and (('<p' in ai_out.lower()) or ('<h' in ai_out.lower()) or ('<img' in ai_out.lower())):
+                    clean_html = sanitize_article_html(ai_out, top_image=master_hero_image)
+                else:
+                    clean_html = sanitize_article_html(master_dossier_text, top_image=master_hero_image)
+            else:
+                logger_local.info("[ENGINE] AI Curation OFF. Routing Master Dossier.")
+                clean_html = sanitize_article_html(master_dossier_text, top_image=master_hero_image)
+                if isinstance(clean_html, str) and (not clean_html.startswith('<')) and ('\n' in clean_html):
+                    clean_html = ''.join(f'<p>{p.strip()}</p>' for p in clean_html.split('\n') if p.strip())
+        except Exception as _e:
+            logger_local.debug('Master dossier curation failed: %s', _e)
+            clean_html = _html.escape(str(master_dossier_text))
+
+        if master_sieve_paragraphs:
+            sieve_text = "\n\n".join(master_sieve_paragraphs[:3])
+        elif master_source_titles:
+            sieve_text = " | ".join(master_source_titles[:3])
+        else:
+            sieve_text = "Intelligence feed active. Primary source extraction pending."
+
+        title_text = f"Master Intelligence Briefing: {topic}".strip()
+        html_content = f"""
+        <div style="font-family: 'Georgia', serif; max-width: 800px; margin: 0 auto; background-color: #0f172a; color: #f8fafc; padding: 40px; border-radius: 8px;">
+            <div style="display: flex; justify-content: space-between; border-bottom: 1px solid #1e293b; padding-bottom: 10px; margin-bottom: 30px; font-family: sans-serif; font-size: 10px; color: #94a3b8; text-transform: uppercase; letter-spacing: 1px;">
+                <span>ISSUE | {topic.upper()}</span>
+                <span>DATE: {datetime.datetime.now().strftime('%Y-%m-%d')}</span>
+            </div>
+            <h1 style="font-size: 24px; color: #f1f5f9; margin-bottom: 20px; line-height: 1.2;">{_html.escape(title_text)}</h1>
+            {clean_html}
+            <blockquote style="border-left: 3px solid #10b981; margin: 0 0 30px 0; padding: 15px 20px; background-color: #1e293b; font-style: italic; color: #94a3b8; line-height: 1.6; font-size: 15px;">"{str(sieve_text)}"</blockquote>
+        </div>
+        """
+        articles.append({'title': title_text, 'html': html_content})
+
+        try:
+            execute_sql('''
+                INSERT INTO legal_reviews (article_id, topic, original_title, display_title, source_url, status, auto_approved, checked_at)
+                VALUES (?, ?, ?, ?, ?, 'approved', 1, CURRENT_TIMESTAMP)
+            ''', (0, topic, '; '.join(master_source_titles[:3]), title_text, master_primary_url or feed_url), commit=True)
+        except Exception as le:
+            logger.debug(f"Legal log failed: {le}")
+
         return articles
     except Exception as e:
         logger_local.error('generate_article_batch failed: %s', e)
