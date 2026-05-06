@@ -432,7 +432,7 @@ def the_gold_sieve(raw_paragraphs):
 def sanitize_article_html(article_text, top_image=None):
     """
     Structured Raw Extract Parser with Scraper-Proof Fallbacks.
-    Formats raw text into an 'Executive Summary' layout when AI is disabled.
+        Aggressively purges all links and normalizes text for a premium layout.
     """
     if not article_text:
         return ""
@@ -441,59 +441,55 @@ def sanitize_article_html(article_text, top_image=None):
         import bleach
         from bs4 import BeautifulSoup
         import html
+        import re
         
-        # 1. Clean the incoming text (Remove prompt leakage and unescape)
+        # 1. Clean incoming text (Remove prompt leakage and unescape)
         text_to_process = html.unescape(str(article_text))
         text_to_process = text_to_process.replace("Format the following raw article text into well-structured HTML.", "").strip()
+
+        # 2. Aggressive Pre-Purge (Strip raw URLs from text)
+        text_to_process = re.sub(r'http[s]?://(?:[a-zA-Z]|[0-9]|[$-_@.&+]|[!*\\(\\),]|(?:%[0-9a-fA-F][0-9a-fA-F]))+', '', text_to_process)
         
-        # 2. Split into RSS Summary and Scraped Body
+        # 3. Split into RSS Summary and Scraped Body
         parts = text_to_process.split("[FEED SUMMARY]:")
         body_text = parts[0].strip()
         rss_summary = parts[1].strip() if len(parts) > 1 else ""
         
-        # 3. Build the Structured HTML
+        # 4. Build the Structured HTML
         structured_html = "<h2>EXECUTIVE SUMMARY</h2>"
         
-        # Add RSS Summary if it exists
+        # Add RSS Summary (Cleaned)
         if rss_summary:
-            structured_html += f"<p><strong>Primary Intel:</strong> {rss_summary}</p>"
+            # Use BS4 to strip any hidden HTML tags inside the RSS summary
+            clean_rss = BeautifulSoup(rss_summary, "html.parser").get_text(separator=" ", strip=True)
+            if clean_rss:
+                structured_html += f"<p><strong>Primary Intel:</strong> {clean_rss}</p>"
             
         # Add the Body Text (Paragraphized) OR the Fallback Warning
         structured_html += "<h2>SECONDARY DOSSIER</h2>"
         if body_text and len(body_text) > 50:
             for p in body_text.split('\n'):
-                if len(p.strip()) > 20: # Ignore tiny junk lines
-                    structured_html += f"<p>{p.strip()}</p>"
+                clean_p = BeautifulSoup(p.strip(), "html.parser").get_text(separator=" ", strip=True)
+                if len(clean_p) > 30: # Stricter junk filter
+                    structured_html += f"<p style='margin-bottom:12px; line-height:1.6;'>{clean_p}</p>"
         else:
             # The Scraper Wall Fallback
-            structured_html += "<p><em>Advanced telemetry blocked by publisher security protocols. Refer to the primary source link for the full unredacted briefing.</em></p>"
+            structured_html += "<p style='font-style:italic; color:#888;'>Advanced telemetry blocked by publisher security protocols. Refer to the primary source link in the portal for the full unredacted briefing.</p>"
                     
         # 4. Apply Hero Image (With Premium Fallback)
         hero_html = ""
-        # If scraper failed to get an image, or it's a generic Google logo, use a premium fallback
         if not top_image or 'google' in top_image.lower() or 'gstatic' in top_image.lower():
-            # High-end dark aesthetic placeholder
             top_image = "https://images.unsplash.com/photo-1620712943543-bcc4688e7485?q=80&w=1200&auto=format&fit=crop"
 
         if top_image:
-            hero_html = f'<img src="{html.escape(str(top_image))}" style="max-width:100%; height:auto; border-radius:8px; margin-bottom:20px; box-shadow: 0 4px 15px rgba(0,0,0,0.3);" alt="Intelligence Briefing Asset" />\n'
+            hero_html = f'<img src="{html.escape(str(top_image))}" style="max-width:100%; height:auto; border-radius:8px; margin-bottom:24px; box-shadow: 0 4px 15px rgba(0,0,0,0.2);" alt="Intelligence Briefing Asset" />\n'
             
-        # 5. Final Bleach Pass (Security)
-        allowed_tags = ['p', 'h2', 'h3', 'strong', 'em', 'u', 'br', 'ul', 'ol', 'li', 'a', 'img']
-        allowed_attrs = {'a': ['href', 'title', 'target', 'rel'], 'img': ['src', 'alt', 'style']}
+        # 6. Final Bleach Pass (Absolute Security - NO 'a' tags allowed)
+        # We strictly forbid <a> tags here to kill all links
+        allowed_tags = ['p', 'h2', 'h3', 'strong', 'em', 'u', 'br', 'ul', 'ol', 'li', 'img']
+        allowed_attrs = {'img': ['src', 'alt', 'style'], 'p': ['style']}
         
         clean_html = bleach.clean(structured_html, tags=allowed_tags, attributes=allowed_attrs, strip=True)
-        
-        # 6. BeautifulSoup Post-Processor (Ensure Anchor Safety)
-        try:
-            soup = BeautifulSoup(clean_html, 'html.parser')
-            for a in soup.find_all('a'):
-                a['style'] = 'color: #10b981; text-decoration: none; word-break: break-all;'
-                a['target'] = '_blank'
-                a['rel'] = 'noopener noreferrer'
-            clean_html = str(soup)
-        except Exception as bs4_ex:
-            pass
         
         return hero_html + clean_html
         
@@ -502,7 +498,7 @@ def sanitize_article_html(article_text, top_image=None):
         safe_text = html.escape(str(article_text)).replace("Format the following raw article text into well-structured HTML.", "")
         if not top_image or 'google' in top_image.lower():
             top_image = "https://images.unsplash.com/photo-1620712943543-bcc4688e7485?q=80&w=1200&auto=format&fit=crop"
-        return f'<img src="{html.escape(str(top_image))}" style="max-width:100%; height:auto; border-radius:8px; margin-bottom:15px;" /><p>{safe_text}</p>'
+        return f'<img src="{html.escape(str(top_image))}" style="max-width:100%; height:auto; border-radius:8px; margin-bottom:20px;" /><p>{safe_text}</p>'
 
 
 def run_ai_task(arg1, arg2=None, top_image=None, max_output_tokens=800, model_hint=None):
