@@ -420,6 +420,14 @@ VAULT_MATRIX = {
         "https://images.unsplash.com/photo-1490481651871-ab68de25d43d?q=80&w=1200&auto=format&fit=crop",  # Fabric/Texture
         "https://images.unsplash.com/photo-1445205170230-053b83016050?q=80&w=1200&auto=format&fit=crop"   # Runway aesthetic
     ],
+    "home": [
+        "https://images.unsplash.com/photo-1600596542815-ffad4c1539a9?q=80&w=1200&auto=format&fit=crop",  # Luxury Mansion
+        "https://images.unsplash.com/photo-1512917774080-9991f1c4c750?q=80&w=1200&auto=format&fit=crop"   # Premium Kitchen
+    ],
+    "productivity": [
+        "https://images.unsplash.com/photo-1499951360447-b19be8fe80f5?q=80&w=1200&auto=format&fit=crop",  # Clean workspace
+        "https://images.unsplash.com/photo-1507925922837-326f12d9348d?q=80&w=1200&auto=format&fit=crop"   # Data/Flow state
+    ],
     "default": [
         "https://images.unsplash.com/photo-1486406146926-c627a92ad1ab?q=80&w=1200&auto=format&fit=crop",  # Business
         "https://images.unsplash.com/photo-1451187580459-43490279c0fa?q=80&w=1200&auto=format&fit=crop"   # Global
@@ -786,7 +794,7 @@ def generate_article_batch(topic="General"):
         if not master_dossier_text.strip():
             return articles
 
-        # The loop is over. If no valid publisher image was found, route to the correct vault based on the topic.
+        # Route to the correct vault based on the topic
         if not master_hero_image:
             safe_topic = str(topic).lower()
             if 'travel' in safe_topic:
@@ -797,6 +805,10 @@ def generate_article_batch(topic="General"):
                 master_hero_image = random.choice(VAULT_MATRIX["food"])
             elif 'fashion' in safe_topic:
                 master_hero_image = random.choice(VAULT_MATRIX["fashion"])
+            elif 'home' in safe_topic or 'real estate' in safe_topic or 'renovation' in safe_topic:
+                master_hero_image = random.choice(VAULT_MATRIX["home"])
+            elif 'productivity' in safe_topic or 'tech' in safe_topic:
+                master_hero_image = random.choice(VAULT_MATRIX["productivity"])
             else:
                 master_hero_image = random.choice(VAULT_MATRIX["default"])
 
@@ -806,14 +818,22 @@ def generate_article_batch(topic="General"):
             if is_ai_enabled():
                 logger_local.info("[ENGINE] AI Curation ON. Synthesizing Master Dossier.")
 
-                # Feed the Old Book CSS directly to Gemini
+                # Feed the strict VIP structure and High-Contrast CSS directly to Gemini
                 ai_instruction = (
-                    "You are a VIP Intelligence Analyst. Synthesize the following raw market data into a cohesive, flowing executive digest. "
-                    "Do NOT output raw [SOURCE: ...] tags. Weave the facts together like a high-end financial newsletter. "
-                    "Format your output in clean HTML using ONLY <h2> and <p> tags. "
+                    "You are a VIP Intelligence Analyst for 'Silvius Empire'. Synthesize the following raw market data into a highly actionable, structured executive digest. "
+                    "Do NOT output raw [SOURCE: ...] tags or 'Advanced telemetry blocked' filler. "
+                    "Format your output in clean HTML using ONLY <h2>, <h3>, <p>, and <strong> tags. "
+                    "You MUST follow this exact structure, analyzing 2 to 3 distinct signals:\n\n"
+                    "<h2>EXECUTIVE DOSSIER</h2>\n"
+                    "<h3>Top Signal: [Insert Catchy Headline Here]</h3>\n"
+                    "<p>[One sentence insight explaining the news.]</p>\n"
+                    "<p><strong>Why it matters:</strong> [Explain the intelligence impact.]</p>\n"
+                    "<p><strong>Action:</strong> [Provide a highly actionable, executive-level takeaway.]</p>\n\n"
                     "Apply this EXACT inline CSS to your tags to match our brand: "
-                    "For <h2>: style=\"font-family: 'Times New Roman', Times, serif; color: #ffffff; font-size: 28px; font-weight: normal; letter-spacing: 0.5px; border-bottom: 1px solid #334155; padding-bottom: 16px; margin-top: 48px; margin-bottom: 32px;\" "
+                    "For <h2>: style=\"font-family: 'Times New Roman', Times, serif; color: #ffffff; font-size: 26px; font-weight: normal; letter-spacing: 0.5px; border-bottom: 1px solid #334155; padding-bottom: 12px; margin-top: 40px; margin-bottom: 24px;\" "
+                    "For <h3>: style=\"font-family: 'Times New Roman', Times, serif; color: #38bdf8; font-size: 20px; font-weight: normal; margin-top: 32px; margin-bottom: 12px;\" "
                     "For <p>: style=\"font-family: 'Times New Roman', Times, serif; font-size: 17px; line-height: 2.0; color: #f1f5f9; margin-bottom: 32px; text-align: justify; letter-spacing: 0.2px;\" "
+                    "For <strong>: style=\"color: #10b981; font-weight: bold;\" "
                     f"\n\nRAW DATA TO SYNTHESIZE:\n{master_dossier_text}"
                 )
 
