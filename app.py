@@ -430,55 +430,75 @@ def the_gold_sieve(raw_paragraphs):
 
 
 def sanitize_article_html(article_text, top_image=None):
-    """Aggressive local sanitizer for raw scraped content. Uses BS4 for guaranteed anchor styling."""
+    """
+    Structured Raw Extract Parser with Scraper-Proof Fallbacks.
+        Aggressively purges all links and normalizes text for a premium layout.
+    """
     if not article_text:
         return ""
+        
     try:
         import bleach
-        import html
         from bs4 import BeautifulSoup
-
-        raw_html = html.unescape(str(article_text))
-
-        allowed_tags = ['p', 'h1', 'h2', 'h3', 'h4', 'strong', 'em', 'u', 'br', 'a', 'ul', 'ol', 'li', 'img', 'blockquote']
-        allowed_attrs = {
-            'a': ['href', 'title', 'target', 'rel'],
-            'img': ['src', 'alt', 'style']
-        }
-        clean_html = bleach.clean(raw_html, tags=allowed_tags, attributes=allowed_attrs, strip=True)
-
-        # 4. BeautifulSoup Post-Processor (The Sledgehammer for Anchors)
-        try:
-            from bs4 import BeautifulSoup
-            soup = BeautifulSoup(clean_html, 'html.parser')
-            for a in soup.find_all('a'):
-                a['style'] = 'color: #10b981; text-decoration: none; word-break: break-all;'
-                a['target'] = '_blank'
-                a['rel'] = 'noopener noreferrer'
-            clean_html = str(soup)
-        except Exception as bs4_ex:
-            logger.warning(f"BS4 anchor styling failed: {bs4_ex}")
-            # Fallback if BS4 fails, just remove the raw href to prevent visual bleeding
-            pass
-
-        if not clean_html.startswith('<') and '\n' in clean_html:
-            clean_html = ''.join(f'<p>{p.strip()}</p>' for p in clean_html.split('\n') if p.strip())
-
-        if '<p>' not in clean_html.lower() and '<h' not in clean_html.lower():
-            clean_html = f"<p style='line-height: 1.6;'>{clean_html}</p>"
-
-        if top_image and top_image not in clean_html:
-            hero_html = f'<img src="{html.escape(str(top_image))}" style="width:100%; border-radius:8px; margin-bottom:15px;" />'
-            clean_html = hero_html + "\n" + clean_html
-
-        return clean_html
-    except Exception as e:
-        logger.error(f"Sanitizer error: {e}")
         import html
-        safe_text = html.escape(str(article_text))
+        import re
+        
+        # 1. Clean incoming text (Remove prompt leakage and unescape)
+        text_to_process = html.unescape(str(article_text))
+        text_to_process = text_to_process.replace("Format the following raw article text into well-structured HTML.", "").strip()
+
+        # 2. Aggressive Pre-Purge (Strip raw URLs from text)
+        text_to_process = re.sub(r'http[s]?://(?:[a-zA-Z]|[0-9]|[$-_@.&+]|[!*\\(\\),]|(?:%[0-9a-fA-F][0-9a-fA-F]))+', '', text_to_process)
+        
+        # 3. Split into RSS Summary and Scraped Body
+        parts = text_to_process.split("[FEED SUMMARY]:")
+        body_text = parts[0].strip()
+        rss_summary = parts[1].strip() if len(parts) > 1 else ""
+        
+        # 4. Build the Structured HTML
+        structured_html = "<h2>EXECUTIVE SUMMARY</h2>"
+        
+        # Add RSS Summary (Cleaned)
+        if rss_summary:
+            # Use BS4 to strip any hidden HTML tags inside the RSS summary
+            clean_rss = BeautifulSoup(rss_summary, "html.parser").get_text(separator=" ", strip=True)
+            if clean_rss:
+                structured_html += f"<p><strong>Primary Intel:</strong> {clean_rss}</p>"
+            
+        # Add the Body Text (Paragraphized) OR the Fallback Warning
+        structured_html += "<h2>SECONDARY DOSSIER</h2>"
+        if body_text and len(body_text) > 50:
+            for p in body_text.split('\n'):
+                clean_p = BeautifulSoup(p.strip(), "html.parser").get_text(separator=" ", strip=True)
+                if len(clean_p) > 30: # Stricter junk filter
+                    structured_html += f"<p style='margin-bottom:12px; line-height:1.6;'>{clean_p}</p>"
+        else:
+            # The Scraper Wall Fallback
+            structured_html += "<p style='font-style:italic; color:#888;'>Advanced telemetry blocked by publisher security protocols. Refer to the primary source link in the portal for the full unredacted briefing.</p>"
+                    
+        # 4. Apply Hero Image (With Premium Fallback)
+        hero_html = ""
+        if not top_image or 'google' in top_image.lower() or 'gstatic' in top_image.lower():
+            top_image = "https://images.unsplash.com/photo-1620712943543-bcc4688e7485?q=80&w=1200&auto=format&fit=crop"
+
         if top_image:
-            return f'<img src="{html.escape(str(top_image))}" style="width:100%; border-radius:8px; margin-bottom:15px;" /><p>{safe_text}</p>'
-        return f"<p>{safe_text}</p>"
+            hero_html = f'<img src="{html.escape(str(top_image))}" style="max-width:100%; height:auto; border-radius:8px; margin-bottom:24px; box-shadow: 0 4px 15px rgba(0,0,0,0.2);" alt="Intelligence Briefing Asset" />\n'
+            
+        # 6. Final Bleach Pass (Absolute Security - NO 'a' tags allowed)
+        # We strictly forbid <a> tags here to kill all links
+        allowed_tags = ['p', 'h2', 'h3', 'strong', 'em', 'u', 'br', 'ul', 'ol', 'li', 'img']
+        allowed_attrs = {'img': ['src', 'alt', 'style'], 'p': ['style']}
+        
+        clean_html = bleach.clean(structured_html, tags=allowed_tags, attributes=allowed_attrs, strip=True)
+        
+        return hero_html + clean_html
+        
+    except Exception as e:
+        import html
+        safe_text = html.escape(str(article_text)).replace("Format the following raw article text into well-structured HTML.", "")
+        if not top_image or 'google' in top_image.lower():
+            top_image = "https://images.unsplash.com/photo-1620712943543-bcc4688e7485?q=80&w=1200&auto=format&fit=crop"
+        return f'<img src="{html.escape(str(top_image))}" style="max-width:100%; height:auto; border-radius:8px; margin-bottom:20px;" /><p>{safe_text}</p>'
 
 
 def run_ai_task(arg1, arg2=None, top_image=None, max_output_tokens=800, model_hint=None):
