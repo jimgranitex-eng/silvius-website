@@ -474,11 +474,17 @@ def sanitize_article_html(article_text, top_image=None):
         text_to_process = text_to_process.replace("Format the following raw article text into well-structured HTML.", "").strip()
         text_to_process = re.sub(r'http[s]?://(?:[a-zA-Z]|[0-9]|[$-_@.&+]|[!*\\(\\),]|(?:%[0-9a-fA-F][0-9a-fA-F]))+', '', text_to_process)
         
-        # 2. Classic "Fine Written" CSS Styles
-        h2_style = "font-family: 'Times New Roman', Times, serif; color: #f8fafc; font-size: 26px; font-weight: normal; letter-spacing: 0.5px; border-bottom: 1px solid #334155; padding-bottom: 12px; margin-top: 40px; margin-bottom: 24px;"
-        source_tag_style = "font-family: 'Times New Roman', Times, serif; color: #94a3b8; font-size: 13px; font-style: italic; margin-top: 32px; margin-bottom: 16px; letter-spacing: 0.5px;"
-        p_style = "font-family: 'Times New Roman', Times, serif; font-size: 16px; line-height: 1.8; color: #cbd5e1; margin-bottom: 20px; text-align: justify;"
-        quote_style = "font-family: 'Times New Roman', Times, serif; border-left: 2px solid #64748b; margin: 24px 0 32px 0; padding: 12px 24px; color: #94a3b8; font-style: italic; font-size: 17px; line-height: 1.7;"
+        # 2. "Editorial Elegance" CSS Styles
+        h2_style = "font-family: 'Times New Roman', Times, serif; color: #ffffff; font-size: 28px; font-weight: normal; letter-spacing: 0.5px; border-bottom: 1px solid #334155; padding-bottom: 16px; margin-top: 48px; margin-bottom: 32px;"
+
+        # Massive line-height, higher contrast color, huge bottom margins for breathing room
+        p_style = "font-family: 'Times New Roman', Times, serif; font-size: 17px; line-height: 2.0; color: #f1f5f9; margin-bottom: 32px; text-align: justify; letter-spacing: 0.2px;"
+
+        # The Quote block becomes the primary focal point
+        quote_style = "font-family: 'Times New Roman', Times, serif; border-left: 2px solid #64748b; margin: 32px 0 32px 0; padding: 12px 24px; color: #cbd5e1; font-style: italic; font-size: 18px; line-height: 1.8;"
+
+        # Source tag becomes tiny, muted, and subordinate (like a footnote)
+        source_tag_style = "font-family: 'Times New Roman', Times, serif; color: #475569; font-size: 12px; font-style: italic; margin-top: 8px; margin-bottom: 32px; display: block; text-align: right;"
 
         structured_html = f"<h2 style='{h2_style}'>EXECUTIVE DOSSIER</h2>"
         
@@ -497,15 +503,12 @@ def sanitize_article_html(article_text, top_image=None):
                 source_title = BeautifulSoup(blocks[i].strip(), "html.parser").get_text(strip=True)
                 source_body = blocks[i+1].strip()
 
-                # Inject the Premium Source Tag (Emerald Green Pill)
-                structured_html += f"<div style='{source_tag_style}'>SOURCE: {source_title}</div>"
-
                 # Extract FEED SUMMARY if it exists
                 feed_parts = source_body.split("[FEED SUMMARY]:")
                 main_paragraphs = feed_parts[0].strip()
                 rss_summary = feed_parts[1].strip() if len(feed_parts) > 1 else ""
 
-                # Format RSS Summary as a highlighted quote
+                # Format RSS Summary as a highlighted quote FIRST
                 if rss_summary:
                     clean_rss = BeautifulSoup(rss_summary, "html.parser").get_text(separator=" ", strip=True)
                     if len(clean_rss) > 10:
@@ -519,6 +522,9 @@ def sanitize_article_html(article_text, top_image=None):
                             structured_html += f"<p style='{p_style}'>{clean_p}</p>"
                 else:
                     structured_html += f"<p style='{p_style}; font-style:italic; color:#64748b;'>Advanced telemetry blocked by publisher security protocols. Full unredacted briefing available via primary node.</p>"
+
+                # Shove the source tag to the very end of the block, tiny and right-aligned
+                structured_html += f"<span style='{source_tag_style}'>— {source_title}</span>"
 
         # 4. Apply Hero Image with classic framing
         hero_html = ""
