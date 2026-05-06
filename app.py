@@ -402,19 +402,27 @@ import html as _html
 from urllib.parse import urlparse, quote_plus
 
 
-# The Vault Matrix: Topic-specific premium fallbacks to prevent broken links
+# The Vault Matrix: Expanded Topic Fallbacks
 VAULT_MATRIX = {
     "travel": [
-        "https://images.unsplash.com/photo-1436491865332-7a61a109cc05?q=80&w=1200&auto=format&fit=crop",  # Classic Jet
-        "https://images.unsplash.com/photo-1476514525535-07fb3b4ae5f1?q=80&w=1200&auto=format&fit=crop"   # Luxury Boat
+        "https://images.unsplash.com/photo-1436491865332-7a61a109cc05?q=80&w=1200&auto=format&fit=crop",  # Jet
+        "https://images.unsplash.com/photo-1476514525535-07fb3b4ae5f1?q=80&w=1200&auto=format&fit=crop"   # Boat
     ],
     "lifestyle": [
-        "https://images.unsplash.com/photo-1505330622279-bf7d7fc918f4?q=80&w=1200&auto=format&fit=crop",  # Fine Dining/Architecture
-        "https://images.unsplash.com/photo-1522708323590-d24dbb6b0267?q=80&w=1200&auto=format&fit=crop"   # Premium interior
+        "https://images.unsplash.com/photo-1505330622279-bf7d7fc918f4?q=80&w=1200&auto=format&fit=crop",  # Architecture
+        "https://images.unsplash.com/photo-1522708323590-d24dbb6b0267?q=80&w=1200&auto=format&fit=crop"   # Interior
+    ],
+    "food": [
+        "https://images.unsplash.com/photo-1414235077428-338989a2e8c0?q=80&w=1200&auto=format&fit=crop",  # Fine Dining Plating
+        "https://images.unsplash.com/photo-1550966871-3ed3cdb5ed0c?q=80&w=1200&auto=format&fit=crop"   # Restaurant ambience
+    ],
+    "fashion": [
+        "https://images.unsplash.com/photo-1490481651871-ab68de25d43d?q=80&w=1200&auto=format&fit=crop",  # Fabric/Texture
+        "https://images.unsplash.com/photo-1445205170230-053b83016050?q=80&w=1200&auto=format&fit=crop"   # Runway aesthetic
     ],
     "default": [
-        "https://images.unsplash.com/photo-1486406146926-c627a92ad1ab?q=80&w=1200&auto=format&fit=crop",  # Clean abstract business
-        "https://images.unsplash.com/photo-1451187580459-43490279c0fa?q=80&w=1200&auto=format&fit=crop"   # Global network
+        "https://images.unsplash.com/photo-1486406146926-c627a92ad1ab?q=80&w=1200&auto=format&fit=crop",  # Business
+        "https://images.unsplash.com/photo-1451187580459-43490279c0fa?q=80&w=1200&auto=format&fit=crop"   # Global
     ]
 }
 
@@ -779,6 +787,10 @@ def generate_article_batch(topic="General"):
                 master_hero_image = random.choice(VAULT_MATRIX["travel"])
             elif 'lifestyle' in safe_topic:
                 master_hero_image = random.choice(VAULT_MATRIX["lifestyle"])
+            elif 'food' in safe_topic:
+                master_hero_image = random.choice(VAULT_MATRIX["food"])
+            elif 'fashion' in safe_topic:
+                master_hero_image = random.choice(VAULT_MATRIX["fashion"])
             else:
                 master_hero_image = random.choice(VAULT_MATRIX["default"])
 
@@ -830,6 +842,10 @@ def generate_article_batch(topic="General"):
             <h1 style="font-size: 24px; color: #f1f5f9; margin-bottom: 20px; line-height: 1.2;">{_html.escape(title_text)}</h1>
             {clean_html}
             <blockquote style="border-left: 3px solid #10b981; margin: 0 0 30px 0; padding: 15px 20px; background-color: #1e293b; font-style: italic; color: #94a3b8; line-height: 1.6; font-size: 15px;">"{str(sieve_text)}"</blockquote>
+            <div style="margin-top: 40px; padding-top: 20px; border-top: 1px solid #334155; font-family: sans-serif; font-size: 11px; color: #64748b; line-height: 1.5; text-align: justify;">
+                <strong>INTELLIGENCE MANIFESTO:</strong> This briefing is an executive digest curated by autonomous intelligence agents. Silvius Empire aggregates, synthesizes, and transforms raw market data into actionable insights. We do not claim ownership of underlying source material. All source URLs are provided for direct reference. Content is processed under Fair Use guidelines for commentary, research, and educational purposes. This is an intelligence product, not a verbatim copy.<br><br>
+                <a href="https://silvius.world/legal" style="color: #94a3b8; text-decoration: underline;">Legal Overview</a> &nbsp;|&nbsp; <a href="https://silvius.world/privacy" style="color: #94a3b8; text-decoration: underline;">Privacy Policy</a> &nbsp;|&nbsp; <a href="https://silvius.world/terms" style="color: #94a3b8; text-decoration: underline;">Terms of Service</a>
+            </div>
         </div>
         """
         articles.append({'title': title_text, 'html': html_content})
@@ -1076,6 +1092,21 @@ def set_ai_state(state):
 
 
 # --- Routes (subset pulled from the full backup to restore Admin UI) ---
+@app.route('/legal')
+def route_legal():
+    return "<div style='font-family: sans-serif; max-width: 800px; margin: 40px auto; padding: 20px; color: #333;'><h1>Legal Overview</h1><p>Silvius Empire operates as a curated intelligence aggregator under Fair Use guidelines. We do not claim ownership of linked publisher content.</p></div>"
+
+
+@app.route('/privacy')
+def route_privacy():
+    return "<div style='font-family: sans-serif; max-width: 800px; margin: 40px auto; padding: 20px; color: #333;'><h1>Privacy Policy</h1><p>We respect your telemetry. Your contact data is strictly used for intelligence distribution and is never sold to third-party data brokers.</p></div>"
+
+
+@app.route('/terms')
+def route_terms():
+    return "<div style='font-family: sans-serif; max-width: 800px; margin: 40px auto; padding: 20px; color: #333;'><h1>Terms of Service</h1><p>Access to the Silvius Empire briefing desk is subject to active subscription status. Distribution of proprietary intelligence outside the network is prohibited.</p></div>"
+
+
 @app.route('/')
 def index():
     try:
