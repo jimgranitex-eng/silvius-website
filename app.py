@@ -5,6 +5,7 @@ import time
 import json
 import base64
 import logging
+import random
 import re
 import html
 import datetime
@@ -401,6 +402,15 @@ import html as _html
 from urllib.parse import urlparse, quote_plus
 
 
+FALLBACK_VAULT = [
+    "https://images.unsplash.com/photo-1620712943543-bcc4688e7485?q=80&w=1200&auto=format&fit=crop",
+    "https://images.unsplash.com/photo-1550751827-4bd374c3f58b?q=80&w=1200&auto=format&fit=crop",
+    "https://images.unsplash.com/photo-1526374965328-7f61d4dc18c5?q=80&w=1200&auto=format&fit=crop",
+    "https://images.unsplash.com/photo-1451187580459-43490279c0fa?q=80&w=1200&auto=format&fit=crop",
+    "https://images.unsplash.com/photo-1518770660439-4636190af475?q=80&w=1200&auto=format&fit=crop",
+]
+
+
 def the_gold_sieve(raw_paragraphs):
     """Extract a short, factual sentence from a list of paragraphs."""
     if not raw_paragraphs:
@@ -476,11 +486,8 @@ def sanitize_article_html(article_text, top_image=None):
             # The Scraper Wall Fallback
             structured_html += "<p style='font-style:italic; color:#888;'>Advanced telemetry blocked by publisher security protocols. Refer to the primary source link in the portal for the full unredacted briefing.</p>"
                     
-        # 4. Apply Hero Image (With Premium Fallback)
+        # 4. Apply Hero Image (Respect upstream selection)
         hero_html = ""
-        if not top_image or 'google' in top_image.lower() or 'gstatic' in top_image.lower():
-            top_image = "https://images.unsplash.com/photo-1620712943543-bcc4688e7485?q=80&w=1200&auto=format&fit=crop"
-
         if top_image:
             hero_html = f'<img src="{html.escape(str(top_image))}" style="max-width:100%; height:auto; border-radius:8px; margin-bottom:24px; box-shadow: 0 4px 15px rgba(0,0,0,0.2);" alt="Intelligence Briefing Asset" />\n'
             
@@ -496,9 +503,10 @@ def sanitize_article_html(article_text, top_image=None):
     except Exception as e:
         import html
         safe_text = html.escape(str(article_text)).replace("Format the following raw article text into well-structured HTML.", "")
-        if not top_image or 'google' in top_image.lower():
-            top_image = "https://images.unsplash.com/photo-1620712943543-bcc4688e7485?q=80&w=1200&auto=format&fit=crop"
-        return f'<img src="{html.escape(str(top_image))}" style="max-width:100%; height:auto; border-radius:8px; margin-bottom:20px;" /><p>{safe_text}</p>'
+        hero_html = ""
+        if top_image:
+            hero_html = f'<img src="{html.escape(str(top_image))}" style="max-width:100%; height:auto; border-radius:8px; margin-bottom:20px;" />'
+        return f'{hero_html}<p>{safe_text}</p>'
 
 
 def run_ai_task(arg1, arg2=None, top_image=None, max_output_tokens=800, model_hint=None):
@@ -743,6 +751,10 @@ def generate_article_batch(topic="General"):
         if not master_dossier_text.strip():
             return articles
 
+        # The loop is over. If no valid publisher image was found, pick a random premium fallback.
+        if not master_hero_image:
+            master_hero_image = random.choice(FALLBACK_VAULT)
+
         # Route a single aggregated dossier through AI/sanitizer exactly once
         ai_system_prompt = (
             "You are a strict legal and brand compliance editor for a senior demographic newsletter. "
@@ -761,7 +773,7 @@ def generate_article_batch(topic="General"):
             if is_ai_enabled():
                 logger_local.info("[ENGINE] AI Curation ON. Routing Master Dossier.")
                 ai_out = run_ai_task(master_dossier_text, ai_user_prompt, top_image=master_hero_image)
-                if isinstance(ai_out, str) and (('<p' in ai_out.lower()) or ('<h' in ai_out.lower()) or ('<img' in ai_out.lower())):
+                if isinstance(ai_out, str) and (("<p" in ai_out.lower()) or ("<h" in ai_out.lower()) or ("<img" in ai_out.lower())):
                     clean_html = sanitize_article_html(ai_out, top_image=master_hero_image)
                 else:
                     clean_html = sanitize_article_html(master_dossier_text, top_image=master_hero_image)
