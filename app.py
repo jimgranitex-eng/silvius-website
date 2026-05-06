@@ -402,13 +402,21 @@ import html as _html
 from urllib.parse import urlparse, quote_plus
 
 
-FALLBACK_VAULT = [
-    "https://images.unsplash.com/photo-1620712943543-bcc4688e7485?q=80&w=1200&auto=format&fit=crop",
-    "https://images.unsplash.com/photo-1550751827-4bd374c3f58b?q=80&w=1200&auto=format&fit=crop",
-    "https://images.unsplash.com/photo-1526374965328-7f61d4dc18c5?q=80&w=1200&auto=format&fit=crop",
-    "https://images.unsplash.com/photo-1451187580459-43490279c0fa?q=80&w=1200&auto=format&fit=crop",
-    "https://images.unsplash.com/photo-1518770660439-4636190af475?q=80&w=1200&auto=format&fit=crop",
-]
+# The Vault Matrix: Topic-specific premium fallbacks to prevent broken links
+VAULT_MATRIX = {
+    "travel": [
+        "https://images.unsplash.com/photo-1436491865332-7a61a109cc05?q=80&w=1200&auto=format&fit=crop",  # Classic Jet
+        "https://images.unsplash.com/photo-1476514525535-07fb3b4ae5f1?q=80&w=1200&auto=format&fit=crop"   # Luxury Boat
+    ],
+    "lifestyle": [
+        "https://images.unsplash.com/photo-1505330622279-bf7d7fc918f4?q=80&w=1200&auto=format&fit=crop",  # Fine Dining/Architecture
+        "https://images.unsplash.com/photo-1522708323590-d24dbb6b0267?q=80&w=1200&auto=format&fit=crop"   # Premium interior
+    ],
+    "default": [
+        "https://images.unsplash.com/photo-1486406146926-c627a92ad1ab?q=80&w=1200&auto=format&fit=crop",  # Clean abstract business
+        "https://images.unsplash.com/photo-1451187580459-43490279c0fa?q=80&w=1200&auto=format&fit=crop"   # Global network
+    ]
+}
 
 
 def the_gold_sieve(raw_paragraphs):
@@ -458,11 +466,11 @@ def sanitize_article_html(article_text, top_image=None):
         text_to_process = text_to_process.replace("Format the following raw article text into well-structured HTML.", "").strip()
         text_to_process = re.sub(r'http[s]?://(?:[a-zA-Z]|[0-9]|[$-_@.&+]|[!*\\(\\),]|(?:%[0-9a-fA-F][0-9a-fA-F]))+', '', text_to_process)
         
-        # 2. Premium CSS Styles (The "Pop" Feel)
-        h2_style = "color: #38bdf8; font-size: 18px; text-transform: uppercase; letter-spacing: 1.5px; border-bottom: 1px solid #334155; padding-bottom: 8px; margin-top: 32px; margin-bottom: 20px;"
-        source_tag_style = "display: inline-block; background-color: #1e293b; color: #10b981; padding: 6px 12px; border-radius: 4px; font-size: 12px; font-weight: bold; text-transform: uppercase; margin-top: 32px; margin-bottom: 16px; letter-spacing: 0.5px;"
-        p_style = "font-size: 16px; line-height: 1.8; color: #e2e8f0; margin-bottom: 18px;"
-        quote_style = "border-left: 3px solid #3b82f6; margin: 16px 0 24px 0; padding: 12px 16px; color: #94a3b8; font-style: italic; background-color: rgba(30, 41, 59, 0.5); border-radius: 0 6px 6px 0; font-size: 15px; line-height: 1.6;"
+        # 2. Classic "Fine Written" CSS Styles
+        h2_style = "font-family: 'Times New Roman', Times, serif; color: #f8fafc; font-size: 26px; font-weight: normal; letter-spacing: 0.5px; border-bottom: 1px solid #334155; padding-bottom: 12px; margin-top: 40px; margin-bottom: 24px;"
+        source_tag_style = "font-family: 'Times New Roman', Times, serif; color: #94a3b8; font-size: 13px; font-style: italic; margin-top: 32px; margin-bottom: 16px; letter-spacing: 0.5px;"
+        p_style = "font-family: 'Times New Roman', Times, serif; font-size: 16px; line-height: 1.8; color: #cbd5e1; margin-bottom: 20px; text-align: justify;"
+        quote_style = "font-family: 'Times New Roman', Times, serif; border-left: 2px solid #64748b; margin: 24px 0 32px 0; padding: 12px 24px; color: #94a3b8; font-style: italic; font-size: 17px; line-height: 1.7;"
 
         structured_html = f"<h2 style='{h2_style}'>EXECUTIVE DOSSIER</h2>"
         
@@ -504,10 +512,10 @@ def sanitize_article_html(article_text, top_image=None):
                 else:
                     structured_html += f"<p style='{p_style}; font-style:italic; color:#64748b;'>Advanced telemetry blocked by publisher security protocols. Full unredacted briefing available via primary node.</p>"
 
-        # 4. Apply Hero Image with heavy shadow and rounded corners
+        # 4. Apply Hero Image with classic framing
         hero_html = ""
         if top_image:
-            hero_html = f'<img src="{html.escape(str(top_image))}" style="width:100%; max-width:100%; height:auto; border-radius:10px; margin-bottom:32px; box-shadow: 0 8px 24px rgba(0,0,0,0.5);" alt="Intelligence Briefing Asset" />\n'
+            hero_html = f'<img src="{html.escape(str(top_image))}" style="width:100%; max-width:100%; height:auto; border-radius:4px; margin-bottom:40px; border: 1px solid #334155;" alt="Briefing Asset" />\n'
             
         # 5. Final Bleach Pass (Allowing style attrs for our layout)
         allowed_tags = ['p', 'h2', 'h3', 'strong', 'em', 'u', 'br', 'ul', 'ol', 'li', 'img', 'div', 'blockquote']
@@ -764,9 +772,15 @@ def generate_article_batch(topic="General"):
         if not master_dossier_text.strip():
             return articles
 
-        # The loop is over. If no valid publisher image was found, pick a random premium fallback.
+        # The loop is over. If no valid publisher image was found, route to the correct vault based on the topic.
         if not master_hero_image:
-            master_hero_image = random.choice(FALLBACK_VAULT)
+            safe_topic = str(topic).lower()
+            if 'travel' in safe_topic:
+                master_hero_image = random.choice(VAULT_MATRIX["travel"])
+            elif 'lifestyle' in safe_topic:
+                master_hero_image = random.choice(VAULT_MATRIX["lifestyle"])
+            else:
+                master_hero_image = random.choice(VAULT_MATRIX["default"])
 
         # Route a single aggregated dossier through AI/sanitizer exactly once
         ai_system_prompt = (
