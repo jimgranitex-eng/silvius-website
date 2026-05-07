@@ -463,10 +463,6 @@ def the_gold_sieve(raw_paragraphs):
 
 
 def sanitize_article_html(article_text, top_image=None):
-    """
-    Premium Multi-Source Parser.
-    Transforms aggregated text into a spaced-out, high-end executive briefing.
-    """
     if not article_text:
         return ""
         
@@ -476,74 +472,52 @@ def sanitize_article_html(article_text, top_image=None):
         import html
         import re
         
-        # 1. Base Cleanup (Unescape and Strip Links)
         text_to_process = html.unescape(str(article_text))
         text_to_process = text_to_process.replace("Format the following raw article text into well-structured HTML.", "").strip()
-        text_to_process = re.sub(r'http[s]?://(?:[a-zA-Z]|[0-9]|[$-_@.&+]|[!*\\(\\),]|(?:%[0-9a-fA-F][0-9a-fA-F]))+', '', text_to_process)
-        
-        # 2. "High-Contrast Reader" CSS Styles
+
         h2_style = "font-family: Georgia, 'Times New Roman', serif; color: #ffffff; font-size: 26px; font-weight: normal; letter-spacing: 0.5px; border-bottom: 1px solid #334155; padding-bottom: 12px; margin-top: 40px; margin-bottom: 24px;"
-
-        # Massive line-height, bright white text for maximum readability
         p_style = "font-family: Georgia, 'Times New Roman', serif; font-size: 17px; line-height: 2.0; color: #f8fafc; margin-bottom: 28px; text-align: left; letter-spacing: 0.2px;"
-
-        # The Quote block
         quote_style = "font-family: Georgia, 'Times New Roman', serif; border-left: 2px solid #64748b; margin: 32px 0; padding: 12px 24px; color: #cbd5e1; font-style: italic; font-size: 18px; line-height: 1.8;"
-
-        # Source tag becomes tiny and subordinate
         source_tag_style = "font-family: Georgia, 'Times New Roman', serif; color: #64748b; font-size: 12px; font-style: italic; margin-top: 16px; margin-bottom: 40px; display: block; text-align: right;"
 
         structured_html = f"<h2 style='{h2_style}'>EXECUTIVE DOSSIER</h2>"
-        
-        # 3. Parse Multi-Source Blocks
         blocks = re.split(r'\[SOURCE:\s*(.*?)\]', text_to_process)
 
         if len(blocks) < 3:
-            # Safety Fallback
             for p in text_to_process.split('\n'):
                 clean_p = BeautifulSoup(p.strip(), "html.parser").get_text(separator=" ", strip=True)
                 if len(clean_p) > 30:
                     structured_html += f"<p style='{p_style}'>{clean_p}</p>"
         else:
-            # Iterate through the Title / Body pairs dynamically
             for i in range(1, len(blocks), 2):
                 raw_title = BeautifulSoup(blocks[i].strip(), "html.parser").get_text(strip=True)
-                # KILL SWITCH: Strip .com, .org, .net from the source title to prevent Gmail auto-linking!
                 source_title = re.sub(r'\.\s*(com|org|net|co|us|uk|io)', '', raw_title, flags=re.IGNORECASE)
                 source_body = blocks[i+1].strip()
 
-                # Extract FEED SUMMARY if it exists
                 feed_parts = source_body.split("[FEED SUMMARY]:")
                 main_paragraphs = feed_parts[0].strip()
                 rss_summary = feed_parts[1].strip() if len(feed_parts) > 1 else ""
 
-                # Format RSS Summary as a highlighted quote FIRST
                 if rss_summary:
                     clean_rss = BeautifulSoup(rss_summary, "html.parser").get_text(separator=" ", strip=True)
                     if len(clean_rss) > 10:
                         structured_html += f"<blockquote style='{quote_style}'><strong>Primary Signal:</strong> {clean_rss}</blockquote>"
 
-                # Format the Main Paragraphs with heavy breathing room
                 if main_paragraphs and len(main_paragraphs) > 50:
                     for p in main_paragraphs.split('\n'):
                         clean_p = BeautifulSoup(p.strip(), "html.parser").get_text(separator=" ", strip=True)
                         if len(clean_p) > 30:
                             structured_html += f"<p style='{p_style}'>{clean_p}</p>"
                 else:
-                    # Replace the clunky filler text with a tiny, professional notice
                     structured_html += f"<p style='{p_style} font-size:14px; font-style:italic; color:#64748b;'>[Source data secured by publisher]</p>"
 
-                # Append the link-proofed source reference at the bottom
                 structured_html += f"<span style='{source_tag_style}'>— Reference: {source_title}</span>"
 
-        # 4. Apply Hero Image with classic framing
         hero_html = ""
-
         if top_image:
             hero_html = f'<img src="{html.escape(str(top_image))}" style="width:100%; max-width:100%; height:auto; border-radius:4px; margin-bottom:40px; border: 1px solid #334155;" alt="Briefing Asset" />\n'
             
-        # 5. Final Bleach Pass (Allowing style attrs for our layout)
-        allowed_tags = ['p', 'h2', 'h3', 'strong', 'em', 'u', 'br', 'ul', 'ol', 'li', 'img', 'div', 'blockquote']
+        allowed_tags = ['p', 'h2', 'h3', 'strong', 'em', 'u', 'br', 'ul', 'ol', 'li', 'img', 'div', 'blockquote', 'span']
         allowed_attrs = {'*': ['style'], 'img': ['src', 'alt']}
         
         clean_html = bleach.clean(structured_html, tags=allowed_tags, attributes=allowed_attrs, strip=True)
@@ -821,7 +795,7 @@ def generate_article_batch(topic="General"):
             if is_ai_enabled():
                 logger_local.info("[ENGINE] AI Curation ON. Synthesizing Master Dossier.")
 
-                # Feed the $20/mo VIP structure, synthesis rules, and High-Contrast CSS to Gemini
+                # The VIP Prompt (Instruction Only, NO RAW DATA)
                 ai_instruction = (
                     "You are a VIP Intelligence Analyst for 'Silvius Empire'. Your job is to transform raw market data into a premium, $20/month executive digest. "
                     "CRITICAL RULES:\n"
@@ -843,31 +817,27 @@ def generate_article_batch(topic="General"):
                     "For <h3>: style=\"font-family: Georgia, 'Times New Roman', serif; color: #38bdf8; font-size: 22px; font-weight: normal; margin-top: 40px; margin-bottom: 16px;\" "
                     "For <p>: style=\"font-family: Georgia, 'Times New Roman', serif; font-size: 17px; line-height: 2.1; color: #f8fafc; margin-bottom: 24px; text-align: left; letter-spacing: 0.2px;\" "
                     "For <strong>: style=\"color: #10b981; font-weight: bold;\" "
-                    f"\n\nRAW DATA TO SYNTHESIZE:\n{master_dossier_text}"
                 )
 
-                ai_out = run_ai_task(ai_instruction, top_image=master_hero_image)
+                # SEPARATION FIX: Pass master_dossier_text FIRST, then ai_instruction SECOND
+                ai_out = run_ai_task(master_dossier_text, ai_instruction, top_image=master_hero_image)
 
-                # Apply a gentle Bleach pass, completely bypassing the dumb parser
                 import bleach
                 allowed_tags = ['p', 'h2', 'h3', 'strong', 'em', 'u', 'br', 'ul', 'ol', 'li', 'img', 'div', 'blockquote', 'span']
                 allowed_attrs = {'*': ['style'], 'img': ['src', 'alt']}
 
-                # Manually inject the hero image with the classic frame
                 hero_html = f'<img src="{_html.escape(str(master_hero_image))}" style="width:100%; max-width:100%; height:auto; border-radius:4px; margin-bottom:40px; border: 1px solid #334155;" alt="Briefing Asset" />\n'
 
                 clean_html = hero_html + bleach.clean(str(ai_out), tags=allowed_tags, attributes=allowed_attrs, strip=True)
 
             else:
                 logger_local.info("[ENGINE] AI Curation OFF. Routing to Raw Extract Parser.")
-                # Let the Python parser handle it if AI is disabled
                 clean_html = sanitize_article_html(master_dossier_text, top_image=master_hero_image)
-                if isinstance(clean_html, str) and (not clean_html.startswith('<')) and ('\n' in clean_html):
-                    clean_html = ''.join(f'<p>{p.strip()}</p>' for p in clean_html.split('\n') if p.strip())
 
         except Exception as _e:
             logger_local.debug('Master dossier curation failed: %s', _e)
-            clean_html = _html.escape(str(master_dossier_text))
+            # HARD-ROUTE FALLBACK: If AI API fails, trigger the anti-link scraper instead of printing text.
+            clean_html = sanitize_article_html(master_dossier_text, top_image=master_hero_image)
 
         if master_sieve_paragraphs:
             sieve_text = "\n\n".join(master_sieve_paragraphs[:3])
