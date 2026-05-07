@@ -522,7 +522,31 @@ def sanitize_article_html(article_text, top_image=None):
         
         clean_html = bleach.clean(structured_html, tags=allowed_tags, attributes=allowed_attrs, strip=True)
         
-        return hero_html + clean_html
+        # THE ARMOR-PLATED LINK VACUUM: Protect hero images, neutralize everything else
+        vacuum_soup = BeautifulSoup(clean_html, 'html.parser')
+        
+        # 1. Protect images wrapped in links (unwrap the <a> but keep the <img> intact)
+        for a_tag in vacuum_soup.find_all('a'):
+            if a_tag.find('img'):
+                a_tag.unwrap() 
+            else:
+                # Replace standard text links with unclickable text
+                new_span = vacuum_soup.new_tag("span")
+                new_span.string = f"{a_tag.get_text()} [Link Removed]"
+                new_span['style'] = "color: #94a3b8; font-style: italic;"
+                a_tag.replace_with(new_span)
+                
+        # 2. Scrub raw text URLs without destroying HTML attributes
+        for text_node in vacuum_soup.find_all(string=True):
+            if text_node.parent.name in ['style', 'script', 'head', 'title', 'meta', '[document]']:
+                continue
+            
+            scrubbed_text = re.sub(r'(https?://[^\s<>"]+|www\.[^\s<>"]+)', '[Link removed by Silvius Secure Nodes]', str(text_node), flags=re.IGNORECASE)
+            if scrubbed_text != str(text_node):
+                text_node.replace_with(scrubbed_text)
+
+        vacuumed_html = str(vacuum_soup)
+        return hero_html + vacuumed_html
         
     except Exception as e:
         import html
@@ -620,10 +644,11 @@ def run_ai_task(arg1, arg2=None, top_image=None, max_output_tokens=800, model_hi
             if raw_text:
                 return sanitize_article_html(raw_text, top_image=top_image)
             # If only a prompt/system prompt, return the prompt wrapped as a paragraph
-            return '<p>' + _html.escape(str(user_prompt or system_prompt or '')[:2000]) + '</p>'
+            # SECURITY: Never echo back the prompt/system instructions - return a safe fallback
+            return '<p style="color:#cbd5e1;">Content synthesis temporarily unavailable. Please try again shortly.</p>'
         except Exception as e:
             logger.debug('run_ai_task fallback formatter failed: %s', e)
-            return str(user_prompt or system_prompt or '')
+            return '<p style="color:#cbd5e1;">Service unavailable.</p>'
     except Exception as e:
         logger.exception('run_ai_task unexpected error: %s', e)
         return str(arg2 or arg1 or '')
