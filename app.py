@@ -821,21 +821,27 @@ def generate_article_batch(topic="General"):
             if is_ai_enabled():
                 logger_local.info("[ENGINE] AI Curation ON. Synthesizing Master Dossier.")
 
-                # Feed the strict VIP structure and High-Contrast CSS directly to Gemini
+                # Feed the $20/mo VIP structure, synthesis rules, and High-Contrast CSS to Gemini
                 ai_instruction = (
-                    "You are a VIP Intelligence Analyst for 'Silvius Empire'. Synthesize the following raw market data into a highly actionable, structured executive digest. "
-                    "Do NOT output raw [SOURCE: ...] tags or 'Advanced telemetry blocked' filler. "
-                    "Format your output in clean HTML using ONLY <h2>, <h3>, <p>, and <strong> tags. "
-                    "You MUST follow this exact structure, analyzing 2 to 3 distinct signals:\n\n"
+                    "You are a VIP Intelligence Analyst for 'Silvius Empire'. Your job is to transform raw market data into a premium, $20/month executive digest. "
+                    "CRITICAL RULES:\n"
+                    "1. Do NOT output raw [SOURCE: ...] tags or 'Advanced telemetry blocked' filler.\n"
+                    "2. Do NOT include ANY clickable hyperlinks or <a> tags. Keep all sources as plain text references.\n"
+                    "3. You must provide real synthesis, contrarian insights, and highly actionable advice, not just summaries.\n"
+                    "4. Format your output in clean HTML using ONLY <h2>, <h3>, <p>, and <strong> tags. \n\n"
+                    "You MUST follow this exact structure:\n\n"
                     "<h2>EXECUTIVE DOSSIER</h2>\n"
-                    "<h3>Top Signal: [Insert Catchy Headline Here]</h3>\n"
-                    "<p>[One sentence insight explaining the news.]</p>\n"
-                    "<p><strong>Why it matters:</strong> [Explain the intelligence impact.]</p>\n"
-                    "<p><strong>Action:</strong> [Provide a highly actionable, executive-level takeaway.]</p>\n\n"
+                    "<h3>🔥 Top Signal: [Insert Catchy Headline Here]</h3>\n"
+                    "<p>[One sentence insight explaining the core news.]</p>\n"
+                    "<p><strong>Why it matters:</strong> [Explain the bigger picture, macro implications, and why the reader should care.]</p>\n"
+                    "<p><strong>Action:</strong> [Provide a highly actionable, executive-level takeaway, strategy, or life hack.]</p>\n\n"
+                    "[Repeat the Signal/Why it matters/Action structure for 1 or 2 Secondary Signals]\n\n"
+                    "<h3>🧠 Intelligence Synthesis</h3>\n"
+                    "<p>[Write 1-2 paragraphs tying the signals together. Offer a contrarian view, a macro trend analysis, or a strategic edge that separates this intelligence from basic news.]</p>\n\n"
                     "Apply this EXACT inline CSS to your tags to match our brand: "
-                    "For <h2>: style=\"font-family: 'Times New Roman', Times, serif; color: #ffffff; font-size: 26px; font-weight: normal; letter-spacing: 0.5px; border-bottom: 1px solid #334155; padding-bottom: 12px; margin-top: 40px; margin-bottom: 24px;\" "
-                    "For <h3>: style=\"font-family: 'Times New Roman', Times, serif; color: #38bdf8; font-size: 20px; font-weight: normal; margin-top: 32px; margin-bottom: 12px;\" "
-                    "For <p>: style=\"font-family: 'Times New Roman', Times, serif; font-size: 17px; line-height: 2.0; color: #f1f5f9; margin-bottom: 32px; text-align: justify; letter-spacing: 0.2px;\" "
+                    "For <h2>: style=\"font-family: Georgia, 'Times New Roman', serif; color: #ffffff; font-size: 26px; font-weight: normal; letter-spacing: 0.5px; border-bottom: 1px solid #334155; padding-bottom: 12px; margin-top: 48px; margin-bottom: 32px;\" "
+                    "For <h3>: style=\"font-family: Georgia, 'Times New Roman', serif; color: #38bdf8; font-size: 22px; font-weight: normal; margin-top: 40px; margin-bottom: 16px;\" "
+                    "For <p>: style=\"font-family: Georgia, 'Times New Roman', serif; font-size: 17px; line-height: 2.1; color: #f8fafc; margin-bottom: 24px; text-align: left; letter-spacing: 0.2px;\" "
                     "For <strong>: style=\"color: #10b981; font-weight: bold;\" "
                     f"\n\nRAW DATA TO SYNTHESIZE:\n{master_dossier_text}"
                 )
