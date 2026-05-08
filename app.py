@@ -480,7 +480,7 @@ def the_gold_sieve(raw_paragraphs):
     return best_sentence or sentences[0]
 
 
-def sanitize_article_html(article_text, top_image=None):
+def sanitize_article_html(article_text, top_image=None, plan_tier="premium"):
     if not article_text:
         return ""
         
@@ -499,8 +499,52 @@ def sanitize_article_html(article_text, top_image=None):
         p_style = "font-family: Georgia, 'Times New Roman', serif; font-size: 17px; line-height: 2.0; color: #e2e8f0; margin-bottom: 28px; text-align: left; letter-spacing: 0.2px;"
         source_tag_style = "font-family: Georgia, 'Times New Roman', serif; color: #64748b; font-size: 12px; font-style: italic; margin-top: 16px; margin-bottom: 40px; display: block; border-left: 2px solid #334155; padding-left: 10px;"
 
+<<<<<<< HEAD
+        h2_style = "font-family: Georgia, 'Times New Roman', serif; color: #ffffff; font-size: 26px; font-weight: normal; letter-spacing: 0.5px; border-bottom: 1px solid #334155; padding-bottom: 12px; margin-top: 40px; margin-bottom: 24px;"
+        p_style = "font-family: Georgia, 'Times New Roman', serif; font-size: 17px; line-height: 2.0; color: #f8fafc; margin-bottom: 28px; text-align: left; letter-spacing: 0.2px;"
+        quote_style = "font-family: Georgia, 'Times New Roman', serif; border-left: 2px solid #64748b; margin: 32px 0; padding: 12px 24px; color: #cbd5e1; font-style: italic; font-size: 18px; line-height: 1.8;"
+        source_tag_style = "font-family: Georgia, 'Times New Roman', serif; color: #64748b; font-size: 12px; font-style: italic; margin-top: 16px; margin-bottom: 40px; display: block; text-align: right;"
+        upgrade_style = "font-family: Georgia, 'Times New Roman', serif; font-size: 14px; font-style: italic; color: #64748b; margin-top: 24px; padding: 16px; border: 1px dashed #334155; border-radius: 4px; text-align: center;"
+
+        # --- Tier throttle: controls content depth by plan tier ---
+        _tier = str(plan_tier).lower()
+        if 'trial' in _tier:
+            _max_sources = 1
+            _max_paras = 3
+            _teaser = True
+        elif 'starter' in _tier:
+            _max_sources = 2
+            _max_paras = 5
+            _teaser = False
+        elif 'standard' in _tier:
+            _max_sources = 3
+            _max_paras = 8
+            _teaser = False
+        else:  # premium / default — full content
+            _max_sources = 999
+            _max_paras = 999
+            _teaser = False
+
+=======
+>>>>>>> 122924407374ba077c4a757c35d6511031af0f41
         structured_html = f"<h2 style='{h2_style}'>EXECUTIVE DOSSIER</h2>"
         blocks = re.split(r'\[SOURCE:\s*(.*?)\]', text_to_process)
+<<<<<<< HEAD
+
+        if len(blocks) < 3:
+            _paras_added = 0
+            for p in text_to_process.split('\n'):
+                if _paras_added >= _max_paras:
+                    if _teaser:
+                        structured_html += f"<p style='{upgrade_style}'>Upgrade your plan to access the complete intelligence briefing.</p>"
+                    break
+                clean_p = BeautifulSoup(p.strip(), "html.parser").get_text(separator=" ", strip=True)
+                if len(clean_p) > 30:
+                    structured_html += f"<p style='{p_style}'>{clean_p}</p>"
+                    _paras_added += 1
+        else:
+            _sources_processed = 0
+=======
         
         # Define premium section headers to fake the AI synthesis look
         premium_headers = [
@@ -511,7 +555,12 @@ def sanitize_article_html(article_text, top_image=None):
         header_index = 0
         
         if len(blocks) >= 3:
+>>>>>>> 122924407374ba077c4a757c35d6511031af0f41
             for i in range(1, len(blocks), 2):
+                if _sources_processed >= _max_sources:
+                    if _teaser:
+                        structured_html += f"<p style='{upgrade_style}'>Upgrade your plan to access the complete intelligence briefing across all sources.</p>"
+                    break
                 raw_title = BeautifulSoup(blocks[i].strip(), "html.parser").get_text(strip=True)
                 source_title = re.sub(r'\.\s*(com|org|net|co|us|uk|io)', '', raw_title, flags=re.IGNORECASE)
                 source_body = blocks[i+1].strip()
@@ -533,8 +582,27 @@ def sanitize_article_html(article_text, top_image=None):
                         
                     structured_html += f"<span style='{source_tag_style}'>Data secured by Silvius Node — Reference: {source_title}</span>"
 
+<<<<<<< HEAD
+                structured_html += f"<span style='{source_tag_style}'>— Reference: {source_title}</span>"
+                _sources_processed += 1
+
+        hero_html = ""
+        if top_image:
+            hero_html = f'<img src="{html.escape(str(top_image))}" style="width:100%; max-width:100%; height:auto; border-radius:4px; margin-bottom:40px; border: 1px solid #334155;" alt="Briefing Asset" />\n'
+            
+        allowed_tags = ['p', 'h2', 'h3', 'strong', 'em', 'u', 'br', 'ul', 'ol', 'li', 'img', 'div', 'blockquote', 'span']
+        allowed_attrs = {'*': ['style'], 'img': ['src', 'alt']}
+        
+        clean_html = bleach.clean(structured_html, tags=allowed_tags, attributes=allowed_attrs, strip=True)
+        
+        # THE ARMOR-PLATED LINK VACUUM: Protect hero images, neutralize everything else
+        vacuum_soup = BeautifulSoup(clean_html, 'html.parser')
+        
+        # 1. Protect images wrapped in links (unwrap the <a> but keep the <img> intact)
+=======
         # The Armor-Plated Link Vacuum
         vacuum_soup = BeautifulSoup(structured_html, 'html.parser')
+>>>>>>> 122924407374ba077c4a757c35d6511031af0f41
         for a_tag in vacuum_soup.find_all('a'):
             if a_tag.find('img'):
                 a_tag.unwrap() 
