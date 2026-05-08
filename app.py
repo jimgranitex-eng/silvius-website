@@ -165,6 +165,24 @@ def ensure_basic_tables():
             )
         ''', commit=True)
 
+        # Add tiered storage columns safely — additive only, safe to re-run on existing DB
+        try:
+            execute_sql("ALTER TABLE content_reservoir ADD COLUMN trial_html TEXT", commit=True)
+        except Exception:
+            pass
+        try:
+            execute_sql("ALTER TABLE content_reservoir ADD COLUMN starter_html TEXT", commit=True)
+        except Exception:
+            pass
+        try:
+            execute_sql("ALTER TABLE content_reservoir ADD COLUMN standard_html TEXT", commit=True)
+        except Exception:
+            pass
+        try:
+            execute_sql("ALTER TABLE content_reservoir ADD COLUMN premium_html TEXT", commit=True)
+        except Exception:
+            pass
+
         # Optional tables used by some admin flows; non-fatal if left empty
         execute_sql('''
             CREATE TABLE IF NOT EXISTS legal_reviews (
@@ -889,7 +907,23 @@ def generate_article_batch(topic="General"):
             </div>
         </div>
         """
-        articles.append({'title': title_text, 'html': html_content})
+        # --- PROCEDURE 18.1: Generate tier variants inside the existing outer shell ---
+        trial_clean = sanitize_article_html(master_dossier_text, top_image=master_hero_image, plan_tier='trial')
+        starter_clean = sanitize_article_html(master_dossier_text, top_image=master_hero_image, plan_tier='starter')
+        standard_clean = sanitize_article_html(master_dossier_text, top_image=master_hero_image, plan_tier='standard')
+        wrapped_premium = html_content
+        wrapped_trial = html_content.replace(clean_html, trial_clean, 1)
+        wrapped_starter = html_content.replace(clean_html, starter_clean, 1)
+        wrapped_standard = html_content.replace(clean_html, standard_clean, 1)
+
+        articles.append({
+            'title': title_text,
+            'html': wrapped_premium,
+            'premium_html': wrapped_premium,
+            'trial_html': wrapped_trial,
+            'starter_html': wrapped_starter,
+            'standard_html': wrapped_standard,
+        })
 
         try:
             execute_sql('''
@@ -924,17 +958,20 @@ def seed_reservoir_if_empty(topic):
             logger.warning("No articles generated. Reservoir remains empty.")
             return False
 
-        full_newsletter_html = "<h1 style='text-align:center; color:#38bdf8;'>Your VIP Briefing</h1>"
-        for art in articles:
-            full_newsletter_html += art.get('html', '')
+        art = articles[0]
+        full_newsletter_html = "<h1 style='text-align:center; color:#38bdf8;'>Your VIP Briefing</h1>" + art.get('html', '')
 
         try:
             execute_sql(
-                "INSERT INTO content_reservoir (niche_topic, finished_newsletter, is_used, created_at) VALUES (?, ?, 0, CURRENT_TIMESTAMP)",
-                (topic, full_newsletter_html),
+                """INSERT INTO content_reservoir
+                   (niche_topic, finished_newsletter, trial_html, starter_html, standard_html, premium_html, is_used, created_at)
+                   VALUES (?, ?, ?, ?, ?, ?, 0, CURRENT_TIMESTAMP)""",
+                (topic, full_newsletter_html,
+                 art.get('trial_html', ''), art.get('starter_html', ''),
+                 art.get('standard_html', ''), art.get('premium_html', '')),
                 commit=True,
             )
-            logger.info("Successfully seeded reservoir with new VIP Briefing.")
+            logger.info("Successfully seeded reservoir with new tiered VIP Briefing.")
             return True
         except Exception:
             logger.error("Failed to persist seeded reservoir item", exc_info=True)
@@ -1061,14 +1098,15 @@ def _enqueue_trial_activation(payload):
     try:
         content_html = None
         article_id = None
+        res = None
         try:
-            row = fetch_one(
-                "SELECT id, finished_newsletter FROM content_reservoir WHERE niche_topic = ? AND is_used = 0 ORDER BY id ASC LIMIT 1",
+            res = fetch_one(
+                "SELECT id, finished_newsletter, trial_html, starter_html, standard_html, premium_html FROM content_reservoir WHERE niche_topic = ? AND is_used = 0 ORDER BY id ASC LIMIT 1",
                 (tp,),
             )
-            if row:
-                article_id = row.get('id') if isinstance(row, dict) else (row[0] if len(row) > 0 else None)
-                content_html = row.get('finished_newsletter') if isinstance(row, dict) else (row[1] if len(row) > 1 else None)
+            if res:
+                article_id = res.get('id')
+                content_html = res.get('finished_newsletter')
         except Exception as e:
             logger.debug('Reservoir read failed: %s', e)
 
@@ -1077,13 +1115,13 @@ def _enqueue_trial_activation(payload):
             try:
                 seeded = seed_reservoir_if_empty(tp)
                 if seeded:
-                    row = fetch_one(
-                        "SELECT id, finished_newsletter FROM content_reservoir WHERE niche_topic = ? AND is_used = 0 ORDER BY id ASC LIMIT 1",
+                    res = fetch_one(
+                        "SELECT id, finished_newsletter, trial_html, starter_html, standard_html, premium_html FROM content_reservoir WHERE niche_topic = ? AND is_used = 0 ORDER BY id ASC LIMIT 1",
                         (tp,),
                     )
-                    if row:
-                        article_id = row.get('id') if isinstance(row, dict) else (row[0] if len(row) > 0 else None)
-                        content_html = row.get('finished_newsletter') if isinstance(row, dict) else (row[1] if len(row) > 1 else None)
+                    if res:
+                        article_id = res.get('id')
+                        content_html = res.get('finished_newsletter')
             except Exception as e:
                 logger.warning('Seeding reservoir failed: %s', e)
 
@@ -1094,6 +1132,25 @@ def _enqueue_trial_activation(payload):
             except Exception:
                 logger.debug('Failed to mark reservoir item as used')
 
+        # --- Tier dispatch: route email content by subscriber plan ---
+        raw_html = content_html  # legacy fallback default
+        if res:
+            try:
+                sub = fetch_one("SELECT plan FROM subscribers WHERE email = ?", (em,))
+                user_plan = str(sub.get('plan', 'starter')).lower() if sub and sub.get('plan') else 'starter'
+                if 'trial' in user_plan:
+                    raw_html = res.get('trial_html') or res.get('finished_newsletter')
+                elif 'starter' in user_plan:
+                    raw_html = res.get('starter_html') or res.get('finished_newsletter')
+                elif 'standard' in user_plan:
+                    raw_html = res.get('standard_html') or res.get('finished_newsletter')
+                elif 'premium' in user_plan or 'vip' in user_plan:
+                    raw_html = res.get('premium_html') or res.get('finished_newsletter')
+                else:
+                    raw_html = res.get('starter_html') or res.get('finished_newsletter')
+            except Exception as e:
+                logger.debug('Tier dispatch lookup failed, using fallback: %s', e)
+
         try:
             # Generate a URL-safe Base64 token for edition unlock links
             try:
@@ -1101,10 +1158,10 @@ def _enqueue_trial_activation(payload):
             except Exception:
                 token = ''
             with app.app_context():
-                html_body = render_template('newsletter_premium.html', topic=tp, user_email=em, main_content=(content_html or "<p>Welcome to Silvius.</p>"), token=token)
+                html_body = render_template('newsletter_premium.html', topic=tp, user_email=em, main_content=(raw_html or "<p>Welcome to Silvius.</p>"), token=token)
         except Exception as e:
             logger.warning('Template render failed, falling back to simple HTML: %s', e)
-            html_body = content_html or "<p>Welcome to Silvius.</p>"
+            html_body = raw_html or "<p>Welcome to Silvius.</p>"
 
         subject = f"Silvius Intel: {tp.capitalize()}"
         try:
