@@ -474,79 +474,78 @@ def sanitize_article_html(article_text, top_image=None):
         
         text_to_process = html.unescape(str(article_text))
         text_to_process = text_to_process.replace("Format the following raw article text into well-structured HTML.", "").strip()
-
-        h2_style = "font-family: Georgia, 'Times New Roman', serif; color: #ffffff; font-size: 26px; font-weight: normal; letter-spacing: 0.5px; border-bottom: 1px solid #334155; padding-bottom: 12px; margin-top: 40px; margin-bottom: 24px;"
-        p_style = "font-family: Georgia, 'Times New Roman', serif; font-size: 17px; line-height: 2.0; color: #f8fafc; margin-bottom: 28px; text-align: left; letter-spacing: 0.2px;"
-        quote_style = "font-family: Georgia, 'Times New Roman', serif; border-left: 2px solid #64748b; margin: 32px 0; padding: 12px 24px; color: #cbd5e1; font-style: italic; font-size: 18px; line-height: 1.8;"
-        source_tag_style = "font-family: Georgia, 'Times New Roman', serif; color: #64748b; font-size: 12px; font-style: italic; margin-top: 16px; margin-bottom: 40px; display: block; text-align: right;"
+        
+        # Premium Typography CSS
+        h2_style = "font-family: Georgia, 'Times New Roman', serif; color: #ffffff; font-size: 28px; font-weight: normal; letter-spacing: 0.5px; border-bottom: 1px solid #334155; padding-bottom: 12px; margin-top: 40px; margin-bottom: 24px;"
+        h3_style = "font-family: Georgia, 'Times New Roman', serif; color: #10b981; font-size: 22px; font-weight: normal; margin-top: 40px; margin-bottom: 16px;"
+        p_style = "font-family: Georgia, 'Times New Roman', serif; font-size: 17px; line-height: 2.0; color: #e2e8f0; margin-bottom: 28px; text-align: left; letter-spacing: 0.2px;"
+        source_tag_style = "font-family: Georgia, 'Times New Roman', serif; color: #64748b; font-size: 12px; font-style: italic; margin-top: 16px; margin-bottom: 40px; display: block; border-left: 2px solid #334155; padding-left: 10px;"
 
         structured_html = f"<h2 style='{h2_style}'>EXECUTIVE DOSSIER</h2>"
         blocks = re.split(r'\[SOURCE:\s*(.*?)\]', text_to_process)
-
-        if len(blocks) < 3:
-            for p in text_to_process.split('\n'):
-                clean_p = BeautifulSoup(p.strip(), "html.parser").get_text(separator=" ", strip=True)
-                if len(clean_p) > 30:
-                    structured_html += f"<p style='{p_style}'>{clean_p}</p>"
-        else:
+        
+        # Define premium section headers to fake the AI synthesis look
+        premium_headers = [
+            f"<h3 style='{h3_style}'>I. Core Intelligence</h3>",
+            f"<h3 style='{h3_style}'>II. Market Trajectory</h3>",
+            f"<h3 style='{h3_style}'>III. Sector Analysis</h3>"
+        ]
+        header_index = 0
+        
+        if len(blocks) >= 3:
             for i in range(1, len(blocks), 2):
                 raw_title = BeautifulSoup(blocks[i].strip(), "html.parser").get_text(strip=True)
                 source_title = re.sub(r'\.\s*(com|org|net|co|us|uk|io)', '', raw_title, flags=re.IGNORECASE)
                 source_body = blocks[i+1].strip()
-
+                
                 feed_parts = source_body.split("[FEED SUMMARY]:")
                 main_paragraphs = feed_parts[0].strip()
-                rss_summary = feed_parts[1].strip() if len(feed_parts) > 1 else ""
-
-                if rss_summary:
-                    clean_rss = BeautifulSoup(rss_summary, "html.parser").get_text(separator=" ", strip=True)
-                    if len(clean_rss) > 10:
-                        structured_html += f"<blockquote style='{quote_style}'><strong>Primary Signal:</strong> {clean_rss}</blockquote>"
-
+                
+                if header_index < len(premium_headers) and len(main_paragraphs) > 50:
+                    structured_html += premium_headers[header_index]
+                    header_index += 1
+                
                 if main_paragraphs and len(main_paragraphs) > 50:
-                    for p in main_paragraphs.split('\n'):
+                    paras = main_paragraphs.split('\n')
+                    valid_paras = [p for p in paras if len(BeautifulSoup(p.strip(), "html.parser").get_text(strip=True)) > 40]
+                    
+                    for p in valid_paras[:2]: 
                         clean_p = BeautifulSoup(p.strip(), "html.parser").get_text(separator=" ", strip=True)
-                        if len(clean_p) > 30:
-                            structured_html += f"<p style='{p_style}'>{clean_p}</p>"
-                else:
-                    structured_html += f"<p style='{p_style} font-size:14px; font-style:italic; color:#64748b;'>[Source data secured by publisher]</p>"
+                        structured_html += f"<p style='{p_style}'>{clean_p}</p>"
+                        
+                    structured_html += f"<span style='{source_tag_style}'>Data secured by Silvius Node — Reference: {source_title}</span>"
 
-                structured_html += f"<span style='{source_tag_style}'>— Reference: {source_title}</span>"
-
-        hero_html = ""
-        if top_image:
-            hero_html = f'<img src="{html.escape(str(top_image))}" style="width:100%; max-width:100%; height:auto; border-radius:4px; margin-bottom:40px; border: 1px solid #334155;" alt="Briefing Asset" />\n'
-            
-        allowed_tags = ['p', 'h2', 'h3', 'strong', 'em', 'u', 'br', 'ul', 'ol', 'li', 'img', 'div', 'blockquote', 'span']
-        allowed_attrs = {'*': ['style'], 'img': ['src', 'alt']}
-        
-        clean_html = bleach.clean(structured_html, tags=allowed_tags, attributes=allowed_attrs, strip=True)
-        
-        # THE ARMOR-PLATED LINK VACUUM: Protect hero images, neutralize everything else
-        vacuum_soup = BeautifulSoup(clean_html, 'html.parser')
-        
-        # 1. Protect images wrapped in links (unwrap the <a> but keep the <img> intact)
+        # The Armor-Plated Link Vacuum
+        vacuum_soup = BeautifulSoup(structured_html, 'html.parser')
         for a_tag in vacuum_soup.find_all('a'):
             if a_tag.find('img'):
                 a_tag.unwrap() 
             else:
-                # Replace standard text links with unclickable text
                 new_span = vacuum_soup.new_tag("span")
-                new_span.string = f"{a_tag.get_text()} [Link Removed]"
+                new_span.string = f"{a_tag.get_text()} [Secure]"
                 new_span['style'] = "color: #94a3b8; font-style: italic;"
                 a_tag.replace_with(new_span)
                 
-        # 2. Scrub raw text URLs without destroying HTML attributes
         for text_node in vacuum_soup.find_all(string=True):
             if text_node.parent.name in ['style', 'script', 'head', 'title', 'meta', '[document]']:
                 continue
-            
-            scrubbed_text = re.sub(r'(https?://[^\s<>"]+|www\.[^\s<>"]+)', '[Link removed by Silvius Secure Nodes]', str(text_node), flags=re.IGNORECASE)
+            scrubbed_text = re.sub(r'(https?://[^\s<>"]+|www\.[^\s<>"]+)', '[Link removed]', str(text_node), flags=re.IGNORECASE)
             if scrubbed_text != str(text_node):
                 text_node.replace_with(scrubbed_text)
 
         vacuumed_html = str(vacuum_soup)
-        return hero_html + vacuumed_html
+
+        # BLEACH PASS (Restored for safety)
+        allowed_tags = ['p', 'h2', 'h3', 'strong', 'em', 'u', 'br', 'ul', 'ol', 'li', 'img', 'div', 'blockquote', 'span']
+        allowed_attrs = {'*': ['style'], 'img': ['src', 'alt']}
+        clean_content = bleach.clean(vacuumed_html, tags=allowed_tags, attributes=allowed_attrs, strip=True)
+
+        # Append Hero Image ONCE
+        hero_html = ""
+        if top_image:
+            hero_html = f'<img src="{html.escape(str(top_image))}" style="width:100%; max-width:100%; height:auto; border-radius:6px; margin-bottom:40px; border: 1px solid #334155; box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1);" alt="Briefing Asset" />\n'
+            
+        return hero_html + clean_content
         
     except Exception as e:
         import html
@@ -850,10 +849,13 @@ def generate_article_batch(topic="General"):
                 import bleach
                 allowed_tags = ['p', 'h2', 'h3', 'strong', 'em', 'u', 'br', 'ul', 'ol', 'li', 'img', 'div', 'blockquote', 'span']
                 allowed_attrs = {'*': ['style'], 'img': ['src', 'alt']}
-
-                hero_html = f'<img src="{_html.escape(str(master_hero_image))}" style="width:100%; max-width:100%; height:auto; border-radius:4px; margin-bottom:40px; border: 1px solid #334155;" alt="Briefing Asset" />\n'
-
-                clean_html = hero_html + bleach.clean(str(ai_out), tags=allowed_tags, attributes=allowed_attrs, strip=True)
+                
+                # Fix the duplicate image bug by checking if AI output already includes an image
+                if '<img' in str(ai_out).lower():
+                    clean_html = bleach.clean(str(ai_out), tags=allowed_tags, attributes=allowed_attrs, strip=True)
+                else:
+                    hero_html = f'<img src="{_html.escape(str(master_hero_image))}" style="width:100%; max-width:100%; height:auto; border-radius:4px; margin-bottom:40px; border: 1px solid #334155;" alt="Briefing Asset" />\n'
+                    clean_html = hero_html + bleach.clean(str(ai_out), tags=allowed_tags, attributes=allowed_attrs, strip=True)
 
             else:
                 logger_local.info("[ENGINE] AI Curation OFF. Routing to Raw Extract Parser.")
