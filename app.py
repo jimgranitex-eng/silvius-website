@@ -165,24 +165,6 @@ def ensure_basic_tables():
             )
         ''', commit=True)
 
-        # Add tiered storage columns safely — additive only, safe to re-run on existing DB
-        try:
-            execute_sql("ALTER TABLE content_reservoir ADD COLUMN trial_html TEXT", commit=True)
-        except Exception:
-            pass
-        try:
-            execute_sql("ALTER TABLE content_reservoir ADD COLUMN starter_html TEXT", commit=True)
-        except Exception:
-            pass
-        try:
-            execute_sql("ALTER TABLE content_reservoir ADD COLUMN standard_html TEXT", commit=True)
-        except Exception:
-            pass
-        try:
-            execute_sql("ALTER TABLE content_reservoir ADD COLUMN premium_html TEXT", commit=True)
-        except Exception:
-            pass
-
         # Optional tables used by some admin flows; non-fatal if left empty
         execute_sql('''
             CREATE TABLE IF NOT EXISTS legal_reviews (
@@ -480,7 +462,7 @@ def the_gold_sieve(raw_paragraphs):
     return best_sentence or sentences[0]
 
 
-def sanitize_article_html(article_text, top_image=None, plan_tier="premium"):
+def sanitize_article_html(article_text, top_image=None):
     if not article_text:
         return ""
         
@@ -492,99 +474,44 @@ def sanitize_article_html(article_text, top_image=None, plan_tier="premium"):
         
         text_to_process = html.unescape(str(article_text))
         text_to_process = text_to_process.replace("Format the following raw article text into well-structured HTML.", "").strip()
-        
-        # Premium Typography CSS
-        h2_style = "font-family: Georgia, 'Times New Roman', serif; color: #ffffff; font-size: 28px; font-weight: normal; letter-spacing: 0.5px; border-bottom: 1px solid #334155; padding-bottom: 12px; margin-top: 40px; margin-bottom: 24px;"
-        h3_style = "font-family: Georgia, 'Times New Roman', serif; color: #10b981; font-size: 22px; font-weight: normal; margin-top: 40px; margin-bottom: 16px;"
-        p_style = "font-family: Georgia, 'Times New Roman', serif; font-size: 17px; line-height: 2.0; color: #e2e8f0; margin-bottom: 28px; text-align: left; letter-spacing: 0.2px;"
-        source_tag_style = "font-family: Georgia, 'Times New Roman', serif; color: #64748b; font-size: 12px; font-style: italic; margin-top: 16px; margin-bottom: 40px; display: block; border-left: 2px solid #334155; padding-left: 10px;"
 
-<<<<<<< HEAD
         h2_style = "font-family: Georgia, 'Times New Roman', serif; color: #ffffff; font-size: 26px; font-weight: normal; letter-spacing: 0.5px; border-bottom: 1px solid #334155; padding-bottom: 12px; margin-top: 40px; margin-bottom: 24px;"
         p_style = "font-family: Georgia, 'Times New Roman', serif; font-size: 17px; line-height: 2.0; color: #f8fafc; margin-bottom: 28px; text-align: left; letter-spacing: 0.2px;"
         quote_style = "font-family: Georgia, 'Times New Roman', serif; border-left: 2px solid #64748b; margin: 32px 0; padding: 12px 24px; color: #cbd5e1; font-style: italic; font-size: 18px; line-height: 1.8;"
         source_tag_style = "font-family: Georgia, 'Times New Roman', serif; color: #64748b; font-size: 12px; font-style: italic; margin-top: 16px; margin-bottom: 40px; display: block; text-align: right;"
-        upgrade_style = "font-family: Georgia, 'Times New Roman', serif; font-size: 14px; font-style: italic; color: #64748b; margin-top: 24px; padding: 16px; border: 1px dashed #334155; border-radius: 4px; text-align: center;"
 
-        # --- Tier throttle: controls content depth by plan tier ---
-        _tier = str(plan_tier).lower()
-        if 'trial' in _tier:
-            _max_sources = 1
-            _max_paras = 3
-            _teaser = True
-        elif 'starter' in _tier:
-            _max_sources = 2
-            _max_paras = 5
-            _teaser = False
-        elif 'standard' in _tier:
-            _max_sources = 3
-            _max_paras = 8
-            _teaser = False
-        else:  # premium / default — full content
-            _max_sources = 999
-            _max_paras = 999
-            _teaser = False
-
-=======
->>>>>>> 122924407374ba077c4a757c35d6511031af0f41
         structured_html = f"<h2 style='{h2_style}'>EXECUTIVE DOSSIER</h2>"
         blocks = re.split(r'\[SOURCE:\s*(.*?)\]', text_to_process)
-<<<<<<< HEAD
 
         if len(blocks) < 3:
-            _paras_added = 0
             for p in text_to_process.split('\n'):
-                if _paras_added >= _max_paras:
-                    if _teaser:
-                        structured_html += f"<p style='{upgrade_style}'>Upgrade your plan to access the complete intelligence briefing.</p>"
-                    break
                 clean_p = BeautifulSoup(p.strip(), "html.parser").get_text(separator=" ", strip=True)
                 if len(clean_p) > 30:
                     structured_html += f"<p style='{p_style}'>{clean_p}</p>"
-                    _paras_added += 1
         else:
-            _sources_processed = 0
-=======
-        
-        # Define premium section headers to fake the AI synthesis look
-        premium_headers = [
-            f"<h3 style='{h3_style}'>I. Core Intelligence</h3>",
-            f"<h3 style='{h3_style}'>II. Market Trajectory</h3>",
-            f"<h3 style='{h3_style}'>III. Sector Analysis</h3>"
-        ]
-        header_index = 0
-        
-        if len(blocks) >= 3:
->>>>>>> 122924407374ba077c4a757c35d6511031af0f41
             for i in range(1, len(blocks), 2):
-                if _sources_processed >= _max_sources:
-                    if _teaser:
-                        structured_html += f"<p style='{upgrade_style}'>Upgrade your plan to access the complete intelligence briefing across all sources.</p>"
-                    break
                 raw_title = BeautifulSoup(blocks[i].strip(), "html.parser").get_text(strip=True)
                 source_title = re.sub(r'\.\s*(com|org|net|co|us|uk|io)', '', raw_title, flags=re.IGNORECASE)
                 source_body = blocks[i+1].strip()
-                
+
                 feed_parts = source_body.split("[FEED SUMMARY]:")
                 main_paragraphs = feed_parts[0].strip()
-                
-                if header_index < len(premium_headers) and len(main_paragraphs) > 50:
-                    structured_html += premium_headers[header_index]
-                    header_index += 1
-                
-                if main_paragraphs and len(main_paragraphs) > 50:
-                    paras = main_paragraphs.split('\n')
-                    valid_paras = [p for p in paras if len(BeautifulSoup(p.strip(), "html.parser").get_text(strip=True)) > 40]
-                    
-                    for p in valid_paras[:2]: 
-                        clean_p = BeautifulSoup(p.strip(), "html.parser").get_text(separator=" ", strip=True)
-                        structured_html += f"<p style='{p_style}'>{clean_p}</p>"
-                        
-                    structured_html += f"<span style='{source_tag_style}'>Data secured by Silvius Node — Reference: {source_title}</span>"
+                rss_summary = feed_parts[1].strip() if len(feed_parts) > 1 else ""
 
-<<<<<<< HEAD
+                if rss_summary:
+                    clean_rss = BeautifulSoup(rss_summary, "html.parser").get_text(separator=" ", strip=True)
+                    if len(clean_rss) > 10:
+                        structured_html += f"<blockquote style='{quote_style}'><strong>Primary Signal:</strong> {clean_rss}</blockquote>"
+
+                if main_paragraphs and len(main_paragraphs) > 50:
+                    for p in main_paragraphs.split('\n'):
+                        clean_p = BeautifulSoup(p.strip(), "html.parser").get_text(separator=" ", strip=True)
+                        if len(clean_p) > 30:
+                            structured_html += f"<p style='{p_style}'>{clean_p}</p>"
+                else:
+                    structured_html += f"<p style='{p_style} font-size:14px; font-style:italic; color:#64748b;'>[Source data secured by publisher]</p>"
+
                 structured_html += f"<span style='{source_tag_style}'>— Reference: {source_title}</span>"
-                _sources_processed += 1
 
         hero_html = ""
         if top_image:
@@ -599,39 +526,27 @@ def sanitize_article_html(article_text, top_image=None, plan_tier="premium"):
         vacuum_soup = BeautifulSoup(clean_html, 'html.parser')
         
         # 1. Protect images wrapped in links (unwrap the <a> but keep the <img> intact)
-=======
-        # The Armor-Plated Link Vacuum
-        vacuum_soup = BeautifulSoup(structured_html, 'html.parser')
->>>>>>> 122924407374ba077c4a757c35d6511031af0f41
         for a_tag in vacuum_soup.find_all('a'):
             if a_tag.find('img'):
                 a_tag.unwrap() 
             else:
+                # Replace standard text links with unclickable text
                 new_span = vacuum_soup.new_tag("span")
-                new_span.string = f"{a_tag.get_text()} [Secure]"
+                new_span.string = f"{a_tag.get_text()} [Link Removed]"
                 new_span['style'] = "color: #94a3b8; font-style: italic;"
                 a_tag.replace_with(new_span)
                 
+        # 2. Scrub raw text URLs without destroying HTML attributes
         for text_node in vacuum_soup.find_all(string=True):
             if text_node.parent.name in ['style', 'script', 'head', 'title', 'meta', '[document]']:
                 continue
-            scrubbed_text = re.sub(r'(https?://[^\s<>"]+|www\.[^\s<>"]+)', '[Link removed]', str(text_node), flags=re.IGNORECASE)
+            
+            scrubbed_text = re.sub(r'(https?://[^\s<>"]+|www\.[^\s<>"]+)', '[Link removed by Silvius Secure Nodes]', str(text_node), flags=re.IGNORECASE)
             if scrubbed_text != str(text_node):
                 text_node.replace_with(scrubbed_text)
 
         vacuumed_html = str(vacuum_soup)
-
-        # BLEACH PASS (Restored for safety)
-        allowed_tags = ['p', 'h2', 'h3', 'strong', 'em', 'u', 'br', 'ul', 'ol', 'li', 'img', 'div', 'blockquote', 'span']
-        allowed_attrs = {'*': ['style'], 'img': ['src', 'alt']}
-        clean_content = bleach.clean(vacuumed_html, tags=allowed_tags, attributes=allowed_attrs, strip=True)
-
-        # Append Hero Image ONCE
-        hero_html = ""
-        if top_image:
-            hero_html = f'<img src="{html.escape(str(top_image))}" style="width:100%; max-width:100%; height:auto; border-radius:6px; margin-bottom:40px; border: 1px solid #334155; box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1);" alt="Briefing Asset" />\n'
-            
-        return hero_html + clean_content
+        return hero_html + vacuumed_html
         
     except Exception as e:
         import html
@@ -935,13 +850,10 @@ def generate_article_batch(topic="General"):
                 import bleach
                 allowed_tags = ['p', 'h2', 'h3', 'strong', 'em', 'u', 'br', 'ul', 'ol', 'li', 'img', 'div', 'blockquote', 'span']
                 allowed_attrs = {'*': ['style'], 'img': ['src', 'alt']}
-                
-                # Fix the duplicate image bug by checking if AI output already includes an image
-                if '<img' in str(ai_out).lower():
-                    clean_html = bleach.clean(str(ai_out), tags=allowed_tags, attributes=allowed_attrs, strip=True)
-                else:
-                    hero_html = f'<img src="{_html.escape(str(master_hero_image))}" style="width:100%; max-width:100%; height:auto; border-radius:4px; margin-bottom:40px; border: 1px solid #334155;" alt="Briefing Asset" />\n'
-                    clean_html = hero_html + bleach.clean(str(ai_out), tags=allowed_tags, attributes=allowed_attrs, strip=True)
+
+                hero_html = f'<img src="{_html.escape(str(master_hero_image))}" style="width:100%; max-width:100%; height:auto; border-radius:4px; margin-bottom:40px; border: 1px solid #334155;" alt="Briefing Asset" />\n'
+
+                clean_html = hero_html + bleach.clean(str(ai_out), tags=allowed_tags, attributes=allowed_attrs, strip=True)
 
             else:
                 logger_local.info("[ENGINE] AI Curation OFF. Routing to Raw Extract Parser.")
@@ -975,23 +887,7 @@ def generate_article_batch(topic="General"):
             </div>
         </div>
         """
-        # --- PROCEDURE 18.1: Generate tier variants inside the existing outer shell ---
-        trial_clean = sanitize_article_html(master_dossier_text, top_image=master_hero_image, plan_tier='trial')
-        starter_clean = sanitize_article_html(master_dossier_text, top_image=master_hero_image, plan_tier='starter')
-        standard_clean = sanitize_article_html(master_dossier_text, top_image=master_hero_image, plan_tier='standard')
-        wrapped_premium = html_content
-        wrapped_trial = html_content.replace(clean_html, trial_clean, 1)
-        wrapped_starter = html_content.replace(clean_html, starter_clean, 1)
-        wrapped_standard = html_content.replace(clean_html, standard_clean, 1)
-
-        articles.append({
-            'title': title_text,
-            'html': wrapped_premium,
-            'premium_html': wrapped_premium,
-            'trial_html': wrapped_trial,
-            'starter_html': wrapped_starter,
-            'standard_html': wrapped_standard,
-        })
+        articles.append({'title': title_text, 'html': html_content})
 
         try:
             execute_sql('''
@@ -1026,20 +922,17 @@ def seed_reservoir_if_empty(topic):
             logger.warning("No articles generated. Reservoir remains empty.")
             return False
 
-        art = articles[0]
-        full_newsletter_html = "<h1 style='text-align:center; color:#38bdf8;'>Your VIP Briefing</h1>" + art.get('html', '')
+        full_newsletter_html = "<h1 style='text-align:center; color:#38bdf8;'>Your VIP Briefing</h1>"
+        for art in articles:
+            full_newsletter_html += art.get('html', '')
 
         try:
             execute_sql(
-                """INSERT INTO content_reservoir
-                   (niche_topic, finished_newsletter, trial_html, starter_html, standard_html, premium_html, is_used, created_at)
-                   VALUES (?, ?, ?, ?, ?, ?, 0, CURRENT_TIMESTAMP)""",
-                (topic, full_newsletter_html,
-                 art.get('trial_html', ''), art.get('starter_html', ''),
-                 art.get('standard_html', ''), art.get('premium_html', '')),
+                "INSERT INTO content_reservoir (niche_topic, finished_newsletter, is_used, created_at) VALUES (?, ?, 0, CURRENT_TIMESTAMP)",
+                (topic, full_newsletter_html),
                 commit=True,
             )
-            logger.info("Successfully seeded reservoir with new tiered VIP Briefing.")
+            logger.info("Successfully seeded reservoir with new VIP Briefing.")
             return True
         except Exception:
             logger.error("Failed to persist seeded reservoir item", exc_info=True)
@@ -1166,15 +1059,14 @@ def _enqueue_trial_activation(payload):
     try:
         content_html = None
         article_id = None
-        res = None
         try:
-            res = fetch_one(
-                "SELECT id, finished_newsletter, trial_html, starter_html, standard_html, premium_html FROM content_reservoir WHERE niche_topic = ? AND is_used = 0 ORDER BY id ASC LIMIT 1",
+            row = fetch_one(
+                "SELECT id, finished_newsletter FROM content_reservoir WHERE niche_topic = ? AND is_used = 0 ORDER BY id ASC LIMIT 1",
                 (tp,),
             )
-            if res:
-                article_id = res.get('id')
-                content_html = res.get('finished_newsletter')
+            if row:
+                article_id = row.get('id') if isinstance(row, dict) else (row[0] if len(row) > 0 else None)
+                content_html = row.get('finished_newsletter') if isinstance(row, dict) else (row[1] if len(row) > 1 else None)
         except Exception as e:
             logger.debug('Reservoir read failed: %s', e)
 
@@ -1183,13 +1075,13 @@ def _enqueue_trial_activation(payload):
             try:
                 seeded = seed_reservoir_if_empty(tp)
                 if seeded:
-                    res = fetch_one(
-                        "SELECT id, finished_newsletter, trial_html, starter_html, standard_html, premium_html FROM content_reservoir WHERE niche_topic = ? AND is_used = 0 ORDER BY id ASC LIMIT 1",
+                    row = fetch_one(
+                        "SELECT id, finished_newsletter FROM content_reservoir WHERE niche_topic = ? AND is_used = 0 ORDER BY id ASC LIMIT 1",
                         (tp,),
                     )
-                    if res:
-                        article_id = res.get('id')
-                        content_html = res.get('finished_newsletter')
+                    if row:
+                        article_id = row.get('id') if isinstance(row, dict) else (row[0] if len(row) > 0 else None)
+                        content_html = row.get('finished_newsletter') if isinstance(row, dict) else (row[1] if len(row) > 1 else None)
             except Exception as e:
                 logger.warning('Seeding reservoir failed: %s', e)
 
@@ -1200,25 +1092,6 @@ def _enqueue_trial_activation(payload):
             except Exception:
                 logger.debug('Failed to mark reservoir item as used')
 
-        # --- Tier dispatch: route email content by subscriber plan ---
-        raw_html = content_html  # legacy fallback default
-        if res:
-            try:
-                sub = fetch_one("SELECT plan FROM subscribers WHERE email = ?", (em,))
-                user_plan = str(sub.get('plan', 'starter')).lower() if sub and sub.get('plan') else 'starter'
-                if 'trial' in user_plan:
-                    raw_html = res.get('trial_html') or res.get('finished_newsletter')
-                elif 'starter' in user_plan:
-                    raw_html = res.get('starter_html') or res.get('finished_newsletter')
-                elif 'standard' in user_plan:
-                    raw_html = res.get('standard_html') or res.get('finished_newsletter')
-                elif 'premium' in user_plan or 'vip' in user_plan:
-                    raw_html = res.get('premium_html') or res.get('finished_newsletter')
-                else:
-                    raw_html = res.get('starter_html') or res.get('finished_newsletter')
-            except Exception as e:
-                logger.debug('Tier dispatch lookup failed, using fallback: %s', e)
-
         try:
             # Generate a URL-safe Base64 token for edition unlock links
             try:
@@ -1226,10 +1099,10 @@ def _enqueue_trial_activation(payload):
             except Exception:
                 token = ''
             with app.app_context():
-                html_body = render_template('newsletter_premium.html', topic=tp, user_email=em, main_content=(raw_html or "<p>Welcome to Silvius.</p>"), token=token)
+                html_body = render_template('newsletter_premium.html', topic=tp, user_email=em, main_content=(content_html or "<p>Welcome to Silvius.</p>"), token=token)
         except Exception as e:
             logger.warning('Template render failed, falling back to simple HTML: %s', e)
-            html_body = raw_html or "<p>Welcome to Silvius.</p>"
+            html_body = content_html or "<p>Welcome to Silvius.</p>"
 
         subject = f"Silvius Intel: {tp.capitalize()}"
         try:
