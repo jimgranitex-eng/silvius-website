@@ -309,17 +309,16 @@ def verify_global_schema():
         except Exception as e:
             logger.warning('verify_global_schema failed for %s: %s', name, e)
 
-
-
-
     # PHASE 2.1: Timezone Columns & Private Vault Table
     try:
         execute_sql("ALTER TABLE subscribers ADD COLUMN timezone TEXT DEFAULT 'America/New_York'", commit=True)
-    except Exception: pass
-    
+    except Exception:
+        pass
+
     try:
         execute_sql("ALTER TABLE subscribers ADD COLUMN preferred_delivery_time TEXT DEFAULT '08:00'", commit=True)
-    except Exception: pass
+    except Exception:
+        pass
 
     execute_sql('''
         CREATE TABLE IF NOT EXISTS user_vault (
@@ -331,25 +330,8 @@ def verify_global_schema():
             delivered_at TEXT DEFAULT CURRENT_TIMESTAMP
         )
     ''', commit=True)
-    # PHASE 2.1: Timezone Columns & Private Vault Table
-    try:
-        execute_sql("ALTER TABLE subscribers ADD COLUMN timezone TEXT DEFAULT 'America/New_York'", commit=True)
-    except Exception: pass
-    
-    try:
-        execute_sql("ALTER TABLE subscribers ADD COLUMN preferred_delivery_time TEXT DEFAULT '08:00'", commit=True)
-    except Exception: pass
 
-    execute_sql('''
-        CREATE TABLE IF NOT EXISTS user_vault (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            subscriber_email TEXT,
-            reservoir_id INTEGER,
-            plan_tier TEXT,
-            vault_html TEXT,
-            delivered_at TEXT DEFAULT CURRENT_TIMESTAMP
-        )
-    ''', commit=True)
+
 # Run the schema verifier at import/startup to heal missing tables
 try:
     verify_global_schema()
@@ -1144,35 +1126,24 @@ def _enqueue_trial_activation(payload):
             logger.warning('Template render failed, falling back to simple HTML: %s', e)
             html_body = content_html or "<p>Welcome to Silvius.</p>"
 
+        # PHASE 2.1: Deposit exact copy into User's Private Vault
+        try:
+            # Fetch plan dynamically to ensure we log the correct tier in the vault
+            sub_record = fetch_one("SELECT plan FROM subscribers WHERE email = ?", (em,))
+            current_plan = str(sub_record.get('plan', 'starter')).lower() if sub_record else 'starter'
+
+            execute_sql(
+                """
+                INSERT INTO user_vault (subscriber_email, reservoir_id, plan_tier, vault_html, delivered_at)
+                VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP)
+                """,
+                (em, article_id, current_plan, content_html),
+                commit=True,
+            )
+        except Exception as e:
+            logger.debug('Vault deposit failed for %s: %s', em, e)
+
         subject = f"Silvius Intel: {tp.capitalize()}"
-        
-        # PHASE 2.1: Deposit exact tier copy into User's Private Vault
-        try:
-            # Fetch plan dynamically to ensure we log the correct tier in the vault
-            sub_record = fetch_one("SELECT plan FROM subscribers WHERE email = ?", (em,))
-            current_plan = str(sub_record.get('plan', 'starter')).lower() if sub_record else 'starter'
-
-            execute_sql("""
-                INSERT INTO user_vault (subscriber_email, reservoir_id, plan_tier, vault_html, delivered_at)
-                VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP)
-            """, (em, article_id, current_plan, content_html), commit=True)
-        except Exception as e:
-            logger.debug('Vault deposit failed for %s: %s', em, e)
-        
-        
-        # PHASE 2.1: Deposit exact tier copy into User's Private Vault
-        try:
-            # Fetch plan dynamically to ensure we log the correct tier in the vault
-            sub_record = fetch_one("SELECT plan FROM subscribers WHERE email = ?", (em,))
-            current_plan = str(sub_record.get('plan', 'starter')).lower() if sub_record else 'starter'
-
-            execute_sql("""
-                INSERT INTO user_vault (subscriber_email, reservoir_id, plan_tier, vault_html, delivered_at)
-                VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP)
-            """, (em, article_id, current_plan, content_html), commit=True)
-        except Exception as e:
-            logger.debug('Vault deposit failed for %s: %s', em, e)
-        
         try:
             delivery_agent_send(em, subject, html_body)
         except Exception as e:
@@ -1241,6 +1212,10 @@ def start_trial():
     if request.method == 'OPTIONS':
         return jsonify({'ok': True}), 200
     data = request.get_json(silent=True) or (request.form.to_dict() if request.form else {}) or {}
+    # Safely extract and format scheduling preferences
+    timezone = str(data.get('timezone') or 'America/New_York').strip()
+    pref_time = str(data.get('preferred_delivery_time') or '08:00').strip()
+
     def _safe_strip(v):
         try:
             if isinstance(v, str):
@@ -1259,14 +1234,6 @@ def start_trial():
     plan = f'Free Trial (Expires: {expiry})'
     preferred_topic = _safe_strip(data.get('preferred_topic') or data.get('topic') or '') or 'General'
     now = datetime.datetime.utcnow().isoformat() + 'Z'
-    
-    # PHASE 2.1: Safely extract and format scheduling preferences
-    timezone = str(data.get('timezone') or 'America/New_York').strip()
-    pref_time = str(data.get('preferred_delivery_time') or '08:00').strip()
-    
-    # PHASE 2.1: Safely extract and format scheduling preferences
-    timezone = str(data.get('timezone') or 'America/New_York').strip()
-    pref_time = str(data.get('preferred_delivery_time') or '08:00').strip()
     try:
         try:
             existing = fetch_one('SELECT id FROM subscribers WHERE email = ?', (email,))
@@ -1274,22 +1241,16 @@ def start_trial():
                 execute_sql('UPDATE subscribers SET plan = ?, last_engaged = ?, topic_preference = ? WHERE email = ?', (plan, now, preferred_topic, email), commit=True)
             else:
                 execute_sql('INSERT INTO subscribers (email, plan, join_date, last_engaged, status, topic_preference) VALUES (?, ?, ?, ?, ?, ?)', (email, plan, now, now, 'trial', preferred_topic), commit=True)
-            
-            # PHASE 2.1: Attach scheduling preferences to the subscriber
+
+            # Attach scheduling preferences to the subscriber
             try:
-                execute_sql("UPDATE subscribers SET timezone = ?, preferred_delivery_time = ? WHERE email = ?", 
-                            (timezone, pref_time, email), commit=True)
+                execute_sql(
+                    "UPDATE subscribers SET timezone = ?, preferred_delivery_time = ? WHERE email = ?",
+                    (timezone, pref_time, email),
+                    commit=True,
+                )
             except Exception as e:
                 logger.debug('Timezone update failed for %s: %s', email, e)
-                
-            
-            # PHASE 2.1: Attach scheduling preferences to the subscriber
-            try:
-                execute_sql("UPDATE subscribers SET timezone = ?, preferred_delivery_time = ? WHERE email = ?", 
-                            (timezone, pref_time, email), commit=True)
-            except Exception as e:
-                logger.debug('Timezone update failed for %s: %s', email, e)
-                
         except sqlite3.Error as db_err:
             logger.error('Database error during start_trial: %s', db_err)
             return jsonify({'ok': False, 'error': 'database_error', 'detail': str(db_err)}), 500
