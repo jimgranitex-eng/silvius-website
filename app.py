@@ -165,20 +165,6 @@ def ensure_basic_tables():
             )
         ''', commit=True)
 
-        # Add Tiered Storage Columns Safely (additive only, idempotent)
-        try:
-            execute_sql("ALTER TABLE content_reservoir ADD COLUMN trial_html TEXT", commit=True)
-        except Exception: pass
-        try:
-            execute_sql("ALTER TABLE content_reservoir ADD COLUMN starter_html TEXT", commit=True)
-        except Exception: pass
-        try:
-            execute_sql("ALTER TABLE content_reservoir ADD COLUMN standard_html TEXT", commit=True)
-        except Exception: pass
-        try:
-            execute_sql("ALTER TABLE content_reservoir ADD COLUMN premium_html TEXT", commit=True)
-        except Exception: pass
-
         # Optional tables used by some admin flows; non-fatal if left empty
         execute_sql('''
             CREATE TABLE IF NOT EXISTS legal_reviews (
@@ -476,7 +462,7 @@ def the_gold_sieve(raw_paragraphs):
     return best_sentence or sentences[0]
 
 
-def sanitize_article_html(article_text, top_image=None, plan_tier="premium"):
+def sanitize_article_html(article_text, top_image=None):
     if not article_text:
         return ""
         
@@ -503,12 +489,7 @@ def sanitize_article_html(article_text, top_image=None, plan_tier="premium"):
                 if len(clean_p) > 30:
                     structured_html += f"<p style='{p_style}'>{clean_p}</p>"
         else:
-            max_sections = {'trial': 1, 'starter': 2, 'standard': 3}.get(plan_tier, 999)
-            section_count = 0
             for i in range(1, len(blocks), 2):
-                if section_count >= max_sections:
-                    break
-                section_count += 1
                 raw_title = BeautifulSoup(blocks[i].strip(), "html.parser").get_text(strip=True)
                 source_title = re.sub(r'\.\s*(com|org|net|co|us|uk|io)', '', raw_title, flags=re.IGNORECASE)
                 source_body = blocks[i+1].strip()
@@ -530,7 +511,7 @@ def sanitize_article_html(article_text, top_image=None, plan_tier="premium"):
                 else:
                     structured_html += f"<p style='{p_style} font-size:14px; font-style:italic; color:#64748b;'>[Source data secured by publisher]</p>"
 
-                structured_html += f"<span style='{source_tag_style}'>\u2014 Reference: {source_title}</span>"
+                structured_html += f"<span style='{source_tag_style}'>— Reference: {source_title}</span>"
 
         hero_html = ""
         if top_image:
@@ -615,7 +596,7 @@ def run_ai_task(arg1, arg2=None, top_image=None, max_output_tokens=800, model_hi
         if top_image:
             final_prompt = (
                 f"You are a VIP Intelligence Analyst. Format the output as clean HTML using ONLY <h2> and <p> tags. "
-                f"You MUST include the following hero image at the very top of the article: <img src='{top_image}'>.\.\n\n"
+                f"You MUST include the following hero image at the very top of the article: <img src='{top_image}'>.\n\n"
             ) + final_prompt
 
         # Attempt to call Gemini via google.generativeai if configured
@@ -849,12 +830,12 @@ def generate_article_batch(topic="General"):
                     "4. Format your output in clean HTML using ONLY <h2>, <h3>, <p>, and <strong> tags. \n\n"
                     "You MUST follow this exact structure:\n\n"
                     "<h2>EXECUTIVE DOSSIER</h2>\n"
-                    "<h3>\U0001f525 Top Signal: [Insert Catchy Headline Here]</h3>\n"
+                    "<h3>🔥 Top Signal: [Insert Catchy Headline Here]</h3>\n"
                     "<p>[One sentence insight explaining the core news.]</p>\n"
                     "<p><strong>Why it matters:</strong> [Explain the bigger picture, macro implications, and why the reader should care.]</p>\n"
                     "<p><strong>Action:</strong> [Provide a highly actionable, executive-level takeaway, strategy, or life hack.]</p>\n\n"
                     "[Repeat the Signal/Why it matters/Action structure for 1 or 2 Secondary Signals]\n\n"
-                    "<h3>\U0001f9e0 Intelligence Synthesis</h3>\n"
+                    "<h3>🧠 Intelligence Synthesis</h3>\n"
                     "<p>[Write 1-2 paragraphs tying the signals together. Offer a contrarian view, a macro trend analysis, or a strategic edge that separates this intelligence from basic news.]</p>\n\n"
                     "Apply this EXACT inline CSS to your tags to match our brand: "
                     "For <h2>: style=\"font-family: Georgia, 'Times New Roman', serif; color: #ffffff; font-size: 26px; font-weight: normal; letter-spacing: 0.5px; border-bottom: 1px solid #334155; padding-bottom: 12px; margin-top: 48px; margin-bottom: 32px;\" "
@@ -906,25 +887,7 @@ def generate_article_batch(topic="General"):
             </div>
         </div>
         """
-        # Generate throttled inner content for lower tiers using the updated formatter
-        trial_clean = sanitize_article_html(master_dossier_text, top_image=master_hero_image, plan_tier='trial')
-        starter_clean = sanitize_article_html(master_dossier_text, top_image=master_hero_image, plan_tier='starter')
-        standard_clean = sanitize_article_html(master_dossier_text, top_image=master_hero_image, plan_tier='standard')
-
-        # Create wrapped versions by substituting the inner content into the preserved outer shell
-        wrapped_premium = html_content  # Original shell with full premium content
-        wrapped_trial = html_content.replace(clean_html, trial_clean)
-        wrapped_starter = html_content.replace(clean_html, starter_clean)
-        wrapped_standard = html_content.replace(clean_html, standard_clean)
-
-        articles.append({
-            'title': title_text,
-            'html': wrapped_premium,  # Maintain downstream compatibility
-            'premium_html': wrapped_premium,
-            'trial_html': wrapped_trial,
-            'starter_html': wrapped_starter,
-            'standard_html': wrapped_standard
-        })
+        articles.append({'title': title_text, 'html': html_content})
 
         try:
             execute_sql('''
@@ -959,13 +922,16 @@ def seed_reservoir_if_empty(topic):
             logger.warning("No articles generated. Reservoir remains empty.")
             return False
 
-        art = articles[0]
+        full_newsletter_html = "<h1 style='text-align:center; color:#38bdf8;'>Your VIP Briefing</h1>"
+        for art in articles:
+            full_newsletter_html += art.get('html', '')
+
         try:
-            execute_sql("""
-                INSERT INTO content_reservoir
-                (niche_topic, finished_newsletter, trial_html, starter_html, standard_html, premium_html, is_used, created_at)
-                VALUES (?, ?, ?, ?, ?, ?, 0, CURRENT_TIMESTAMP)
-            """, (topic, art.get('html', ''), art.get('trial_html', ''), art.get('starter_html', ''), art.get('standard_html', ''), art.get('premium_html', '')), commit=True)
+            execute_sql(
+                "INSERT INTO content_reservoir (niche_topic, finished_newsletter, is_used, created_at) VALUES (?, ?, 0, CURRENT_TIMESTAMP)",
+                (topic, full_newsletter_html),
+                commit=True,
+            )
             logger.info("Successfully seeded reservoir with new VIP Briefing.")
             return True
         except Exception:
@@ -1091,47 +1057,40 @@ def _enqueue_trial_activation(payload):
 
     # Attempt live send (best-effort) — fetch or seed content_reservoir and render
     try:
-        # 1. Fetch row with tier columns (using local fetch_one helper)
-        res = fetch_one("SELECT id, finished_newsletter, trial_html, starter_html, standard_html, premium_html FROM content_reservoir WHERE niche_topic = ? AND is_used = 0 ORDER BY id ASC LIMIT 1", (tp,))
+        content_html = None
+        article_id = None
+        try:
+            row = fetch_one(
+                "SELECT id, finished_newsletter FROM content_reservoir WHERE niche_topic = ? AND is_used = 0 ORDER BY id ASC LIMIT 1",
+                (tp,),
+            )
+            if row:
+                article_id = row.get('id') if isinstance(row, dict) else (row[0] if len(row) > 0 else None)
+                content_html = row.get('finished_newsletter') if isinstance(row, dict) else (row[1] if len(row) > 1 else None)
+        except Exception as e:
+            logger.debug('Reservoir read failed: %s', e)
 
         # If no unused article, attempt to seed (scrape) then re-query
-        if not res:
+        if not content_html:
             try:
                 seeded = seed_reservoir_if_empty(tp)
                 if seeded:
-                    res = fetch_one("SELECT id, finished_newsletter, trial_html, starter_html, standard_html, premium_html FROM content_reservoir WHERE niche_topic = ? AND is_used = 0 ORDER BY id ASC LIMIT 1", (tp,))
+                    row = fetch_one(
+                        "SELECT id, finished_newsletter FROM content_reservoir WHERE niche_topic = ? AND is_used = 0 ORDER BY id ASC LIMIT 1",
+                        (tp,),
+                    )
+                    if row:
+                        article_id = row.get('id') if isinstance(row, dict) else (row[0] if len(row) > 0 else None)
+                        content_html = row.get('finished_newsletter') if isinstance(row, dict) else (row[1] if len(row) > 1 else None)
             except Exception as e:
                 logger.warning('Seeding reservoir failed: %s', e)
 
-        if not res:
-            logger.warning('Reservoir empty after seeding attempt. Aborting send for %s', em)
-            return
-
-        article_id = res.get('id')
-
-        # Mark as used
-        try:
-            execute_sql("UPDATE content_reservoir SET is_used = 1 WHERE id = ?", (article_id,), commit=True)
-        except Exception:
-            logger.debug('Failed to mark reservoir item as used')
-
-        # 2. Fetch subscriber plan safely
-        sub = fetch_one("SELECT plan FROM subscribers WHERE email = ?", (em,))
-        user_plan = str(sub['plan']).lower() if sub and sub['plan'] else 'starter'
-
-        # 3. Fuzzy match the plan string with legacy row fallback
-        if 'trial' in user_plan:
-            raw_html = res.get('trial_html') or res.get('finished_newsletter')
-        elif 'starter' in user_plan:
-            raw_html = res.get('starter_html') or res.get('finished_newsletter')
-        elif 'standard' in user_plan:
-            raw_html = res.get('standard_html') or res.get('finished_newsletter')
-        elif 'premium' in user_plan or 'vip' in user_plan:
-            raw_html = res.get('premium_html') or res.get('finished_newsletter')
-        else:
-            raw_html = res.get('starter_html') or res.get('finished_newsletter')
-
-        content_html = raw_html or "<p>Welcome to Silvius.</p>"
+        # Mark as used and prepare HTML body
+        if article_id and content_html:
+            try:
+                execute_sql("UPDATE content_reservoir SET is_used = 1 WHERE id = ?", (article_id,), commit=True)
+            except Exception:
+                logger.debug('Failed to mark reservoir item as used')
 
         try:
             # Generate a URL-safe Base64 token for edition unlock links
@@ -1140,10 +1099,10 @@ def _enqueue_trial_activation(payload):
             except Exception:
                 token = ''
             with app.app_context():
-                html_body = render_template('newsletter_premium.html', topic=tp, user_email=em, main_content=content_html, token=token)
+                html_body = render_template('newsletter_premium.html', topic=tp, user_email=em, main_content=(content_html or "<p>Welcome to Silvius.</p>"), token=token)
         except Exception as e:
             logger.warning('Template render failed, falling back to simple HTML: %s', e)
-            html_body = content_html
+            html_body = content_html or "<p>Welcome to Silvius.</p>"
 
         subject = f"Silvius Intel: {tp.capitalize()}"
         try:
@@ -1256,6 +1215,41 @@ def start_trial():
     except Exception as e:
         logger.exception('start-trial failed')
         return jsonify({'error': 'server_error', 'detail': str(e)}), 500
+
+    # archive list (last 5 used articles)
+    archive_rows = query_sql('SELECT id, niche_topic, finished_newsletter, created_at FROM content_reservoir WHERE is_used=1 ORDER BY id DESC LIMIT 5')
+    archive_list = []
+    for r in archive_rows:
+        iid = r.get('id')
+        try:
+            issue_token = base64.urlsafe_b64encode(f"{email}|{iid}".encode('utf-8')).decode('utf-8') if email else ''
+        except Exception:
+            issue_token = ''
+        raw_html = r.get('finished_newsletter') or ''
+        title_text = re.sub('<[^<]+?>', '', raw_html or '')
+        title = (title_text.strip()[:80]) if title_text else f'Issue #{iid}'
+        archive_list.append({'id': iid, 'token': issue_token, 'title': title, 'date': r.get('created_at')})
+
+    try:
+        current_token = base64.urlsafe_b64encode(f"{email}|{article_id}".encode('utf-8')).decode('utf-8') if email and article_id else ''
+    except Exception:
+        current_token = token or ''
+
+    # Phase 3: render
+    return render_template(
+        'vip_portal.html',
+        user_name=(email.split('@')[0].upper() if email else 'GUEST'),
+        email=email,
+        member_days=member_days,
+        tonio_location="Clearwater Intelligence Hub",
+        article_id=article_id,
+        article_topic=topic,
+        display_date=datetime.datetime.now().strftime('%Y-%m-%d'),
+        current_date=datetime.datetime.now().isoformat(),
+        article_content=finished_newsletter,
+        archive=archive_list,
+        token=current_token,
+    )
 
 
 @app.route('/api/stats', methods=['GET'])
