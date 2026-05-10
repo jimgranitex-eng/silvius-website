@@ -696,6 +696,7 @@ def generate_article_batch(topic="General"):
         master_primary_url = None
 
         # Process the top lead story for the main briefing
+        newsletter_sections = []
         for entry in getattr(parsed_feed, 'entries', [])[:3]:
             try:
                 hero_image = ''
@@ -812,6 +813,16 @@ def generate_article_batch(topic="General"):
 
                 if paragraphs:
                     master_sieve_paragraphs.extend(paragraphs[:2])
+
+                if article_text_for_sanitize and len(article_text_for_sanitize) > 100:
+                    newsletter_sections.append({
+                        'title': source_title,
+                        'raw_text': article_text_for_sanitize,
+                        'image': hero_image
+                    })
+
+                if len(newsletter_sections) >= 3:
+                    break
             except Exception as e:
                 logger_local.debug('Failed to process feed entry: %s', e)
 
@@ -879,7 +890,33 @@ def generate_article_batch(topic="General"):
 
             else:
                 logger_local.info("[ENGINE] AI Curation OFF. Routing to Raw Extract Parser.")
-                clean_html = sanitize_article_html(master_dossier_text, top_image=master_hero_image)
+                # BUILD MAGAZINE SKELETON (Scraper Path Only)
+                import html  # Ensure available for XSS protection
+                magazine_html = ""
+                for idx, sec in enumerate(newsletter_sections):
+                    safe_title = html.escape(sec['title'])  # XSS Protection
+                    if idx == 0:
+                        # SECTION 1: PRIMARY DOSSIER
+                        display_image = sec['image'] if sec['image'] else master_hero_image
+                        formatted_body = sanitize_article_html(sec['raw_text'], top_image=display_image)
+                        magazine_html += f"""
+                    <div style="margin-bottom: 40px; border-bottom: 1px solid #334155; padding-bottom: 30px;">
+                        <h2 style="color: #f8fafc; font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif; font-size: 24px; font-weight: bold; margin-bottom: 15px; text-transform: uppercase; letter-spacing: 1px;">Primary Dossier: {safe_title}</h2>
+                        {formatted_body}
+                    </div>
+                    """
+                    else:
+                        # SECTION 2 & 3: SECONDARY SIGNALS
+                        formatted_body = sanitize_article_html(sec['raw_text'], top_image=None)
+                        magazine_html += f"""
+                    <div style="margin-bottom: 30px;">
+                        <h3 style="color: #38bdf8; font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif; font-size: 18px; font-weight: bold; margin-bottom: 10px;">&#9658; Secondary Signal: {safe_title}</h3>
+                        {formatted_body}
+                    </div>
+                    """
+                if not magazine_html:
+                    magazine_html = '<p style="color: #94a3b8; font-style: italic;">Intelligence gathering currently in progress. Full dossier will be deployed shortly.</p>'
+                clean_html = magazine_html
 
         except Exception as _e:
             logger_local.debug('Master dossier curation failed: %s', _e)
