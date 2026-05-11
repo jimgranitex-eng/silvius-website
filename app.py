@@ -784,36 +784,33 @@ def generate_article_batch(topic="General"):
                 except Exception:
                     rss_summary = entry.get('summary', '') or ""
 
-                article_text_for_sanitize = f"{scraped_body}\n\n[FEED SUMMARY]: {rss_summary}"
                 source_title = (entry.get('title') or 'Unknown Source').strip()
 
                 # CONTENT BYPASS: Use scraped body if available, otherwise fallback to RSS summary
                 final_body = scraped_body if scraped_body and len(scraped_body) > 100 else rss_summary
+                article_text_for_sanitize = f"{final_body}\n\n[FEED SUMMARY]: {rss_summary}"
 
-                # STRICT CONTENT GUARD: Ensure we have enough text (either scraped or summary)
+                # STRICT CONTENT GUARD: Ensure we scraped real article meat (Lowered for higher pass rate)
                 if final_body and len(final_body) > 150:
                     master_source_titles.append(source_title)
                     master_dossier_text += f"\n[SOURCE: {source_title}]\n"
-                    # Prefer scraped payload when available; otherwise store the RSS summary
-                    if scraped_body and len(scraped_body) > 100:
-                        master_dossier_text += f"{article_text_for_sanitize}\n\n"
-                    else:
-                        master_dossier_text += f"{final_body}\n\n"
+                    master_dossier_text += f"{article_text_for_sanitize}\n\n"
                     if paragraphs:
                         master_sieve_paragraphs.extend(paragraphs[:2])
+                    elif rss_summary:
+                        fallback_signal = the_gold_sieve([rss_summary]) or rss_summary.strip()
+                        if fallback_signal:
+                            master_sieve_paragraphs.append(fallback_signal)
                     
                     successful_articles += 1
                     
-                    # Feed the valid article to the Magazine Builder (if present)
-                    try:
-                        newsletter_sections.append({
-                            'title': source_title,
-                            'raw_text': article_text_for_sanitize,
-                            'image': hero_image
-                        })
-                    except Exception:
-                        # newsletter_sections may not exist in some revisions; ignore if absent
-                        pass
+                    # Feed the valid article to the Magazine Builder
+                    newsletter_sections.append({
+                        'title': source_title,
+                        'raw_text': article_text_for_sanitize,
+                        'image': hero_image
+                    })
+                    
                 # EARLY EXIT: Stop scraping if we have 3 good articles to save server time
                 if successful_articles >= 3:
                     break
