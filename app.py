@@ -309,28 +309,6 @@ def verify_global_schema():
         except Exception as e:
             logger.warning('verify_global_schema failed for %s: %s', name, e)
 
-    # PHASE 2.1: Timezone Columns & Private Vault Table
-    try:
-        execute_sql("ALTER TABLE subscribers ADD COLUMN timezone TEXT DEFAULT 'America/New_York'", commit=True)
-    except Exception:
-        pass
-
-    try:
-        execute_sql("ALTER TABLE subscribers ADD COLUMN preferred_delivery_time TEXT DEFAULT '08:00'", commit=True)
-    except Exception:
-        pass
-
-    execute_sql('''
-        CREATE TABLE IF NOT EXISTS user_vault (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            subscriber_email TEXT,
-            reservoir_id INTEGER,
-            plan_tier TEXT,
-            vault_html TEXT,
-            delivered_at TEXT DEFAULT CURRENT_TIMESTAMP
-        )
-    ''', commit=True)
-
 
 # Run the schema verifier at import/startup to heal missing tables
 try:
@@ -494,52 +472,46 @@ def sanitize_article_html(article_text, top_image=None):
         import html
         import re
         
-        # 1. Base Cleanup & Safety
-        text_to_process = html.unescape(str(article_text or ""))
-        text_to_process = text_to_process.replace("Format the following raw article text into well-structured HTML.", "")
+        text_to_process = html.unescape(str(article_text))
+        text_to_process = text_to_process.replace("Format the following raw article text into well-structured HTML.", "").strip()
 
-        # 2. Extract FEED SUMMARY for Premium Blockquote
-        summary_match = re.search(r'\[FEED SUMMARY\]:\s*(.*?)(?=\n|$)', text_to_process)
-        summary_text = summary_match.group(1).strip() if summary_match else ""
-        
-        # Remove the summary and all garbage tags from the main text body
-        clean_text = re.sub(r'\[FEED SUMMARY\]:.*?(?=\n|$)', '', text_to_process)
-        clean_text = re.sub(r'\[Source data secured by publisher\]', '', clean_text)
-        clean_text = re.sub(r'— Reference:.*?(?=\n|$)', '', clean_text)
-        clean_text = re.sub(r'Primary Signal:', '', clean_text)
-        clean_text = re.sub(r'\[SOURCE:[^\]]*\]', '', clean_text) # Eradicate source attribution leaks
-        
-        # 3. Break into valid, substantial paragraphs
-        raw_paragraphs = [p.strip() for p in clean_text.split('\n') if len(p.strip()) > 40]
-        
-        # 4. Algorithmic Plating
-        structured_html = ""
-        
-        # Inject the Summary as a premium blockquote if it exists
-        if summary_text:
-            structured_html += f'''
-            <blockquote style="border-left: 4px solid #38bdf8; padding-left: 16px; margin: 0 0 24px 0; font-style: italic; color: #94a3b8; font-family: Georgia, serif; font-size: 17px; background: rgba(56, 189, 248, 0.05); padding: 12px 16px; border-radius: 0 4px 4px 0;">
-                <strong>Executive Summary:</strong> {summary_text}
-            </blockquote>
-            '''
-            
-        # Process remaining paragraphs with Drop-Cap styling
-        for i, para in enumerate(raw_paragraphs):
-            if i == 0 and len(para) > 0 and para[0].isalpha(): # Ensure drop cap is a letter, not punctuation
-                first_letter = para[0]
-                rest = para[1:]
-                structured_html += f'''
-                <p style="font-family: Georgia, serif; font-size: 16px; line-height: 1.8; color: #f8fafc; margin-bottom: 24px; text-align: left;">
-                    <span style="float: left; font-size: 3.5em; line-height: 0.8; margin-right: 8px; margin-top: 4px; color: #38bdf8; font-weight: bold;">{first_letter}</span>
-                    {rest}
-                </p>
-                '''
-            else:
-                structured_html += f'''
-                <p style="font-family: Georgia, serif; font-size: 16px; line-height: 1.8; color: #cbd5e1; margin-bottom: 24px; text-align: left;">
-                    {para}
-                </p>
-                '''
+        h2_style = "font-family: Georgia, 'Times New Roman', serif; color: #ffffff; font-size: 26px; font-weight: normal; letter-spacing: 0.5px; border-bottom: 1px solid #334155; padding-bottom: 12px; margin-top: 40px; margin-bottom: 24px;"
+        p_style = "font-family: Georgia, 'Times New Roman', serif; font-size: 17px; line-height: 2.0; color: #f8fafc; margin-bottom: 28px; text-align: left; letter-spacing: 0.2px;"
+        quote_style = "font-family: Georgia, 'Times New Roman', serif; border-left: 2px solid #64748b; margin: 32px 0; padding: 12px 24px; color: #cbd5e1; font-style: italic; font-size: 18px; line-height: 1.8;"
+        source_tag_style = "font-family: Georgia, 'Times New Roman', serif; color: #64748b; font-size: 12px; font-style: italic; margin-top: 16px; margin-bottom: 40px; display: block; text-align: right;"
+
+        structured_html = f"<h2 style='{h2_style}'>EXECUTIVE DOSSIER</h2>"
+        blocks = re.split(r'\[SOURCE:\s*(.*?)\]', text_to_process)
+
+        if len(blocks) < 3:
+            for p in text_to_process.split('\n'):
+                clean_p = BeautifulSoup(p.strip(), "html.parser").get_text(separator=" ", strip=True)
+                if len(clean_p) > 30:
+                    structured_html += f"<p style='{p_style}'>{clean_p}</p>"
+        else:
+            for i in range(1, len(blocks), 2):
+                raw_title = BeautifulSoup(blocks[i].strip(), "html.parser").get_text(strip=True)
+                source_title = re.sub(r'\.\s*(com|org|net|co|us|uk|io)', '', raw_title, flags=re.IGNORECASE)
+                source_body = blocks[i+1].strip()
+
+                feed_parts = source_body.split("[FEED SUMMARY]:")
+                main_paragraphs = feed_parts[0].strip()
+                rss_summary = feed_parts[1].strip() if len(feed_parts) > 1 else ""
+
+                if rss_summary:
+                    clean_rss = BeautifulSoup(rss_summary, "html.parser").get_text(separator=" ", strip=True)
+                    if len(clean_rss) > 10:
+                        structured_html += f"<blockquote style='{quote_style}'><strong>Primary Signal:</strong> {clean_rss}</blockquote>"
+
+                if main_paragraphs and len(main_paragraphs) > 50:
+                    for p in main_paragraphs.split('\n'):
+                        clean_p = BeautifulSoup(p.strip(), "html.parser").get_text(separator=" ", strip=True)
+                        if len(clean_p) > 30:
+                            structured_html += f"<p style='{p_style}'>{clean_p}</p>"
+                else:
+                    structured_html += f"<p style='{p_style} font-size:14px; font-style:italic; color:#64748b;'>[Source data secured by publisher]</p>"
+
+                structured_html += f"<span style='{source_tag_style}'>— Reference: {source_title}</span>"
 
         hero_html = ""
         if top_image:
@@ -702,9 +674,13 @@ def generate_article_batch(topic="General"):
         master_primary_url = None
 
         # Process the top lead story for the main briefing
+<<<<<<< HEAD
+        for entry in getattr(parsed_feed, 'entries', [])[:3]:
+=======
         successful_articles = 0
         newsletter_sections = [] # RESTORED: Required by the Magazine Builder
         for entry in getattr(parsed_feed, 'entries', [])[:10]:
+>>>>>>> ecd2186b7f3f3dfb93d6a77d13a001ca48264b88
             try:
                 hero_image = ''
                 domain = urlparse(entry.get('link', '#')).netloc.replace('www.', '').upper() if entry.get('link') else 'MARKET SOURCE'
@@ -815,7 +791,13 @@ def generate_article_batch(topic="General"):
                 article_text_for_sanitize = f"{scraped_body}\n\n[FEED SUMMARY]: {rss_summary}"
                 source_title = (entry.get('title') or 'Unknown Source').strip()
                 master_source_titles.append(source_title)
+                master_dossier_text += f"\n[SOURCE: {source_title}]\n"
+                master_dossier_text += f"{article_text_for_sanitize}\n\n"
 
+<<<<<<< HEAD
+                if paragraphs:
+                    master_sieve_paragraphs.extend(paragraphs[:2])
+=======
                 # STRICT CONTENT GUARD: Ensure we scraped real article meat
                 if scraped_body and len(scraped_body) > 300:
                     master_dossier_text += f"\n[SOURCE: {source_title}]\n"
@@ -834,6 +816,7 @@ def generate_article_batch(topic="General"):
                 # EARLY EXIT: Stop scraping if we have 3 good articles to save server time
                 if successful_articles >= 3:
                     break
+>>>>>>> ecd2186b7f3f3dfb93d6a77d13a001ca48264b88
             except Exception as e:
                 logger_local.debug('Failed to process feed entry: %s', e)
 
@@ -901,39 +884,7 @@ def generate_article_batch(topic="General"):
 
             else:
                 logger_local.info("[ENGINE] AI Curation OFF. Routing to Raw Extract Parser.")
-                # BUILD MAGAZINE SKELETON (Scraper Path Only)
-                import html  # Ensure available for XSS protection
-                magazine_html = ""
-                for idx, sec in enumerate(newsletter_sections):
-                    safe_title = html.escape(sec['title'])  # XSS Protection
-                    if idx == 0:
-                        # SECTION 1: PRIMARY DOSSIER
-                        # SECTION 1: PRIMARY DOSSIER IMAGE LOGIC
-                        display_image = master_hero_image # Default to high-quality vault fallback
-                        if sec['image']:
-                            low_img = sec['image'].lower()
-                            # Reject generic Google wrapper logos so the fallback can render
-                            if 'googleusercontent.com' not in low_img and 'gstatic.com' not in low_img:
-                                display_image = sec['image']
-                        formatted_body = sanitize_article_html(sec['raw_text'], top_image=display_image)
-                        magazine_html += f"""
-                    <div style="margin-bottom: 40px; border-bottom: 1px solid #334155; padding-bottom: 30px;">
-                        <h2 style="color: #f8fafc; font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif; font-size: 24px; font-weight: bold; margin-bottom: 15px; text-transform: uppercase; letter-spacing: 1px;">Primary Dossier: {safe_title}</h2>
-                        {formatted_body}
-                    </div>
-                    """
-                    else:
-                        # SECTION 2 & 3: SECONDARY SIGNALS
-                        formatted_body = sanitize_article_html(sec['raw_text'], top_image=None)
-                        magazine_html += f"""
-                    <div style="margin-bottom: 30px;">
-                        <h3 style="color: #38bdf8; font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif; font-size: 18px; font-weight: bold; margin-bottom: 10px;">&#9658; Secondary Signal: {safe_title}</h3>
-                        {formatted_body}
-                    </div>
-                    """
-                if not magazine_html:
-                    magazine_html = '<p style="color: #94a3b8; font-style: italic;">Intelligence gathering currently in progress. Full dossier will be deployed shortly.</p>'
-                clean_html = magazine_html
+                clean_html = sanitize_article_html(master_dossier_text, top_image=master_hero_image)
 
         except Exception as _e:
             logger_local.debug('Master dossier curation failed: %s', _e)
@@ -1180,23 +1131,6 @@ def _enqueue_trial_activation(payload):
             logger.warning('Template render failed, falling back to simple HTML: %s', e)
             html_body = content_html or "<p>Welcome to Silvius.</p>"
 
-        # PHASE 2.1: Deposit exact copy into User's Private Vault
-        try:
-            # Fetch plan dynamically to ensure we log the correct tier in the vault
-            sub_record = fetch_one("SELECT plan FROM subscribers WHERE email = ?", (em,))
-            current_plan = str(sub_record.get('plan', 'starter')).lower() if sub_record else 'starter'
-
-            execute_sql(
-                """
-                INSERT INTO user_vault (subscriber_email, reservoir_id, plan_tier, vault_html, delivered_at)
-                VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP)
-                """,
-                (em, article_id, current_plan, content_html),
-                commit=True,
-            )
-        except Exception as e:
-            logger.debug('Vault deposit failed for %s: %s', em, e)
-
         subject = f"Silvius Intel: {tp.capitalize()}"
         try:
             delivery_agent_send(em, subject, html_body)
@@ -1266,10 +1200,6 @@ def start_trial():
     if request.method == 'OPTIONS':
         return jsonify({'ok': True}), 200
     data = request.get_json(silent=True) or (request.form.to_dict() if request.form else {}) or {}
-    # Safely extract and format scheduling preferences
-    timezone = str(data.get('timezone') or 'America/New_York').strip()
-    pref_time = str(data.get('preferred_delivery_time') or '08:00').strip()
-
     def _safe_strip(v):
         try:
             if isinstance(v, str):
@@ -1295,16 +1225,6 @@ def start_trial():
                 execute_sql('UPDATE subscribers SET plan = ?, last_engaged = ?, topic_preference = ? WHERE email = ?', (plan, now, preferred_topic, email), commit=True)
             else:
                 execute_sql('INSERT INTO subscribers (email, plan, join_date, last_engaged, status, topic_preference) VALUES (?, ?, ?, ?, ?, ?)', (email, plan, now, now, 'trial', preferred_topic), commit=True)
-
-            # Attach scheduling preferences to the subscriber
-            try:
-                execute_sql(
-                    "UPDATE subscribers SET timezone = ?, preferred_delivery_time = ? WHERE email = ?",
-                    (timezone, pref_time, email),
-                    commit=True,
-                )
-            except Exception as e:
-                logger.debug('Timezone update failed for %s: %s', email, e)
         except sqlite3.Error as db_err:
             logger.error('Database error during start_trial: %s', db_err)
             return jsonify({'ok': False, 'error': 'database_error', 'detail': str(db_err)}), 500
