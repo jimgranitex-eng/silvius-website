@@ -703,6 +703,7 @@ def generate_article_batch(topic="General"):
 
         # Process the top lead story for the main briefing
         successful_articles = 0
+        newsletter_sections = [] # RESTORED: Required by the Magazine Builder
         for entry in getattr(parsed_feed, 'entries', [])[:10]:
             try:
                 hero_image = ''
@@ -822,6 +823,13 @@ def generate_article_batch(topic="General"):
                     if paragraphs:
                         master_sieve_paragraphs.extend(paragraphs[:2])
                     successful_articles += 1
+
+                    # RESTORED: Feed the valid article to the Magazine Builder
+                    newsletter_sections.append({
+                        'title': source_title,
+                        'raw_text': article_text_for_sanitize,
+                        'image': hero_image
+                    })
 
                 # EARLY EXIT: Stop scraping if we have 3 good articles to save server time
                 if successful_articles >= 3:
