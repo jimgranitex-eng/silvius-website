@@ -702,8 +702,8 @@ def generate_article_batch(topic="General"):
         master_primary_url = None
 
         # Process the top lead story for the main briefing
-        newsletter_sections = []
-        for entry in getattr(parsed_feed, 'entries', [])[:3]:
+        successful_articles = 0
+        for entry in getattr(parsed_feed, 'entries', [])[:10]:
             try:
                 hero_image = ''
                 domain = urlparse(entry.get('link', '#')).netloc.replace('www.', '').upper() if entry.get('link') else 'MARKET SOURCE'
@@ -814,20 +814,17 @@ def generate_article_batch(topic="General"):
                 article_text_for_sanitize = f"{scraped_body}\n\n[FEED SUMMARY]: {rss_summary}"
                 source_title = (entry.get('title') or 'Unknown Source').strip()
                 master_source_titles.append(source_title)
-                master_dossier_text += f"\n[SOURCE: {source_title}]\n"
-                master_dossier_text += f"{article_text_for_sanitize}\n\n"
 
-                if paragraphs:
-                    master_sieve_paragraphs.extend(paragraphs[:2])
+                # STRICT CONTENT GUARD: Ensure we scraped real article meat
+                if scraped_body and len(scraped_body) > 300:
+                    master_dossier_text += f"\n[SOURCE: {source_title}]\n"
+                    master_dossier_text += f"{article_text_for_sanitize}\n\n"
+                    if paragraphs:
+                        master_sieve_paragraphs.extend(paragraphs[:2])
+                    successful_articles += 1
 
-                if article_text_for_sanitize and len(article_text_for_sanitize) > 100:
-                    newsletter_sections.append({
-                        'title': source_title,
-                        'raw_text': article_text_for_sanitize,
-                        'image': hero_image
-                    })
-
-                if len(newsletter_sections) >= 3:
+                # EARLY EXIT: Stop scraping if we have 3 good articles to save server time
+                if successful_articles >= 3:
                     break
             except Exception as e:
                 logger_local.debug('Failed to process feed entry: %s', e)
