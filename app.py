@@ -903,7 +903,13 @@ def generate_article_batch(topic="General"):
                     safe_title = html.escape(sec['title'])  # XSS Protection
                     if idx == 0:
                         # SECTION 1: PRIMARY DOSSIER
-                        display_image = sec['image'] if sec['image'] else master_hero_image
+                        # SECTION 1: PRIMARY DOSSIER IMAGE LOGIC
+                        display_image = master_hero_image # Default to high-quality vault fallback
+                        if sec['image']:
+                            low_img = sec['image'].lower()
+                            # Reject generic Google wrapper logos so the fallback can render
+                            if 'googleusercontent.com' not in low_img and 'gstatic.com' not in low_img:
+                                display_image = sec['image']
                         formatted_body = sanitize_article_html(sec['raw_text'], top_image=display_image)
                         magazine_html += f"""
                     <div style="margin-bottom: 40px; border-bottom: 1px solid #334155; padding-bottom: 30px;">
