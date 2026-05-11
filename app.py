@@ -674,13 +674,9 @@ def generate_article_batch(topic="General"):
         master_primary_url = None
 
         # Process the top lead story for the main briefing
-<<<<<<< HEAD
-        for entry in getattr(parsed_feed, 'entries', [])[:3]:
-=======
         successful_articles = 0
-        newsletter_sections = [] # RESTORED: Required by the Magazine Builder
+        newsletter_sections = []
         for entry in getattr(parsed_feed, 'entries', [])[:10]:
->>>>>>> ecd2186b7f3f3dfb93d6a77d13a001ca48264b88
             try:
                 hero_image = ''
                 domain = urlparse(entry.get('link', '#')).netloc.replace('www.', '').upper() if entry.get('link') else 'MARKET SOURCE'
@@ -790,33 +786,27 @@ def generate_article_batch(topic="General"):
 
                 article_text_for_sanitize = f"{scraped_body}\n\n[FEED SUMMARY]: {rss_summary}"
                 source_title = (entry.get('title') or 'Unknown Source').strip()
-                master_source_titles.append(source_title)
-                master_dossier_text += f"\n[SOURCE: {source_title}]\n"
-                master_dossier_text += f"{article_text_for_sanitize}\n\n"
 
-<<<<<<< HEAD
-                if paragraphs:
-                    master_sieve_paragraphs.extend(paragraphs[:2])
-=======
                 # STRICT CONTENT GUARD: Ensure we scraped real article meat
                 if scraped_body and len(scraped_body) > 300:
+                    master_source_titles.append(source_title)
                     master_dossier_text += f"\n[SOURCE: {source_title}]\n"
                     master_dossier_text += f"{article_text_for_sanitize}\n\n"
                     if paragraphs:
                         master_sieve_paragraphs.extend(paragraphs[:2])
+                    
                     successful_articles += 1
-
-                    # RESTORED: Feed the valid article to the Magazine Builder
+                    
+                    # Feed the valid article to the Magazine Builder
                     newsletter_sections.append({
                         'title': source_title,
                         'raw_text': article_text_for_sanitize,
                         'image': hero_image
                     })
-
+                    
                 # EARLY EXIT: Stop scraping if we have 3 good articles to save server time
                 if successful_articles >= 3:
                     break
->>>>>>> ecd2186b7f3f3dfb93d6a77d13a001ca48264b88
             except Exception as e:
                 logger_local.debug('Failed to process feed entry: %s', e)
 
@@ -884,7 +874,37 @@ def generate_article_batch(topic="General"):
 
             else:
                 logger_local.info("[ENGINE] AI Curation OFF. Routing to Raw Extract Parser.")
-                clean_html = sanitize_article_html(master_dossier_text, top_image=master_hero_image)
+                # BUILD MAGAZINE SKELETON (Scraper Path Only)
+                import html
+                magazine_html = ""
+                for idx, sec in enumerate(newsletter_sections):
+                    safe_title = html.escape(sec['title'])
+                    if idx == 0:
+                        display_image = master_hero_image 
+                        if sec['image']:
+                            low_img = sec['image'].lower()
+                            if 'googleusercontent.com' not in low_img and 'gstatic.com' not in low_img:
+                                display_image = sec['image']
+                        formatted_body = sanitize_article_html(sec['raw_text'], top_image=display_image)
+                        magazine_html += f"""
+                        <div style="margin-bottom: 40px; border-bottom: 1px solid #334155; padding-bottom: 30px;">
+                            <h2 style="color: #f8fafc; font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif; font-size: 24px; font-weight: bold; margin-bottom: 15px; text-transform: uppercase; letter-spacing: 1px;">Primary Dossier: {safe_title}</h2>
+                            {formatted_body}
+                        </div>
+                        """
+                    else:
+                        formatted_body = sanitize_article_html(sec['raw_text'], top_image=None)
+                        magazine_html += f"""
+                        <div style="margin-bottom: 30px;">
+                            <h3 style="color: #38bdf8; font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif; font-size: 18px; font-weight: bold; margin-bottom: 10px;">► Secondary Signal: {safe_title}</h3>
+                            {formatted_body}
+                        </div>
+                        """
+
+                if not magazine_html:
+                    magazine_html = '<p style="color: #94a3b8; font-style: italic;">Intelligence gathering currently in progress. Full dossier will be deployed shortly.</p>'
+                
+                clean_html = magazine_html
 
         except Exception as _e:
             logger_local.debug('Master dossier curation failed: %s', _e)
