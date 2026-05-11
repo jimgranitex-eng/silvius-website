@@ -787,8 +787,8 @@ def generate_article_batch(topic="General"):
                 article_text_for_sanitize = f"{scraped_body}\n\n[FEED SUMMARY]: {rss_summary}"
                 source_title = (entry.get('title') or 'Unknown Source').strip()
 
-                # STRICT CONTENT GUARD: Ensure we scraped real article meat
-                if scraped_body and len(scraped_body) > 300:
+                # STRICT CONTENT GUARD: Ensure we scraped real article meat (Lowered for higher pass rate)
+                if scraped_body and len(scraped_body) > 150:
                     master_source_titles.append(source_title)
                     master_dossier_text += f"\n[SOURCE: {source_title}]\n"
                     master_dossier_text += f"{article_text_for_sanitize}\n\n"
