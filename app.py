@@ -494,46 +494,52 @@ def sanitize_article_html(article_text, top_image=None):
         import html
         import re
         
-        text_to_process = html.unescape(str(article_text))
-        text_to_process = text_to_process.replace("Format the following raw article text into well-structured HTML.", "").strip()
+        # 1. Base Cleanup & Safety
+        text_to_process = html.unescape(str(article_text or ""))
+        text_to_process = text_to_process.replace("Format the following raw article text into well-structured HTML.", "")
 
-        h2_style = "font-family: Georgia, 'Times New Roman', serif; color: #ffffff; font-size: 26px; font-weight: normal; letter-spacing: 0.5px; border-bottom: 1px solid #334155; padding-bottom: 12px; margin-top: 40px; margin-bottom: 24px;"
-        p_style = "font-family: Georgia, 'Times New Roman', serif; font-size: 17px; line-height: 2.0; color: #f8fafc; margin-bottom: 28px; text-align: left; letter-spacing: 0.2px;"
-        quote_style = "font-family: Georgia, 'Times New Roman', serif; border-left: 2px solid #64748b; margin: 32px 0; padding: 12px 24px; color: #cbd5e1; font-style: italic; font-size: 18px; line-height: 1.8;"
-        source_tag_style = "font-family: Georgia, 'Times New Roman', serif; color: #64748b; font-size: 12px; font-style: italic; margin-top: 16px; margin-bottom: 40px; display: block; text-align: right;"
-
-        structured_html = f"<h2 style='{h2_style}'>EXECUTIVE DOSSIER</h2>"
-        blocks = re.split(r'\[SOURCE:\s*(.*?)\]', text_to_process)
-
-        if len(blocks) < 3:
-            for p in text_to_process.split('\n'):
-                clean_p = BeautifulSoup(p.strip(), "html.parser").get_text(separator=" ", strip=True)
-                if len(clean_p) > 30:
-                    structured_html += f"<p style='{p_style}'>{clean_p}</p>"
-        else:
-            for i in range(1, len(blocks), 2):
-                raw_title = BeautifulSoup(blocks[i].strip(), "html.parser").get_text(strip=True)
-                source_title = re.sub(r'\.\s*(com|org|net|co|us|uk|io)', '', raw_title, flags=re.IGNORECASE)
-                source_body = blocks[i+1].strip()
-
-                feed_parts = source_body.split("[FEED SUMMARY]:")
-                main_paragraphs = feed_parts[0].strip()
-                rss_summary = feed_parts[1].strip() if len(feed_parts) > 1 else ""
-
-                if rss_summary:
-                    clean_rss = BeautifulSoup(rss_summary, "html.parser").get_text(separator=" ", strip=True)
-                    if len(clean_rss) > 10:
-                        structured_html += f"<blockquote style='{quote_style}'><strong>Primary Signal:</strong> {clean_rss}</blockquote>"
-
-                if main_paragraphs and len(main_paragraphs) > 50:
-                    for p in main_paragraphs.split('\n'):
-                        clean_p = BeautifulSoup(p.strip(), "html.parser").get_text(separator=" ", strip=True)
-                        if len(clean_p) > 30:
-                            structured_html += f"<p style='{p_style}'>{clean_p}</p>"
-                else:
-                    structured_html += f"<p style='{p_style} font-size:14px; font-style:italic; color:#64748b;'>[Source data secured by publisher]</p>"
-
-                structured_html += f"<span style='{source_tag_style}'>— Reference: {source_title}</span>"
+        # 2. Extract FEED SUMMARY for Premium Blockquote
+        summary_match = re.search(r'\[FEED SUMMARY\]:\s*(.*?)(?=\n|$)', text_to_process)
+        summary_text = summary_match.group(1).strip() if summary_match else ""
+        
+        # Remove the summary and all garbage tags from the main text body
+        clean_text = re.sub(r'\[FEED SUMMARY\]:.*?(?=\n|$)', '', text_to_process)
+        clean_text = re.sub(r'\[Source data secured by publisher\]', '', clean_text)
+        clean_text = re.sub(r'— Reference:.*?(?=\n|$)', '', clean_text)
+        clean_text = re.sub(r'Primary Signal:', '', clean_text)
+        clean_text = re.sub(r'\[SOURCE:[^\]]*\]', '', clean_text) # Eradicate source attribution leaks
+        
+        # 3. Break into valid, substantial paragraphs
+        raw_paragraphs = [p.strip() for p in clean_text.split('\n') if len(p.strip()) > 40]
+        
+        # 4. Algorithmic Plating
+        structured_html = ""
+        
+        # Inject the Summary as a premium blockquote if it exists
+        if summary_text:
+            structured_html += f'''
+            <blockquote style="border-left: 4px solid #38bdf8; padding-left: 16px; margin: 0 0 24px 0; font-style: italic; color: #94a3b8; font-family: Georgia, serif; font-size: 17px; background: rgba(56, 189, 248, 0.05); padding: 12px 16px; border-radius: 0 4px 4px 0;">
+                <strong>Executive Summary:</strong> {summary_text}
+            </blockquote>
+            '''
+            
+        # Process remaining paragraphs with Drop-Cap styling
+        for i, para in enumerate(raw_paragraphs):
+            if i == 0 and len(para) > 0 and para[0].isalpha(): # Ensure drop cap is a letter, not punctuation
+                first_letter = para[0]
+                rest = para[1:]
+                structured_html += f'''
+                <p style="font-family: Georgia, serif; font-size: 16px; line-height: 1.8; color: #f8fafc; margin-bottom: 24px; text-align: left;">
+                    <span style="float: left; font-size: 3.5em; line-height: 0.8; margin-right: 8px; margin-top: 4px; color: #38bdf8; font-weight: bold;">{first_letter}</span>
+                    {rest}
+                </p>
+                '''
+            else:
+                structured_html += f'''
+                <p style="font-family: Georgia, serif; font-size: 16px; line-height: 1.8; color: #cbd5e1; margin-bottom: 24px; text-align: left;">
+                    {para}
+                </p>
+                '''
 
         hero_html = ""
         if top_image:
