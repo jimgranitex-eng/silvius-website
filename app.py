@@ -796,6 +796,7 @@ def generate_article_batch(topic="General"):
                 article_text_for_sanitize = f"{final_body}\n\n[FEED SUMMARY]: {rss_summary}"
 
                 # STRICT CONTENT GUARD: Ensure we scraped real article meat (Lowered for higher pass rate)
+                # Lowered Meat Guard to allow short paywall summaries into the layout
                 if final_body and len(final_body) > 40:
                     master_source_titles.append(source_title)
                     master_dossier_text += f"\n[SOURCE: {source_title}]\n"
@@ -812,8 +813,9 @@ def generate_article_batch(topic="General"):
                     # Feed the valid article to the Magazine Builder
                     newsletter_sections.append({
                         'title': source_title,
-                        'raw_text': article_text_for_sanitize,
-                        'image': hero_image
+                        'raw_text': final_body,
+                        'image': hero_image,
+                        'link': final_publisher_url
                     })
                     
                 # EARLY EXIT: Stop scraping if we have 3 good articles to save server time
@@ -886,7 +888,7 @@ def generate_article_batch(topic="General"):
 
             else:
                 logger_local.info("[ENGINE] AI Curation OFF. Routing to Raw Extract Parser.")
-                # BUILD MAGAZINE SKELETON (Adaptive Layout + Validation)
+                # BUILD MAGAZINE SKELETON (Adaptive Engine - Deployed)
                 import html
                 import re
                 import requests
@@ -928,27 +930,50 @@ def generate_article_batch(topic="General"):
                         
                     if not primary_html:
                         # PRIMARY DOSSIER
-                        display_image = master_hero_image 
+                        display_image = None # Hard clear to prevent dirty master variables from bypassing the Vault
                         sec_img = sec.get('image')
                         
-                        # IMAGE VALIDATION (Blocks 1x1 pixels & dead links)
+                        # LOGO ASSASSIN & IMAGE VALIDATION
                         if sec_img:
-                            try:
-                                r = requests.head(sec_img, timeout=3, allow_redirects=True)
-                                content_type = r.headers.get('Content-Type', '')
-                                content_length = int(r.headers.get('Content-Length', 0))
-                                
-                                if r.status_code == 200 and content_type.startswith('image/') and content_length > 2000:
-                                    display_image = sec_img
-                                else:
+                            low_img = sec_img.lower()
+                            if 'favicon' not in low_img and 'logo' not in low_img and 'pixel' not in low_img:
+                                try:
+                                    r = requests.head(sec_img, timeout=3, allow_redirects=True)
+                                    content_type = r.headers.get('Content-Type', '')
+                                    content_length = int(r.headers.get('Content-Length', 0))
+                                    
+                                    # Strict validation: Must be an image and larger than 2KB (kills 1x1 pixels)
+                                    if r.status_code == 200 and content_type.startswith('image/') and content_length > 2000:
+                                        display_image = sec_img
+                                    else:
+                                        image_rejected_count += 1
+                                except Exception as e:
+                                    try:
+                                        logger.warning(f"Image validation failed for {sec_img}: {str(e)}")
+                                    except Exception:
+                                        pass
                                     image_rejected_count += 1
-                            except Exception as e:
-                                logger.warning(f"Image validation failed for {sec_img}: {str(e)}")
-                                image_rejected_count += 1
+
+                        # VAULT FALLBACK (Triggers if the scraper failed or Logo Assassin killed the image)
+                        if not display_image:
+                            vault_matrix = {
+                                "real estate": "https://images.unsplash.com/photo-1560518883-ce09059eeffa?ixlib=rb-4.0.3&auto=format&fit=crop&w=1000&q=80",
+                                "home renovation": "https://images.unsplash.com/photo-1581094794329-c8112a89af12?ixlib=rb-4.0.3&auto=format&fit=crop&w=1000&q=80",
+                                "technology": "https://images.unsplash.com/photo-1518770660439-4636190af475?ixlib=rb-4.0.3&auto=format&fit=crop&w=1000&q=80",
+                                "business": "https://images.unsplash.com/photo-1486406146926-c627a92ad1ab?ixlib=rb-4.0.3&auto=format&fit=crop&w=1000&q=80"
+                            }
+                            safe_topic = topic.lower() if 'topic' in locals() else 'unknown'
+                            display_image = vault_matrix.get(safe_topic, "https://images.unsplash.com/photo-1451187580459-43490279c0fa?ixlib=rb-4.0.3&auto=format&fit=crop&w=1000&q=80")
                         
                         img_tag = f'<img src="{html.escape(display_image)}" style="width:100%; max-width:100%; height:auto; border-radius:4px; margin-bottom:40px; border: 1px solid #334155;" alt="Briefing Asset" />' if display_image else ''
                         
-                        formatted_body = "".join([f'<p style="margin-bottom: 1.8em; color: #cbd5e1; line-height: 1.8; font-size: 16px;">{html.escape(p)}</p>' for p in heavy_paras])
+                        # PRIMARY SIEVE (Adaptive Text formatting)
+                        combined_primary_length = sum(len(p) for p in heavy_paras)
+                        if combined_primary_length > 150:
+                            formatted_body = "".join([f'<p style="margin-bottom: 1.8em; color: #cbd5e1; line-height: 1.8; font-size: 16px;">{html.escape(p)}</p>' for p in heavy_paras])
+                        else:
+                            # Paywall hit: Display as a clean, italicized Sieve quote
+                            formatted_body = f'<p style="margin-bottom: 1.8em; color: #94a3b8; font-style: italic; line-height: 1.6; font-size: 15px;">{html.escape(heavy_paras[0])}</p>'
                         
                         primary_html = f"""
                         <div style="margin-bottom: 40px; font-family: 'Georgia', serif;">
@@ -964,7 +989,6 @@ def generate_article_batch(topic="General"):
                         combined_length = sum(len(p) for p in dossier_paras)
                         
                         if combined_length > 150:
-                            # Scraper Succeeded: Heavy Paragraphs
                             formatted_secondary_body = "".join([f'<p style="margin-bottom: 1.2em; color: #94a3b8; line-height: 1.6; font-size: 15px;">{html.escape(p)}</p>' for p in dossier_paras])
                             
                             secondary_html += f"""
@@ -976,7 +1000,7 @@ def generate_article_batch(topic="General"):
                             </div>
                             """
                         else:
-                            # Scraper Blocked (Paywall): Sleek List Item
+                            # Sleek List layout for short secondary items
                             secondary_html += f"""
                             <div style="margin-bottom: 16px;">
                                 <span style="color: #2dd4bf; font-size: 14px; margin-right: 8px;">►</span>
