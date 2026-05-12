@@ -26,3 +26,4 @@ newspaper3k
 feedparser
 beautifulsoup4
 requests
+stripe>=8.0.0

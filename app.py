@@ -46,6 +46,13 @@ try:
 except Exception:
     _redis_pkg = None
 
+try:
+    import stripe
+    HAS_STRIPE = True
+    stripe.api_key = os.environ.get('STRIPE_SECRET_KEY', '')
+except ImportError:
+    HAS_STRIPE = False
+
 
 # --- App & Logging -------------------------------------------------
 LOG_LEVEL = logging.DEBUG if os.environ.get('DEBUG', 'false').lower() in ('1', 'true', 'yes') else logging.INFO
@@ -1521,6 +1528,47 @@ def api_unlock_edition():
     except Exception as e:
         logger.exception(f"Error rendering VIP portal: {e}")
         return jsonify({"error": "Internal server error."}), 500
+
+
+@app.route('/sales-v2')
+def sales_v2():
+    # Private sandbox route for testing
+    return render_template('sales_v2.html')
+
+
+@app.route('/api/create-checkout-session', methods=['POST'])
+def create_checkout_session():
+    if not HAS_STRIPE:
+        return jsonify({'error': 'Stripe SDK not installed or loaded.'}), 500
+
+    try:
+        # Crash-proof no-body guard
+        data = request.get_json(silent=True) or {}
+        tier = data.get('tier', 'starter')
+
+        # Define pricing tiers (Test Mode Pricing - One-Time Charge)
+        prices = {
+            'starter': {'price_data': {'currency': 'usd', 'product_data': {'name': 'Silvius Empire - Starter Intel'}, 'unit_amount': 299}},
+            'standard': {'price_data': {'currency': 'usd', 'product_data': {'name': 'Silvius Empire - Standard Briefing'}, 'unit_amount': 999}},
+            'premium': {'price_data': {'currency': 'usd', 'product_data': {'name': 'Silvius Empire - Premium VIP'}, 'unit_amount': 1999}}
+        }
+
+        selected_price = prices.get(tier.lower(), prices['starter'])
+
+        # Create Stripe Checkout Session
+        session = stripe.checkout.Session.create(
+            payment_method_types=['card'],
+            line_items=[{'price_data': selected_price['price_data'], 'quantity': 1}],
+            mode='payment',
+            success_url=request.host_url + 'sales-v2?session_id={CHECKOUT_SESSION_ID}&success=true',
+            cancel_url=request.host_url + 'sales-v2?canceled=true',
+            metadata={'tier_purchased': tier}
+        )
+
+        return jsonify({'checkout_url': session.url})
+    except Exception as e:
+        logger.error(f"Stripe Checkout Error: {str(e)}")
+        return jsonify({'error': str(e)}), 400
 
 
 @app.route('/api/<path:subpath>', methods=['GET', 'POST', 'OPTIONS'])
