@@ -888,34 +888,76 @@ def generate_article_batch(topic="General"):
 
             else:
                 logger_local.info("[ENGINE] AI Curation OFF. Routing to Raw Extract Parser.")
-                # BUILD MAGAZINE SKELETON (A+ Editorial Layout)
+                # BUILD MAGAZINE SKELETON (Guarded Ironclad Purifier with Waterfall Fallback)
                 import html
+                import re
                 primary_html = ""
-                secondary_links = ""
+                secondary_html = ""
+                processed_count = 0
+                skipped_count = 0
+                fallback_usage = {"strict":0, "moderate":0, "absolute":0}
                 
                 for idx, sec in enumerate(newsletter_sections):
-                    safe_title = html.escape(sec['title'])
+                    processed_count += 1
+                    # Safe access to prevent KeyErrors
+                    raw_title = sec.get('title', 'Intelligence Update')
+                    safe_title = html.escape(raw_title)
                     
-                    # SURGICAL CLEAN: Strip the leaked scraper metadata natively
-                    clean_text = sec['raw_text']
+                    # PHASE 1: IRONCLAD PURIFIER
+                    clean_text = sec.get('raw_text', '')
+                    
+                    # 1a. Strip scraper metadata
                     if '[FEED SUMMARY]:' in clean_text:
                         clean_text = clean_text.split('[FEED SUMMARY]:')[0]
-                    clean_text = clean_text.replace('[Source data secured by publisher]', '').strip()
+                    clean_text = clean_text.replace('[Source data secured by publisher]', '')
                     
-                    if idx == 0:
-                        # SECTION 1: PRIMARY DOSSIER
-                        display_image = master_hero_image 
-                        if sec['image']:
-                            low_img = sec['image'].lower()
+                    # 1b. Vaporize all hidden HTML tags (<a>, <font>, etc.) to prevent raw code leaking
+                    clean_text = re.sub(r'<[^>]+>', '', clean_text)
+                    
+                    # 1c. Extract 'Heavy' paragraphs (Waterfall Fallback)
+                    raw_paras = [p.strip() for p in clean_text.split('\n') if p.strip()]
+                    
+                    # Attempt 1: Strict Heavy Paragraphs (>60 chars)
+                    heavy_paras = [p for p in raw_paras if len(p) > 60 and not p.startswith('http')]
+                    if heavy_paras:
+                        fallback_usage['strict'] += 1
+                    
+                    # Attempt 2: Moderate Fallback (>30 chars) if Heavy fails
+                    if not heavy_paras:
+                        heavy_paras = [p for p in raw_paras if len(p) > 30 and not p.startswith('http')]
+                        if heavy_paras:
+                            fallback_usage['moderate'] += 1
+                    
+                    # Attempt 3: Absolute Fallback (Longest available text) if Moderate fails
+                    if not heavy_paras:
+                        valid_paras = [p for p in raw_paras if not p.startswith('http')]
+                        if valid_paras:
+                            heavy_paras = [max(valid_paras, key=len)]
+                            fallback_usage['absolute'] += 1
+                    
+                    # PHASE 3: STRUCTURAL PREVENTION & LOGGING
+                    if not heavy_paras:
+                        try:
+                            logger.warning(f"Purifier Skipped: '{safe_title}' - Content starvation (no valid text).")
+                        except Exception:
+                            pass # Failsafe if logger is not in scope
+                        skipped_count += 1
+                        continue # Skip this section entirely if it's just garbage/empty links
+                        
+                    if not primary_html:
+                        # SECTION 1: PRIMARY DOSSIER (First section with valid heavy paragraphs)
+                        display_image = globals().get('master_hero_image', '')
+                        sec_img = sec.get('image')
+                        if sec_img:
+                            low_img = sec_img.lower()
                             if 'googleusercontent.com' not in low_img and 'gstatic.com' not in low_img:
-                                display_image = sec['image']
+                                display_image = sec_img
                         
                         img_tag = f'<img src="{html.escape(display_image)}" style="width:100%; max-width:100%; height:auto; border-radius:4px; margin-bottom:40px; border: 1px solid #334155;" alt="Briefing Asset" />' if display_image else ''
                         
-                        paras = [p.strip() for p in clean_text.split('\n') if len(p.strip()) > 10]
-                        formatted_body = "".join([f'<p style="margin-bottom: 1.8em; color: #cbd5e1; line-height: 1.8; font-size: 16px;">{html.escape(p)}</p>' for p in paras])
+                        formatted_body = "".join([f'<p style="margin-bottom: 1.8em; color: #cbd5e1; line-height: 1.8; font-size: 16px;">{html.escape(p)}</p>' for p in heavy_paras])
                         
-                        primary_html += f"""
+                        primary_html = f"""
                         <div style="margin-bottom: 40px; font-family: 'Georgia', serif;">
                             <div style="color: #2dd4bf; font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif; font-size: 11px; font-weight: bold; text-transform: uppercase; letter-spacing: 1.5px; margin-bottom: 15px;">SECTOR SCAN: VERIFIED TELEMETRY</div>
                             <h2 style="color: #f8fafc; font-size: 26px; font-weight: normal; margin-top: 0; margin-bottom: 30px; line-height: 1.3;">PRIMARY DOSSIER: {safe_title}</h2>
@@ -924,20 +966,26 @@ def generate_article_batch(topic="General"):
                         </div>
                         """
                     else:
-                        # SECTION 2 & 3: SECONDARY SIGNALS (Clean list of titles)
-                        secondary_links += f"""
-                        <div style="margin-bottom: 12px;">
-                            <span style="color: #e2e8f0; font-family: 'Georgia', serif; font-size: 16px; line-height: 1.5; padding-left: 10px; border-left: 2px solid #0f766e;">► {safe_title}</span>
+                        # PHASE 2: HEAVY SECONDARY DOSSIER
+                        dossier_paras = heavy_paras[:3]
+                        formatted_secondary_body = "".join([f'<p style="margin-bottom: 1.2em; color: #94a3b8; line-height: 1.6; font-size: 15px;">{html.escape(p)}</p>' for p in dossier_paras])
+                        
+                        secondary_html += f"""
+                        <div style="margin-bottom: 35px; border-bottom: 1px solid rgba(15, 118, 110, 0.3); padding-bottom: 25px;">
+                            <h3 style="color: #e2e8f0; font-family: 'Georgia', serif; font-size: 20px; font-weight: normal; margin-top: 0; margin-bottom: 15px; border-left: 3px solid #0f766e; padding-left: 12px;">{safe_title}</h3>
+                            <div style="font-family: 'Georgia', serif;">
+                                {formatted_secondary_body}
+                            </div>
                         </div>
                         """
 
                 magazine_html = primary_html
                 
-                if secondary_links:
+                if secondary_html:
                     magazine_html += f"""
-                    <div style="border: 1px solid #0f766e; border-radius: 4px; padding: 25px; margin-top: 40px; margin-bottom: 30px; background-color: rgba(15, 118, 110, 0.03);">
-                        <h4 style="color: #2dd4bf; font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif; font-size: 12px; font-weight: bold; text-transform: uppercase; letter-spacing: 1.5px; margin-top: 0; margin-bottom: 20px;">SECONDARY DOSSIER</h4>
-                        {secondary_links}
+                    <div style="border: 1px solid #0f766e; border-radius: 4px; padding: 30px; margin-top: 40px; margin-bottom: 30px; background-color: rgba(15, 118, 110, 0.03);">
+                        <h4 style="color: #2dd4bf; font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif; font-size: 12px; font-weight: bold; text-transform: uppercase; letter-spacing: 1.5px; margin-top: 0; margin-bottom: 25px;">SECONDARY DOSSIER</h4>
+                        {secondary_html}
                     </div>
                     """
 
