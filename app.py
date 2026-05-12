@@ -883,33 +883,58 @@ def generate_article_batch(topic="General"):
                 logger_local.info("[ENGINE] AI Curation OFF. Routing to Raw Extract Parser.")
                 # BUILD MAGAZINE SKELETON (Scraper Path Only)
                 import html
-                magazine_html = ""
+                primary_html = ""
+                secondary_html = ""
+                
                 for idx, sec in enumerate(newsletter_sections):
                     safe_title = html.escape(sec['title'])
+                    
+                    # Clean up messy metadata leaking from the scraper/RSS
+                    raw_text = sec['raw_text'].replace('[FEED SUMMARY]:', '').replace('[Source data secured by publisher]', '').strip()
+                    
                     if idx == 0:
+                        # SECTION 1: PRIMARY DOSSIER (Editorial Serif Layout)
                         display_image = master_hero_image 
                         if sec['image']:
                             low_img = sec['image'].lower()
                             if 'googleusercontent.com' not in low_img and 'gstatic.com' not in low_img:
                                 display_image = sec['image']
-                        formatted_body = sanitize_article_html(sec['raw_text'], top_image=display_image)
-                        magazine_html += f"""
-                        <div style="margin-bottom: 40px; border-bottom: 1px solid #334155; padding-bottom: 30px;">
-                            <h2 style="color: #f8fafc; font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif; font-size: 24px; font-weight: bold; margin-bottom: 15px; text-transform: uppercase; letter-spacing: 1px;">Primary Dossier: {safe_title}</h2>
-                            {formatted_body}
+                        
+                        formatted_body = sanitize_article_html(raw_text, top_image=display_image)
+                        
+                        primary_html += f"""
+                        <div style="margin-bottom: 40px;">
+                            <h2 style="color: #f8fafc; font-family: 'Georgia', serif; font-size: 26px; font-weight: normal; margin-bottom: 15px; border-bottom: 1px solid #0f766e; padding-bottom: 10px; line-height: 1.3;">PRIMARY DOSSIER: {safe_title}</h2>
+                            <div style="font-family: 'Georgia', serif; color: #cbd5e1; line-height: 1.8; font-size: 16px;">
+                                {formatted_body}
+                            </div>
                         </div>
                         """
                     else:
-                        formatted_body = sanitize_article_html(sec['raw_text'], top_image=None)
-                        magazine_html += f"""
-                        <div style="margin-bottom: 30px;">
-                            <h3 style="color: #38bdf8; font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif; font-size: 18px; font-weight: bold; margin-bottom: 10px;">► Secondary Signal: {safe_title}</h3>
-                            {formatted_body}
+                        # SECTION 2 & 3: SECONDARY SIGNALS
+                        formatted_body = sanitize_article_html(raw_text, top_image=None)
+                        secondary_html += f"""
+                        <div style="margin-bottom: 25px;">
+                            <h3 style="color: #2dd4bf; font-family: 'Georgia', serif; font-size: 18px; font-weight: bold; margin-bottom: 10px; line-height: 1.4;">► {safe_title}</h3>
+                            <div style="font-family: 'Georgia', serif; color: #94a3b8; line-height: 1.6; font-size: 15px;">
+                                {formatted_body}
+                            </div>
                         </div>
                         """
 
+                magazine_html = primary_html
+                
+                # Wrap secondary signals in the premium bounded box
+                if secondary_html:
+                    magazine_html += f"""
+                    <div style="border: 1px solid #0f766e; border-radius: 4px; padding: 25px; margin-top: 40px; margin-bottom: 30px; background-color: rgba(15, 118, 110, 0.03);">
+                        <h4 style="color: #2dd4bf; font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif; font-size: 12px; font-weight: bold; text-transform: uppercase; letter-spacing: 1.5px; margin-top: 0; margin-bottom: 20px;">SECONDARY DOSSIER</h4>
+                        {secondary_html}
+                    </div>
+                    """
+
                 if not magazine_html:
-                    magazine_html = '<p style="color: #94a3b8; font-style: italic;">Intelligence gathering currently in progress. Full dossier will be deployed shortly.</p>'
+                    magazine_html = '<p style="color: #94a3b8; font-style: italic; font-family: \'Georgia\', serif;">Intelligence gathering currently in progress. Full dossier will be deployed shortly.</p>'
                 
                 clean_html = magazine_html
 
