@@ -888,55 +888,56 @@ def generate_article_batch(topic="General"):
 
             else:
                 logger_local.info("[ENGINE] AI Curation OFF. Routing to Raw Extract Parser.")
-                # BUILD MAGAZINE SKELETON (Scraper Path Only)
+                # BUILD MAGAZINE SKELETON (A+ Editorial Layout)
                 import html
                 primary_html = ""
-                secondary_html = ""
+                secondary_links = ""
                 
                 for idx, sec in enumerate(newsletter_sections):
                     safe_title = html.escape(sec['title'])
                     
-                    # Clean up messy metadata leaking from the scraper/RSS
-                    raw_text = sec['raw_text'].replace('[FEED SUMMARY]:', '').replace('[Source data secured by publisher]', '').strip()
+                    # SURGICAL CLEAN: Strip the leaked scraper metadata natively
+                    clean_text = sec['raw_text']
+                    if '[FEED SUMMARY]:' in clean_text:
+                        clean_text = clean_text.split('[FEED SUMMARY]:')[0]
+                    clean_text = clean_text.replace('[Source data secured by publisher]', '').strip()
                     
                     if idx == 0:
-                        # SECTION 1: PRIMARY DOSSIER (Editorial Serif Layout)
+                        # SECTION 1: PRIMARY DOSSIER
                         display_image = master_hero_image 
                         if sec['image']:
                             low_img = sec['image'].lower()
                             if 'googleusercontent.com' not in low_img and 'gstatic.com' not in low_img:
                                 display_image = sec['image']
                         
-                        formatted_body = sanitize_article_html(raw_text, top_image=display_image)
+                        img_tag = f'<img src="{html.escape(display_image)}" style="width:100%; max-width:100%; height:auto; border-radius:4px; margin-bottom:40px; border: 1px solid #334155;" alt="Briefing Asset" />' if display_image else ''
+                        
+                        paras = [p.strip() for p in clean_text.split('\n') if len(p.strip()) > 10]
+                        formatted_body = "".join([f'<p style="margin-bottom: 1.8em; color: #cbd5e1; line-height: 1.8; font-size: 16px;">{html.escape(p)}</p>' for p in paras])
                         
                         primary_html += f"""
-                        <div style="margin-bottom: 40px;">
-                            <h2 style="color: #f8fafc; font-family: 'Georgia', serif; font-size: 26px; font-weight: normal; margin-bottom: 15px; border-bottom: 1px solid #0f766e; padding-bottom: 10px; line-height: 1.3;">PRIMARY DOSSIER: {safe_title}</h2>
-                            <div style="font-family: 'Georgia', serif; color: #cbd5e1; line-height: 1.8; font-size: 16px;">
-                                {formatted_body}
-                            </div>
+                        <div style="margin-bottom: 40px; font-family: 'Georgia', serif;">
+                            <div style="color: #2dd4bf; font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif; font-size: 11px; font-weight: bold; text-transform: uppercase; letter-spacing: 1.5px; margin-bottom: 15px;">SECTOR SCAN: VERIFIED TELEMETRY</div>
+                            <h2 style="color: #f8fafc; font-size: 26px; font-weight: normal; margin-top: 0; margin-bottom: 30px; line-height: 1.3;">PRIMARY DOSSIER: {safe_title}</h2>
+                            {img_tag}
+                            {formatted_body}
                         </div>
                         """
                     else:
-                        # SECTION 2 & 3: SECONDARY SIGNALS
-                        formatted_body = sanitize_article_html(raw_text, top_image=None)
-                        secondary_html += f"""
-                        <div style="margin-bottom: 25px;">
-                            <h3 style="color: #2dd4bf; font-family: 'Georgia', serif; font-size: 18px; font-weight: bold; margin-bottom: 10px; line-height: 1.4;">► {safe_title}</h3>
-                            <div style="font-family: 'Georgia', serif; color: #94a3b8; line-height: 1.6; font-size: 15px;">
-                                {formatted_body}
-                            </div>
+                        # SECTION 2 & 3: SECONDARY SIGNALS (Clean list of titles)
+                        secondary_links += f"""
+                        <div style="margin-bottom: 12px;">
+                            <span style="color: #e2e8f0; font-family: 'Georgia', serif; font-size: 16px; line-height: 1.5; padding-left: 10px; border-left: 2px solid #0f766e;">► {safe_title}</span>
                         </div>
                         """
 
                 magazine_html = primary_html
                 
-                # Wrap secondary signals in the premium bounded box
-                if secondary_html:
+                if secondary_links:
                     magazine_html += f"""
                     <div style="border: 1px solid #0f766e; border-radius: 4px; padding: 25px; margin-top: 40px; margin-bottom: 30px; background-color: rgba(15, 118, 110, 0.03);">
                         <h4 style="color: #2dd4bf; font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif; font-size: 12px; font-weight: bold; text-transform: uppercase; letter-spacing: 1.5px; margin-top: 0; margin-bottom: 20px;">SECONDARY DOSSIER</h4>
-                        {secondary_html}
+                        {secondary_links}
                     </div>
                     """
 
