@@ -772,11 +772,9 @@ def generate_article_batch(topic="General"):
                     except Exception:
                         paragraphs = []
 
-                # Enforce One Hero Rule: lock first valid non-generic hero image only
+                # Enforce One Hero Rule: lock first valid hero image only (allow Google-proxied images)
                 if not master_hero_image and hero_image:
-                    low_hero = hero_image.lower()
-                    if 'google' not in low_hero and 'gstatic' not in low_hero:
-                        master_hero_image = hero_image
+                    master_hero_image = hero_image
 
                 if not master_primary_url and final_publisher_url:
                     master_primary_url = final_publisher_url
@@ -798,7 +796,7 @@ def generate_article_batch(topic="General"):
                 article_text_for_sanitize = f"{final_body}\n\n[FEED SUMMARY]: {rss_summary}"
 
                 # STRICT CONTENT GUARD: Ensure we scraped real article meat (Lowered for higher pass rate)
-                if final_body and len(final_body) > 150:
+                if final_body and len(final_body) > 40:
                     master_source_titles.append(source_title)
                     master_dossier_text += f"\n[SOURCE: {source_title}]\n"
                     master_dossier_text += f"{article_text_for_sanitize}\n\n"
@@ -888,70 +886,65 @@ def generate_article_batch(topic="General"):
 
             else:
                 logger_local.info("[ENGINE] AI Curation OFF. Routing to Raw Extract Parser.")
-                # BUILD MAGAZINE SKELETON (Guarded Ironclad Purifier with Waterfall Fallback)
+                # BUILD MAGAZINE SKELETON (Adaptive Layout + Validation)
                 import html
                 import re
+                import requests
+                
                 primary_html = ""
                 secondary_html = ""
+                
+                # Telemetry 
                 processed_count = 0
                 skipped_count = 0
-                fallback_usage = {"strict":0, "moderate":0, "absolute":0}
+                image_rejected_count = 0
                 
                 for idx, sec in enumerate(newsletter_sections):
-                    processed_count += 1
-                    # Safe access to prevent KeyErrors
                     raw_title = sec.get('title', 'Intelligence Update')
                     safe_title = html.escape(raw_title)
                     
-                    # PHASE 1: IRONCLAD PURIFIER
                     clean_text = sec.get('raw_text', '')
-                    
-                    # 1a. Strip scraper metadata
                     if '[FEED SUMMARY]:' in clean_text:
                         clean_text = clean_text.split('[FEED SUMMARY]:')[0]
                     clean_text = clean_text.replace('[Source data secured by publisher]', '')
-                    
-                    # 1b. Vaporize all hidden HTML tags (<a>, <font>, etc.) to prevent raw code leaking
                     clean_text = re.sub(r'<[^>]+>', '', clean_text)
                     
-                    # 1c. Extract 'Heavy' paragraphs (Waterfall Fallback)
                     raw_paras = [p.strip() for p in clean_text.split('\n') if p.strip()]
                     
-                    # Attempt 1: Strict Heavy Paragraphs (>60 chars)
+                    # WATERFALL EXTRACTION
                     heavy_paras = [p for p in raw_paras if len(p) > 60 and not p.startswith('http')]
-                    if heavy_paras:
-                        fallback_usage['strict'] += 1
-                    
-                    # Attempt 2: Moderate Fallback (>30 chars) if Heavy fails
                     if not heavy_paras:
                         heavy_paras = [p for p in raw_paras if len(p) > 30 and not p.startswith('http')]
-                        if heavy_paras:
-                            fallback_usage['moderate'] += 1
-                    
-                    # Attempt 3: Absolute Fallback (Longest available text) if Moderate fails
                     if not heavy_paras:
                         valid_paras = [p for p in raw_paras if not p.startswith('http')]
                         if valid_paras:
                             heavy_paras = [max(valid_paras, key=len)]
-                            fallback_usage['absolute'] += 1
-                    
-                    # PHASE 3: STRUCTURAL PREVENTION & LOGGING
+                            
                     if not heavy_paras:
-                        try:
-                            logger.warning(f"Purifier Skipped: '{safe_title}' - Content starvation (no valid text).")
-                        except Exception:
-                            pass # Failsafe if logger is not in scope
                         skipped_count += 1
-                        continue # Skip this section entirely if it's just garbage/empty links
+                        continue 
+                        
+                    processed_count += 1
                         
                     if not primary_html:
-                        # SECTION 1: PRIMARY DOSSIER (First section with valid heavy paragraphs)
-                        display_image = globals().get('master_hero_image', '')
+                        # PRIMARY DOSSIER
+                        display_image = master_hero_image 
                         sec_img = sec.get('image')
+                        
+                        # IMAGE VALIDATION (Blocks 1x1 pixels & dead links)
                         if sec_img:
-                            low_img = sec_img.lower()
-                            if 'googleusercontent.com' not in low_img and 'gstatic.com' not in low_img:
-                                display_image = sec_img
+                            try:
+                                r = requests.head(sec_img, timeout=3, allow_redirects=True)
+                                content_type = r.headers.get('Content-Type', '')
+                                content_length = int(r.headers.get('Content-Length', 0))
+                                
+                                if r.status_code == 200 and content_type.startswith('image/') and content_length > 2000:
+                                    display_image = sec_img
+                                else:
+                                    image_rejected_count += 1
+                            except Exception as e:
+                                logger.warning(f"Image validation failed for {sec_img}: {str(e)}")
+                                image_rejected_count += 1
                         
                         img_tag = f'<img src="{html.escape(display_image)}" style="width:100%; max-width:100%; height:auto; border-radius:4px; margin-bottom:40px; border: 1px solid #334155;" alt="Briefing Asset" />' if display_image else ''
                         
@@ -966,18 +959,36 @@ def generate_article_batch(topic="General"):
                         </div>
                         """
                     else:
-                        # PHASE 2: HEAVY SECONDARY DOSSIER
+                        # ADAPTIVE SECONDARY DOSSIER
                         dossier_paras = heavy_paras[:3]
-                        formatted_secondary_body = "".join([f'<p style="margin-bottom: 1.2em; color: #94a3b8; line-height: 1.6; font-size: 15px;">{html.escape(p)}</p>' for p in dossier_paras])
+                        combined_length = sum(len(p) for p in dossier_paras)
                         
-                        secondary_html += f"""
-                        <div style="margin-bottom: 35px; border-bottom: 1px solid rgba(15, 118, 110, 0.3); padding-bottom: 25px;">
-                            <h3 style="color: #e2e8f0; font-family: 'Georgia', serif; font-size: 20px; font-weight: normal; margin-top: 0; margin-bottom: 15px; border-left: 3px solid #0f766e; padding-left: 12px;">{safe_title}</h3>
-                            <div style="font-family: 'Georgia', serif;">
-                                {formatted_secondary_body}
+                        if combined_length > 150:
+                            # Scraper Succeeded: Heavy Paragraphs
+                            formatted_secondary_body = "".join([f'<p style="margin-bottom: 1.2em; color: #94a3b8; line-height: 1.6; font-size: 15px;">{html.escape(p)}</p>' for p in dossier_paras])
+                            
+                            secondary_html += f"""
+                            <div style="margin-bottom: 35px; border-bottom: 1px solid rgba(15, 118, 110, 0.3); padding-bottom: 25px;">
+                                <h3 style="color: #e2e8f0; font-family: 'Georgia', serif; font-size: 20px; font-weight: normal; margin-top: 0; margin-bottom: 15px; border-left: 3px solid #0f766e; padding-left: 12px;">{safe_title}</h3>
+                                <div style="font-family: 'Georgia', serif;">
+                                    {formatted_secondary_body}
+                                </div>
                             </div>
-                        </div>
-                        """
+                            """
+                        else:
+                            # Scraper Blocked (Paywall): Sleek List Item
+                            secondary_html += f"""
+                            <div style="margin-bottom: 16px;">
+                                <span style="color: #2dd4bf; font-size: 14px; margin-right: 8px;">►</span>
+                                <span style="color: #e2e8f0; font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif; font-size: 16px; line-height: 1.5; font-weight: 500;">{safe_title}</span>
+                            </div>
+                            """
+
+                # Log Telemetry
+                try:
+                    logger.info(f"Magazine Builder Telemetry: Processed={processed_count}, Skipped={skipped_count}, Images Rejected={image_rejected_count}")
+                except Exception:
+                    pass
 
                 magazine_html = primary_html
                 
