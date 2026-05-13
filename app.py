@@ -552,6 +552,8 @@ try:
     HAS_FEEDPARSER = True
 except Exception:
     _feedparser = None
+# compatibility alias for tests and external callers expecting `app.feedparser`
+feedparser = _feedparser
 
 try:
     import newspaper as _newspaper_pkg
@@ -724,10 +726,17 @@ def sanitize_article_html(article_text, top_image=None):
 
         vacuumed_html = str(vacuum_soup)
         return hero_html + vacuumed_html
-        
+    
     except Exception as e:
         import html
         return f"<p style='color:#e2e8f0; line-height:1.6;'>{html.escape(str(article_text))[:2000]}</p>"
+
+# Backwards-compatible alias used by some tests and legacy callers
+# `sanitize_newsletter_html` historically existed as the public helper name.
+try:
+    sanitize_newsletter_html = sanitize_article_html
+except Exception:
+    pass
 
 
 def run_ai_task(arg1, arg2=None, top_image=None, max_output_tokens=800, model_hint=None):
