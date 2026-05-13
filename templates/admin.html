@@ -146,6 +146,7 @@
           // Known ID mappings
           if(id === 'set-admin-btn'){ e.preventDefault(); if(safeCall('showAdminKeyInput')) return; }
           if(id === 'engine-toggle-btn'){ e.preventDefault(); if(safeCall('toggleEngine')) return; }
+          if(id === 'ai-toggle-btn'){ e.preventDefault(); if(safeCall('toggleAIEngine')) return; }
           if(id === 'master-kill-btn'){ e.preventDefault(); if(safeCall('toggleMasterPower')) return; }
           if(id === 'btn-health'){ e.preventDefault(); if(safeCall('runHealthCheck')) return; }
           if(id === 'btn-delivery'){ e.preventDefault(); if(safeCall('runDeliveryCheck')) return; }
@@ -227,6 +228,7 @@
   </style>
 </head>
 <body class="antialiased min-h-screen">
+<script>window.CURRENT_ENGINE_VERSION = "{{ current_engine_version }}";</script>
 
 <header class="bg-slate-900 border-b border-slate-800 px-6 py-4 sticky top-0 z-50 flex justify-between items-center">
   <div class="flex items-center gap-3">
@@ -234,6 +236,7 @@
     <div>
       <h1 class="text-xl font-bold leading-tight">Newsletter Empire AI Command Center</h1>
       <p class="text-xs text-emerald-400">Full Organization &bull; 24/7 Autonomous</p>
+      <p class="text-[10px] text-slate-500 mt-1">Engine version: {{ current_engine_version }}</p>
     </div>
   </div>
   <div class="flex items-center gap-6 text-sm">
@@ -309,6 +312,10 @@
 
         <button data-call="manualIgnition" class="flex-1 bg-yellow-600 hover:bg-yellow-500 text-white border-yellow-700 py-4 rounded-lg font-bold text-lg transition-all border-b-4 active:border-b-0 active:translate-y-1">
           <i class="fas fa-bolt mr-2"></i>Manual Ignition (Force Run)
+        </button>
+
+        <button id="ai-toggle-btn" data-call="toggleAIEngine" class="btn btn-outline-info flex-1 bg-slate-700 hover:bg-slate-600 text-white border-slate-800 py-4 rounded-lg font-bold text-lg transition-all border-b-4 active:border-b-0 active:translate-y-1">
+          ⚙️ AI Curation: OFF (Raw Extract)
         </button>
 
 
@@ -2014,6 +2021,55 @@ async function toggleEngine(){
   }
 }
 
+let aiIsOn = false;
+
+function renderAIToggleButton(enabled){
+  var btn = document.getElementById('ai-toggle-btn');
+  if(!btn) return;
+  aiIsOn = !!enabled;
+  if(aiIsOn){
+    btn.innerHTML = '⚙️ AI Curation: ON (Gemini)';
+    btn.classList.remove('btn-outline-info', 'bg-slate-700', 'hover:bg-slate-600', 'border-slate-800');
+    btn.classList.add('btn-info', 'bg-blue-600', 'hover:bg-blue-500', 'border-blue-700');
+  } else {
+    btn.innerHTML = '⚙️ AI Curation: OFF (Raw Extract)';
+    btn.classList.remove('btn-info', 'bg-blue-600', 'hover:bg-blue-500', 'border-blue-700');
+    btn.classList.add('btn-outline-info', 'bg-slate-700', 'hover:bg-slate-600', 'border-slate-800');
+  }
+}
+
+async function syncAIEngineState(){
+  if(!hasAdminKey()){
+    renderAIToggleButton(false);
+    return;
+  }
+  try{
+    var data = await api('/api/admin/system-status', {}, true);
+    renderAIToggleButton(!!(data && data.ai_enabled));
+  }catch(e){
+    setDiag('AI state sync failed: ' + e.message, 'bad');
+  }
+}
+
+async function toggleAIEngine(){
+  if(!hasAdminKey()){
+    setDiag('Set Admin Key before toggling AI curation.','bad');
+    return;
+  }
+  aiIsOn = !aiIsOn;
+  try{
+    var data = await api('/api/admin/engine/ai-toggle', {
+      method: 'POST',
+      body: JSON.stringify({enable: aiIsOn})
+    }, true);
+    renderAIToggleButton(!!data.ai_enabled);
+    alert(data.message || ('AI Engine is now ' + (data.ai_enabled ? 'ON' : 'OFF')));
+  }catch(e){
+    aiIsOn = !aiIsOn;
+    setDiag('AI toggle failed: ' + e.message, 'bad');
+  }
+}
+
 async function manualIgnition(){
   if(!hasAdminKey()){
     setDiag('Set Admin Key before running manual ignition.','bad');
@@ -2115,6 +2171,7 @@ async function refreshProtectedDashboard(){
     loadAgentPersonnel(),
     loadMarketingMetrics(),
     syncControlTruth(),
+    syncAIEngineState(),
   ]);
 }
 

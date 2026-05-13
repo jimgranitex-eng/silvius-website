@@ -3,507 +3,56 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Silvius Empire - VIP Briefing</title>
+    <title>Silvius Empire - VIP Briefing Portal</title>
     <script src="https://cdn.tailwindcss.com"></script>
     <style>
-        @import url('https://fonts.googleapis.com/css2?family=Georgia:ital,wght@0,400;0,700;1,400&family=Inter:wght@400;600;800&display=swap');
-        body { font-family: 'Inter', sans-serif; background-color: #0f172a; color: #f8fafc; }
-        .serif-text { font-family: 'Georgia', serif; }
-
-        /* Light Theme (Classic Paper) */
-        body.theme-light { background-color: #f8fafc; color: #0f172a; }
-        body.theme-light .bg-slate-900 { background-color: #ffffff; border-color: #e2e8f0; }
-        body.theme-light .bg-slate-800\/50 { background-color: #f1f5f9; border-color: #cbd5e1; }
-        body.theme-light .text-white { color: #0f172a; }
-        body.theme-light .text-slate-400 { color: #64748b; }
-        body.theme-light .text-slate-200 { color: #334155; }
-
-        /* Rose Gold Theme */
-        body.theme-rose { background-color: #fff0f5; color: #4a0404; }
-        body.theme-rose .bg-slate-900 { background-color: #ffe4e1; border-color: #ffb6c1; }
-        body.theme-rose .text-white, body.theme-rose .text-slate-200 { color: #4a0404; }
-        body.theme-rose .text-slate-400, body.theme-rose .text-slate-500 { color: #9c6b6b; }
-
-        .article-content a { color: inherit; text-decoration: none; pointer-events: none; cursor: default; }
-        .article-content .briefing-document {
-            max-width: none !important;
-            margin: 0 !important;
-            padding: 0 !important;
-            background: transparent !important;
-            border: none !important;
-            border-radius: 0 !important;
-            box-shadow: none !important;
-        }
-        .article-content .briefing-kicker {
-            font-size: 0.72rem;
-            letter-spacing: 0.18em;
-            text-transform: uppercase;
-            color: #10b981;
-            margin-bottom: 0.85rem;
-            font-weight: 800;
-        }
-        .article-content .briefing-published,
-        .article-content .briefing-source-note {
-            color: #94a3b8;
-            font-size: 0.8rem;
-            margin-bottom: 1rem;
-        }
-        .article-content h2 {
-            font-size: clamp(1.8rem, 3vw, 2.5rem);
-            line-height: 1.15;
-            font-weight: 800;
-            color: #f8fafc;
-            margin: 0.4rem 0 0.9rem 0;
-        }
-        .article-content h3 {
-            font-size: 1.05rem;
-            line-height: 1.4;
-            font-weight: 800;
-            color: #e2e8f0;
-            margin: 1.4rem 0 0.75rem 0;
-        }
-        .article-content p,
-        .article-content li {
-            color: #cbd5e1;
-            font-size: 1.02rem;
-            line-height: 1.82;
-        }
-        .article-content p { margin: 0 0 1rem 0; }
-        .article-content ul { margin: 0.5rem 0 0 1.25rem; }
-        .article-actions button {
-            border: 1px solid #334155;
-            background: rgba(15, 23, 42, 0.8);
-            color: #cbd5e1;
-            padding: 0.45rem 0.8rem;
-            border-radius: 0.45rem;
-            font-size: 0.72rem;
-            text-transform: uppercase;
-            letter-spacing: 0.08em;
-        }
-        .article-actions button:hover { background: #1e293b; }
-
-        /* Subtle Atmospheric Weather Overlay */
-        .atmospheric-overlay {
-            position: fixed;
-            top: 0;
-            left: 0;
-            width: 100vw;
-            height: 100vh;
-            pointer-events: none;
-            z-index: 9999;
-            opacity: 0.04;
-            background-image: url('data:image/svg+xml;utf8,%3Csvg viewBox="0 0 200 200" xmlns="http://www.w3.org/2000/svg"%3E%3Cfilter id="noiseFilter"%3E%3CfeTurbulence type="fractalNoise" baseFrequency="0.8" numOctaves="3" stitchTiles="stitch"/%3E%3C/filter%3E%3Crect width="100%25" height="100%25" filter="url(%23noiseFilter)"/%3E%3C/svg%3E');
-        }
-
-        /* Biophilic Touch (Plant aesthetics for the sidebar) */
-        .sanctuary-plant {
-            position: absolute;
-            bottom: -20px;
-            right: -20px;
-            opacity: 0.15;
-            pointer-events: none;
-            filter: grayscale(100%);
-        }
-
-        .intelligence-image-container {
-            margin-bottom: 30px;
-            box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.7), 0 4px 6px -2px rgba(0, 0, 0, 0.5);
-            border: 1px solid #334155;
-            border-radius: 8px;
-            overflow: hidden;
-            background-color: #0f172a;
-        }
-        .intelligence-image-frame {
-            width: 100%;
-            height: 400px;
-            overflow: hidden;
-            background-color: #1e293b;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            position: relative;
-        }
-        .intelligence-image-frame img {
-            width: 100%;
-            height: 100%;
-            object-fit: cover;
-            opacity: 0.9;
-            filter: contrast(1.1) brightness(0.9);
-        }
-        .intelligence-image-frame::after {
-            content: '';
-            position: absolute;
-            top: 0;
-            left: 0;
-            width: 100%;
-            height: 100%;
-            background: radial-gradient(circle, rgba(0,0,0,0) 60%, rgba(15,23,42,0.6) 100%);
-            pointer-events: none;
-        }
-
-        .attribution-bar {
-            background-color: #0f172a;
-            padding: 12px 18px;
-            border-top: 1px solid #334155;
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            gap: 8px;
-            flex-wrap: wrap;
-        }
-        .attribution-tag { font-size: 0.75rem; color: #475569; text-transform: uppercase; font-weight: bold; }
-        .attribution-source { font-size: 0.75rem; color: #64748b; font-family: monospace; }
-
-        @media print {
-            body { background-color: white; color: black; }
-            .no-print { display: none !important; }
-            .print-only { display: block !important; }
-            .article-section { box-shadow: none !important; padding: 0 !important; }
-        }
+        body { font-family: 'Georgia', serif; background: linear-gradient(135deg, #0f172a 0%, #1a2635 100%); color: #f8fafc; }
+        .container { max-width: 900px; margin: 0 auto; padding: 40px 20px; }
+        .header { text-align: center; margin-bottom: 40px; padding-bottom: 20px; border-bottom: 1px solid #334155; }
+        .header h1 { font-size: 2.5rem; font-weight: 800; color: #10b981; margin-bottom: 10px; }
+        .article-container { background: rgba(30, 41, 59, 0.8); border: 1px solid #334155; border-radius: 8px; padding: 40px; margin-bottom: 30px; }
+        .article-container img { max-width: 100%; height: auto; border-radius: 6px; margin-bottom: 30px; }
+        .article-content h2 { font-size: 2rem; font-weight: 700; color: #ffffff; margin: 30px 0 20px 0; border-bottom: 1px solid #334155; padding-bottom: 15px; }
+        .article-content h3 { font-size: 1.3rem; font-weight: 700; color: #e2e8f0; margin: 25px 0 15px 0; }
+        .article-content p { font-size: 1.05rem; line-height: 1.8; color: #cbd5e1; margin-bottom: 20px; }
+        .article-content blockquote { border-left: 3px solid #10b981; padding-left: 20px; margin: 25px 0; color: #a0aec0; font-style: italic; }
+        .article-content ul, .article-content ol { margin: 20px 0 20px 40px; color: #cbd5e1; }
+        .article-content li { margin-bottom: 10px; line-height: 1.6; }
+        .footer { text-align: center; padding: 30px 0; color: #64748b; font-size: 0.9rem; border-top: 1px solid #334155; }
+        /* Silvius magazine styles */
+        .silvius-briefing { font-family: system-ui, -apple-system, sans-serif; line-height: 1.6; color: #e0e0e0; }
+        .primary-dossier { margin-bottom: 40px; }
+        .executive-summary { background: #1a2634; padding: 20px; border-radius: 8px; border-left: 4px solid #00ffc3; }
+        .intel-card { background: #16202d; padding: 16px; margin: 12px 0; border-radius: 8px; }
+        .operator-bonus { background: #1f2a3c; padding: 24px; border-radius: 8px; margin: 30px 0; }
+        .secondary-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 16px; }
     </style>
 </head>
-<body class="min-h-screen flex flex-col md:flex-row">
-    <div class="atmospheric-overlay"></div>
-
-    <aside class="w-full md:w-64 bg-slate-900 border-r border-slate-800 p-6 flex flex-col shrink-0 no-print sticky top-0 md:h-screen overflow-y-auto">
-        <div class="mb-10">
-            <h1 class="text-xl font-black text-emerald-500 tracking-wider mb-2">SILVIUS EMPIRE</h1>
+<body>
+    <div class="container">
+        <div class="header">
+            <h1>Silvius Empire</h1>
+            <p style="color: #94a3b8; font-size: 1rem; letter-spacing: 0.05em;">YOUR PREMIUM INTELLIGENCE BRIEFING</p>
         </div>
 
-        <div style="background: rgba(30, 41, 59, 0.5); padding: 15px; border-radius: 8px; margin-bottom: 20px; border: 1px solid #334155;">
-            <p style="font-size: 0.65rem; color: #10b981; margin: 0 0 5px 0; font-weight: bold; text-transform: uppercase; letter-spacing: 1px;">
-                {{ user_plan if user_plan else 'Trial Operator' }}
-            </p>
-            <h3 style="color: #f8fafc; margin: 0 0 10px 0; font-size: 1.1rem;">Hello, <span style="color: #10b981;">{{ email.split('@')[0] | upper }}</span></h3>
-            <p style="font-size: 0.75rem; color: #94a3b8; margin: 0 0 10px 0; line-height: 1.4;">Good morning. Your briefing is ready.</p>
-            <div style="font-size: 0.7rem; color: #cbd5e1; border-top: 1px solid rgba(255,255,255,0.1); padding-top: 10px;">
-                <strong>{{ email }}</strong><br>
-                <span style="color: #10b981;">Status: Active</span><br>
+        <div class="article-container">
+            <div id="article-content-root" class="article-content">
+                {{ article_content | safe }}
             </div>
         </div>
 
-        <div>
-            <h3 class="text-xs font-bold uppercase tracking-widest text-slate-500 mb-4 border-b border-slate-800 pb-2">THE ARCHIVE</h3>
-            <div class="mt-4">
-                {% if archive %}
-                    {% for issue in archive %}
-                        <a href="/api/unlock-edition?token={{ issue.token if issue.token else token }}&article={{ issue.id }}&accepted_terms=true" class="block text-sm text-slate-400 hover:text-emerald-400 mb-3 transition-colors">
-                            <span class="text-xs font-bold uppercase text-slate-500 block mb-1">Issue #{{ issue.id }} &mdash; {{ issue.date if issue.date else (issue.created_at[:10] if issue.created_at else 'Recent') }}</span>
-                            <span class="text-slate-300 font-medium line-clamp-2 leading-snug">{{ issue.title if issue.title else ('Issue #' ~ issue.id) }}</span>
-                            <span class="text-[11px] text-slate-500 block mt-1">Source: Sector Intelligence</span>
-                        </a>
-                    {% endfor %}
-                {% else %}
-                    <p class="text-sm text-slate-500 italic">No previous issues available.</p>
-                {% endif %}
-            </div>
+        <div class="footer">
+            <p>&copy; 2026 Silvius Empire | Premium Briefing Service</p>
+            <p style="margin-top: 10px; color: #475569;">This intelligence briefing is for authorized recipients only.</p>
         </div>
-
-        <div class="mt-4 pt-4 border-t border-slate-700">
-            <p class="text-xs text-slate-500 font-bold uppercase tracking-wider mb-1">AGENT LOCATOR: TONIO</p>
-            <p class="text-xs text-white font-mono bg-slate-700/50 p-2 rounded truncate">🛰️ {{ tonio_location|default('Clearwater Intelligence Hub') }}</p>
-        </div>
-            
-        <div class="mt-4 pt-4 border-t border-slate-700 flex items-center justify-between">
-            <span class="text-xs text-slate-400 font-bold uppercase">Analytics Opt-In</span>
-            <label class="relative inline-flex items-center cursor-pointer">
-              <input type="checkbox" id="analytics-toggle" class="sr-only peer" onchange="toggleAnalytics()">
-              <div class="w-9 h-5 bg-slate-600 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-emerald-500"></div>
-            </label>
-        </div>
-        <p class="text-[0.65rem] text-slate-500 mt-1 leading-tight text-justify">Allow Silvius to track reading habits to personalize future intelligence.</p>
-
-        <div class="mt-4 pt-4 border-t border-slate-700 flex items-center justify-between">
-            <span class="text-xs text-slate-400 font-bold uppercase">Reading Theme</span>
-            <button onclick="toggleTheme()" id="theme-btn" class="text-xs bg-slate-700 hover:bg-slate-600 text-white py-1 px-3 rounded shadow transition-all">🌙 Evening Coffee</button>
-        </div>
-
-        <div class="mt-6 pt-4 border-t border-slate-700 relative overflow-hidden">
-            <svg class="sanctuary-plant w-32 h-32 text-emerald-900" fill="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 22c-4.97 0-9-4.03-9-9 0-4.97 4.03-9 9-9s9 4.03 9 9c0 4.97-4.03 9-9 9zm0-16c-3.86 0-7 3.14-7 7s3.14 7 7 7 7-3.14 7-7-3.14-7-7-7zm-1 3h2v4h-2v-4zm0 6h2v2h-2v-2z"/></svg>
-
-            <p class="text-xs text-slate-500 font-bold uppercase tracking-wider mb-2 relative z-10">Focus Atmosphere</p>
-            <div class="rounded overflow-hidden border border-slate-700 relative z-10 shadow-lg" style="background-color: #121212;">
-                <iframe style="border-radius:4px" src="https://open.spotify.com/embed/playlist/37i9dQZF1DWZeKCadgRdKQ?utm_source=generator&theme=0" width="100%" height="152" frameborder="0" allowfullscreen="" allow="autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture" loading="lazy"></iframe>
-            </div>
-        </div>
-
-        <div class="mt-6 flex flex-col gap-2">
-            <button onclick="requestFreshBriefing()" id="fresh-briefing-btn" class="w-full bg-emerald-600 hover:bg-emerald-500 text-slate-900 font-bold py-3 px-4 rounded shadow-lg transition-all text-xs uppercase tracking-wider text-center border border-emerald-500 hover:scale-[1.02]">
-                ↻ Request Fresh Briefing
-            </button>
-            <button onclick="requestCancellation()" class="w-full bg-slate-800 hover:bg-slate-700 text-slate-300 font-bold py-2 px-4 rounded border border-slate-700 shadow-sm transition-colors text-xs">Manage Billing</button>
-        </div>
-
-        {% if (user_plan or '')|lower != 'premium' %}
-        <div style="margin-top: 20px; border-top: 1px solid #334155; padding-top: 20px;">
-            <p style="font-size: 0.7rem; color: #94a3b8; text-transform: uppercase; letter-spacing: 1px; margin-bottom: 15px; text-align: center; font-weight: bold;">Upgrade Your Intel</p>
-
-            <div style="border: 1px solid #10b981; border-radius: 6px; padding: 12px; margin-bottom: 15px; background: rgba(16, 185, 129, 0.05); position: relative;">
-                <div style="position: absolute; top: -8px; right: 8px; background: #10b981; color: white; font-size: 0.55rem; font-weight: bold; padding: 2px 6px; border-radius: 4px; text-transform: uppercase;">7-Day Free Trial</div>
-                <h4 style="color: #f8fafc; margin: 0 0 8px 0; font-size: 1rem; display: flex; justify-content: space-between; align-items: baseline;">
-                    Premium <span id="price-premium" style="color: #10b981; font-size: 0.85rem;">$19.99<span style="font-size:0.55rem; color:#64748b;">/mo</span></span>
-                </h4>
-                <div style="font-size: 0.6rem; color: #cbd5e1; line-height: 1.4; margin-bottom: 10px; border-left: 2px solid #10b981; padding-left: 6px;">
-                    <strong>Length:</strong> 15-Paragraph Deep Dossier<br>
-                    <strong>Delivery:</strong> Daily @ 06:00 AM EST<br>
-                    <strong>Content:</strong> Unlimited Niches + Custom
-                </div>
-                <select onchange="updatePrice('premium', this)" style="width: 100%; padding: 4px; margin-bottom: 8px; font-size: 0.6rem; background: rgba(15,23,42,0.8); color: #cbd5e1; border: 1px solid #334155; border-radius: 4px; outline: none;">
-                    <option value="https://checkout.square.site/merchant/ML0ATKVTPFD57/checkout/R55FXJ2ZZCZGI2CVPE2AUA76" data-price="$19.99<span style='font-size:0.55rem; color:#64748b;'>/mo</span>">1 Month ($19.99)</option>
-                </select>
-                <button id="btn-premium" data-url="https://checkout.square.site/merchant/ML0ATKVTPFD57/checkout/R55FXJ2ZZCZGI2CVPE2AUA76" onclick="handleCheckout('premium')" style="display: block; width: 100%; padding: 8px 0; background-color: #10b981; color: #0f172a; border: none; border-radius: 4px; font-weight: 800; font-size: 0.7rem; text-align: center; cursor: pointer; text-transform: uppercase; letter-spacing: 0.5px;">
-                    Start Premium
-                </button>
-            </div>
-
-            <div style="border: 1px solid #334155; border-radius: 6px; padding: 10px; margin-bottom: 15px; background: rgba(30, 41, 59, 0.5); position: relative;">
-                <div style="position: absolute; top: -8px; right: 8px; background: #3b82f6; color: white; font-size: 0.55rem; font-weight: bold; padding: 2px 6px; border-radius: 4px; text-transform: uppercase;">10-Day Free Trial</div>
-                <h4 style="color: #e2e8f0; margin: 0 0 8px 0; font-size: 0.85rem; display: flex; justify-content: space-between; align-items: baseline;">
-                    Standard <span id="price-standard" style="color: #94a3b8; font-size: 0.75rem;">$9.99<span style="font-size:0.55rem;">/mo</span></span>
-                </h4>
-                <div style="font-size: 0.6rem; color: #94a3b8; line-height: 1.4; margin-bottom: 10px; border-left: 2px solid #3b82f6; padding-left: 6px;">
-                    <strong>Length:</strong> 4-Bullet Exec Summary<br>
-                    <strong>Delivery:</strong> Daily @ 08:00 AM EST<br>
-                    <strong>Content:</strong> 1 Fixed Niche
-                </div>
-                <select onchange="updatePrice('standard', this)" style="width: 100%; padding: 4px; margin-bottom: 8px; font-size: 0.6rem; background: rgba(15,23,42,0.8); color: #94a3b8; border: 1px solid #334155; border-radius: 4px; outline: none;">
-                    <option value="https://checkout.square.site/merchant/ML0ATKVTPFD57/checkout/ZO2FB672TWKJCKHBMJNZJZYV" data-price="$9.99<span style='font-size:0.55rem;'>/mo</span>">1 Month ($9.99)</option>
-                </select>
-                <button id="btn-standard" data-url="https://checkout.square.site/merchant/ML0ATKVTPFD57/checkout/ZO2FB672TWKJCKHBMJNZJZYV" onclick="handleCheckout('standard')" style="display: block; width: 100%; padding: 6px 0; background-color: transparent; color: #3b82f6; border: 1px solid #3b82f6; border-radius: 4px; font-weight: bold; font-size: 0.65rem; text-align: center; cursor: pointer;">
-                    Select Standard
-                </button>
-            </div>
-
-            <div style="border: 1px solid #334155; border-radius: 6px; padding: 10px; background: rgba(30, 41, 59, 0.3); position: relative;">
-                <div style="position: absolute; top: -8px; right: 8px; background: #64748b; color: white; font-size: 0.55rem; font-weight: bold; padding: 2px 6px; border-radius: 4px; text-transform: uppercase;">30-Day Free Trial</div>
-                <h4 style="color: #e2e8f0; margin: 0 0 8px 0; font-size: 0.85rem; display: flex; justify-content: space-between; align-items: baseline;">
-                    Starter <span id="price-starter" style="color: #94a3b8; font-size: 0.75rem;">$13.99<span style="font-size:0.55rem;">/3mo</span></span>
-                </h4>
-                <div style="font-size: 0.6rem; color: #64748b; line-height: 1.4; margin-bottom: 10px; border-left: 2px solid #64748b; padding-left: 6px;">
-                    <strong>Length:</strong> Market Brief<br>
-                    <strong>Delivery:</strong> Weekly (Mondays)<br>
-                    <strong>Content:</strong> General Intelligence
-                </div>
-                <select onchange="updatePrice('starter', this)" style="width: 100%; padding: 4px; margin-bottom: 8px; font-size: 0.6rem; background: rgba(15,23,42,0.8); color: #64748b; border: 1px solid #334155; border-radius: 4px; outline: none;">
-                    <option value="https://checkout.square.site/merchant/ML0ATKVTPFD57/checkout/QMK4HWQVJ2VDRCPG5TZ4CDE3" data-price="$2.99<span style='font-size:0.55rem;'>/mo</span>">1 Month ($2.99)</option>
-                </select>
-                <button id="btn-starter" data-url="https://checkout.square.site/merchant/ML0ATKVTPFD57/checkout/QMK4HWQVJ2VDRCPG5TZ4CDE3" onclick="handleCheckout('starter')" style="display: block; width: 100%; padding: 6px 0; background-color: transparent; color: #64748b; border: 1px solid #64748b; border-radius: 4px; font-weight: bold; font-size: 0.65rem; text-align: center; cursor: pointer;">
-                    Select Starter
-                </button>
-            </div>
-
-            <div style="font-size: 0.55rem; color: #64748b; text-align: center; margin-top: 15px; line-height: 1.5;">
-                <strong>Guarantee:</strong> Cancel anytime. 30-Day no-questions-asked refunds.<br>
-                Billing secured by Square.
-            </div>
-        </div>
-        <div class="mt-4 text-center">
-            <button onclick="requestCancellation()" class="text-[10px] text-slate-500 hover:text-red-400 underline transition-colors">Cancel Subscription</button>
-        </div>
-        {% else %}
-        <div style="margin-top: 20px; border-top: 1px solid #334155; padding-top: 20px;">
-            <h3 class="text-xs font-bold uppercase tracking-widest text-emerald-500 mb-4">Premium Active</h3>
-            <div class="flex flex-col gap-2">
-                <button class="w-full bg-slate-800 text-slate-300 font-bold py-2 px-4 rounded border border-slate-700 text-xs cursor-default">Keep Subscription</button>
-                <button onclick="requestCancellation()" class="w-full bg-transparent hover:bg-red-900/30 text-red-500 font-bold py-2 px-4 rounded border border-red-900/50 transition-colors text-xs">Cancel Subscription</button>
-            </div>
-        </div>
-        {% endif %}
-
-        <script>
-        function updatePrice(tier, selectElement) {
-            const priceDisplay = document.getElementById('price-' + tier);
-            const btn = document.getElementById('btn-' + tier);
-            const selectedOption = selectElement.options[selectElement.selectedIndex];
-
-            if (priceDisplay && selectedOption) {
-                priceDisplay.innerHTML = selectedOption.getAttribute('data-price');
-            }
-            if (btn && selectedOption) {
-                btn.setAttribute('data-url', selectedOption.value);
-            }
-        }
-
-        async function handleCheckout(tier) {
-            const btn = document.getElementById('btn-' + tier);
-            const targetUrl = btn ? btn.getAttribute('data-url') : '';
-            if (!targetUrl) {
-                alert('Checkout link unavailable right now. Please try again shortly.');
-                return;
-            }
-            window.open(targetUrl, '_blank', 'noopener');
-        }
-        </script>
-
-    </aside>
-
-    <main class="flex-1 p-4 md:p-10 max-w-4xl mx-auto w-full article-section">
-        <div class="flex justify-between items-center border-b border-slate-800 pb-4 mb-8 gap-3 flex-wrap">
-            <div class="text-sm font-bold text-slate-400 tracking-wider uppercase">ISSUE #{{ article_id }} <span class="mx-2">|</span> {{ topic if topic else article_topic }}</div>
-            <div class="flex items-center gap-2">
-                <div class="text-xs text-slate-500 font-mono tracking-widest">DECRYPTED: {{ current_date if current_date else display_date }}</div>
-                <div class="article-actions no-print flex items-center gap-2">
-                    <button onclick="window.print()">Print</button>
-                    <button onclick="copyBriefingLink()">Email Link</button>
-                    <button onclick="if(navigator.share){navigator.share({title:'Silvius Intel', url:window.location.href})}else{copyBriefingLink()}">Share Intel</button>
-                </div>
-            </div>
-        </div>
-
-        <div class="article-content serif-text text-xl leading-relaxed text-slate-200 mb-12" id="article-content-root">
-            {{ article_content|safe }}
-        </div>
-
-        <div class="mt-12 pt-8 border-t border-slate-800 flex flex-col items-center no-print">
-            <p class="text-sm text-slate-400 mb-3 font-bold uppercase tracking-wider">Rate this Intelligence</p>
-            <div class="flex gap-2 text-2xl text-slate-600 cursor-pointer" id="star-rating">
-                <span class="hover:text-yellow-400 transition-colors" onclick="submitRating(1)">★</span>
-                <span class="hover:text-yellow-400 transition-colors" onclick="submitRating(2)">★</span>
-                <span class="hover:text-yellow-400 transition-colors" onclick="submitRating(3)">★</span>
-                <span class="hover:text-yellow-400 transition-colors" onclick="submitRating(4)">★</span>
-                <span class="hover:text-yellow-400 transition-colors" onclick="submitRating(5)">★</span>
-            </div>
-            <div class="flex justify-center gap-6 mt-3 text-xs text-slate-500 font-mono">
-                <p>Your Rating: <span id="personal-rating" class="text-emerald-500 font-bold">Pending</span></p>
-                <p>Global Consensus: <span class="text-blue-400 font-bold">4.8/5.0</span> (<span id="total-ratings">1,244</span> ratings)</p>
-            </div>
-        </div>
-
-        <div class="mt-12 text-center pb-8 border-t border-slate-800 pt-8">
-            <p class="text-xs text-slate-600 mb-2">&copy; 2026 Silvius Empire. Strictly Confidential.</p>
-
-            <div class="bg-slate-900 border border-slate-800 p-6 rounded-lg font-sans text-left leading-relaxed text-slate-500 text-sm">
-                <p class="mb-4"><strong>FAIR USE &amp; LEGAL DISCLAIMER:</strong> This is a curated intelligence digest. Silvius Empire does not claim ownership of linked content or original trademarks. Headlines, summaries, and images (where applicable) are curated and presented under Fair Use for commentary, research, and educational purposes.</p>
-                <p class="mb-4">The analysis and perspective provided within this briefing are proprietary to Silvius Empire. If absolute full context is required, it may be accessed only through the primary source citation below. Use of this service constitutes acceptance of our confidential terms.</p>
-                <p id="legal-citation-footer" class="text-xs text-slate-700 italic border-t border-slate-800 pt-3">Primary source citation provided for legal compliance: <span id="obfuscated-source-link" class="font-mono break-all">[source withheld]</span></p>
-            </div>
-        </div>
-    </main>
+    </div>
 
     <script>
-        // Membership days comes from backend; preserve fallback only if missing.
-        (function ensureMemberDays() {
-            const el = document.getElementById('member-days-counter');
-            if (!el) return;
-            if (!String(el.textContent || '').trim()) {
-                el.innerText = Math.floor(Math.random() * 15 + 1) + " Days";
-            }
-        })();
-
-        // Visual Rating System (local-only in lean mode)
-        let hasRated = false;
-        async function submitRating(stars) {
-            if (hasRated) return;
-            hasRated = true;
-
-            const starsHtml = document.getElementById('star-rating').children;
-            for (let i = 0; i < 5; i++) {
-                starsHtml[i].className = i < stars ? "text-yellow-400" : "text-slate-600";
-            }
-            document.getElementById('total-ratings').innerText = "1";
-            document.getElementById('personal-rating').innerText = stars + "/5";
-            console.info('Rating saved locally in lean mode.');
-        }
-
-        function requestCancellation() {
-            alert("To cancel your subscription, please email support@silvius.world with the subject 'Billing Cancellation Request'. A support operative will respond shortly.");
-        }
-
-        // Set Today's Date (Digital Butler)
-        try {
-            const dateEl = document.getElementById('current-date-display');
-            if (dateEl) {
-                dateEl.innerText = new Date().toLocaleDateString('en-US', { weekday: 'short', year: 'numeric', month: 'short', day: 'numeric' });
-            }
-        } catch (e) { /* non-fatal */ }
-
-        // Analytics Opt-In Logic
-        function toggleAnalytics() {
-            const isOptedIn = document.getElementById('analytics-toggle').checked;
-            if (isOptedIn) {
-                alert("Analytics Enabled: Silvius will now discreetly optimize your future briefings based on reading duration and topic interaction.");
-            } else {
-                alert("Analytics Disabled: Tracking paused.");
-            }
-        }
-
-        function toggleTheme() {
-            const body = document.body;
-            const btn = document.getElementById('theme-btn');
-            if (body.classList.contains('theme-light')) {
-                body.classList.remove('theme-light'); body.classList.add('theme-rose');
-                btn.innerText = '🌸 Rose Gold';
-            } else if (body.classList.contains('theme-rose')) {
-                body.classList.remove('theme-rose');
-                btn.innerText = '🌙 Evening Coffee';
-            } else {
-                body.classList.add('theme-light');
-                btn.innerText = '☀️ Classic Paper';
-            }
-        }
-
-        function copyBriefingLink() {
-            try {
-                navigator.clipboard.writeText(window.location.href);
-                alert('Private briefing link copied. You can paste it into an email.');
-            } catch (e) {
-                alert('Copy failed. Please copy the URL from your browser bar.');
-            }
-        }
-
-        function requestFreshBriefing() {
-            const currentHour = new Date().getHours();
-            if (currentHour >= 17) {
-                alert('Evening briefing cycles are complete. Your next fresh intelligence dossier will be compiled tomorrow morning.');
-            } else {
-                alert('Your daily allocation has been reached. Premium operators receive priority routing on breaking updates.');
-            }
-        }
-
-        (function applyImageGrading() {
-            try {
-                const root = document.getElementById('article-content-root');
-                if (!root) return;
-                const imgs = root.querySelectorAll('img');
-                imgs.forEach(function(img) {
-                    const parent = img.parentElement;
-                    const imgStyle = String(img.getAttribute('style') || '').toLowerCase();
-                    const alreadyThumbnail = img.dataset.briefingRole === 'thumb'
-                        || img.classList.contains('briefing-thumb')
-                        || img.alt === 'Briefing Detail'
-                        || imgStyle.includes('width: 80px')
-                        || imgStyle.includes('height: 80px')
-                        || imgStyle.includes('float: left');
-                    if (!parent || parent.classList.contains('intelligence-image-frame') || alreadyThumbnail) return;
-
-                    const frame = document.createElement('div');
-                    frame.className = 'intelligence-image-frame';
-                    const container = document.createElement('div');
-                    container.className = 'intelligence-image-container';
-
-                    img.parentNode.insertBefore(container, img);
-                    frame.appendChild(img);
-                    container.appendChild(frame);
-
-                    const bar = document.createElement('div');
-                    bar.className = 'attribution-bar';
-                    bar.innerHTML = '<span class="attribution-tag">Editorial Curation</span><span class="attribution-source">Sector Intelligence Feed</span>';
-                    container.appendChild(bar);
-                });
-            } catch (e) {}
-        })();
-
         document.addEventListener('DOMContentLoaded', function() {
-            try {
-                const hidden = document.getElementById('__silvius_hidden_source');
-                const obf = document.getElementById('obfuscated-source-link');
-                const legalFooter = document.getElementById('legal-citation-footer');
-                if (hidden && obf && hidden.dataset && hidden.dataset.src && hidden.dataset.src !== '#') {
-                    obf.textContent = hidden.dataset.src;
-                } else if (legalFooter) {
-                    legalFooter.style.display = 'none';
-                }
-            } catch (e) { /* ignore */ }
+            const contentRoot = document.getElementById('article-content-root');
+            if (!contentRoot) {
+                console.warn('Warning: article-content-root not found');
+            }
         });
     </script>
 </body>
