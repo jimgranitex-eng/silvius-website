@@ -70,7 +70,129 @@ app = Flask(__name__, template_folder=os.path.join(BASE_DIR, 'templates'), stati
 CORS(app, resources={r"/*": {"origins": "*"}}, supports_credentials=True)
 app.secret_key = os.environ.get('FLASK_SECRET_KEY') or os.environ.get('ADMIN_COOKIE_SECRET') or 'dev-silvius-secret'
 
-CURRENT_ENGINE_VERSION = os.environ.get('CURRENT_ENGINE_VERSION') or "XNS_v1.0.3e | Render Sync Patch"
+CURRENT_ENGINE_VERSION = os.environ.get('CURRENT_ENGINE_VERSION') or "XNS_v1.0.3e | Render Sync Patch | DomainAssassin-2026-05-12"
+
+
+# Domain Assassin / Logo Assassin helpers
+LOGO_KILL_LIST = (
+    "googleusercontent.com",
+    "gstatic.com",
+)
+
+
+def is_likely_logo_or_junk(url: str) -> bool:
+    """Heuristic to detect tiny favicons, proxy-served logo images, or known CDN proxies.
+    This does not make network calls and should be cheap to run inline.
+    """
+    if not url:
+        return False
+    try:
+        u = url.lower()
+        # Fast kill-list check for common Google CDN proxies
+        if any(k in u for k in LOGO_KILL_LIST):
+            return True
+        # Path-based heuristics (.ico, .svg, favicon, and size tokens in path)
+        path = urlparse(u).path if '://' in u else u
+        if path:
+            if path.endswith('.ico') or path.endswith('.svg'):
+                return True
+            if 'favicon' in path:
+                return True
+            if re.search(r'/\d{1,4}x\d{1,4}/', path):
+                return True
+        return False
+    except Exception:
+        return False
+
+
+def is_valid_image(url: str, timeout: int = 3) -> bool:
+    """Perform a lightweight HEAD (with small GET fallback) to verify the URL
+    points to a real image and meets minimum size thresholds (15KB).
+    Returns True when the URL looks like a usable hero image.
+    """
+    if not url or not str(url).lower().startswith('http'):
+        return False
+    try:
+        headers = {'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)'}
+        head = requests.head(url, timeout=timeout, allow_redirects=True, headers=headers)
+        if not head or not getattr(head, 'ok', False):
+            return False
+
+        content_length = head.headers.get('Content-Length') or head.headers.get('content-length')
+        if content_length:
+            try:
+                if int(content_length) < 15000:  # 15KB minimum
+                    return False
+            except Exception:
+                pass
+
+        content_type = head.headers.get('Content-Type') or head.headers.get('content-type') or ''
+        if 'image' not in content_type:
+            # Try a small GET to confirm image type for CDNs that omit Content-Type on HEAD
+            r = requests.get(url, timeout=timeout, stream=True, headers=headers)
+            ct = r.headers.get('Content-Type') or ''
+            if 'image' not in ct:
+                return False
+        return True
+    except Exception:
+        return False
+
+
+def validate_and_select_image(primary_img: str, sec_img: str = None, topic: str = None):
+    """Pick the best image from primary and secondary candidates. Returns a tuple
+    (selected_image_or_None, reason_string).
+    Reason strings: 'primary_valid', 'secondary_valid', 'primary_fallback', 'secondary_fallback', 'vault_fallback', 'no_image'
+    """
+    candidates = []
+    if primary_img:
+        candidates.append(('primary', primary_img))
+    if sec_img:
+        candidates.append(('secondary', sec_img))
+
+    # Prefer a non-junk candidate that validates against HEAD/GET
+    for label, img in candidates:
+        try:
+            if img and not is_likely_logo_or_junk(img) and is_valid_image(img):
+                return img, f"{label}_valid"
+        except Exception:
+            continue
+
+    # If none validated, prefer a non-junk candidate even if it failed size check
+    for label, img in candidates:
+        try:
+            if img and not is_likely_logo_or_junk(img):
+                return img, f"{label}_fallback"
+        except Exception:
+            continue
+
+    # Finally, prefer any valid image even if it's likely a logo (last resort)
+    for label, img in candidates:
+        try:
+            if img and is_valid_image(img):
+                return img, f"{label}_valid_but_junk"
+        except Exception:
+            continue
+
+    # Vault fallback based on topic
+    safe_topic = (str(topic or '')).lower()
+    vault_key = 'default'
+    if 'travel' in safe_topic:
+        vault_key = 'travel'
+    elif 'lifestyle' in safe_topic:
+        vault_key = 'lifestyle'
+    elif 'food' in safe_topic:
+        vault_key = 'food'
+    elif 'fashion' in safe_topic:
+        vault_key = 'fashion'
+    elif 'home' in safe_topic or 'real estate' in safe_topic or 'renovation' in safe_topic:
+        vault_key = 'home'
+    elif 'productivity' in safe_topic or 'tech' in safe_topic:
+        vault_key = 'productivity'
+
+    try:
+        return random.choice(VAULT_MATRIX.get(vault_key, VAULT_MATRIX.get('default', []))), 'vault_fallback'
+    except Exception:
+        return None, 'no_image'
 
 
 # --- DB helpers ----------------------------------------------------
@@ -683,6 +805,9 @@ def generate_article_batch(topic="General"):
         # Process the top lead story for the main briefing
         successful_articles = 0
         newsletter_sections = []
+        # Collect hero image candidates discovered while scraping; we select final
+        # hero after the feed loop so we can prefer non-proxied, full-size assets.
+        hero_candidates = []
         for entry in getattr(parsed_feed, 'entries', [])[:10]:
             try:
                 hero_image = ''
@@ -772,9 +897,12 @@ def generate_article_batch(topic="General"):
                     except Exception:
                         paragraphs = []
 
-                # Enforce One Hero Rule: lock first valid hero image only (allow Google-proxied images)
-                if not master_hero_image and hero_image:
-                    master_hero_image = hero_image
+                # Collect hero candidates for later smart selection (don't lock in here)
+                if hero_image:
+                    try:
+                        hero_candidates.append(hero_image)
+                    except Exception:
+                        pass
 
                 if not master_primary_url and final_publisher_url:
                     master_primary_url = final_publisher_url
@@ -827,23 +955,62 @@ def generate_article_batch(topic="General"):
         if not master_dossier_text.strip():
             return articles
 
-        # Route to the correct vault based on the topic
+        # SMART HERO SELECTION: prefer vetted hero candidates discovered above,
+        # falling back to the Vault Matrix when no suitable candidate exists.
         if not master_hero_image:
-            safe_topic = str(topic).lower()
-            if 'travel' in safe_topic:
-                master_hero_image = random.choice(VAULT_MATRIX["travel"])
-            elif 'lifestyle' in safe_topic:
-                master_hero_image = random.choice(VAULT_MATRIX["lifestyle"])
-            elif 'food' in safe_topic:
-                master_hero_image = random.choice(VAULT_MATRIX["food"])
-            elif 'fashion' in safe_topic:
-                master_hero_image = random.choice(VAULT_MATRIX["fashion"])
-            elif 'home' in safe_topic or 'real estate' in safe_topic or 'renovation' in safe_topic:
-                master_hero_image = random.choice(VAULT_MATRIX["home"])
-            elif 'productivity' in safe_topic or 'tech' in safe_topic:
-                master_hero_image = random.choice(VAULT_MATRIX["productivity"])
+            selected = None
+            try:
+                # Try to pick a non-junk, validated candidate first
+                for c in hero_candidates:
+                    try:
+                        if c and not is_likely_logo_or_junk(c) and is_valid_image(c):
+                            selected = c
+                            break
+                    except Exception:
+                        continue
+
+                # If none validated, accept any non-junk candidate
+                if not selected:
+                    for c in hero_candidates:
+                        try:
+                            if c and not is_likely_logo_or_junk(c):
+                                selected = c
+                                break
+                        except Exception:
+                            continue
+
+                # Last resort: accept any candidate that passes an image HEAD check
+                if not selected:
+                    for c in hero_candidates:
+                        try:
+                            if c and is_valid_image(c):
+                                selected = c
+                                break
+                        except Exception:
+                            continue
+
+            except Exception:
+                selected = None
+
+            if selected:
+                master_hero_image = selected
             else:
-                master_hero_image = random.choice(VAULT_MATRIX["default"])
+                # Route to the correct vault based on the topic
+                safe_topic = str(topic).lower()
+                if 'travel' in safe_topic:
+                    master_hero_image = random.choice(VAULT_MATRIX["travel"])
+                elif 'lifestyle' in safe_topic:
+                    master_hero_image = random.choice(VAULT_MATRIX["lifestyle"])
+                elif 'food' in safe_topic:
+                    master_hero_image = random.choice(VAULT_MATRIX["food"])
+                elif 'fashion' in safe_topic:
+                    master_hero_image = random.choice(VAULT_MATRIX["fashion"])
+                elif 'home' in safe_topic or 'real estate' in safe_topic or 'renovation' in safe_topic:
+                    master_hero_image = random.choice(VAULT_MATRIX["home"])
+                elif 'productivity' in safe_topic or 'tech' in safe_topic:
+                    master_hero_image = random.choice(VAULT_MATRIX["productivity"])
+                else:
+                    master_hero_image = random.choice(VAULT_MATRIX["default"])
 
         # --- AI VS RAW EXTRACT ROUTING ---
         clean_html = None
@@ -900,6 +1067,8 @@ def generate_article_batch(topic="General"):
                 processed_count = 0
                 skipped_count = 0
                 image_rejected_count = 0
+                logo_blacklisted = 0
+                vault_fallbacks = 0
                 
                 for idx, sec in enumerate(newsletter_sections):
                     raw_title = sec.get('title', 'Intelligence Update')
@@ -933,37 +1102,24 @@ def generate_article_batch(topic="General"):
                         display_image = None # Hard clear to prevent dirty master variables from bypassing the Vault
                         sec_img = sec.get('image')
                         
-                        # LOGO ASSASSIN & IMAGE VALIDATION
-                        if sec_img:
-                            low_img = sec_img.lower()
-                            if 'favicon' not in low_img and 'logo' not in low_img and 'pixel' not in low_img:
-                                try:
-                                    r = requests.head(sec_img, timeout=3, allow_redirects=True)
-                                    content_type = r.headers.get('Content-Type', '')
-                                    content_length = int(r.headers.get('Content-Length', 0))
-                                    
-                                    # Strict validation: Must be an image and larger than 2KB (kills 1x1 pixels)
-                                    if r.status_code == 200 and content_type.startswith('image/') and content_length > 2000:
-                                        display_image = sec_img
-                                    else:
-                                        image_rejected_count += 1
-                                except Exception as e:
-                                    try:
-                                        logger.warning(f"Image validation failed for {sec_img}: {str(e)}")
-                                    except Exception:
-                                        pass
-                                    image_rejected_count += 1
+                        # Quick telemetry for obviously blacklisted candidates
+                        try:
+                            if sec_img and is_likely_logo_or_junk(sec_img):
+                                logo_blacklisted += 1
+                        except Exception:
+                            pass
+                        try:
+                            if master_hero_image and is_likely_logo_or_junk(master_hero_image):
+                                logo_blacklisted += 1
+                        except Exception:
+                            pass
 
-                        # VAULT FALLBACK (Triggers if the scraper failed or Logo Assassin killed the image)
+                        # Use Domain Assassin validation to pick the best display image
+                        display_image, reason = validate_and_select_image(master_hero_image, sec_img, topic)
+                        if reason == 'vault_fallback':
+                            vault_fallbacks += 1
                         if not display_image:
-                            vault_matrix = {
-                                "real estate": "https://images.unsplash.com/photo-1560518883-ce09059eeffa?ixlib=rb-4.0.3&auto=format&fit=crop&w=1000&q=80",
-                                "home renovation": "https://images.unsplash.com/photo-1581094794329-c8112a89af12?ixlib=rb-4.0.3&auto=format&fit=crop&w=1000&q=80",
-                                "technology": "https://images.unsplash.com/photo-1518770660439-4636190af475?ixlib=rb-4.0.3&auto=format&fit=crop&w=1000&q=80",
-                                "business": "https://images.unsplash.com/photo-1486406146926-c627a92ad1ab?ixlib=rb-4.0.3&auto=format&fit=crop&w=1000&q=80"
-                            }
-                            safe_topic = topic.lower() if 'topic' in locals() else 'unknown'
-                            display_image = vault_matrix.get(safe_topic, "https://images.unsplash.com/photo-1451187580459-43490279c0fa?ixlib=rb-4.0.3&auto=format&fit=crop&w=1000&q=80")
+                            image_rejected_count += 1
                         
                         img_tag = f'<img src="{html.escape(display_image)}" style="width:100%; max-width:100%; height:auto; border-radius:4px; margin-bottom:40px; border: 1px solid #334155;" alt="Briefing Asset" />' if display_image else ''
                         
