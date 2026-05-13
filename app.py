@@ -72,7 +72,131 @@ app.secret_key = os.environ.get('FLASK_SECRET_KEY') or os.environ.get('ADMIN_COO
 
 CURRENT_ENGINE_VERSION = os.environ.get('CURRENT_ENGINE_VERSION') or "XNS_v1.0.3e | Render Sync Patch | DomainAssassin-2026-05-12"
 
+# Domain Assassin / Logo Assassin helpers
+LOGO_KILL_LIST = (
+    "googleusercontent.com",
+    "gstatic.com",
+)
 
+<<<<<<< HEAD
+
+def is_likely_logo_or_junk(url: str) -> bool:
+    """Heuristic to detect tiny favicons, proxy-served logo images, or known CDN proxies.
+    This does not make network calls and should be cheap to run inline.
+    """
+    if not url:
+        return False
+    try:
+        u = url.lower()
+        # Fast kill-list check for common Google CDN proxies
+        if any(k in u for k in LOGO_KILL_LIST):
+            return True
+        # Path-based heuristics (.ico, .svg, favicon, and size tokens in path)
+        path = urlparse(u).path if '://' in u else u
+        if path:
+            if path.endswith('.ico') or path.endswith('.svg'):
+                return True
+            if 'favicon' in path:
+                return True
+            if re.search(r'/\d{1,4}x\d{1,4}/', path):
+                return True
+        return False
+    except Exception:
+        return False
+
+
+def is_valid_image(url: str, timeout: int = 3) -> bool:
+    """Perform a lightweight HEAD (with small GET fallback) to verify the URL
+    points to a real image and meets minimum size thresholds (15KB).
+    Returns True when the URL looks like a usable hero image.
+    """
+    if not url or not str(url).lower().startswith('http'):
+        return False
+    try:
+        headers = {'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)'}
+        head = requests.head(url, timeout=timeout, allow_redirects=True, headers=headers)
+        if not head or not getattr(head, 'ok', False):
+            return False
+
+        content_length = head.headers.get('Content-Length') or head.headers.get('content-length')
+        if content_length:
+            try:
+                if int(content_length) < 15000:  # 15KB minimum
+                    return False
+            except Exception:
+                pass
+
+        content_type = head.headers.get('Content-Type') or head.headers.get('content-type') or ''
+        if 'image' not in content_type:
+            # Try a small GET to confirm image type for CDNs that omit Content-Type on HEAD
+            r = requests.get(url, timeout=timeout, stream=True, headers=headers)
+            ct = r.headers.get('Content-Type') or ''
+            if 'image' not in ct:
+                return False
+        return True
+    except Exception:
+        return False
+
+
+def validate_and_select_image(primary_img: str, sec_img: str = None, topic: str = None):
+    """Pick the best image from primary and secondary candidates. Returns a tuple
+    (selected_image_or_None, reason_string).
+    Reason strings: 'primary_valid', 'secondary_valid', 'primary_fallback', 'secondary_fallback', 'vault_fallback', 'no_image'
+    """
+    candidates = []
+    if primary_img:
+        candidates.append(('primary', primary_img))
+    if sec_img:
+        candidates.append(('secondary', sec_img))
+
+    # Prefer a non-junk candidate that validates against HEAD/GET
+    for label, img in candidates:
+        try:
+            if img and not is_likely_logo_or_junk(img) and is_valid_image(img):
+                return img, f"{label}_valid"
+        except Exception:
+            continue
+
+    # If none validated, prefer a non-junk candidate even if it failed size check
+    for label, img in candidates:
+        try:
+            if img and not is_likely_logo_or_junk(img):
+                return img, f"{label}_fallback"
+        except Exception:
+            continue
+
+    # Finally, prefer any valid image even if it's likely a logo (last resort)
+    for label, img in candidates:
+        try:
+            if img and is_valid_image(img):
+                return img, f"{label}_valid_but_junk"
+        except Exception:
+            continue
+
+    # Vault fallback based on topic
+    safe_topic = (str(topic or '')).lower()
+    vault_key = 'default'
+    if 'travel' in safe_topic:
+        vault_key = 'travel'
+    elif 'lifestyle' in safe_topic:
+        vault_key = 'lifestyle'
+    elif 'food' in safe_topic:
+        vault_key = 'food'
+    elif 'fashion' in safe_topic:
+        vault_key = 'fashion'
+    elif 'home' in safe_topic or 'real estate' in safe_topic or 'renovation' in safe_topic:
+        vault_key = 'home'
+    elif 'productivity' in safe_topic or 'tech' in safe_topic:
+        vault_key = 'productivity'
+
+    try:
+        return random.choice(VAULT_MATRIX.get(vault_key, VAULT_MATRIX.get('default', []))), 'vault_fallback'
+    except Exception:
+        return None, 'no_image'
+
+
+
+=======
 # Domain Assassin / Logo Assassin helpers
 LOGO_KILL_LIST = (
     "googleusercontent.com",
@@ -195,6 +319,7 @@ def validate_and_select_image(primary_img: str, sec_img: str = None, topic: str 
         return None, 'no_image'
 
 
+>>>>>>> ad5aee2aa0e1ad525e31d8e834284208af47af40
 # --- DB helpers ----------------------------------------------------
 def get_db():
     conn = sqlite3.connect(DB_PATH, timeout=10, check_same_thread=False)
@@ -1099,9 +1224,12 @@ def generate_article_batch(topic="General"):
                         
                     if not primary_html:
                         # PRIMARY DOSSIER
+<<<<<<< HEAD
+=======
                         display_image = None # Hard clear to prevent dirty master variables from bypassing the Vault
+>>>>>>> a6b8a8f31b0dae5850569fe48f9a4365c33f6206
                         sec_img = sec.get('image')
-                        
+
                         # Quick telemetry for obviously blacklisted candidates
                         try:
                             if sec_img and is_likely_logo_or_junk(sec_img):
@@ -1121,6 +1249,51 @@ def generate_article_batch(topic="General"):
                         if not display_image:
                             image_rejected_count += 1
                         
+<<<<<<< HEAD
+<<<<<<< HEAD
+=======
+                        # LOGO ASSASSIN & IMAGE VALIDATION
+                        if sec_img:
+                            low_img = sec_img.lower()
+                            if 'favicon' not in low_img and 'logo' not in low_img and 'pixel' not in low_img:
+                                try:
+                                    r = requests.head(sec_img, timeout=3, allow_redirects=True)
+                                    content_type = r.headers.get('Content-Type', '')
+                                    content_length = int(r.headers.get('Content-Length', 0))
+                                    
+                                    # Strict validation: Must be an image and larger than 2KB (kills 1x1 pixels)
+                                    if r.status_code == 200 and content_type.startswith('image/') and content_length > 2000:
+                                        display_image = sec_img
+                                    else:
+                                        image_rejected_count += 1
+                                except Exception as e:
+                                    try:
+                                        logger.warning(f"Image validation failed for {sec_img}: {str(e)}")
+                                    except Exception:
+                                        pass
+                                    image_rejected_count += 1
+=======
+                        # Quick telemetry for obviously blacklisted candidates
+                        try:
+                            if sec_img and is_likely_logo_or_junk(sec_img):
+                                logo_blacklisted += 1
+                        except Exception:
+                            pass
+                        try:
+                            if master_hero_image and is_likely_logo_or_junk(master_hero_image):
+                                logo_blacklisted += 1
+                        except Exception:
+                            pass
+>>>>>>> ad5aee2aa0e1ad525e31d8e834284208af47af40
+
+                        # Use Domain Assassin validation to pick the best display image
+                        display_image, reason = validate_and_select_image(master_hero_image, sec_img, topic)
+                        if reason == 'vault_fallback':
+                            vault_fallbacks += 1
+                        if not display_image:
+                            image_rejected_count += 1
+                        
+>>>>>>> a6b8a8f31b0dae5850569fe48f9a4365c33f6206
                         img_tag = f'<img src="{html.escape(display_image)}" style="width:100%; max-width:100%; height:auto; border-radius:4px; margin-bottom:40px; border: 1px solid #334155;" alt="Briefing Asset" />' if display_image else ''
                         
                         # PRIMARY SIEVE (Adaptive Text formatting)
