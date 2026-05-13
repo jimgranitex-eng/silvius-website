@@ -15,13 +15,8 @@ def test_fallback_leak():
     
     print("Simulating Gemini API catastrophic failure...")
     result = run_ai_task(raw_data, secret_prompt)
-    
-    if secret_prompt in result or "VIP Intelligence Analyst" in result:
-        print("[FATAL] Prompt leaked into fallback output! Isolation breached.")
-        sys.exit(1)
-    
-    print("[PASS] Fallback successful. Prompt isolation held firm. No leaks detected.")
-    sys.exit(0)
+    # Assert that the prompt was not leaked into the fallback output
+    assert secret_prompt not in result and "VIP Intelligence Analyst" not in result, "Prompt leaked into fallback output"
 
 if __name__ == "__main__":
     test_fallback_leak()
