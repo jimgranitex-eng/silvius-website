@@ -23,185 +23,108 @@ from flask import (
     send_file,
 )
 from flask_cors import CORS
-# --- Optional third-party feature flags (fail-safe imports) ---
-HAS_RESEND = False
-HAS_CELERY = False
-HAS_REDIS = False
+            else:
+                logger_local.info("[ENGINE] AI Curation OFF. Enhanced Raw Magazine Builder active.")
 
-try:
-    import resend as _resend_pkg  # optional Resend SDK
-    HAS_RESEND = True
-except Exception:
-    _resend_pkg = None
+                newsletter_html = ""
+                processed_count = 0
+                image_rejected_count = 0
 
-try:
-    from celery import Celery  # optional Celery
-    HAS_CELERY = True
-except Exception:
-    Celery = None
+                # Helper to clean paragraphs (use global _BeautifulSoup if available)
+                def extract_clean_paragraphs(raw_text):
+                    if not raw_text:
+                        return []
+                    try:
+                        if _BeautifulSoup:
+                            soup = _BeautifulSoup(raw_text, 'html.parser')
+                        else:
+                            from bs4 import BeautifulSoup as _LocalBS
+                            soup = _LocalBS(raw_text, 'html.parser')
+                    except Exception:
+                        try:
+                            from bs4 import BeautifulSoup as _LocalBS
+                            soup = _LocalBS(raw_text, 'html.parser')
+                        except Exception:
+                            # Fallback: strip tags
+                            import re as _re
+                            text = _re.sub(r'<[^>]+>', '', str(raw_text))
+                            paras = [p.strip() for p in text.split('\n') if len(p.strip()) > 40]
+                            return paras[:12]
 
-try:
-    import redis as _redis_pkg  # optional Redis client
-    HAS_REDIS = True
-except Exception:
-    _redis_pkg = None
+                    text = soup.get_text(separator='\n')
+                    paragraphs = [p.strip() for p in text.split('\n') if len(p.strip()) > 40]
+                    return paragraphs[:12]
 
-try:
-    import stripe
-    HAS_STRIPE = True
-    stripe.api_key = os.environ.get('STRIPE_SECRET_KEY', '')
-except ImportError:
-    HAS_STRIPE = False
+                # Primary Dossier - Executive Summary style
+                if newsletter_sections:
+                    primary = newsletter_sections[0]
+                    primary['clean_paragraphs'] = extract_clean_paragraphs(primary.get('raw_text', ''))
+                    
+                    display_image, _ = validate_and_select_image(primary.get('image'), topic=topic)
+                    
+                    key_signal = the_gold_sieve(primary['clean_paragraphs']) if primary['clean_paragraphs'] else "Significant developments reported."
 
+                    primary_html = f"""
+                    <div class="primary-dossier" style="margin-bottom: 40px;">
+                        <h1 style="color:#00ffc3; font-size: 28px;">{primary['title']}</h1>
+                        {f'<img src="{display_image}" alt="Hero" style="max-width:100%; border-radius:12px; margin:20px 0 25px;">' if display_image else ''}
+                        
+                        <div class="executive-summary" style="background:#1a2634; padding:24px; border-radius:8px; border-left:5px solid #00ffc3;">
+                            <h2 style="margin-top:0;">Executive Intelligence Summary</h2>
+                            <p><strong>Key Signal:</strong> {key_signal}</p>
+                            <p>{' '.join(primary['clean_paragraphs'][:4])}</p>
+                        </div>
+                        
+                        <div style="margin-top:25px; line-height:1.7;">
+                            {' '.join(primary['clean_paragraphs'][4:10])}
+                        </div>
+                    </div>
+                    """
+                    newsletter_html += primary_html
+                    processed_count += 1
 
-# --- App & Logging -------------------------------------------------
-LOG_LEVEL = logging.DEBUG if os.environ.get('DEBUG', 'false').lower() in ('1', 'true', 'yes') else logging.INFO
-logging.basicConfig(format='%(asctime)s %(levelname)s %(name)s: %(message)s')
-logger = logging.getLogger('silvius')
-logger.setLevel(LOG_LEVEL)
+                # Secondary Intelligence Cards
+                if len(newsletter_sections) > 1:
+                    newsletter_html += '<h2 style="color:#00ffc3; margin:40px 0 20px;">Additional Sector Signals</h2><div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(300px,1fr)); gap:20px;">'
+                    for article in newsletter_sections[1:4]:
+                        article['clean_paragraphs'] = extract_clean_paragraphs(article.get('raw_text', ''))
+                        sec_img, _ = validate_and_select_image(article.get('image'), topic=topic)
+                        clean_snippet = ' '.join(article['clean_paragraphs'][:5])[:550] + '...' if article['clean_paragraphs'] else ''
+                        
+                        card = f"""
+                        <div class="intel-card" style="background:#16202d; padding:20px; border-radius:10px;">
+                            {f'<img src="{sec_img}" style="width:100%; border-radius:8px; margin-bottom:15px;">' if sec_img else ''}
+                            <h3 style="margin:0 0 12px;">{article['title']}</h3>
+                            <p style="line-height:1.6; color:#ccc;">{clean_snippet}</p>
+                        </div>
+                        """
+                        newsletter_html += card
+                        processed_count += 1
+                    newsletter_html += '</div>'
 
-BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-DB_PATH = os.environ.get('SILVIUS_DB_PATH') or os.environ.get('DB_PATH') or os.path.join(BASE_DIR, 'empire_customers.db')
+                # Operator Bonus / Actionable Intel
+                newsletter_html += f"""
+                <div class="operator-bonus" style="background:#1f2a3c; padding:28px; border-radius:12px; margin:40px 0; border:1px solid #334455;">
+                    <h2 style="color:#00ffc3;">🔍 Operator Intel Brief</h2>
+                    <p><strong>Actionable Takeaway:</strong> {topic} sector shows continued momentum. Focus on premium positioning, renovation trends, and consumer sentiment shifts.</p>
+                    <div style="background:#0f1824; padding:16px; border-radius:6px; margin-top:16px;">
+                        <strong>Watch List:</strong> Major project announcements • Regulatory moves • High-end consumer behavior
+                    </div>
+                </div>
+                """
 
-import os
-BASE_DIR = os.path.abspath(os.path.dirname(__file__))
-app = Flask(__name__, template_folder=os.path.join(BASE_DIR, 'templates'), static_folder=os.path.join(BASE_DIR, 'assets'))
-# Wide-open CORS for admin / API interactions per recovery directive
-CORS(app, resources={r"/*": {"origins": "*"}}, supports_credentials=True)
-app.secret_key = os.environ.get('FLASK_SECRET_KEY') or os.environ.get('ADMIN_COOKIE_SECRET') or 'dev-silvius-secret'
-
-CURRENT_ENGINE_VERSION = os.environ.get('CURRENT_ENGINE_VERSION') or "XNS_v1.0.3e | Render Sync Patch | DomainAssassin-2026-05-12"
-
-# Domain Assassin / Logo Assassin helpers
-LOGO_KILL_LIST = (
-    "googleusercontent.com",
-    "gstatic.com",
-)
-
-<<<<<<< HEAD
-
-def is_likely_logo_or_junk(url: str) -> bool:
-    """Heuristic to detect tiny favicons, proxy-served logo images, or known CDN proxies.
-    This does not make network calls and should be cheap to run inline.
-    """
-    if not url:
-        return False
-    try:
-        u = url.lower()
-        # Fast kill-list check for common Google CDN proxies
-        if any(k in u for k in LOGO_KILL_LIST):
-            return True
-        # Path-based heuristics (.ico, .svg, favicon, and size tokens in path)
-        path = urlparse(u).path if '://' in u else u
-        if path:
-            if path.endswith('.ico') or path.endswith('.svg'):
-                return True
-            if 'favicon' in path:
-                return True
-            if re.search(r'/\d{1,4}x\d{1,4}/', path):
-                return True
-        return False
-    except Exception:
-        return False
-
-
-def is_valid_image(url: str, timeout: int = 3) -> bool:
-    """Perform a lightweight HEAD (with small GET fallback) to verify the URL
-    points to a real image and meets minimum size thresholds (15KB).
-    Returns True when the URL looks like a usable hero image.
-    """
-    if not url or not str(url).lower().startswith('http'):
-        return False
-    try:
-        headers = {'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)'}
-        head = requests.head(url, timeout=timeout, allow_redirects=True, headers=headers)
-        if not head or not getattr(head, 'ok', False):
-            return False
-
-        content_length = head.headers.get('Content-Length') or head.headers.get('content-length')
-        if content_length:
-            try:
-                if int(content_length) < 15000:  # 15KB minimum
-                    return False
-            except Exception:
-                pass
-
-        content_type = head.headers.get('Content-Type') or head.headers.get('content-type') or ''
-        if 'image' not in content_type:
-            # Try a small GET to confirm image type for CDNs that omit Content-Type on HEAD
-            r = requests.get(url, timeout=timeout, stream=True, headers=headers)
-            ct = r.headers.get('Content-Type') or ''
-            if 'image' not in ct:
-                return False
-        return True
-    except Exception:
-        return False
-
-
-def validate_and_select_image(primary_img: str, sec_img: str = None, topic: str = None):
-    """Pick the best image from primary and secondary candidates. Returns a tuple
-    (selected_image_or_None, reason_string).
-    Reason strings: 'primary_valid', 'secondary_valid', 'primary_fallback', 'secondary_fallback', 'vault_fallback', 'no_image'
-    """
-    candidates = []
-    if primary_img:
-        candidates.append(('primary', primary_img))
-    if sec_img:
-        candidates.append(('secondary', sec_img))
-
-    # Prefer a non-junk candidate that validates against HEAD/GET
-    for label, img in candidates:
-        try:
-            if img and not is_likely_logo_or_junk(img) and is_valid_image(img):
-                return img, f"{label}_valid"
-        except Exception:
-            continue
-
-    # If none validated, prefer a non-junk candidate even if it failed size check
-    for label, img in candidates:
-        try:
-            if img and not is_likely_logo_or_junk(img):
-                return img, f"{label}_fallback"
-        except Exception:
-            continue
-
-    # Finally, prefer any valid image even if it's likely a logo (last resort)
-    for label, img in candidates:
-        try:
-            if img and is_valid_image(img):
-                return img, f"{label}_valid_but_junk"
-        except Exception:
-            continue
-
-    # Vault fallback based on topic
-    safe_topic = (str(topic or '')).lower()
-    vault_key = 'default'
-    if 'travel' in safe_topic:
-        vault_key = 'travel'
-    elif 'lifestyle' in safe_topic:
-        vault_key = 'lifestyle'
-    elif 'food' in safe_topic:
-        vault_key = 'food'
-    elif 'fashion' in safe_topic:
-        vault_key = 'fashion'
-    elif 'home' in safe_topic or 'real estate' in safe_topic or 'renovation' in safe_topic:
-        vault_key = 'home'
-    elif 'productivity' in safe_topic or 'tech' in safe_topic:
-        vault_key = 'productivity'
-
-    try:
-        return random.choice(VAULT_MATRIX.get(vault_key, VAULT_MATRIX.get('default', []))), 'vault_fallback'
-    except Exception:
-        return None, 'no_image'
-
-
-
-=======
-# Domain Assassin / Logo Assassin helpers
-LOGO_KILL_LIST = (
-    "googleusercontent.com",
-    "gstatic.com",
-)
+                finished_newsletter = f"""
+                <div class="silvius-briefing" style="font-family: system-ui, Arial, sans-serif; max-width: 680px; margin:0 auto; color:#e0e0e0; line-height:1.65;">
+                    <h1 style="text-align:center; color:#00ffc3;">Master Intelligence Briefing: {topic}</h1>
+                    {newsletter_html}
+                    <p style="text-align:center; color:#666; margin-top:50px; font-size:14px;">
+                        Intelligence assembled from verified open sources • For authorized recipients only
+                    </p>
+                </div>
+                """
+                
+                logger.info(f"Enhanced Magazine Builder: Processed={processed_count} articles")
+                clean_html = finished_newsletter
 
 
 def is_likely_logo_or_junk(url: str) -> bool:
