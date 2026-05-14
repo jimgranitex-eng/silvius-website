@@ -23,109 +23,6 @@ from flask import (
     send_file,
 )
 from flask_cors import CORS
-            else:
-                logger_local.info("[ENGINE] AI Curation OFF. Enhanced Raw Magazine Builder active.")
-
-                newsletter_html = ""
-                processed_count = 0
-                image_rejected_count = 0
-
-                # Helper to clean paragraphs (use global _BeautifulSoup if available)
-                def extract_clean_paragraphs(raw_text):
-                    if not raw_text:
-                        return []
-                    try:
-                        if _BeautifulSoup:
-                            soup = _BeautifulSoup(raw_text, 'html.parser')
-                        else:
-                            from bs4 import BeautifulSoup as _LocalBS
-                            soup = _LocalBS(raw_text, 'html.parser')
-                    except Exception:
-                        try:
-                            from bs4 import BeautifulSoup as _LocalBS
-                            soup = _LocalBS(raw_text, 'html.parser')
-                        except Exception:
-                            # Fallback: strip tags
-                            import re as _re
-                            text = _re.sub(r'<[^>]+>', '', str(raw_text))
-                            paras = [p.strip() for p in text.split('\n') if len(p.strip()) > 40]
-                            return paras[:12]
-
-                    text = soup.get_text(separator='\n')
-                    paragraphs = [p.strip() for p in text.split('\n') if len(p.strip()) > 40]
-                    return paragraphs[:12]
-
-                # Primary Dossier - Executive Summary style
-                if newsletter_sections:
-                    primary = newsletter_sections[0]
-                    primary['clean_paragraphs'] = extract_clean_paragraphs(primary.get('raw_text', ''))
-                    
-                    display_image, _ = validate_and_select_image(primary.get('image'), topic=topic)
-                    
-                    key_signal = the_gold_sieve(primary['clean_paragraphs']) if primary['clean_paragraphs'] else "Significant developments reported."
-
-                    primary_html = f"""
-                    <div class="primary-dossier" style="margin-bottom: 40px;">
-                        <h1 style="color:#00ffc3; font-size: 28px;">{primary['title']}</h1>
-                        {f'<img src="{display_image}" alt="Hero" style="max-width:100%; border-radius:12px; margin:20px 0 25px;">' if display_image else ''}
-                        
-                        <div class="executive-summary" style="background:#1a2634; padding:24px; border-radius:8px; border-left:5px solid #00ffc3;">
-                            <h2 style="margin-top:0;">Executive Intelligence Summary</h2>
-                            <p><strong>Key Signal:</strong> {key_signal}</p>
-                            <p>{' '.join(primary['clean_paragraphs'][:4])}</p>
-                        </div>
-                        
-                        <div style="margin-top:25px; line-height:1.7;">
-                            {' '.join(primary['clean_paragraphs'][4:10])}
-                        </div>
-                    </div>
-                    """
-                    newsletter_html += primary_html
-                    processed_count += 1
-
-                # Secondary Intelligence Cards
-                if len(newsletter_sections) > 1:
-                    newsletter_html += '<h2 style="color:#00ffc3; margin:40px 0 20px;">Additional Sector Signals</h2><div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(300px,1fr)); gap:20px;">'
-                    for article in newsletter_sections[1:4]:
-                        article['clean_paragraphs'] = extract_clean_paragraphs(article.get('raw_text', ''))
-                        sec_img, _ = validate_and_select_image(article.get('image'), topic=topic)
-                        clean_snippet = ' '.join(article['clean_paragraphs'][:5])[:550] + '...' if article['clean_paragraphs'] else ''
-                        
-                        card = f"""
-                        <div class="intel-card" style="background:#16202d; padding:20px; border-radius:10px;">
-                            {f'<img src="{sec_img}" style="width:100%; border-radius:8px; margin-bottom:15px;">' if sec_img else ''}
-                            <h3 style="margin:0 0 12px;">{article['title']}</h3>
-                            <p style="line-height:1.6; color:#ccc;">{clean_snippet}</p>
-                        </div>
-                        """
-                        newsletter_html += card
-                        processed_count += 1
-                    newsletter_html += '</div>'
-
-                # Operator Bonus / Actionable Intel
-                newsletter_html += f"""
-                <div class="operator-bonus" style="background:#1f2a3c; padding:28px; border-radius:12px; margin:40px 0; border:1px solid #334455;">
-                    <h2 style="color:#00ffc3;">🔍 Operator Intel Brief</h2>
-                    <p><strong>Actionable Takeaway:</strong> {topic} sector shows continued momentum. Focus on premium positioning, renovation trends, and consumer sentiment shifts.</p>
-                    <div style="background:#0f1824; padding:16px; border-radius:6px; margin-top:16px;">
-                        <strong>Watch List:</strong> Major project announcements • Regulatory moves • High-end consumer behavior
-                    </div>
-                </div>
-                """
-
-                finished_newsletter = f"""
-                <div class="silvius-briefing" style="font-family: system-ui, Arial, sans-serif; max-width: 680px; margin:0 auto; color:#e0e0e0; line-height:1.65;">
-                    <h1 style="text-align:center; color:#00ffc3;">Master Intelligence Briefing: {topic}</h1>
-                    {newsletter_html}
-                    <p style="text-align:center; color:#666; margin-top:50px; font-size:14px;">
-                        Intelligence assembled from verified open sources • For authorized recipients only
-                    </p>
-                </div>
-                """
-                
-                logger.info(f"Enhanced Magazine Builder: Processed={processed_count} articles")
-                clean_html = finished_newsletter
-
 
 def is_likely_logo_or_junk(url: str) -> bool:
     """Heuristic to detect tiny favicons, proxy-served logo images, or known CDN proxies.
@@ -242,7 +139,6 @@ def validate_and_select_image(primary_img: str, sec_img: str = None, topic: str 
         return None, 'no_image'
 
 
->>>>>>> ad5aee2aa0e1ad525e31d8e834284208af47af40
 # --- DB helpers ----------------------------------------------------
 def get_db():
     conn = sqlite3.connect(DB_PATH, timeout=10, check_same_thread=False)
@@ -1147,10 +1043,6 @@ def generate_article_batch(topic="General"):
                         
                     if not primary_html:
                         # PRIMARY DOSSIER
-<<<<<<< HEAD
-=======
-                        display_image = None # Hard clear to prevent dirty master variables from bypassing the Vault
->>>>>>> a6b8a8f31b0dae5850569fe48f9a4365c33f6206
                         sec_img = sec.get('image')
 
                         # Quick telemetry for obviously blacklisted candidates
@@ -1172,51 +1064,6 @@ def generate_article_batch(topic="General"):
                         if not display_image:
                             image_rejected_count += 1
                         
-<<<<<<< HEAD
-<<<<<<< HEAD
-=======
-                        # LOGO ASSASSIN & IMAGE VALIDATION
-                        if sec_img:
-                            low_img = sec_img.lower()
-                            if 'favicon' not in low_img and 'logo' not in low_img and 'pixel' not in low_img:
-                                try:
-                                    r = requests.head(sec_img, timeout=3, allow_redirects=True)
-                                    content_type = r.headers.get('Content-Type', '')
-                                    content_length = int(r.headers.get('Content-Length', 0))
-                                    
-                                    # Strict validation: Must be an image and larger than 2KB (kills 1x1 pixels)
-                                    if r.status_code == 200 and content_type.startswith('image/') and content_length > 2000:
-                                        display_image = sec_img
-                                    else:
-                                        image_rejected_count += 1
-                                except Exception as e:
-                                    try:
-                                        logger.warning(f"Image validation failed for {sec_img}: {str(e)}")
-                                    except Exception:
-                                        pass
-                                    image_rejected_count += 1
-=======
-                        # Quick telemetry for obviously blacklisted candidates
-                        try:
-                            if sec_img and is_likely_logo_or_junk(sec_img):
-                                logo_blacklisted += 1
-                        except Exception:
-                            pass
-                        try:
-                            if master_hero_image and is_likely_logo_or_junk(master_hero_image):
-                                logo_blacklisted += 1
-                        except Exception:
-                            pass
->>>>>>> ad5aee2aa0e1ad525e31d8e834284208af47af40
-
-                        # Use Domain Assassin validation to pick the best display image
-                        display_image, reason = validate_and_select_image(master_hero_image, sec_img, topic)
-                        if reason == 'vault_fallback':
-                            vault_fallbacks += 1
-                        if not display_image:
-                            image_rejected_count += 1
-                        
->>>>>>> a6b8a8f31b0dae5850569fe48f9a4365c33f6206
                         img_tag = f'<img src="{html.escape(display_image)}" style="width:100%; max-width:100%; height:auto; border-radius:4px; margin-bottom:40px; border: 1px solid #334155;" alt="Briefing Asset" />' if display_image else ''
                         
                         # PRIMARY SIEVE (Adaptive Text formatting)
