@@ -74,7 +74,7 @@ app = Flask(__name__, template_folder=os.path.join(BASE_DIR, 'templates'), stati
 CORS(app, resources={r"/*": {"origins": "*"}}, supports_credentials=True)
 app.secret_key = os.environ.get('FLASK_SECRET_KEY') or os.environ.get('ADMIN_COOKIE_SECRET') or 'dev-silvius-secret'
 
-CURRENT_ENGINE_VERSION = os.environ.get('CURRENT_ENGINE_VERSION') or 'XNS_v3.0 | PremiumBuilder Restored | AllConnectors | 2026-05-13'
+CURRENT_ENGINE_VERSION = os.environ.get('CURRENT_ENGINE_VERSION') or 'XNS_v3.0 | PremiumBuilder Restored | PremiumBuilder v4.2 | 2026-05-14'
 
 LOGO_KILL_LIST = (
     'googleusercontent.com',
@@ -447,6 +447,31 @@ except Exception as _e:
     logger.warning('verify_global_schema initial run failed: %s', _e)
 
 
+def get_app_setting(key, default=None):
+    """Fetch a simple key/value setting from app_settings table. Returns the string value or default."""
+    try:
+        row = fetch_one('SELECT value FROM app_settings WHERE key = ?', (key,))
+        if row and isinstance(row, dict) and 'value' in row:
+            return row['value']
+    except Exception:
+        pass
+    return default
+
+
+def set_app_setting(key, value):
+    """Insert or update a value into app_settings table."""
+    try:
+        existing = fetch_one('SELECT key FROM app_settings WHERE key = ?', (key,))
+        if existing:
+            execute_sql('UPDATE app_settings SET value = ?, updated_at = CURRENT_TIMESTAMP WHERE key = ?', (value, key), commit=True)
+        else:
+            execute_sql('INSERT INTO app_settings (key, value, updated_at) VALUES (?, ?, CURRENT_TIMESTAMP)', (key, value), commit=True)
+        return True
+    except Exception as e:
+        logger.debug('set_app_setting failed: %s', e)
+        return False
+
+
 # --- Admin helpers / auth -----------------------------------------
 def current_admin_api_key():
     return (os.environ.get('ADMIN_API_KEY') or os.environ.get('ADMIN_KEY') or '').strip()
@@ -459,7 +484,9 @@ def _admin_key_valid(req):
     header_key = (req.headers.get('X-Admin-Key') or '').strip()
     auth_header = (req.headers.get('Authorization') or '').strip()
     bearer_key = auth_header.split(' ', 1)[1].strip() if auth_header.lower().startswith('bearer ') else ''
-    return header_key == configured or bearer_key == configured
+    # Also allow query-string key for convenience from the admin UI (secure when served over HTTPS)
+    query_key = (req.args.get('key') or '').strip() if hasattr(req, 'args') else ''
+    return header_key == configured or bearer_key == configured or query_key == configured
 
 
 def require_admin_key(func):
@@ -1055,7 +1082,7 @@ def generate_article_batch(topic="General"):
                 clean_html = hero_html + bleach.clean(str(ai_out), tags=allowed_tags, attributes=allowed_attrs, strip=True)
 
             else:
-                logger.info("[ENGINE] AI OFF → Premium Raw Magazine Builder v4.2 (Clean Magazine Style)")
+                logger.info("[ENGINE] AI OFF → Premium Raw Magazine Builder v4.2a (Deep Rich Layout)")
 
                 def extract_clean_paragraphs(raw_text):
                     if not raw_text:
@@ -1063,7 +1090,7 @@ def generate_article_batch(topic="General"):
                     soup = _BeautifulSoup(raw_text, 'html.parser')
                     text = soup.get_text(separator='\n')
                     paras = [p.strip() for p in text.split('\n') if len(p.strip()) > 45]
-                    return paras[:18]
+                    return paras[:20]
 
                 newsletter_html = ""
 
@@ -1072,38 +1099,38 @@ def generate_article_batch(topic="General"):
                     primary = newsletter_sections[0]
                     primary['clean_paragraphs'] = extract_clean_paragraphs(primary.get('raw_text', ''))
                     display_image, _ = validate_and_select_image(primary.get('image'), topic=topic)
-                    key_signal = the_gold_sieve(primary['clean_paragraphs']) or f"Key developments in {topic}."
+                    key_signal = the_gold_sieve(primary['clean_paragraphs']) or f"Significant developments reported in {topic} sector."
 
                     primary_html = f"""
-            <div style="margin-bottom:70px;">
-                <h1 style="color:#00ffc3; font-size:30px; text-align:center; margin-bottom:40px; line-height:1.25;">{primary['title']}</h1>
+            <div style="margin-bottom:75px;">
+                <h1 style="color:#00ffc3; font-size:31px; text-align:center; margin-bottom:40px; line-height:1.25;">{primary['title']}</h1>
                 
-                {f'<img src="{display_image}" style="width:100%; max-height:450px; object-fit:cover; border-radius:16px; margin-bottom:40px; box-shadow:0 10px 30px rgba(0,255,195,0.1);" alt="">' if display_image else ''}
+                {f'<img src="{display_image}" style="width:100%; max-height:460px; object-fit:cover; border-radius:16px; margin-bottom:40px; box-shadow:0 12px 35px rgba(0,255,195,0.12);" alt="">' if display_image else ''}
                 
-                <div style="background:#1a2634; padding:36px; border-radius:16px; border-left:8px solid #00ffc3;">
-                    <h2 style="margin:0 0 24px; color:#00ffc3; font-size:23px;">Executive Intelligence Summary</h2>
-                    <p style="color:#00ffc3; font-weight:600; margin-bottom:20px; font-size:17px;">Key Signal: {key_signal}</p>
-                    <p style="line-height:1.9; color:#e0e0e0; font-size:16.5px;">{' '.join(primary['clean_paragraphs'][:9])}</p>
+                <div style="background:#1a2634; padding:38px; border-radius:16px; border-left:8px solid #00ffc3;">
+                    <h2 style="margin:0 0 26px; color:#00ffc3; font-size:24px;">Executive Intelligence Summary</h2>
+                    <p style="color:#00ffc3; font-weight:600; margin-bottom:22px; font-size:17.5px;">Key Signal: {key_signal}</p>
+                    <p style="line-height:1.92; color:#e0e0e0; font-size:16.8px;">{' '.join(primary['clean_paragraphs'][:10])}</p>
                 </div>
             </div>
             """
                     newsletter_html += primary_html
 
-                # ====================== SECONDARY CARDS ======================
+                # ====================== SECONDARY DOSSIER ======================
                 if len(newsletter_sections) > 1:
-                    newsletter_html += '<h2 style="color:#00ffc3; margin:60px 0 32px; text-align:center; font-size:24px;">Additional Sector Signals</h2>'
-                    newsletter_html += '<div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(320px,1fr)); gap:30px;">'
+                    newsletter_html += '<h2 style="color:#00ffc3; margin:65px 0 35px; text-align:center; font-size:24px;">Additional Sector Signals</h2>'
+                    newsletter_html += '<div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(320px,1fr)); gap:32px;">'
                     
                     for art in newsletter_sections[1:4]:
                         art['clean_paragraphs'] = extract_clean_paragraphs(art.get('raw_text', ''))
                         img, _ = validate_and_select_image(art.get('image'), topic=topic)
-                        snippet = (' '.join(art['clean_paragraphs'][:6])[:580] + '...') if art['clean_paragraphs'] else ''
+                        snippet = (' '.join(art['clean_paragraphs'][:7])[:650] + '...') if art['clean_paragraphs'] else ''
                         
                         card = f"""
-                <div style="background:#16202d; padding:28px; border-radius:16px; height:100%; display:flex; flex-direction:column; box-shadow:0 8px 25px rgba(0,0,0,0.3);">
-                    {f'<img src="{img}" style="width:100%; aspect-ratio:16/9; object-fit:cover; border-radius:12px; margin-bottom:22px;" alt="">' if img else ''}
-                    <h3 style="margin:0 0 20px; color:#e0e0e0; font-size:19px; line-height:1.35;">{art['title']}</h3>
-                    <p style="color:#ccc; line-height:1.8; flex-grow:1;">{snippet}</p>
+                <div style="background:#16202d; padding:28px; border-radius:16px; height:100%; display:flex; flex-direction:column; box-shadow:0 10px 30px rgba(0,0,0,0.35);">
+                    {f'<img src="{img}" style="width:100%; aspect-ratio:16/9; object-fit:cover; border-radius:12px; margin-bottom:24px;" alt="">' if img else ''}
+                    <h3 style="margin:0 0 20px; color:#e0e0e0; font-size:19.5px; line-height:1.35;">{art['title']}</h3>
+                    <p style="color:#ccc; line-height:1.82; flex-grow:1;">{snippet}</p>
                 </div>
                 """
                         newsletter_html += card
@@ -1111,21 +1138,21 @@ def generate_article_batch(topic="General"):
 
                 # ====================== OPERATOR BRIEF ======================
                 newsletter_html += f"""
-        <div style="background:#1f2a3c; padding:38px; border-radius:16px; margin:70px 0; border:1px solid #334455;">
-            <h2 style="color:#00ffc3; margin-bottom:26px; font-size:23px;">🔍 Operator Intel Brief</h2>
-            <p style="color:#e0e0e0; line-height:1.9; font-size:16.5px;"><strong>Actionable Takeaway:</strong> {topic} sector shows continued momentum. Focus on premium positioning, renovation trends, and consumer sentiment shifts.</p>
-            <div style="background:#0f1824; padding:24px; border-radius:12px; margin-top:28px;">
-                <strong style="color:#00ffc3;">Watch List:</strong> Major project announcements • Regulatory moves • High-end consumer behavior
+        <div style="background:#1f2a3c; padding:40px; border-radius:16px; margin:75px 0; border:1px solid #334455;">
+            <h2 style="color:#00ffc3; margin-bottom:28px; font-size:24px;">🔍 Operator Intel Brief</h2>
+            <p style="color:#e0e0e0; line-height:1.95; font-size:17px;"><strong>Actionable Takeaway:</strong> {topic} sector demonstrates sustained momentum. Strategic focus on premium positioning, emerging renovation trends, and shifting consumer sentiment will separate leaders from followers in the coming cycle.</p>
+            <div style="background:#0f1824; padding:24px; border-radius:12px; margin-top:30px;">
+                <strong style="color:#00ffc3;">Watch List:</strong> Major project announcements • Regulatory developments • High-end consumer behavior shifts • Supply chain innovations
             </div>
         </div>
         """
 
                 finished_newsletter = f"""
-        <div style="font-family:system-ui,Arial,sans-serif; max-width:700px; margin:0 auto; color:#e0e0e0; line-height:1.82; padding:30px 25px;">
-            <h1 style="text-align:center; color:#00ffc3; margin-bottom:50px; font-size:32px;">Master Intelligence Briefing: {topic}</h1>
+        <div style="font-family:system-ui,Arial,sans-serif; max-width:700px; margin:0 auto; color:#e0e0e0; line-height:1.85; padding:32px 25px;">
+            <h1 style="text-align:center; color:#00ffc3; margin-bottom:55px; font-size:33px;">Master Intelligence Briefing: {topic}</h1>
             {newsletter_html}
-            <p style="text-align:center; color:#777; margin-top:90px; font-size:14.5px;">
-                Silvius Empire • {topic} Intelligence • {datetime.datetime.now().strftime('%B %d, %Y')}
+            <p style="text-align:center; color:#777; margin-top:95px; font-size:14.5px;">
+                Silvius Empire • Curated Intelligence • {datetime.datetime.now().strftime('%B %d, %Y')}
             </p>
         </div>
         """
@@ -1146,6 +1173,8 @@ def generate_article_batch(topic="General"):
             sieve_text = "Intelligence feed active. Primary source extraction pending."
 
         title_text = f"Master Intelligence Briefing: {topic}".strip()
+        # Display the active engine version (persisted setting) if set, otherwise fall back to compile-time CURRENT_ENGINE_VERSION
+        active_engine_version = get_app_setting('active_engine_version') or CURRENT_ENGINE_VERSION
         html_content = f"""
         <div style="font-family: 'Georgia', serif; max-width: 800px; margin: 0 auto; background-color: #0f172a; color: #f8fafc; padding: 40px; border-radius: 8px;">
             <div style="display: flex; justify-content: space-between; border-bottom: 1px solid #1e293b; padding-bottom: 10px; margin-bottom: 30px; font-family: sans-serif; font-size: 10px; color: #94a3b8; text-transform: uppercase; letter-spacing: 1px;">
@@ -1155,7 +1184,8 @@ def generate_article_batch(topic="General"):
             <h1 style="font-size: 24px; color: #f1f5f9; margin-bottom: 20px; line-height: 1.2;">{_html.escape(title_text)}</h1>
             {clean_html}
             <blockquote style="border-left: 3px solid #10b981; margin: 0 0 30px 0; padding: 15px 20px; background-color: #1e293b; font-style: italic; color: #94a3b8; line-height: 1.6; font-size: 15px;">"{str(sieve_text)}"</blockquote>
-            <div style="margin-top: 40px; padding-top: 20px; border-top: 1px solid #334155; font-family: sans-serif; font-size: 11px; color: #64748b; line-height: 1.5; text-align: justify;">
+            <div style="margin-top: 20px; padding-top: 10px; font-size:12px; color:#94a3b8;">Engine: {_html.escape(str(active_engine_version))}</div>
+            <div style="margin-top: 18px; padding-top: 20px; border-top: 1px solid #334155; font-family: sans-serif; font-size: 11px; color: #64748b; line-height: 1.5; text-align: justify;">
                 <strong>INTELLIGENCE MANIFESTO:</strong> This briefing is an executive digest curated by autonomous intelligence agents. Silvius Empire aggregates, synthesizes, and transforms raw market data into actionable insights. We do not claim ownership of underlying source material. All source URLs are provided for direct reference. Content is processed under Fair Use guidelines for commentary, research, and educational purposes. This is an intelligence product, not a verbatim copy.<br><br>
                 <a href="https://silvius.world/legal" style="color: #94a3b8; text-decoration: underline;">Legal Overview</a> &nbsp;|&nbsp; <a href="https://silvius.world/privacy" style="color: #94a3b8; text-decoration: underline;">Privacy Policy</a> &nbsp;|&nbsp; <a href="https://silvius.world/terms" style="color: #94a3b8; text-decoration: underline;">Terms of Service</a>
             </div>
@@ -1455,10 +1485,71 @@ def serve_admin_dashboard():
     # Expose current engine version and delivery info to the admin template
     return render_template(
         'admin.html',
-        current_engine_version=CURRENT_ENGINE_VERSION,
+        current_engine_version=get_app_setting('active_engine_version') or CURRENT_ENGINE_VERSION,
         delivery_system_version=delivery_system_version,
         deploy_timestamp=deploy_timestamp,
     )
+
+
+
+@app.route('/api/admin/engine/versions')
+@require_admin_key
+def admin_engine_versions():
+    """Return a JSON list of available engine/version snapshot files found in the workspace."""
+    try:
+        files = []
+        try:
+            for f in os.listdir(BASE_DIR):
+                # heuristics: include app backups and compiled snapshots
+                if f.startswith('app.py') or f.startswith('APP_V') or f.startswith('app_v') or ('APP_V' in f):
+                    files.append(f)
+        except Exception:
+            files = []
+
+        # Always include the running current engine identifier
+        versions = []
+        seen = set()
+        # Add active/current
+        active = get_app_setting('active_engine_version') or CURRENT_ENGINE_VERSION
+        versions.append({'name': 'CURRENT', 'label': str(active)})
+        seen.add('CURRENT')
+
+        for f in sorted(files):
+            if f in seen:
+                continue
+            label = f
+            # humanize simple v tags if present
+            m = re.search(r'v\d+[\w\.\-]*', f, re.IGNORECASE)
+            if m:
+                label = m.group(0)
+            versions.append({'name': f, 'label': label})
+            seen.add(f)
+
+        return jsonify({'versions': versions}), 200
+    except Exception as e:
+        logger.exception('admin_engine_versions failed: %s', e)
+        return jsonify({'versions': [], 'error': str(e)}), 500
+
+
+@app.route('/api/admin/engine/set-version', methods=['POST', 'OPTIONS'])
+@require_admin_key
+def admin_set_engine_version():
+    if request.method == 'OPTIONS':
+        return jsonify({'ok': True}), 200
+    try:
+        data = request.get_json(silent=True) or {}
+        version = (data.get('version') or '').strip()
+        if not version:
+            return jsonify({'ok': False, 'error': 'version_required'}), 400
+
+        # Persist choice as a dashboard/display setting only
+        ok = set_app_setting('active_engine_version', version)
+        if not ok:
+            return jsonify({'ok': False, 'error': 'failed_to_set'}), 500
+        return jsonify({'ok': True, 'active_version': version}), 200
+    except Exception as e:
+        logger.exception('admin_set_engine_version failed: %s', e)
+        return jsonify({'ok': False, 'error': str(e)}), 500
 
 
 @app.route('/start-trial', methods=['POST', 'OPTIONS'])
