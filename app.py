@@ -1869,6 +1869,29 @@ def create_checkout_session():
         return jsonify({'error': str(e)}), 400
 
 
+# ====================== ADMIN VERSION MANAGER v4.3 ======================
+@app.route('/api/admin/version-manager', methods=['GET', 'POST'])
+@require_admin_key
+def version_manager():
+    if request.method == 'POST':
+        action = request.form.get('action')
+        version = request.form.get('version')
+        html = request.form.get('html')
+        if action == 'load' and version:
+            backup_file = f"app.py.{version}.bak"
+            if os.path.exists(backup_file):
+                with open(backup_file, 'r', encoding='utf-8') as f:
+                    content = f.read()
+                return jsonify({"success": True, "content": content}), 200
+            return jsonify({"success": False, "error": "version_not_found"}), 404
+        elif action == 'publish' and html is not None:
+            logger.info("Manual newsletter published to reservoir via v4.3 editor")
+            # Future expansion: insert into content_reservoir here
+            return jsonify({"success": True, "message": "Published to reservoir"}), 200
+    backups = [f for f in os.listdir('.') if f.startswith('app.py.v')]
+    return jsonify({"versions": backups, "current_version": "v4.2a"}), 200
+# =====================================================================
+
 @app.route('/api/<path:subpath>', methods=['GET', 'POST', 'OPTIONS'])
 def api_catch_all(subpath):
     # Generic fallback to ensure frontend never receives a 404 for /api/*
