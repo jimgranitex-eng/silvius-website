@@ -1055,29 +1055,19 @@ def generate_article_batch(topic="General"):
                 clean_html = hero_html + bleach.clean(str(ai_out), tags=allowed_tags, attributes=allowed_attrs, strip=True)
 
             else:
-                logger.info("[ENGINE] AI OFF → Premium Raw Magazine Builder v4.1a (Polished Layout)")
+                logger.info("[ENGINE] AI OFF → Premium Raw Magazine Builder v4.2 (Clean Magazine Style)")
 
                 def extract_clean_paragraphs(raw_text):
                     if not raw_text:
                         return []
-                    try:
-                        soup = _BeautifulSoup(raw_text, 'html.parser')
-                    except Exception:
-                        try:
-                            from bs4 import BeautifulSoup as _LocalBS
-                            soup = _LocalBS(raw_text, 'html.parser')
-                        except Exception:
-                            import re as _re
-                            text = _re.sub(r'<[^>]+>', '', str(raw_text))
-                            paras = [p.strip() for p in text.split('\n') if len(p.strip()) > 45]
-                            return paras[:18]
+                    soup = _BeautifulSoup(raw_text, 'html.parser')
                     text = soup.get_text(separator='\n')
                     paras = [p.strip() for p in text.split('\n') if len(p.strip()) > 45]
                     return paras[:18]
 
                 newsletter_html = ""
 
-                # PRIMARY DOSSIER
+                # ====================== PRIMARY DOSSIER ======================
                 if newsletter_sections:
                     primary = newsletter_sections[0]
                     primary['clean_paragraphs'] = extract_clean_paragraphs(primary.get('raw_text', ''))
@@ -1085,53 +1075,57 @@ def generate_article_batch(topic="General"):
                     key_signal = the_gold_sieve(primary['clean_paragraphs']) or f"Key developments in {topic}."
 
                     primary_html = f"""
-            <div style="margin-bottom:65px;">
-                <h1 style="color:#00ffc3; font-size:29px; text-align:center; margin-bottom:35px; line-height:1.2;">{primary['title']}</h1>
-                {f'<img src="{display_image}" style="width:100%; max-height:420px; object-fit:cover; border-radius:14px; margin-bottom:35px; display:block;" alt="">' if display_image else ''}
-                <div style="background:#1a2634; padding:34px; border-radius:14px; border-left:7px solid #00ffc3;">
-                    <h2 style="margin:0 0 22px; color:#00ffc3; font-size:22px;">Executive Intelligence Summary</h2>
-                    <p style="color:#00ffc3; font-weight:600; margin-bottom:18px;">Key Signal: {key_signal}</p>
-                    <p style="line-height:1.85; color:#e0e0e0;">{' '.join(primary['clean_paragraphs'][:9])}</p>
+            <div style="margin-bottom:70px;">
+                <h1 style="color:#00ffc3; font-size:30px; text-align:center; margin-bottom:40px; line-height:1.25;">{primary['title']}</h1>
+                
+                {f'<img src="{display_image}" style="width:100%; max-height:450px; object-fit:cover; border-radius:16px; margin-bottom:40px; box-shadow:0 10px 30px rgba(0,255,195,0.1);" alt="">' if display_image else ''}
+                
+                <div style="background:#1a2634; padding:36px; border-radius:16px; border-left:8px solid #00ffc3;">
+                    <h2 style="margin:0 0 24px; color:#00ffc3; font-size:23px;">Executive Intelligence Summary</h2>
+                    <p style="color:#00ffc3; font-weight:600; margin-bottom:20px; font-size:17px;">Key Signal: {key_signal}</p>
+                    <p style="line-height:1.9; color:#e0e0e0; font-size:16.5px;">{' '.join(primary['clean_paragraphs'][:9])}</p>
                 </div>
             </div>
             """
                     newsletter_html += primary_html
 
-                # SECONDARY CARDS
+                # ====================== SECONDARY CARDS ======================
                 if len(newsletter_sections) > 1:
-                    newsletter_html += '<h2 style="color:#00ffc3; margin:55px 0 28px; text-align:center; font-size:23px;">Additional Sector Signals</h2>'
-                    newsletter_html += '<div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(310px,1fr)); gap:28px;">'
+                    newsletter_html += '<h2 style="color:#00ffc3; margin:60px 0 32px; text-align:center; font-size:24px;">Additional Sector Signals</h2>'
+                    newsletter_html += '<div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(320px,1fr)); gap:30px;">'
+                    
                     for art in newsletter_sections[1:4]:
                         art['clean_paragraphs'] = extract_clean_paragraphs(art.get('raw_text', ''))
                         img, _ = validate_and_select_image(art.get('image'), topic=topic)
-                        snippet = (' '.join(art['clean_paragraphs'][:6])[:620] + '...') if art['clean_paragraphs'] else ''
+                        snippet = (' '.join(art['clean_paragraphs'][:6])[:580] + '...') if art['clean_paragraphs'] else ''
+                        
                         card = f"""
-                <div style="background:#16202d; padding:26px; border-radius:14px; height:100%; display:flex; flex-direction:column;">
-                    {f'<img src="{img}" style="width:100%; aspect-ratio:16/9; object-fit:cover; border-radius:10px; margin-bottom:20px;" alt="">' if img else ''}
-                    <h3 style="margin:0 0 18px; color:#e0e0e0; font-size:19px; line-height:1.3;">{art['title']}</h3>
-                    <p style="color:#ccc; line-height:1.75; flex-grow:1;">{snippet}</p>
+                <div style="background:#16202d; padding:28px; border-radius:16px; height:100%; display:flex; flex-direction:column; box-shadow:0 8px 25px rgba(0,0,0,0.3);">
+                    {f'<img src="{img}" style="width:100%; aspect-ratio:16/9; object-fit:cover; border-radius:12px; margin-bottom:22px;" alt="">' if img else ''}
+                    <h3 style="margin:0 0 20px; color:#e0e0e0; font-size:19px; line-height:1.35;">{art['title']}</h3>
+                    <p style="color:#ccc; line-height:1.8; flex-grow:1;">{snippet}</p>
                 </div>
                 """
                         newsletter_html += card
                     newsletter_html += '</div>'
 
-                # OPERATOR BRIEF
+                # ====================== OPERATOR BRIEF ======================
                 newsletter_html += f"""
-        <div style="background:#1f2a3c; padding:36px; border-radius:14px; margin:65px 0; border:1px solid #334455;">
-            <h2 style="color:#00ffc3; margin-bottom:24px;">🔍 Operator Intel Brief</h2>
-            <p style="color:#e0e0e0; line-height:1.85; font-size:17px;"><strong>Actionable Takeaway:</strong> {topic} sector shows continued momentum. Focus on premium positioning, renovation trends, and consumer sentiment shifts.</p>
-            <div style="background:#0f1824; padding:22px; border-radius:10px; margin-top:26px;">
+        <div style="background:#1f2a3c; padding:38px; border-radius:16px; margin:70px 0; border:1px solid #334455;">
+            <h2 style="color:#00ffc3; margin-bottom:26px; font-size:23px;">🔍 Operator Intel Brief</h2>
+            <p style="color:#e0e0e0; line-height:1.9; font-size:16.5px;"><strong>Actionable Takeaway:</strong> {topic} sector shows continued momentum. Focus on premium positioning, renovation trends, and consumer sentiment shifts.</p>
+            <div style="background:#0f1824; padding:24px; border-radius:12px; margin-top:28px;">
                 <strong style="color:#00ffc3;">Watch List:</strong> Major project announcements • Regulatory moves • High-end consumer behavior
             </div>
         </div>
         """
 
                 finished_newsletter = f"""
-        <div style="font-family:system-ui,Arial,sans-serif; max-width:680px; margin:0 auto; color:#e0e0e0; line-height:1.78; padding:25px;">
-            <h1 style="text-align:center; color:#00ffc3; margin-bottom:45px; font-size:31px;">Master Intelligence Briefing: {topic}</h1>
+        <div style="font-family:system-ui,Arial,sans-serif; max-width:700px; margin:0 auto; color:#e0e0e0; line-height:1.82; padding:30px 25px;">
+            <h1 style="text-align:center; color:#00ffc3; margin-bottom:50px; font-size:32px;">Master Intelligence Briefing: {topic}</h1>
             {newsletter_html}
-            <p style="text-align:center; color:#666; margin-top:85px; font-size:14px;">
-                Silvius Empire • {topic} Intelligence • {datetime.datetime.now().strftime('%Y-%m-%d')}
+            <p style="text-align:center; color:#777; margin-top:90px; font-size:14.5px;">
+                Silvius Empire • {topic} Intelligence • {datetime.datetime.now().strftime('%B %d, %Y')}
             </p>
         </div>
         """
