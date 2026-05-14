@@ -39,3 +39,7 @@ logs/
 *.tmp
 backups/
 .git_untracked_backup_20260314/
+silvius.db
+silvius_data.db
+ci_test_audit.db
+tmp_bootstrap_check.db

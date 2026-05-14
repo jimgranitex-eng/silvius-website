@@ -208,6 +208,12 @@ def deliver_issue_task(self, target_email: str, topic: str = "General Market Rad
         html = row[1] or "<p>Your briefing is ready.</p>"
         execute_sql("UPDATE content_reservoir SET is_used = 1 WHERE id = ?", (article_id,), commit=True)
         sent = delivery_agent_send(target_email, f"Silvius Issue #{article_id}", html)
+        if sent:
+            execute_sql(
+                "INSERT OR IGNORE INTO subscriber_issues (email, article_id, sent_at) VALUES (?, ?, ?)",
+                (target_email, article_id, time.strftime("%Y-%m-%d %H:%M:%S")),
+                commit=True,
+            )
         return {"ok": bool(sent), "topic": topic, "article_id": article_id, "target_email": target_email}
     except Exception as exc:
         raise self.retry(exc=exc, countdown=45, max_retries=2)

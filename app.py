@@ -23,25 +23,33 @@ from flask import (
     send_file,
 )
 from flask_cors import CORS
+
+# ============================================================
+# V3 RESTORED GLOBALS — All connectors plugged back in.
+# Stripped during wipe commit 2727057. Restored here.
+# MUST appear before any module-level code that references them.
+# ============================================================
+
 # --- Optional third-party feature flags (fail-safe imports) ---
 HAS_RESEND = False
 HAS_CELERY = False
 HAS_REDIS = False
+HAS_STRIPE = False
 
 try:
-    import resend as _resend_pkg  # optional Resend SDK
+    import resend as _resend_pkg
     HAS_RESEND = True
 except Exception:
     _resend_pkg = None
 
 try:
-    from celery import Celery  # optional Celery
+    from celery import Celery
     HAS_CELERY = True
 except Exception:
     Celery = None
 
 try:
-    import redis as _redis_pkg  # optional Redis client
+    import redis as _redis_pkg
     HAS_REDIS = True
 except Exception:
     _redis_pkg = None
@@ -53,7 +61,6 @@ try:
 except ImportError:
     HAS_STRIPE = False
 
-
 # --- App & Logging -------------------------------------------------
 LOG_LEVEL = logging.DEBUG if os.environ.get('DEBUG', 'false').lower() in ('1', 'true', 'yes') else logging.INFO
 logging.basicConfig(format='%(asctime)s %(levelname)s %(name)s: %(message)s')
@@ -63,22 +70,16 @@ logger.setLevel(LOG_LEVEL)
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 DB_PATH = os.environ.get('SILVIUS_DB_PATH') or os.environ.get('DB_PATH') or os.path.join(BASE_DIR, 'empire_customers.db')
 
-import os
-BASE_DIR = os.path.abspath(os.path.dirname(__file__))
 app = Flask(__name__, template_folder=os.path.join(BASE_DIR, 'templates'), static_folder=os.path.join(BASE_DIR, 'assets'))
-# Wide-open CORS for admin / API interactions per recovery directive
 CORS(app, resources={r"/*": {"origins": "*"}}, supports_credentials=True)
 app.secret_key = os.environ.get('FLASK_SECRET_KEY') or os.environ.get('ADMIN_COOKIE_SECRET') or 'dev-silvius-secret'
 
-CURRENT_ENGINE_VERSION = os.environ.get('CURRENT_ENGINE_VERSION') or "XNS_v1.0.3e | Render Sync Patch | DomainAssassin-2026-05-12"
+CURRENT_ENGINE_VERSION = os.environ.get('CURRENT_ENGINE_VERSION') or 'XNS_v3.0 | PremiumBuilder Restored | AllConnectors | 2026-05-13'
 
-
-# Domain Assassin / Logo Assassin helpers
 LOGO_KILL_LIST = (
-    "googleusercontent.com",
-    "gstatic.com",
+    'googleusercontent.com',
+    'gstatic.com',
 )
-
 
 def is_likely_logo_or_junk(url: str) -> bool:
     """Heuristic to detect tiny favicons, proxy-served logo images, or known CDN proxies.
@@ -1054,136 +1055,100 @@ def generate_article_batch(topic="General"):
                 clean_html = hero_html + bleach.clean(str(ai_out), tags=allowed_tags, attributes=allowed_attrs, strip=True)
 
             else:
-                logger_local.info("[ENGINE] AI Curation OFF. Routing to Raw Extract Parser.")
-                # BUILD MAGAZINE SKELETON (Adaptive Engine - Deployed)
-                import html
-                import re
-                import requests
-                
-                primary_html = ""
-                secondary_html = ""
-                
-                # Telemetry 
+                logger_local.info("[ENGINE] AI Curation OFF. Enhanced Raw Magazine Builder v4 active.")
+
+                newsletter_html = ""
                 processed_count = 0
-                skipped_count = 0
                 image_rejected_count = 0
-                logo_blacklisted = 0
-                vault_fallbacks = 0
-                
-                for idx, sec in enumerate(newsletter_sections):
-                    raw_title = sec.get('title', 'Intelligence Update')
-                    safe_title = html.escape(raw_title)
-                    
-                    clean_text = sec.get('raw_text', '')
-                    if '[FEED SUMMARY]:' in clean_text:
-                        clean_text = clean_text.split('[FEED SUMMARY]:')[0]
-                    clean_text = clean_text.replace('[Source data secured by publisher]', '')
-                    clean_text = re.sub(r'<[^>]+>', '', clean_text)
-                    
-                    raw_paras = [p.strip() for p in clean_text.split('\n') if p.strip()]
-                    
-                    # WATERFALL EXTRACTION
-                    heavy_paras = [p for p in raw_paras if len(p) > 60 and not p.startswith('http')]
-                    if not heavy_paras:
-                        heavy_paras = [p for p in raw_paras if len(p) > 30 and not p.startswith('http')]
-                    if not heavy_paras:
-                        valid_paras = [p for p in raw_paras if not p.startswith('http')]
-                        if valid_paras:
-                            heavy_paras = [max(valid_paras, key=len)]
-                            
-                    if not heavy_paras:
-                        skipped_count += 1
-                        continue 
-                        
+
+                def extract_clean_paragraphs(raw_text):
+                    """Extract clean paragraphs from raw HTML/text using BS4 or regex fallback."""
+                    if not raw_text:
+                        return []
+                    try:
+                        if _BeautifulSoup:
+                            soup = _BeautifulSoup(raw_text, 'html.parser')
+                        else:
+                            from bs4 import BeautifulSoup as _LocalBS
+                            soup = _LocalBS(raw_text, 'html.parser')
+                    except Exception:
+                        try:
+                            from bs4 import BeautifulSoup as _LocalBS
+                            soup = _LocalBS(raw_text, 'html.parser')
+                        except Exception:
+                            import re as _re
+                            text = _re.sub(r'<[^>]+>', '', str(raw_text))
+                            paras = [p.strip() for p in text.split('\n') if len(p.strip()) > 40]
+                            return paras[:12]
+                    text = soup.get_text(separator='\n')
+                    paragraphs = [p.strip() for p in text.split('\n') if len(p.strip()) > 40]
+                    return paragraphs[:12]
+
+                # Primary Dossier - Executive Summary style
+                if newsletter_sections:
+                    primary = newsletter_sections[0]
+                    primary['clean_paragraphs'] = extract_clean_paragraphs(primary.get('raw_text', ''))
+                    display_image, _ = validate_and_select_image(primary.get('image'), topic=topic)
+                    key_signal = the_gold_sieve(primary['clean_paragraphs']) if primary['clean_paragraphs'] else "Significant developments reported."
+
+                    p_title = primary['title']
+                    p_body = ' '.join(primary['clean_paragraphs'][:4])
+                    p_detail = ' '.join(primary['clean_paragraphs'][4:10])
+                    p_img_html = f'<img src="{display_image}" alt="Hero" style="max-width:100%; border-radius:12px; margin:20px 0 25px;">' if display_image else ""
+
+                    primary_html = (
+                        '<div class="primary-dossier" style="margin-bottom:40px;">'
+                        + f'<h1 style="color:#00ffc3; font-size:28px;">{p_title}</h1>'
+                        + p_img_html
+                        + '<div class="executive-summary" style="background:#1a2634; padding:24px; border-radius:8px; border-left:5px solid #00ffc3;">'
+                        + '<h2 style="margin-top:0; color:#e0e0e0;">Executive Intelligence Summary</h2>'
+                        + f'<p><strong>Key Signal:</strong> {key_signal}</p>'
+                        + f'<p style="color:#cbd5e1;">{p_body}</p>'
+                        + '</div>'
+                        + f'<div style="margin-top:25px; line-height:1.7; color:#e0e0e0;">{p_detail}</div>'
+                        + '</div>'
+                    )
+                    newsletter_html += primary_html
                     processed_count += 1
-                        
-                    if not primary_html:
-                        # PRIMARY DOSSIER
-                        display_image = None # Hard clear to prevent dirty master variables from bypassing the Vault
-                        sec_img = sec.get('image')
-                        
-                        # Quick telemetry for obviously blacklisted candidates
-                        try:
-                            if sec_img and is_likely_logo_or_junk(sec_img):
-                                logo_blacklisted += 1
-                        except Exception:
-                            pass
-                        try:
-                            if master_hero_image and is_likely_logo_or_junk(master_hero_image):
-                                logo_blacklisted += 1
-                        except Exception:
-                            pass
 
-                        # Use Domain Assassin validation to pick the best display image
-                        display_image, reason = validate_and_select_image(master_hero_image, sec_img, topic)
-                        if reason == 'vault_fallback':
-                            vault_fallbacks += 1
-                        if not display_image:
-                            image_rejected_count += 1
-                        
-                        img_tag = f'<img src="{html.escape(display_image)}" style="width:100%; max-width:100%; height:auto; border-radius:4px; margin-bottom:40px; border: 1px solid #334155;" alt="Briefing Asset" />' if display_image else ''
-                        
-                        # PRIMARY SIEVE (Adaptive Text formatting)
-                        combined_primary_length = sum(len(p) for p in heavy_paras)
-                        if combined_primary_length > 150:
-                            formatted_body = "".join([f'<p style="margin-bottom: 1.8em; color: #cbd5e1; line-height: 1.8; font-size: 16px;">{html.escape(p)}</p>' for p in heavy_paras])
-                        else:
-                            # Paywall hit: Display as a clean, italicized Sieve quote
-                            formatted_body = f'<p style="margin-bottom: 1.8em; color: #94a3b8; font-style: italic; line-height: 1.6; font-size: 15px;">{html.escape(heavy_paras[0])}</p>'
-                        
-                        primary_html = f"""
-                        <div style="margin-bottom: 40px; font-family: 'Georgia', serif;">
-                            <div style="color: #2dd4bf; font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif; font-size: 11px; font-weight: bold; text-transform: uppercase; letter-spacing: 1.5px; margin-bottom: 15px;">SECTOR SCAN: VERIFIED TELEMETRY</div>
-                            <h2 style="color: #f8fafc; font-size: 26px; font-weight: normal; margin-top: 0; margin-bottom: 30px; line-height: 1.3;">PRIMARY DOSSIER: {safe_title}</h2>
-                            {img_tag}
-                            {formatted_body}
-                        </div>
-                        """
-                    else:
-                        # ADAPTIVE SECONDARY DOSSIER
-                        dossier_paras = heavy_paras[:3]
-                        combined_length = sum(len(p) for p in dossier_paras)
-                        
-                        if combined_length > 150:
-                            formatted_secondary_body = "".join([f'<p style="margin-bottom: 1.2em; color: #94a3b8; line-height: 1.6; font-size: 15px;">{html.escape(p)}</p>' for p in dossier_paras])
-                            
-                            secondary_html += f"""
-                            <div style="margin-bottom: 35px; border-bottom: 1px solid rgba(15, 118, 110, 0.3); padding-bottom: 25px;">
-                                <h3 style="color: #e2e8f0; font-family: 'Georgia', serif; font-size: 20px; font-weight: normal; margin-top: 0; margin-bottom: 15px; border-left: 3px solid #0f766e; padding-left: 12px;">{safe_title}</h3>
-                                <div style="font-family: 'Georgia', serif;">
-                                    {formatted_secondary_body}
-                                </div>
-                            </div>
-                            """
-                        else:
-                            # Sleek List layout for short secondary items
-                            secondary_html += f"""
-                            <div style="margin-bottom: 16px;">
-                                <span style="color: #2dd4bf; font-size: 14px; margin-right: 8px;">►</span>
-                                <span style="color: #e2e8f0; font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif; font-size: 16px; line-height: 1.5; font-weight: 500;">{safe_title}</span>
-                            </div>
-                            """
+                # Secondary Intelligence Cards
+                if len(newsletter_sections) > 1:
+                    newsletter_html += '<h2 style="color:#00ffc3; margin:40px 0 20px;">Additional Sector Signals</h2><div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(300px,1fr)); gap:20px;">'
+                    for article in newsletter_sections[1:4]:
+                        article['clean_paragraphs'] = extract_clean_paragraphs(article.get('raw_text', ''))
+                        sec_img, _ = validate_and_select_image(article.get('image'), topic=topic)
+                        clean_snippet = ' '.join(article['clean_paragraphs'][:5])[:550] + '...' if article['clean_paragraphs'] else ''
+                        si_html = f'<img src="{sec_img}" style="width:100%; border-radius:8px; margin-bottom:15px;">' if sec_img else ""
+                        newsletter_html += (
+                            '<div class="intel-card" style="background:#16202d; padding:20px; border-radius:10px;">'
+                            + si_html
+                            + f'<h3 style="margin:0 0 12px; color:#e0e0e0;">{article["title"]}</h3>'
+                            + f'<p style="line-height:1.6; color:#ccc;">{clean_snippet}</p>'
+                            + '</div>'
+                        )
+                        processed_count += 1
+                    newsletter_html += '</div>'
 
-                # Log Telemetry
-                try:
-                    logger.info(f"Magazine Builder Telemetry: Processed={processed_count}, Skipped={skipped_count}, Images Rejected={image_rejected_count}")
-                except Exception:
-                    pass
+                # Operator Bonus / Actionable Intel
+                newsletter_html += (
+                    '<div class="operator-bonus" style="background:#1f2a3c; padding:28px; border-radius:12px; margin:40px 0; border:1px solid #334455;">'
+                    + '<h2 style="color:#00ffc3;">&#128269; Operator Intel Brief</h2>'
+                    + f'<p style="color:#e0e0e0;"><strong>Actionable Takeaway:</strong> {topic} sector shows continued momentum. Focus on premium positioning, renovation trends, and consumer sentiment shifts.</p>'
+                    + '<div style="background:#0f1824; padding:16px; border-radius:6px; margin-top:16px; color:#cbd5e1;"><strong>Watch List:</strong> Major project announcements &#8226; Regulatory moves &#8226; High-end consumer behavior</div>'
+                    + '</div>'
+                )
 
-                magazine_html = primary_html
-                
-                if secondary_html:
-                    magazine_html += f"""
-                    <div style="border: 1px solid #0f766e; border-radius: 4px; padding: 30px; margin-top: 40px; margin-bottom: 30px; background-color: rgba(15, 118, 110, 0.03);">
-                        <h4 style="color: #2dd4bf; font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif; font-size: 12px; font-weight: bold; text-transform: uppercase; letter-spacing: 1.5px; margin-top: 0; margin-bottom: 25px;">SECONDARY DOSSIER</h4>
-                        {secondary_html}
-                    </div>
-                    """
+                finished_newsletter = (
+                    '<div class="silvius-briefing" style="font-family:system-ui,Arial,sans-serif; max-width:680px; margin:0 auto; color:#e0e0e0; line-height:1.65; background:#0a0f1a; padding:32px; border-radius:8px;">'
+                    + f'<h1 style="text-align:center; color:#00ffc3;">Master Intelligence Briefing: {topic}</h1>'
+                    + newsletter_html
+                    + '<p style="text-align:center; color:#666; margin-top:50px; font-size:14px;">Intelligence assembled from verified open sources &#8226; For authorized recipients only</p>'
+                    + '</div>'
+                )
 
-                if not magazine_html:
-                    magazine_html = '<p style="color: #94a3b8; font-style: italic; font-family: \'Georgia\', serif;">Intelligence gathering currently in progress. Full dossier will be deployed shortly.</p>'
-                
-                clean_html = magazine_html
+                logger_local.info(f"Enhanced Magazine Builder v4: Processed={processed_count} articles")
+                clean_html = finished_newsletter
+
 
         except Exception as _e:
             logger_local.debug('Master dossier curation failed: %s', _e)

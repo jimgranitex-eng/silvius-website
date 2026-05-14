@@ -56,6 +56,9 @@ def init_db(path):
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             niche_topic TEXT,
             finished_newsletter TEXT,
+            raw_newsletter TEXT,
+            raw_source_data TEXT,
+            sanitized_at TEXT,
             is_used INTEGER DEFAULT 0,
             created_at TEXT DEFAULT CURRENT_TIMESTAMP
         )
