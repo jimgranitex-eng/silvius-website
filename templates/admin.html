@@ -228,7 +228,11 @@
   </style>
 </head>
 <body class="antialiased min-h-screen">
-<script>window.CURRENT_ENGINE_VERSION = "{{ current_engine_version }}";</script>
+<script>
+  window.CURRENT_ENGINE_VERSION = "{{ current_engine_version }}";
+  window.DELIVERY_SYSTEM_VERSION = "{{ delivery_system_version }}";
+  window.DEPLOY_TIMESTAMP = "{{ deploy_timestamp }}";
+</script>
 
 <header class="bg-slate-900 border-b border-slate-800 px-6 py-4 sticky top-0 z-50 flex justify-between items-center">
   <div class="flex items-center gap-3">
@@ -237,6 +241,7 @@
       <h1 class="text-xl font-bold leading-tight">Newsletter Empire AI Command Center</h1>
       <p class="text-xs text-emerald-400">Full Organization &bull; 24/7 Autonomous</p>
       <p class="text-[10px] text-slate-500 mt-1">Engine version: {{ current_engine_version }}</p>
+      <p class="text-[10px] text-slate-500 mt-1">Delivery: {{ delivery_system_version }} &nbsp;·&nbsp; Deployed: {{ deploy_timestamp }}</p>
     </div>
   </div>
   <div class="flex items-center gap-6 text-sm">
