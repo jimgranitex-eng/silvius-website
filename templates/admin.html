@@ -240,8 +240,24 @@
     <div>
       <h1 class="text-xl font-bold leading-tight">Newsletter Empire AI Command Center</h1>
       <p class="text-xs text-emerald-400">Full Organization &bull; 24/7 Autonomous</p>
-      <p class="text-[10px] text-slate-500 mt-1">Engine version: {{ current_engine_version }}</p>
-      <p class="text-[10px] text-slate-500 mt-1">Delivery: {{ delivery_system_version }} &nbsp;·&nbsp; Deployed: {{ deploy_timestamp }}</p>
+      <p id="engine-version-label" class="text-[10px] text-slate-500 mt-1">Engine version: {{ current_engine_version }}</p>
+      <p id="delivery-version-label" class="text-[10px] text-slate-500 mt-1">Delivery: {{ delivery_system_version }} &nbsp;·&nbsp; Deployed: {{ deploy_timestamp }}</p>
+      <div class="mt-2 flex flex-wrap items-center gap-2">
+        <label for="engine-version-select" class="text-[11px] text-slate-400 mr-2">Active Engine:</label>
+        <select id="engine-version-select" class="bg-slate-800 border border-slate-700 text-xs rounded px-2 py-1">
+          <option>Loading…</option>
+        </select>
+        <button id="engine-activate-btn" class="ml-2 px-2 py-1 rounded bg-emerald-600 text-xs">Activate</button>
+        <span id="engine-version-display" class="ml-3 text-xs text-emerald-300">{{ current_engine_version }}</span>
+      </div>
+      <div class="mt-2 flex flex-wrap items-center gap-2">
+        <label for="newsletter-version-select" class="text-[11px] text-slate-400 mr-2">Newsletter Version:</label>
+        <select id="newsletter-version-select" class="bg-slate-800 border border-slate-700 text-xs rounded px-2 py-1 min-w-[12rem]">
+          <option>Loading…</option>
+        </select>
+        <button id="newsletter-load-btn" class="px-2 py-1 rounded bg-slate-700 text-xs text-white">Load</button>
+        <button id="newsletter-refresh-btn" class="px-2 py-1 rounded bg-slate-600 text-xs text-white">Refresh</button>
+      </div>
     </div>
   </div>
   <div class="flex items-center gap-6 text-sm">
@@ -344,13 +360,72 @@
       </div>
     </div>
 
-    <script>
+        <script>
       // Button handlers wired to backend admin endpoints. Use inline admin input value for header.
       function getInlineAdminKey() {
         try { return (window.sessionAdminKey || null); } catch(e){ return null; }
       }
       // New secure session key (memory-only)
       window.sessionAdminKey = null;
+
+      // Engine version controls: load available snapshots and enable activation
+      async function loadEngineVersions(){
+        try{
+          var key = getAdminKey();
+          var base = getBackendBase();
+          var url = base + '/api/admin/engine/versions' + (key? ('?key=' + encodeURIComponent(key)) : '');
+          var r = await fetch(url, { method: 'GET' });
+          var data = await r.json();
+          var sel = document.getElementById('engine-version-select');
+          sel.innerHTML = '';
+          if(!data || !data.versions || data.versions.length===0){
+            var o = document.createElement('option'); o.text = 'No versions found'; sel.appendChild(o); return;
+          }
+          data.versions.forEach(function(v){
+            var o = document.createElement('option'); o.value = v.name; o.text = v.label; sel.appendChild(o);
+          });
+          // Preselect CURRENT if present
+          try{
+            var current = window.CURRENT_ENGINE_VERSION || document.getElementById('engine-version-display')?.textContent || '';
+            for(var i=0;i<sel.options.length;i++){
+              if(sel.options[i].text===current || sel.options[i].value===current || sel.options[i].value==='CURRENT'){
+                sel.selectedIndex = i; break;
+              }
+            }
+          }catch(e){/* ignore */}
+        }catch(e){ console.warn('loadEngineVersions failed', e); showToast('Failed to load versions','error'); }
+      }
+
+      async function activateEngineVersion(){
+        try{
+          var sel = document.getElementById('engine-version-select');
+          var chosen = sel.value;
+          if(!chosen){ showToast('Select a version first','warning'); return; }
+          requireConfirmation('Activate Engine Version', 'Activate "'+chosen+'" as active engine for display?', async function(){
+            try{
+              var key = getAdminKey();
+              var base = getBackendBase();
+              var url = base + '/api/admin/engine/set-version' + (key? ('?key=' + encodeURIComponent(key)) : '');
+              var r = await fetch(url, { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({version: chosen}) });
+              var data = await r.json();
+              if(r.ok && data && data.ok){
+                showToast('Active engine set to '+chosen,'success');
+                window.CURRENT_ENGINE_VERSION = chosen;
+                var lab = document.getElementById('engine-version-label'); if(lab) lab.textContent = 'Engine version: ' + chosen;
+                var disp = document.getElementById('engine-version-display'); if(disp) disp.textContent = chosen;
+              } else {
+                showToast('Failed to set active engine: '+(data && data.error? data.error : JSON.stringify(data)),'error');
+              }
+            }catch(e){ console.warn(e); showToast('Activation failed: '+e.message,'error'); }
+          });
+        }catch(e){ console.warn('activateEngineVersion', e); showToast('Activation error','error'); }
+      }
+
+      document.addEventListener('DOMContentLoaded', function(){
+        try{ var btn = document.getElementById('engine-activate-btn'); if(btn) btn.addEventListener('click', activateEngineVersion); }catch(e){}
+        // Load versions after page loads
+        setTimeout(loadEngineVersions, 250);
+      });
 
       // --- Toast & Modal helpers (non-blocking) ---
       (function(){
@@ -3422,6 +3497,129 @@ window.runRepairRobot = async function(){
     }catch(e){}
   })();
 </script>
+
+<!-- ====================== VERSION MANAGER v4.3 ====================== -->
+<div class="version-manager-panel" style="margin:60px auto 40px; padding:25px; background:#1a2634; border-radius:16px; border:2px solid #00ffc3; max-width:1200px;">
+    <h2 style="color:#00ffc3; margin-bottom:20px;">📋 Version Manager + Manual Newsletter Editor (v4.3)</h2>
+    <div style="display:flex; flex-wrap:wrap; gap:15px; margin-bottom:25px;">
+        <select id="version-select" style="flex:1; min-width:220px; padding:12px; background:#0f1824; color:#e0e0e0; border-radius:8px; border:1px solid #334455;">
+            <option>Loading versions…</option>
+        </select>
+        <button id="load-version-btn" style="padding:12px 24px; background:#00ffc3; color:#000; border:none; border-radius:8px; font-weight:600;">Load Version</button>
+    </div>
+    <textarea id="newsletter-editor" style="width:100%; height:420px; background:#0f1824; color:#e0e0e0; font-family:monospace; padding:20px; border-radius:12px; border:1px solid #334455; resize:vertical;"></textarea>
+    <div style="margin-top:20px; display:flex; flex-wrap:wrap; gap:15px;">
+        <button id="preview-newsletter-btn" style="flex:1; min-width:200px; padding:14px; background:#00ffc3; color:#000; border:none; border-radius:8px; font-weight:600;">Live Preview</button>
+        <button id="save-draft-btn" style="flex:1; min-width:200px; padding:14px; background:#334455; color:#fff; border:none; border-radius:8px;">Save as Draft</button>
+        <button id="publish-reservoir-btn" style="flex:1; min-width:200px; padding:14px; background:#00ffc3; color:#000; border:none; border-radius:8px; font-weight:600;">Publish to Reservoir</button>
+    </div>
+    <div id="version-manager-status" style="margin-top:18px; font-size:13px; color:#94a3b8;">v4.3 editor loaded. Version list will populate after admin auth.</div>
+</div>
+<!-- ================================================================ -->
+
+<script>
+  async function fetchVersionManagerData(){
+    try{
+      var res = await fetch('/api/admin/version-manager', { method: 'GET', headers: { 'X-Admin-Key': getAdminKey() || '' } });
+      var data = await res.json();
+      var bottomSel = document.getElementById('version-select');
+      var topSel = document.getElementById('newsletter-version-select');
+      if(bottomSel){ bottomSel.innerHTML = ''; }
+      if(topSel){ topSel.innerHTML = ''; }
+      if(!data || !data.versions || !data.versions.length){
+        if(bottomSel){ bottomSel.innerHTML = '<option>No versions found</option>'; }
+        if(topSel){ topSel.innerHTML = '<option>No versions found</option>'; }
+        return;
+      }
+      data.versions.forEach(function(v){
+        var opt1 = bottomSel ? document.createElement('option') : null;
+        var opt2 = topSel ? document.createElement('option') : null;
+        if(opt1){ opt1.value = v; opt1.textContent = v; bottomSel.appendChild(opt1); }
+        if(opt2){ opt2.value = v; opt2.textContent = v; topSel.appendChild(opt2); }
+      });
+      if(data.current_version){
+        [bottomSel, topSel].forEach(function(sel){
+          if(!sel) return;
+          var currentOpt = Array.from(sel.options).find(function(o){ return o.value === data.current_version; });
+          if(currentOpt){ currentOpt.selected = true; }
+        });
+      }
+      document.getElementById('version-manager-status').textContent = 'Loaded ' + data.versions.length + ' versions. Current version: ' + (data.current_version || 'unknown');
+    }catch(e){
+      document.getElementById('version-manager-status').textContent = 'Failed to load versions: ' + (e.message || e);
+    }
+  }
+
+  async function loadVersionByName(version){
+    try{
+      if(!version){ showToast('Select a version first', 'warning'); return; }
+      var form = new FormData();
+      form.append('action','load');
+      form.append('version', version);
+      var res = await fetch('/api/admin/version-manager', { method: 'POST', body: form, headers: { 'X-Admin-Key': getAdminKey() || '' } });
+      var data = await res.json();
+      if(data.success && data.content !== undefined){
+        document.getElementById('newsletter-editor').value = data.content;
+        showToast('Version loaded: ' + version, 'success');
+      } else {
+        showToast('Failed to load version: ' + (data.error || 'unknown'), 'error');
+      }
+    }catch(e){ showToast('Load failed: ' + (e.message || e), 'error'); }
+  }
+
+  async function loadSelectedVersion(){
+    var sel = document.getElementById('version-select');
+    if(!sel || !sel.value){ showToast('Select a version first', 'warning'); return; }
+    await loadVersionByName(sel.value);
+  }
+
+  async function loadHeaderVersion(){
+    var sel = document.getElementById('newsletter-version-select');
+    if(!sel || !sel.value){ showToast('Select a version first', 'warning'); return; }
+    await loadVersionByName(sel.value);
+  }
+
+  function previewNewsletter(){
+    var editor = document.getElementById('newsletter-editor');
+    if(!editor) return;
+    var previewWindow = window.open('', '_blank');
+    if(!previewWindow){ showToast('Popup blocked. Allow popups and try again.', 'error'); return; }
+    previewWindow.document.write('<!doctype html><html><head><title>Newsletter Preview</title><style>body{background:#0f172a;color:#e0e0e0;font-family:Arial,sans-serif;margin:0;padding:24px;}img{max-width:100%;height:auto;}</style></head><body>' + editor.value + '</body></html>');
+    previewWindow.document.close();
+  }
+
+  function saveAsDraft(){
+    var editor = document.getElementById('newsletter-editor');
+    if(!editor){ return; }
+    try{ window.localStorage.setItem('v4_3_newsletter_draft', editor.value || ''); showToast('Draft saved locally.', 'success'); }
+    catch(e){ showToast('Draft save failed: ' + (e.message || e), 'error'); }
+  }
+
+  async function publishToReservoir(){
+    try{
+      var editor = document.getElementById('newsletter-editor');
+      if(!editor){ return; }
+      var form = new FormData();
+      form.append('action','publish');
+      form.append('html', editor.value || '');
+      var res = await fetch('/api/admin/version-manager', { method: 'POST', body: form, headers: { 'X-Admin-Key': getAdminKey() || '' } });
+      var data = await res.json();
+      if(data.success){ showToast(data.message || 'Published to reservoir.', 'success'); }
+      else { showToast('Publish failed: ' + (data.error || 'unknown'), 'error'); }
+    }catch(e){ showToast('Publish failed: ' + (e.message || e), 'error'); }
+  }
+
+  document.addEventListener('DOMContentLoaded', function(){
+    try{ fetchVersionManagerData(); }catch(e){}
+    var loadBtn = document.getElementById('load-version-btn'); if(loadBtn) loadBtn.addEventListener('click', loadSelectedVersion);
+    var headerLoadBtn = document.getElementById('newsletter-load-btn'); if(headerLoadBtn) headerLoadBtn.addEventListener('click', loadHeaderVersion);
+    var headerRefresh = document.getElementById('newsletter-refresh-btn'); if(headerRefresh) headerRefresh.addEventListener('click', fetchVersionManagerData);
+    var previewBtn = document.getElementById('preview-newsletter-btn'); if(previewBtn) previewBtn.addEventListener('click', previewNewsletter);
+    var draftBtn = document.getElementById('save-draft-btn'); if(draftBtn) draftBtn.addEventListener('click', saveAsDraft);
+    var publishBtn = document.getElementById('publish-reservoir-btn'); if(publishBtn) publishBtn.addEventListener('click', publishToReservoir);
+  });
+</script>
+
 <div id="blackbox-shell" class="fixed bottom-6 left-6 z-[2200] w-[360px] max-w-[calc(100vw-2rem)]">
   <div class="glass rounded-2xl border border-slate-700 shadow-2xl overflow-hidden">
     <div class="flex items-center justify-between px-3 py-2 border-b border-slate-800 bg-black/30">
