@@ -1456,7 +1456,26 @@ def serve_admin_dashboard():
     key = request.args.get('key')
     if key != 'empire_master_key_2026':
         return "Unauthorized. Invalid Admin Key.", 403
-    return render_template('admin.html', current_engine_version="v2.1")
+    # Compute delivery system version string for dashboard display
+    try:
+        if HAS_RESEND and _resend_pkg:
+            delivery_system_version = f"resend:{getattr(_resend_pkg, '__version__', 'unknown')}"
+        elif HAS_STRIPE and 'stripe' in globals():
+            delivery_system_version = f"stripe:{getattr(stripe, '__version__', 'unknown')}"
+        else:
+            delivery_system_version = 'simulated'
+    except Exception:
+        delivery_system_version = 'unknown'
+
+    deploy_timestamp = datetime.datetime.utcnow().isoformat() + 'Z'
+
+    # Expose current engine version and delivery info to the admin template
+    return render_template(
+        'admin.html',
+        current_engine_version=CURRENT_ENGINE_VERSION,
+        delivery_system_version=delivery_system_version,
+        deploy_timestamp=deploy_timestamp,
+    )
 
 
 @app.route('/start-trial', methods=['POST', 'OPTIONS'])
