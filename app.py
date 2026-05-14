@@ -1055,22 +1055,13 @@ def generate_article_batch(topic="General"):
                 clean_html = hero_html + bleach.clean(str(ai_out), tags=allowed_tags, attributes=allowed_attrs, strip=True)
 
             else:
-                logger_local.info("[ENGINE] AI Curation OFF. Enhanced Raw Magazine Builder v4 active.")
-
-                newsletter_html = ""
-                processed_count = 0
-                image_rejected_count = 0
+                logger.info("[ENGINE] AI OFF → Premium Raw Magazine Builder v4.1a (Polished Layout)")
 
                 def extract_clean_paragraphs(raw_text):
-                    """Extract clean paragraphs from raw HTML/text using BS4 or regex fallback."""
                     if not raw_text:
                         return []
                     try:
-                        if _BeautifulSoup:
-                            soup = _BeautifulSoup(raw_text, 'html.parser')
-                        else:
-                            from bs4 import BeautifulSoup as _LocalBS
-                            soup = _LocalBS(raw_text, 'html.parser')
+                        soup = _BeautifulSoup(raw_text, 'html.parser')
                     except Exception:
                         try:
                             from bs4 import BeautifulSoup as _LocalBS
@@ -1078,75 +1069,73 @@ def generate_article_batch(topic="General"):
                         except Exception:
                             import re as _re
                             text = _re.sub(r'<[^>]+>', '', str(raw_text))
-                            paras = [p.strip() for p in text.split('\n') if len(p.strip()) > 40]
-                            return paras[:12]
+                            paras = [p.strip() for p in text.split('\n') if len(p.strip()) > 45]
+                            return paras[:18]
                     text = soup.get_text(separator='\n')
-                    paragraphs = [p.strip() for p in text.split('\n') if len(p.strip()) > 40]
-                    return paragraphs[:12]
+                    paras = [p.strip() for p in text.split('\n') if len(p.strip()) > 45]
+                    return paras[:18]
 
-                # Primary Dossier - Executive Summary style
+                newsletter_html = ""
+
+                # PRIMARY DOSSIER
                 if newsletter_sections:
                     primary = newsletter_sections[0]
                     primary['clean_paragraphs'] = extract_clean_paragraphs(primary.get('raw_text', ''))
                     display_image, _ = validate_and_select_image(primary.get('image'), topic=topic)
-                    key_signal = the_gold_sieve(primary['clean_paragraphs']) if primary['clean_paragraphs'] else "Significant developments reported."
+                    key_signal = the_gold_sieve(primary['clean_paragraphs']) or f"Key developments in {topic}."
 
-                    p_title = primary['title']
-                    p_body = ' '.join(primary['clean_paragraphs'][:4])
-                    p_detail = ' '.join(primary['clean_paragraphs'][4:10])
-                    p_img_html = f'<img src="{display_image}" alt="Hero" style="max-width:100%; border-radius:12px; margin:20px 0 25px;">' if display_image else ""
-
-                    primary_html = (
-                        '<div class="primary-dossier" style="margin-bottom:40px;">'
-                        + f'<h1 style="color:#00ffc3; font-size:28px;">{p_title}</h1>'
-                        + p_img_html
-                        + '<div class="executive-summary" style="background:#1a2634; padding:24px; border-radius:8px; border-left:5px solid #00ffc3;">'
-                        + '<h2 style="margin-top:0; color:#e0e0e0;">Executive Intelligence Summary</h2>'
-                        + f'<p><strong>Key Signal:</strong> {key_signal}</p>'
-                        + f'<p style="color:#cbd5e1;">{p_body}</p>'
-                        + '</div>'
-                        + f'<div style="margin-top:25px; line-height:1.7; color:#e0e0e0;">{p_detail}</div>'
-                        + '</div>'
-                    )
+                    primary_html = f"""
+            <div style="margin-bottom:65px;">
+                <h1 style="color:#00ffc3; font-size:29px; text-align:center; margin-bottom:35px; line-height:1.2;">{primary['title']}</h1>
+                {f'<img src="{display_image}" style="width:100%; max-height:420px; object-fit:cover; border-radius:14px; margin-bottom:35px; display:block;" alt="">' if display_image else ''}
+                <div style="background:#1a2634; padding:34px; border-radius:14px; border-left:7px solid #00ffc3;">
+                    <h2 style="margin:0 0 22px; color:#00ffc3; font-size:22px;">Executive Intelligence Summary</h2>
+                    <p style="color:#00ffc3; font-weight:600; margin-bottom:18px;">Key Signal: {key_signal}</p>
+                    <p style="line-height:1.85; color:#e0e0e0;">{' '.join(primary['clean_paragraphs'][:9])}</p>
+                </div>
+            </div>
+            """
                     newsletter_html += primary_html
-                    processed_count += 1
 
-                # Secondary Intelligence Cards
+                # SECONDARY CARDS
                 if len(newsletter_sections) > 1:
-                    newsletter_html += '<h2 style="color:#00ffc3; margin:40px 0 20px;">Additional Sector Signals</h2><div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(300px,1fr)); gap:20px;">'
-                    for article in newsletter_sections[1:4]:
-                        article['clean_paragraphs'] = extract_clean_paragraphs(article.get('raw_text', ''))
-                        sec_img, _ = validate_and_select_image(article.get('image'), topic=topic)
-                        clean_snippet = ' '.join(article['clean_paragraphs'][:5])[:550] + '...' if article['clean_paragraphs'] else ''
-                        si_html = f'<img src="{sec_img}" style="width:100%; border-radius:8px; margin-bottom:15px;">' if sec_img else ""
-                        newsletter_html += (
-                            '<div class="intel-card" style="background:#16202d; padding:20px; border-radius:10px;">'
-                            + si_html
-                            + f'<h3 style="margin:0 0 12px; color:#e0e0e0;">{article["title"]}</h3>'
-                            + f'<p style="line-height:1.6; color:#ccc;">{clean_snippet}</p>'
-                            + '</div>'
-                        )
-                        processed_count += 1
+                    newsletter_html += '<h2 style="color:#00ffc3; margin:55px 0 28px; text-align:center; font-size:23px;">Additional Sector Signals</h2>'
+                    newsletter_html += '<div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(310px,1fr)); gap:28px;">'
+                    for art in newsletter_sections[1:4]:
+                        art['clean_paragraphs'] = extract_clean_paragraphs(art.get('raw_text', ''))
+                        img, _ = validate_and_select_image(art.get('image'), topic=topic)
+                        snippet = (' '.join(art['clean_paragraphs'][:6])[:620] + '...') if art['clean_paragraphs'] else ''
+                        card = f"""
+                <div style="background:#16202d; padding:26px; border-radius:14px; height:100%; display:flex; flex-direction:column;">
+                    {f'<img src="{img}" style="width:100%; aspect-ratio:16/9; object-fit:cover; border-radius:10px; margin-bottom:20px;" alt="">' if img else ''}
+                    <h3 style="margin:0 0 18px; color:#e0e0e0; font-size:19px; line-height:1.3;">{art['title']}</h3>
+                    <p style="color:#ccc; line-height:1.75; flex-grow:1;">{snippet}</p>
+                </div>
+                """
+                        newsletter_html += card
                     newsletter_html += '</div>'
 
-                # Operator Bonus / Actionable Intel
-                newsletter_html += (
-                    '<div class="operator-bonus" style="background:#1f2a3c; padding:28px; border-radius:12px; margin:40px 0; border:1px solid #334455;">'
-                    + '<h2 style="color:#00ffc3;">&#128269; Operator Intel Brief</h2>'
-                    + f'<p style="color:#e0e0e0;"><strong>Actionable Takeaway:</strong> {topic} sector shows continued momentum. Focus on premium positioning, renovation trends, and consumer sentiment shifts.</p>'
-                    + '<div style="background:#0f1824; padding:16px; border-radius:6px; margin-top:16px; color:#cbd5e1;"><strong>Watch List:</strong> Major project announcements &#8226; Regulatory moves &#8226; High-end consumer behavior</div>'
-                    + '</div>'
-                )
+                # OPERATOR BRIEF
+                newsletter_html += f"""
+        <div style="background:#1f2a3c; padding:36px; border-radius:14px; margin:65px 0; border:1px solid #334455;">
+            <h2 style="color:#00ffc3; margin-bottom:24px;">🔍 Operator Intel Brief</h2>
+            <p style="color:#e0e0e0; line-height:1.85; font-size:17px;"><strong>Actionable Takeaway:</strong> {topic} sector shows continued momentum. Focus on premium positioning, renovation trends, and consumer sentiment shifts.</p>
+            <div style="background:#0f1824; padding:22px; border-radius:10px; margin-top:26px;">
+                <strong style="color:#00ffc3;">Watch List:</strong> Major project announcements • Regulatory moves • High-end consumer behavior
+            </div>
+        </div>
+        """
 
-                finished_newsletter = (
-                    '<div class="silvius-briefing" style="font-family:system-ui,Arial,sans-serif; max-width:680px; margin:0 auto; color:#e0e0e0; line-height:1.65; background:#0a0f1a; padding:32px; border-radius:8px;">'
-                    + f'<h1 style="text-align:center; color:#00ffc3;">Master Intelligence Briefing: {topic}</h1>'
-                    + newsletter_html
-                    + '<p style="text-align:center; color:#666; margin-top:50px; font-size:14px;">Intelligence assembled from verified open sources &#8226; For authorized recipients only</p>'
-                    + '</div>'
-                )
+                finished_newsletter = f"""
+        <div style="font-family:system-ui,Arial,sans-serif; max-width:680px; margin:0 auto; color:#e0e0e0; line-height:1.78; padding:25px;">
+            <h1 style="text-align:center; color:#00ffc3; margin-bottom:45px; font-size:31px;">Master Intelligence Briefing: {topic}</h1>
+            {newsletter_html}
+            <p style="text-align:center; color:#666; margin-top:85px; font-size:14px;">
+                Silvius Empire • {topic} Intelligence • {datetime.datetime.now().strftime('%Y-%m-%d')}
+            </p>
+        </div>
+        """
 
-                logger_local.info(f"Enhanced Magazine Builder v4: Processed={processed_count} articles")
                 clean_html = finished_newsletter
 
 
