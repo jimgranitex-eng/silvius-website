@@ -74,7 +74,7 @@ app = Flask(__name__, template_folder=os.path.join(BASE_DIR, 'templates'), stati
 CORS(app, resources={r"/*": {"origins": "*"}}, supports_credentials=True)
 app.secret_key = os.environ.get('FLASK_SECRET_KEY') or os.environ.get('ADMIN_COOKIE_SECRET') or 'dev-silvius-secret'
 
-CURRENT_ENGINE_VERSION = os.environ.get('CURRENT_ENGINE_VERSION') or 'XNS_v3.0 | PremiumBuilder Restored | PremiumBuilder v4.10 | 2026-05-15'
+CURRENT_ENGINE_VERSION = os.environ.get('CURRENT_ENGINE_VERSION') or 'XNS_v3.0 | PremiumBuilder Restored | PremiumBuilder v5.0 | 2026-05-15'
 
 LOGO_KILL_LIST = (
     'googleusercontent.com',
@@ -1082,7 +1082,7 @@ def generate_article_batch(topic="General"):
                 clean_html = hero_html + bleach.clean(str(ai_out), tags=allowed_tags, attributes=allowed_attrs, strip=True)
 
             else:
-                logger.info("[ENGINE] AI OFF → Premium Raw Magazine Builder v4.10 (Final Rich Premium Newsletter)")
+                logger.info("[ENGINE] AI OFF → Premium Raw Magazine Builder v5.0 (Final Ultra-Rich Premium Newsletter)")
 
                 def extract_clean_paragraphs(raw_text):
                     if not raw_text:
@@ -1092,7 +1092,7 @@ def generate_article_batch(topic="General"):
                     import re
                     text = re.sub(r'https?://\S+|www\.\S+|\[.*?\]|\(.*?\)', '', text)
                     paras = [p.strip() for p in text.split('\n') if len(p.strip()) > 60]
-                    return paras[:35]
+                    return paras[:40]
 
                 newsletter_html = ""
                 used_images = set()
@@ -1113,7 +1113,7 @@ def generate_article_batch(topic="General"):
                 <div style="background:#1a2634; padding:55px; border-radius:26px; border-left:12px solid #00ffc3;">
                     <h2 style="margin:0 0 36px; color:#00ffc3; font-size:26px;">Executive Intelligence Summary</h2>
                     <p style="color:#00ffc3; font-weight:600; margin-bottom:34px; font-size:19px;">Key Signal: {key_signal}</p>
-                    <p style="line-height:2.1; color:#e0e0e0; font-size:17.8px;">{' '.join(primary['clean_paragraphs'][:24])}</p>
+                    <p style="line-height:2.1; color:#e0e0e0; font-size:17.8px;">{' '.join(primary['clean_paragraphs'][:28])}</p>
                 </div>
             </div>
             """
@@ -1130,7 +1130,7 @@ def generate_article_batch(topic="General"):
                             img = None
                         if img:
                             used_images.add(img)
-                        snippet = (' '.join(art['clean_paragraphs'][:20])[:1200] + '...') if art['clean_paragraphs'] else ''
+                        snippet = (' '.join(art['clean_paragraphs'][:22])[:1300] + '...') if art['clean_paragraphs'] else ''
                         card = f"""
                 <div style="background:#16202d; padding:38px; border-radius:26px; height:100%; display:flex; flex-direction:column; box-shadow:0 18px 48px rgba(0,0,0,0.5);">
                     {f'<img src="{img}" style="width:100%; aspect-ratio:16/9; object-fit:cover; border-radius:20px; margin-bottom:34px;" alt="">' if img else ''}
@@ -1158,6 +1158,10 @@ def generate_article_batch(topic="General"):
             {newsletter_html}
             <p style="text-align:center; color:#777; margin-top:140px; font-size:14.5px;">
                 Silvius Empire • Curated Intelligence • {datetime.datetime.now().strftime('%B %d, %Y')}
+            </p>
+            <!-- Subtle version stamp - very hard to see unless looking for it -->
+            <p style="text-align:right; color:#333333; font-size:11px; margin-top:20px; opacity:0.4;">
+                v5.0 • {datetime.datetime.now().strftime('%Y-%m-%d %H:%M')}
             </p>
         </div>
         """
