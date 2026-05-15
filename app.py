@@ -1695,6 +1695,89 @@ def api_admin_system_status():
         return jsonify({'status': 'error', 'error': str(e)}), 500
 
 
+@app.route('/api/system-status', methods=['GET'])
+def api_system_status():
+    try:
+        db = get_db()
+        total = 0
+        unused = 0
+        try:
+            total = db.execute('SELECT COUNT(1) FROM content_reservoir').fetchone()[0] or 0
+            unused = db.execute('SELECT COUNT(1) FROM content_reservoir WHERE COALESCE(is_used, 0) = 0').fetchone()[0] or 0
+        except Exception:
+            pass
+        used = int(total - unused)
+        ceiling = max(total, 25)
+        return jsonify({
+            'status': 'online',
+            'ok': True,
+            'reservoir_unused': int(unused),
+            'reservoir_used': int(used),
+            'reservoir_total': int(total),
+            'dynamic_ceiling': int(ceiling),
+        }), 200
+    except Exception as e:
+        logger.exception('api_system_status failed: %s', e)
+        return jsonify({'status': 'error', 'error': str(e)}), 500
+
+
+@app.route('/api/admin/tank-telemetry', methods=['GET'])
+@app.route('/api/admin/tank-telemetry/', methods=['GET'])
+@require_admin_key
+def admin_tank_telemetry():
+    try:
+        db = get_db()
+        total = 0
+        unused = 0
+        try:
+            total = db.execute('SELECT COUNT(1) FROM content_reservoir').fetchone()[0] or 0
+            unused = db.execute('SELECT COUNT(1) FROM content_reservoir WHERE COALESCE(is_used, 0) = 0').fetchone()[0] or 0
+        except Exception:
+            pass
+        used = int(total - unused)
+        rows = db.execute(
+            'SELECT niche_topic, COUNT(*) AS total, '
+            'SUM(CASE WHEN COALESCE(is_used, 0) = 0 THEN 1 ELSE 0 END) AS ready, '
+            'SUM(CASE WHEN COALESCE(is_used, 0) = 1 THEN 1 ELSE 0 END) AS used '
+            'FROM content_reservoir GROUP BY niche_topic ORDER BY ready DESC'
+        ).fetchall() or []
+        telemetry = []
+        for r in rows:
+            telemetry.append({
+                'topic': r['niche_topic'],
+                'total': int(r['total'] or 0),
+                'ready': int(r['ready'] or 0),
+                'used': int(r['used'] or 0),
+            })
+        return jsonify({
+            'ok': True,
+            'reservoir_unused': int(unused),
+            'reservoir_used': int(used),
+            'reservoir_total': int(total),
+            'dynamic_ceiling': int(max(total, 25)),
+            'tank_percentage': round((unused * 100.0 / max(total, 25)) if total >= 0 else 0, 2),
+            'topics': telemetry,
+        }), 200
+    except Exception as e:
+        logger.exception('admin_tank_telemetry failed: %s', e)
+        return jsonify({'ok': False, 'error': str(e)}), 500
+
+
+@app.route('/api/admin/last-update', methods=['GET'])
+@require_admin_key
+def api_admin_last_update():
+    try:
+        return jsonify({
+            'ok': True,
+            'timestamp': datetime.datetime.utcnow().replace(microsecond=0).isoformat() + 'Z',
+            'sender': 'Command Center',
+            'message': 'Tank telemetry refreshed'
+        }), 200
+    except Exception as e:
+        logger.exception('api_admin_last_update failed: %s', e)
+        return jsonify({'ok': False, 'error': str(e)}), 500
+
+
 @app.route('/api/admin/engine/ai-toggle', methods=['POST'])
 @require_admin_key
 def toggle_ai_engine():
