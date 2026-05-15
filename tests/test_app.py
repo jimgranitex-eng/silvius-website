@@ -259,7 +259,7 @@ class AppTests(unittest.TestCase):
             commit=True,
         )
 
-        public_paths = ['/admin', '/command-center', '/api/health']
+        public_paths = ['/admin', '/command-center', '/api/health', '/api/system-status']
         for path in public_paths:
             with self.subTest(path=path):
                 response = self.client.get(path)
