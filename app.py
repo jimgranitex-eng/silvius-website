@@ -74,7 +74,7 @@ app = Flask(__name__, template_folder=os.path.join(BASE_DIR, 'templates'), stati
 CORS(app, resources={r"/*": {"origins": "*"}}, supports_credentials=True)
 app.secret_key = os.environ.get('FLASK_SECRET_KEY') or os.environ.get('ADMIN_COOKIE_SECRET') or 'dev-silvius-secret'
 
-CURRENT_ENGINE_VERSION = os.environ.get('CURRENT_ENGINE_VERSION') or 'XNS_v3.0 | PremiumBuilder Restored | PremiumBuilder v4.2 | 2026-05-14'
+CURRENT_ENGINE_VERSION = os.environ.get('CURRENT_ENGINE_VERSION') or 'XNS_v3.0 | PremiumBuilder Restored | PremiumBuilder v4.9 | 2026-05-15'
 
 LOGO_KILL_LIST = (
     'googleusercontent.com',
@@ -1082,7 +1082,7 @@ def generate_article_batch(topic="General"):
                 clean_html = hero_html + bleach.clean(str(ai_out), tags=allowed_tags, attributes=allowed_attrs, strip=True)
 
             else:
-                logger.info("[ENGINE] AI OFF → Premium Raw Magazine Builder v4.8 (Ultra-Rich Premium Newsletter)")
+                logger.info("[ENGINE] AI OFF → Premium Raw Magazine Builder v4.9 (Ultra-Rich Premium Newsletter)")
 
                 def extract_clean_paragraphs(raw_text):
                     if not raw_text:
@@ -1092,12 +1092,12 @@ def generate_article_batch(topic="General"):
                     import re
                     text = re.sub(r'https?://\S+|www\.\S+|\[.*?\]|\(.*?\)', '', text)
                     paras = [p.strip() for p in text.split('\n') if len(p.strip()) > 55]
-                    return paras[:30]
+                    return paras[:32]  # Much more text for rich, flowing content
 
                 newsletter_html = ""
                 used_images = set()
 
-                # PRIMARY DOSSIER
+                # PRIMARY DOSSIER - Much richer Executive Summary
                 if newsletter_sections:
                     primary = newsletter_sections[0]
                     primary['clean_paragraphs'] = extract_clean_paragraphs(primary.get('raw_text', ''))
@@ -1113,16 +1113,16 @@ def generate_article_batch(topic="General"):
                 <div style="background:#1a2634; padding:52px; border-radius:24px; border-left:11px solid #00ffc3;">
                     <h2 style="margin:0 0 34px; color:#00ffc3; font-size:25px;">Executive Intelligence Summary</h2>
                     <p style="color:#00ffc3; font-weight:600; margin-bottom:32px; font-size:18.5px;">Key Signal: {key_signal}</p>
-                    <p style="line-height:2.05; color:#e0e0e0; font-size:17.5px;">{' '.join(primary['clean_paragraphs'][:20])}</p>
+                    <p style="line-height:2.05; color:#e0e0e0; font-size:17.5px;">{' '.join(primary['clean_paragraphs'][:22])}</p>
                 </div>
             </div>
             """
                     newsletter_html += primary_html
 
-                # SECONDARY DOSSIER
+                # SECONDARY DOSSIER - Fuller cards
                 if len(newsletter_sections) > 1:
                     newsletter_html += '<h2 style="color:#00ffc3; margin:85px 0 45px; text-align:center; font-size:25px;">Additional Sector Signals</h2>'
-                    newsletter_html += '<div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(320px,1fr)); gap:42px;>'
+                    newsletter_html += '<div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(320px,1fr)); gap:42px;">'
                     for art in newsletter_sections[1:4]:
                         art['clean_paragraphs'] = extract_clean_paragraphs(art.get('raw_text', ''))
                         img, _ = validate_and_select_image(art.get('image'), topic=topic)
@@ -1130,7 +1130,7 @@ def generate_article_batch(topic="General"):
                             img = None
                         if img:
                             used_images.add(img)
-                        snippet = (' '.join(art['clean_paragraphs'][:16])[:980] + '...') if art['clean_paragraphs'] else ''
+                        snippet = (' '.join(art['clean_paragraphs'][:18])[:1100] + '...') if art['clean_paragraphs'] else ''
                         card = f"""
                 <div style="background:#16202d; padding:36px; border-radius:24px; height:100%; display:flex; flex-direction:column; box-shadow:0 16px 42px rgba(0,0,0,0.48);">
                     {f'<img src="{img}" style="width:100%; aspect-ratio:16/9; object-fit:cover; border-radius:18px; margin-bottom:32px;" alt="">' if img else ''}
@@ -1141,7 +1141,7 @@ def generate_article_batch(topic="General"):
                         newsletter_html += card
                     newsletter_html += '</div>'
 
-                # OPERATOR BRIEF
+                # OPERATOR BRIEF - Richer takeaway
                 newsletter_html += f"""
         <div style="background:#1f2a3c; padding:55px; border-radius:24px; margin:95px 0; border:1px solid #334455;">
             <h2 style="color:#00ffc3; margin-bottom:36px; font-size:25px;">🔍 Operator Intel Brief</h2>
