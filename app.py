@@ -1082,22 +1082,22 @@ def generate_article_batch(topic="General"):
                 clean_html = hero_html + bleach.clean(str(ai_out), tags=allowed_tags, attributes=allowed_attrs, strip=True)
 
             else:
-                logger.info("[ENGINE] AI OFF → Premium Raw Magazine Builder v4.7 (Ultra-Rich Full-Bodied Newsletter)")
+                logger.info("[ENGINE] AI OFF → Premium Raw Magazine Builder v4.8 (Ultra-Rich Premium Newsletter)")
 
                 def extract_clean_paragraphs(raw_text):
                     if not raw_text:
                         return []
                     soup = _BeautifulSoup(raw_text, 'html.parser')
                     text = soup.get_text(separator='\n')
-                    # Aggressive cleaning to remove any links/references
+                    import re
                     text = re.sub(r'https?://\S+|www\.\S+|\[.*?\]|\(.*?\)', '', text)
                     paras = [p.strip() for p in text.split('\n') if len(p.strip()) > 55]
-                    return paras[:28]  # Even more paragraphs for rich, flowing text
+                    return paras[:30]
 
                 newsletter_html = ""
                 used_images = set()
 
-                # ====================== PRIMARY DOSSIER ======================
+                # PRIMARY DOSSIER
                 if newsletter_sections:
                     primary = newsletter_sections[0]
                     primary['clean_paragraphs'] = extract_clean_paragraphs(primary.get('raw_text', ''))
@@ -1109,19 +1109,17 @@ def generate_article_batch(topic="General"):
                     primary_html = f"""
             <div style="margin-bottom:95px;">
                 <h1 style="color:#00ffc3; font-size:35px; text-align:center; margin-bottom:55px; line-height:1.25;">{primary['title']}</h1>
-                
                 {f'<img src="{display_image}" style="width:100%; max-height:540px; object-fit:cover; border-radius:24px; margin-bottom:55px; box-shadow:0 22px 55px rgba(0,255,195,0.22);" alt="">' if display_image else ''}
-                
                 <div style="background:#1a2634; padding:52px; border-radius:24px; border-left:11px solid #00ffc3;">
                     <h2 style="margin:0 0 34px; color:#00ffc3; font-size:25px;">Executive Intelligence Summary</h2>
                     <p style="color:#00ffc3; font-weight:600; margin-bottom:32px; font-size:18.5px;">Key Signal: {key_signal}</p>
-                    <p style="line-height:2.05; color:#e0e0e0; font-size:17.5px;">{' '.join(primary['clean_paragraphs'][:18])}</p>
+                    <p style="line-height:2.05; color:#e0e0e0; font-size:17.5px;">{' '.join(primary['clean_paragraphs'][:20])}</p>
                 </div>
             </div>
             """
                     newsletter_html += primary_html
 
-                # ====================== SECONDARY DOSSIER ======================
+                # SECONDARY DOSSIER
                 if len(newsletter_sections) > 1:
                     newsletter_html += '<h2 style="color:#00ffc3; margin:85px 0 45px; text-align:center; font-size:25px;">Additional Sector Signals</h2>'
                     newsletter_html += '<div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(320px,1fr)); gap:42px;>'
@@ -1132,7 +1130,7 @@ def generate_article_batch(topic="General"):
                             img = None
                         if img:
                             used_images.add(img)
-                        snippet = (' '.join(art['clean_paragraphs'][:14])[:920] + '...') if art['clean_paragraphs'] else ''
+                        snippet = (' '.join(art['clean_paragraphs'][:16])[:980] + '...') if art['clean_paragraphs'] else ''
                         card = f"""
                 <div style="background:#16202d; padding:36px; border-radius:24px; height:100%; display:flex; flex-direction:column; box-shadow:0 16px 42px rgba(0,0,0,0.48);">
                     {f'<img src="{img}" style="width:100%; aspect-ratio:16/9; object-fit:cover; border-radius:18px; margin-bottom:32px;" alt="">' if img else ''}
@@ -1143,11 +1141,11 @@ def generate_article_batch(topic="General"):
                         newsletter_html += card
                     newsletter_html += '</div>'
 
-                # ====================== OPERATOR BRIEF ======================
+                # OPERATOR BRIEF
                 newsletter_html += f"""
         <div style="background:#1f2a3c; padding:55px; border-radius:24px; margin:95px 0; border:1px solid #334455;">
             <h2 style="color:#00ffc3; margin-bottom:36px; font-size:25px;">🔍 Operator Intel Brief</h2>
-            <p style="color:#e0e0e0; line-height:2.05; font-size:17.8px;"><strong>Actionable Takeaway:</strong> The {topic} sector continues to show strong momentum with clear opportunities for strategic positioning. Key players are capitalizing on emerging trends, consumer shifts, and operational innovations that will define the next cycle. Early movers who align with these signals will secure lasting competitive advantages.</p>
+            <p style="color:#e0e0e0; line-height:2.05; font-size:17.8px;"><strong>Actionable Takeaway:</strong> The {topic} sector is showing strong momentum with clear strategic opportunities. Key players who align with emerging trends, consumer shifts, and operational innovations will secure lasting competitive advantages in the coming cycle.</p>
             <div style="background:#0f1824; padding:34px; border-radius:18px; margin-top:42px;">
                 <strong style="color:#00ffc3;">Watch List:</strong> Major project announcements • Regulatory developments • High-end consumer behavior shifts • Supply chain innovations • Competitive positioning moves • Emerging market signals • Technology integration opportunities • Long-term strategic plays
             </div>
