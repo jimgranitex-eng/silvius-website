@@ -1033,7 +1033,7 @@ def generate_article_batch(topic="General"):
                 clean_html = hero_html + bleach.clean(str(ai_out), tags=allowed_tags, attributes=allowed_attrs, strip=True)
 
             else:
-                logger_local.info("[ENGINE] AI OFF → Premium Raw Magazine Builder v5.6 (Clean Long-Form)")
+                logger_local.info("[ENGINE] AI OFF → Premium Raw Magazine Builder v5.7 (Proper Long-Form)")
 
                 def extract_clean_paragraphs(raw_text):
                     if not raw_text:
@@ -1042,8 +1042,49 @@ def generate_article_batch(topic="General"):
                     text = soup.get_text(separator='\n')
                     import re
                     text = re.sub(r'https?://\S+|www\.\S+|\[.*?\]|\(.*?\)', '', text)
-                    paras = [p.strip() for p in text.split('\n') if len(p.strip()) > 55]
-                    return paras[:100]
+                    lines = [p.strip() for p in text.split('\n') if len(p.strip()) > 40]
+
+                    paragraphs = []
+                    buffer = []
+                    buffer_words = 0
+
+                    for line in lines:
+                        buffer.append(line)
+                        buffer_words += len(line.split())
+                        if buffer_words >= 100:
+                            paragraphs.append(' '.join(buffer).strip())
+                            buffer = []
+                            buffer_words = 0
+
+                    if buffer:
+                        if paragraphs:
+                            paragraphs[-1] = (paragraphs[-1] + ' ' + ' '.join(buffer)).strip()
+                        else:
+                            paragraphs.append(' '.join(buffer).strip())
+
+                    cleaned = []
+                    for paragraph in paragraphs:
+                        words = paragraph.split()
+                        if len(words) > 350:
+                            import re
+                            sentences = re.split(r'(?<=[.!?])\s+', paragraph)
+                            current = []
+                            current_words = 0
+                            for sentence in sentences:
+                                sentence_words = len(sentence.split())
+                                if current and current_words + sentence_words > 350:
+                                    cleaned.append(' '.join(current).strip())
+                                    current = [sentence]
+                                    current_words = sentence_words
+                                else:
+                                    current.append(sentence)
+                                    current_words += sentence_words
+                            if current:
+                                cleaned.append(' '.join(current).strip())
+                        elif len(words) >= 60:
+                            cleaned.append(paragraph.strip())
+
+                    return cleaned[:80]
 
                 newsletter_html = ""
                 used_images = set()
@@ -1064,13 +1105,13 @@ def generate_article_batch(topic="General"):
                 <div style="background:#1a2634; padding:55px; border-radius:26px; border-left:12px solid #00ffc3;">
                     <h2 style="margin:0 0 36px; color:#00ffc3; font-size:26px;">Executive Intelligence Summary</h2>
                     <p style="color:#00ffc3; font-weight:600; margin-bottom:34px; font-size:19px;">Key Signal: {key_signal}</p>
-                    <p style="line-height:2.1; color:#e0e0e0; font-size:17.8px;">{' '.join(primary['clean_paragraphs'][:65])}</p>
+                    <p style="line-height:2.1; color:#e0e0e0; font-size:17.8px;">{' '.join(primary['clean_paragraphs'][:12])}</p>
                 </div>
             </div>
             """
                     newsletter_html += primary_html
 
-                # SECONDARY DOSSIER
+                # SECONDARY DOSSIER - Rich long cards
                 if len(newsletter_sections) > 1:
                     newsletter_html += '<h2 style="color:#00ffc3; margin:90px 0 48px; text-align:center; font-size:26px;">Additional Sector Signals</h2>'
                     newsletter_html += '<div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(320px,1fr)); gap:45px;">'
@@ -1081,7 +1122,7 @@ def generate_article_batch(topic="General"):
                             img = None
                         if img:
                             used_images.add(img)
-                        snippet = (' '.join(art['clean_paragraphs'][:45])[:2400] + '...') if art['clean_paragraphs'] else ''
+                        snippet = (' '.join(art['clean_paragraphs'][:8])[:2300] + '...') if art['clean_paragraphs'] else ''
                         card = f"""
                 <div style="background:#16202d; padding:38px; border-radius:26px; height:100%; display:flex; flex-direction:column; box-shadow:0 18px 48px rgba(0,0,0,0.5);">
                     {f'<img src="{img}" style="width:100%; aspect-ratio:16/9; object-fit:cover; border-radius:20px; margin-bottom:34px;" alt="">' if img else ''}
@@ -1096,27 +1137,14 @@ def generate_article_batch(topic="General"):
                 newsletter_html += f"""
         <div style="background:#1f2a3c; padding:58px; border-radius:26px; margin:100px 0; border:1px solid #334455;">
             <h2 style="color:#00ffc3; margin-bottom:38px; font-size:26px;">🔍 Operator Intel Brief</h2>
-            <p style="color:#e0e0e0; line-height:2.1; font-size:18px;"><strong>Actionable Takeaway:</strong> The {topic} sector is entering a period of sustained momentum. Leaders who align early with emerging trends, shifting consumer sentiment, regulatory developments, and operational innovations will secure lasting competitive advantages. The coming cycle will reward disciplined execution combined with forward-looking strategic positioning in an increasingly dynamic global landscape.</p>
+            <p style="color:#e0e0e0; line-height:2.1; font-size:18px;"><strong>Actionable Takeaway:</strong> The {topic} sector continues to demonstrate strong momentum. Leaders who align early with emerging trends, shifting consumer sentiment, regulatory developments, and operational innovations will secure lasting competitive advantages. The coming cycle will reward disciplined execution combined with forward-looking strategic positioning in an increasingly dynamic global landscape.</p>
             <div style="background:#0f1824; padding:36px; border-radius:20px; margin-top:44px;">
                 <strong style="color:#00ffc3;">Watch List:</strong> Major project announcements • Regulatory developments • High-end consumer behavior shifts • Supply chain innovations • Competitive positioning moves • Emerging market signals • Technology integration opportunities • Long-term strategic plays
             </div>
         </div>
         """
 
-                finished_newsletter = f"""
-        <div style="font-family:system-ui,Arial,sans-serif; max-width:700px; margin:0 auto; color:#e0e0e0; line-height:1.98; padding:45px 36px;">
-            <h1 style="text-align:center; color:#00ffc3; margin-bottom:80px; font-size:38px;">Master Intelligence Briefing: {topic}</h1>
-            {newsletter_html}
-            <p style="text-align:center; color:#777; margin-top:140px; font-size:14.5px;">
-                Silvius Empire • Curated Intelligence • {datetime.datetime.now().strftime('%B %d, %Y')}
-            </p>
-            <p style="text-align:right; color:#333333; font-size:11px; margin-top:20px; opacity:0.35;">
-                v5.6 • {datetime.datetime.now().strftime('%Y-%m-%d %H:%M')}
-            </p>
-        </div>
-        """
-
-                clean_html = finished_newsletter
+                clean_html = newsletter_html
 
 
         except Exception as _e:
