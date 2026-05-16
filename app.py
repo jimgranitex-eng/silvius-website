@@ -1082,7 +1082,7 @@ def generate_article_batch(topic="General"):
                 clean_html = hero_html + bleach.clean(str(ai_out), tags=allowed_tags, attributes=allowed_attrs, strip=True)
 
             else:
-                logger.info("[ENGINE] AI OFF → Premium Raw Magazine Builder v5.0 (Final Ultra-Rich Premium Newsletter)")
+                logger.info("[ENGINE] AI OFF → Premium Raw Magazine Builder v5.2 (Ultra-Rich Long-Form Newsletter)")
 
                 def extract_clean_paragraphs(raw_text):
                     if not raw_text:
@@ -1092,12 +1092,12 @@ def generate_article_batch(topic="General"):
                     import re
                     text = re.sub(r'https?://\S+|www\.\S+|\[.*?\]|\(.*?\)', '', text)
                     paras = [p.strip() for p in text.split('\n') if len(p.strip()) > 60]
-                    return paras[:40]
+                    return paras[:60]  # Maximum depth for 50–250+ word sections
 
                 newsletter_html = ""
                 used_images = set()
 
-                # PRIMARY DOSSIER - Very rich Executive Summary
+                # PRIMARY DOSSIER - Very rich, flowing Executive Summary (150–250+ words)
                 if newsletter_sections:
                     primary = newsletter_sections[0]
                     primary['clean_paragraphs'] = extract_clean_paragraphs(primary.get('raw_text', ''))
@@ -1113,16 +1113,16 @@ def generate_article_batch(topic="General"):
                 <div style="background:#1a2634; padding:55px; border-radius:26px; border-left:12px solid #00ffc3;">
                     <h2 style="margin:0 0 36px; color:#00ffc3; font-size:26px;">Executive Intelligence Summary</h2>
                     <p style="color:#00ffc3; font-weight:600; margin-bottom:34px; font-size:19px;">Key Signal: {key_signal}</p>
-                    <p style="line-height:2.1; color:#e0e0e0; font-size:17.8px;">{' '.join(primary['clean_paragraphs'][:28])}</p>
+                    <p style="line-height:2.1; color:#e0e0e0; font-size:17.8px;">{' '.join(primary['clean_paragraphs'][:38])}</p>
                 </div>
             </div>
             """
                     newsletter_html += primary_html
 
-                # SECONDARY DOSSIER - Full rich cards
+                # SECONDARY DOSSIER - Richer cards with 120–180 word snippets
                 if len(newsletter_sections) > 1:
                     newsletter_html += '<h2 style="color:#00ffc3; margin:90px 0 48px; text-align:center; font-size:26px;">Additional Sector Signals</h2>'
-                    newsletter_html += '<div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(320px,1fr)); gap:45px;>'
+                    newsletter_html += '<div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(320px,1fr)); gap:45px;">'
                     for art in newsletter_sections[1:4]:
                         art['clean_paragraphs'] = extract_clean_paragraphs(art.get('raw_text', ''))
                         img, _ = validate_and_select_image(art.get('image'), topic=topic)
@@ -1130,7 +1130,7 @@ def generate_article_batch(topic="General"):
                             img = None
                         if img:
                             used_images.add(img)
-                        snippet = (' '.join(art['clean_paragraphs'][:22])[:1300] + '...') if art['clean_paragraphs'] else ''
+                        snippet = (' '.join(art['clean_paragraphs'][:28])[:1850] + '...') if art['clean_paragraphs'] else ''
                         card = f"""
                 <div style="background:#16202d; padding:38px; border-radius:26px; height:100%; display:flex; flex-direction:column; box-shadow:0 18px 48px rgba(0,0,0,0.5);">
                     {f'<img src="{img}" style="width:100%; aspect-ratio:16/9; object-fit:cover; border-radius:20px; margin-bottom:34px;" alt="">' if img else ''}
@@ -1141,11 +1141,11 @@ def generate_article_batch(topic="General"):
                         newsletter_html += card
                     newsletter_html += '</div>'
 
-                # OPERATOR BRIEF - Premium depth
+                # OPERATOR BRIEF - Expanded with flowing narrative
                 newsletter_html += f"""
         <div style="background:#1f2a3c; padding:58px; border-radius:26px; margin:100px 0; border:1px solid #334455;">
             <h2 style="color:#00ffc3; margin-bottom:38px; font-size:26px;">🔍 Operator Intel Brief</h2>
-            <p style="color:#e0e0e0; line-height:2.1; font-size:18px;"><strong>Actionable Takeaway:</strong> The {topic} sector is demonstrating strong momentum and clear strategic opportunities. Leaders who align early with emerging trends, shifting consumer sentiment, and operational innovations will secure lasting competitive advantages in the coming cycle.</p>
+            <p style="color:#e0e0e0; line-height:2.1; font-size:18px;"><strong>Actionable Takeaway:</strong> The {topic} sector continues to demonstrate strong momentum with clear strategic opportunities emerging across multiple fronts. Leaders who align early with shifting consumer sentiment, regulatory developments, and operational innovations will secure lasting competitive advantages in the coming cycle. The key will be balancing near-term tactical execution with long-term positioning in an increasingly dynamic landscape.</p>
             <div style="background:#0f1824; padding:36px; border-radius:20px; margin-top:44px;">
                 <strong style="color:#00ffc3;">Watch List:</strong> Major project announcements • Regulatory developments • High-end consumer behavior shifts • Supply chain innovations • Competitive positioning moves • Emerging market signals • Technology integration opportunities • Long-term strategic plays
             </div>
@@ -1160,8 +1160,8 @@ def generate_article_batch(topic="General"):
                 Silvius Empire • Curated Intelligence • {datetime.datetime.now().strftime('%B %d, %Y')}
             </p>
             <!-- Subtle version stamp - very hard to see unless looking for it -->
-            <p style="text-align:right; color:#333333; font-size:11px; margin-top:20px; opacity:0.4;">
-                v5.0 • {datetime.datetime.now().strftime('%Y-%m-%d %H:%M')}
+            <p style="text-align:right; color:#333333; font-size:11px; margin-top:20px; opacity:0.35;">
+                v5.2 • {datetime.datetime.now().strftime('%Y-%m-%d %H:%M')}
             </p>
         </div>
         """
