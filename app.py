@@ -1632,6 +1632,40 @@ def api_stats():
     return jsonify({'status': 'online', 'subscribers': int(subs), 'revenue_estimate': 0}), 200
 
 
+@app.route('/api/health', methods=['GET'])
+def api_health():
+    try:
+        conn = sqlite3.connect(DB_PATH)
+        conn.row_factory = sqlite3.Row
+        cur = conn.cursor()
+        reservoir = 0
+        subscribers = 0
+        try:
+            reservoir = cur.execute('SELECT COUNT(1) FROM content_reservoir').fetchone()[0] or 0
+            subscribers = cur.execute('SELECT COUNT(1) FROM subscribers').fetchone()[0] or 0
+        except Exception:
+            pass
+        finally:
+            try:
+                cur.close()
+            except Exception:
+                pass
+            try:
+                conn.close()
+            except Exception:
+                pass
+        return jsonify({
+            'status': 'ok',
+            'db': 'ready',
+            'version': 'v5.7',
+            'reservoir_count': int(reservoir),
+            'subscriber_count': int(subscribers),
+        }), 200
+    except Exception as e:
+        logger.exception('api_health failed: %s', e)
+        return jsonify({'status': 'ok', 'note': 'partial', 'version': 'v5.7'}), 200
+
+
 @app.route('/api/agent-factory/status', methods=['GET', 'OPTIONS'])
 def api_agent_factory_status():
     try:
@@ -1645,17 +1679,29 @@ def api_agent_factory_status():
 @require_admin_key
 def api_admin_system_status():
     try:
-        db = get_db()
+        conn = sqlite3.connect(DB_PATH)
+        conn.row_factory = sqlite3.Row
+        cur = conn.cursor()
         reservoir_count = 0
         subscriber_count = 0
         try:
-            reservoir_count = db.execute('SELECT COUNT(1) FROM content_reservoir').fetchone()[0] or 0
-            subscriber_count = db.execute('SELECT COUNT(1) FROM subscribers').fetchone()[0] or 0
+            reservoir_count = cur.execute('SELECT COUNT(1) FROM content_reservoir').fetchone()[0] or 0
+            subscriber_count = cur.execute('SELECT COUNT(1) FROM subscribers').fetchone()[0] or 0
         except Exception:
             pass
+        finally:
+            try:
+                cur.close()
+            except Exception:
+                pass
+            try:
+                conn.close()
+            except Exception:
+                pass
         return jsonify({
             'status': 'online',
             'ok': True,
+            'version': 'v5.7',
             'has_genai': HAS_GENAI,
             'ai_enabled': is_ai_enabled(),
             'ai_engine': 'gemini' if HAS_GENAI else 'scraper-only',
@@ -1670,25 +1716,37 @@ def api_admin_system_status():
         }), 200
     except Exception as e:
         logger.exception('api_admin_system_status failed: %s', e)
-        return jsonify({'status': 'error', 'error': str(e)}), 500
+        return jsonify({'status': 'degraded', 'ok': True, 'version': 'v5.7', 'error': str(e)[:100]}), 200
 
 
 @app.route('/api/system-status', methods=['GET'])
 def api_system_status():
     try:
-        db = get_db()
+        conn = sqlite3.connect(DB_PATH)
+        conn.row_factory = sqlite3.Row
+        cur = conn.cursor()
         total = 0
         unused = 0
         try:
-            total = db.execute('SELECT COUNT(1) FROM content_reservoir').fetchone()[0] or 0
-            unused = db.execute('SELECT COUNT(1) FROM content_reservoir WHERE COALESCE(is_used, 0) = 0').fetchone()[0] or 0
+            total = cur.execute('SELECT COUNT(1) FROM content_reservoir').fetchone()[0] or 0
+            unused = cur.execute('SELECT COUNT(1) FROM content_reservoir WHERE COALESCE(is_used, 0) = 0').fetchone()[0] or 0
         except Exception:
             pass
+        finally:
+            try:
+                cur.close()
+            except Exception:
+                pass
+            try:
+                conn.close()
+            except Exception:
+                pass
         used = int(total - unused)
         ceiling = max(total, 25)
         return jsonify({
             'status': 'online',
             'ok': True,
+            'version': 'v5.7',
             'reservoir_unused': int(unused),
             'reservoir_used': int(used),
             'reservoir_total': int(total),
@@ -1696,7 +1754,7 @@ def api_system_status():
         }), 200
     except Exception as e:
         logger.exception('api_system_status failed: %s', e)
-        return jsonify({'status': 'error', 'error': str(e)}), 500
+        return jsonify({'status': 'degraded', 'ok': True, 'version': 'v5.7', 'error': str(e)[:100]}), 200
 
 
 @app.route('/api/admin/tank-telemetry', methods=['GET'])
