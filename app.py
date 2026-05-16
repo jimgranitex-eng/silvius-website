@@ -1122,7 +1122,7 @@ def generate_article_batch(topic="General"):
                 # SECONDARY DOSSIER - Richer, longer cards (120–200 words each)
                 if len(newsletter_sections) > 1:
                     newsletter_html += '<h2 style="color:#00ffc3; margin:90px 0 48px; text-align:center; font-size:26px;">Additional Sector Signals</h2>'
-                    newsletter_html += '<div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(320px,1fr)); gap:45px;'>
+                    newsletter_html += '<div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(320px,1fr)); gap:45px;">'
                     for art in newsletter_sections[1:4]:
                         art['clean_paragraphs'] = extract_clean_paragraphs(art.get('raw_text', ''))
                         img, _ = validate_and_select_image(art.get('image'), topic=topic)
