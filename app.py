@@ -1033,70 +1033,22 @@ def generate_article_batch(topic="General"):
                 clean_html = hero_html + bleach.clean(str(ai_out), tags=allowed_tags, attributes=allowed_attrs, strip=True)
 
             else:
-                logger_local.info("[ENGINE] AI OFF → Premium Raw Magazine Builder v5.5 (Long-Form Fixed)")
+                logger_local.info("[ENGINE] AI OFF → Premium Raw Magazine Builder v5.6 (Clean Long-Form)")
 
                 def extract_clean_paragraphs(raw_text):
-                    """Return a list of long, flowing paragraphs (aiming for 75-350 words each).
-                    Short paragraphs are merged until the minimum word threshold is reached.
-                    """
                     if not raw_text:
                         return []
                     soup = _BeautifulSoup(raw_text, 'html.parser')
-                    paras = [p.get_text(' ', strip=True) for p in soup.find_all(['p', 'div', 'article', 'section']) if p.get_text(' ', strip=True)]
-                    text = ''
-                    if not paras:
-                        text = soup.get_text(separator='\n')
-                        paras = [p.strip() for p in text.split('\n') if p.strip()]
-                    else:
-                        text = '\n'.join(paras)
-
+                    text = soup.get_text(separator='\n')
                     import re
                     text = re.sub(r'https?://\S+|www\.\S+|\[.*?\]|\(.*?\)', '', text)
                     paras = [p.strip() for p in text.split('\n') if len(p.strip()) > 55]
+                    return paras[:100]
 
-                    # Merge short paragraphs to reach a minimum word length
-                    merged = []
-                    min_words = 75
-                    max_words = 350
-                    buffer = ''
-                    for p in paras:
-                        if not buffer:
-                            buffer = p
-                        else:
-                            buffer = buffer + ' ' + p
-
-                        if len(buffer.split()) >= min_words:
-                            # If it's too long, split by sentence boundaries
-                            if len(buffer.split()) > max_words:
-                                sents = re.split(r'(?<=[.!?]) +', buffer)
-                                cur = ''
-                                for s in sents:
-                                    if not cur:
-                                        cur = s
-                                    else:
-                                        if len((cur + ' ' + s).split()) <= max_words:
-                                            cur = cur + ' ' + s
-                                        else:
-                                            merged.append(cur.strip())
-                                            cur = s
-                                if cur:
-                                    merged.append(cur.strip())
-                                buffer = ''
-                            else:
-                                merged.append(buffer.strip())
-                                buffer = ''
-
-                    if buffer:
-                        merged.append(buffer.strip())
-
-                    # Final filtering and limits
-                    merged = [m for m in merged if len(m.split()) > 55]
-                    return merged[:80]
-
-                newsletter_html = ''
+                newsletter_html = ""
                 used_images = set()
 
-                # PRIMARY DOSSIER - Very long flowing Executive Summary
+                # PRIMARY DOSSIER - Long flowing Executive Summary
                 if newsletter_sections:
                     primary = newsletter_sections[0]
                     primary['clean_paragraphs'] = extract_clean_paragraphs(primary.get('raw_text', ''))
@@ -1105,19 +1057,20 @@ def generate_article_batch(topic="General"):
                         used_images.add(display_image)
                     key_signal = the_gold_sieve(primary['clean_paragraphs']) or f"Significant strategic developments reported in the {topic} sector."
 
-                    primary_html = (
-                        '<div style="margin-bottom:100px;">'
-                        + f"<h1 style=\"color:#00ffc3; font-size:36px; text-align:center; margin-bottom:60px; line-height:1.25;\">{primary.get('title','')}</h1>"
-                        + (f"<img src=\"{display_image}\" style=\"width:100%; max-height:560px; object-fit:cover; border-radius:26px; margin-bottom:60px; box-shadow:0 24px 60px rgba(0,255,195,0.25);\" alt=\"\">" if display_image else '')
-                        + '<div style="background:#1a2634; padding:55px; border-radius:26px; border-left:12px solid #00ffc3;">'
-                        + '<h2 style="margin:0 0 36px; color:#00ffc3; font-size:26px;">Executive Intelligence Summary</h2>'
-                        + f"<p style=\"color:#00ffc3; font-weight:600; margin-bottom:34px; font-size:19px;\">Key Signal: {key_signal}</p>"
-                        + f"<p style=\"line-height:2.1; color:#e0e0e0; font-size:17.8px;\">{' '.join(primary.get('clean_paragraphs', [])[:58])}</p>"
-                        + '</div></div>'
-                    )
+                    primary_html = f"""
+            <div style="margin-bottom:100px;">
+                <h1 style="color:#00ffc3; font-size:36px; text-align:center; margin-bottom:60px; line-height:1.25;">{primary['title']}</h1>
+                {f'<img src="{display_image}" style="width:100%; max-height:560px; object-fit:cover; border-radius:26px; margin-bottom:60px; box-shadow:0 24px 60px rgba(0,255,195,0.25);" alt="">' if display_image else ''}
+                <div style="background:#1a2634; padding:55px; border-radius:26px; border-left:12px solid #00ffc3;">
+                    <h2 style="margin:0 0 36px; color:#00ffc3; font-size:26px;">Executive Intelligence Summary</h2>
+                    <p style="color:#00ffc3; font-weight:600; margin-bottom:34px; font-size:19px;">Key Signal: {key_signal}</p>
+                    <p style="line-height:2.1; color:#e0e0e0; font-size:17.8px;">{' '.join(primary['clean_paragraphs'][:65])}</p>
+                </div>
+            </div>
+            """
                     newsletter_html += primary_html
 
-                # SECONDARY DOSSIER - Long rich cards
+                # SECONDARY DOSSIER
                 if len(newsletter_sections) > 1:
                     newsletter_html += '<h2 style="color:#00ffc3; margin:90px 0 48px; text-align:center; font-size:26px;">Additional Sector Signals</h2>'
                     newsletter_html += '<div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(320px,1fr)); gap:45px;">'
@@ -1128,35 +1081,40 @@ def generate_article_batch(topic="General"):
                             img = None
                         if img:
                             used_images.add(img)
-                        snippet = (' '.join(art['clean_paragraphs'][:42])[:2250] + '...') if art['clean_paragraphs'] else ''
-                        card = (
-                            '<div style="background:#16202d; padding:38px; border-radius:26px; height:100%; display:flex; flex-direction:column; box-shadow:0 18px 48px rgba(0,0,0,0.5);">'
-                            + (f"<img src=\"{img}\" style=\"width:100%; aspect-ratio:16/9; object-fit:cover; border-radius:20px; margin-bottom:34px;\" alt=\"\">" if img else '')
-                            + f"<h3 style=\"margin:0 0 30px; color:#e0e0e0; font-size:21.5px; line-height:1.35;\">{art.get('title','')}</h3>"
-                            + f"<p style=\"color:#ccc; line-height:1.95; flex-grow:1;\">{snippet}</p>"
-                            + '</div>'
-                        )
+                        snippet = (' '.join(art['clean_paragraphs'][:45])[:2400] + '...') if art['clean_paragraphs'] else ''
+                        card = f"""
+                <div style="background:#16202d; padding:38px; border-radius:26px; height:100%; display:flex; flex-direction:column; box-shadow:0 18px 48px rgba(0,0,0,0.5);">
+                    {f'<img src="{img}" style="width:100%; aspect-ratio:16/9; object-fit:cover; border-radius:20px; margin-bottom:34px;" alt="">' if img else ''}
+                    <h3 style="margin:0 0 30px; color:#e0e0e0; font-size:21.5px; line-height:1.35;">{art['title']}</h3>
+                    <p style="color:#ccc; line-height:1.95; flex-grow:1;">{snippet}</p>
+                </div>
+                """
                         newsletter_html += card
                     newsletter_html += '</div>'
 
                 # OPERATOR BRIEF
-                newsletter_html += (
-                    '<div style="background:#1f2a3c; padding:58px; border-radius:26px; margin:100px 0; border:1px solid #334455;">'
-                    + '<h2 style="color:#00ffc3; margin-bottom:38px; font-size:26px;">🔍 Operator Intel Brief</h2>'
-                    + f"<p style=\"color:#e0e0e0; line-height:2.1; font-size:18px;\"><strong>Actionable Takeaway:</strong> The {topic} sector is entering a period of sustained momentum. Leaders who align early with emerging trends, shifting consumer sentiment, regulatory developments, and operational innovations will secure lasting competitive advantages. The coming cycle will reward disciplined execution combined with forward-looking strategic positioning in an increasingly dynamic global landscape.</p>" 
-                    + '<div style="background:#0f1824; padding:36px; border-radius:20px; margin-top:44px;">'
-                    + '<strong style="color:#00ffc3;">Watch List:</strong> Major project announcements • Regulatory developments • High-end consumer behavior shifts • Supply chain innovations • Competitive positioning moves • Emerging market signals • Technology integration opportunities • Long-term strategic plays'
-                    + '</div></div>'
-                )
+                newsletter_html += f"""
+        <div style="background:#1f2a3c; padding:58px; border-radius:26px; margin:100px 0; border:1px solid #334455;">
+            <h2 style="color:#00ffc3; margin-bottom:38px; font-size:26px;">🔍 Operator Intel Brief</h2>
+            <p style="color:#e0e0e0; line-height:2.1; font-size:18px;"><strong>Actionable Takeaway:</strong> The {topic} sector is entering a period of sustained momentum. Leaders who align early with emerging trends, shifting consumer sentiment, regulatory developments, and operational innovations will secure lasting competitive advantages. The coming cycle will reward disciplined execution combined with forward-looking strategic positioning in an increasingly dynamic global landscape.</p>
+            <div style="background:#0f1824; padding:36px; border-radius:20px; margin-top:44px;">
+                <strong style="color:#00ffc3;">Watch List:</strong> Major project announcements • Regulatory developments • High-end consumer behavior shifts • Supply chain innovations • Competitive positioning moves • Emerging market signals • Technology integration opportunities • Long-term strategic plays
+            </div>
+        </div>
+        """
 
-                finished_newsletter = (
-                    '<div style="font-family:system-ui,Arial,sans-serif; max-width:700px; margin:0 auto; color:#e0e0e0; line-height:1.98; padding:45px 36px;">'
-                    + f"<h1 style=\"text-align:center; color:#00ffc3; margin-bottom:80px; font-size:38px;\">Master Intelligence Briefing: {topic}</h1>"
-                    + newsletter_html
-                    + f"<p style=\"text-align:center; color:#777; margin-top:140px; font-size:14.5px;\">Silvius Empire • Curated Intelligence • {datetime.datetime.now().strftime('%B %d, %Y')}</p>"
-                    + f"<p style=\"text-align:right; color:#333333; font-size:11px; margin-top:20px; opacity:0.35;\">v5.5 • {datetime.datetime.now().strftime('%Y-%m-%d %H:%M')}</p>"
-                    + '</div>'
-                )
+                finished_newsletter = f"""
+        <div style="font-family:system-ui,Arial,sans-serif; max-width:700px; margin:0 auto; color:#e0e0e0; line-height:1.98; padding:45px 36px;">
+            <h1 style="text-align:center; color:#00ffc3; margin-bottom:80px; font-size:38px;">Master Intelligence Briefing: {topic}</h1>
+            {newsletter_html}
+            <p style="text-align:center; color:#777; margin-top:140px; font-size:14.5px;">
+                Silvius Empire • Curated Intelligence • {datetime.datetime.now().strftime('%B %d, %Y')}
+            </p>
+            <p style="text-align:right; color:#333333; font-size:11px; margin-top:20px; opacity:0.35;">
+                v5.6 • {datetime.datetime.now().strftime('%Y-%m-%d %H:%M')}
+            </p>
+        </div>
+        """
 
                 clean_html = finished_newsletter
 
