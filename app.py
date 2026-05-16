@@ -116,9 +116,28 @@ def is_valid_image(url: str, timeout: int = 3) -> bool:
     try:
         headers = {'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)'}
         head = requests.head(url, timeout=timeout, allow_redirects=True, headers=headers)
-        if not head or not getattr(head, 'ok', False):
-            return False
 
+        # If HEAD fails, try a small GET as a fallback
+        if not head or not getattr(head, 'ok', False):
+            try:
+                g = requests.get(url, timeout=timeout, stream=True, headers=headers)
+                if not g or not getattr(g, 'ok', False):
+                    return False
+                content_type = (g.headers.get('Content-Type') or g.headers.get('content-type') or '').lower()
+                content_length = g.headers.get('Content-Length') or g.headers.get('content-length')
+                if content_length:
+                    try:
+                        if int(content_length) < 15000:
+                            return False
+                    except Exception:
+                        pass
+                if content_type and 'image' in content_type:
+                    return True
+                return url.lower().endswith(('.jpg', '.jpeg', '.png', '.gif', '.webp', '.bmp'))
+            except Exception:
+                return False
+
+        # Examine HEAD response headers
         content_length = head.headers.get('Content-Length') or head.headers.get('content-length')
         if content_length:
             try:
@@ -127,92 +146,24 @@ def is_valid_image(url: str, timeout: int = 3) -> bool:
             except Exception:
                 pass
 
-        content_type = head.headers.get('Content-Type') or head.headers.get('content-type') or ''
-        if 'image' not in content_type:
-            # Try a small GET to confirm image type for CDNs that omit Content-Type on HEAD
-            r = requests.get(url, timeout=timeout, stream=True, headers=headers)
-            ct = r.headers.get('Content-Type') or ''
-            if 'image' not in ct:
-                return False
-        return True
+        content_type = (head.headers.get('Content-Type') or head.headers.get('content-type') or '').lower()
+        if content_type and 'image' in content_type:
+            return True
+
+        # As a last-ditch effort, fetch a small portion and inspect the headers
+        try:
+            g = requests.get(url, timeout=timeout, stream=True, headers=headers)
+            if getattr(g, 'ok', False):
+                ctype = (g.headers.get('Content-Type') or g.headers.get('content-type') or '').lower()
+                if ctype and 'image' in ctype:
+                    return True
+        except Exception:
+            pass
+
+        # Finally fallback to extension heuristic
+        return url.lower().endswith(('.jpg', '.jpeg', '.png', '.gif', '.webp', '.bmp'))
     except Exception:
         return False
-
-
-def validate_and_select_image(primary_img: str, sec_img: str = None, topic: str = None):
-    """Pick the best image from primary and secondary candidates. Returns a tuple
-    (selected_image_or_None, reason_string).
-    Reason strings: 'primary_valid', 'secondary_valid', 'primary_fallback', 'secondary_fallback', 'vault_fallback', 'no_image'
-    """
-    candidates = []
-    if primary_img:
-        candidates.append(('primary', primary_img))
-    if sec_img:
-        candidates.append(('secondary', sec_img))
-
-    # Prefer a non-junk candidate that validates against HEAD/GET
-    for label, img in candidates:
-        try:
-            if img and not is_likely_logo_or_junk(img) and is_valid_image(img):
-                return img, f"{label}_valid"
-        except Exception:
-            continue
-
-    # If none validated, prefer a non-junk candidate even if it failed size check
-    for label, img in candidates:
-        try:
-            if img and not is_likely_logo_or_junk(img):
-                return img, f"{label}_fallback"
-        except Exception:
-            continue
-
-    # Finally, prefer any valid image even if it's likely a logo (last resort)
-    for label, img in candidates:
-        try:
-            if img and is_valid_image(img):
-                return img, f"{label}_valid_but_junk"
-        except Exception:
-            continue
-
-    # Vault fallback based on topic
-    safe_topic = (str(topic or '')).lower()
-    vault_key = 'default'
-    if 'travel' in safe_topic:
-        vault_key = 'travel'
-    elif 'lifestyle' in safe_topic:
-        vault_key = 'lifestyle'
-    elif 'food' in safe_topic:
-        vault_key = 'food'
-    elif 'fashion' in safe_topic:
-        vault_key = 'fashion'
-    elif 'home' in safe_topic or 'real estate' in safe_topic or 'renovation' in safe_topic:
-        vault_key = 'home'
-    elif 'productivity' in safe_topic or 'tech' in safe_topic:
-        vault_key = 'productivity'
-
-    try:
-        return random.choice(VAULT_MATRIX.get(vault_key, VAULT_MATRIX.get('default', []))), 'vault_fallback'
-    except Exception:
-        return None, 'no_image'
-
-
-# --- DB helpers ----------------------------------------------------
-def get_db():
-    conn = sqlite3.connect(DB_PATH, timeout=10, check_same_thread=False)
-    conn.row_factory = sqlite3.Row
-    return conn
-
-
-def execute_sql(query, params=(), commit=False, fetch_lastrowid=False):
-    conn = get_db()
-    cur = conn.cursor()
-    try:
-        cur.execute(query, params)
-        if commit:
-            conn.commit()
-            if fetch_lastrowid:
-                return cur.lastrowid
-            return True
         rows = cur.fetchall()
         return rows
     finally:
@@ -1082,22 +1033,87 @@ def generate_article_batch(topic="General"):
                 clean_html = hero_html + bleach.clean(str(ai_out), tags=allowed_tags, attributes=allowed_attrs, strip=True)
 
             else:
+<<<<<<< HEAD
+                logger.info("[ENGINE] AI OFF → Premium Raw Magazine Builder v5.4 (Ultra-Rich Long-Form)")
+=======
                 logger.info("[ENGINE] AI OFF → Premium Raw Magazine Builder v5.3 (Long-Form Rich Newsletter)")
+>>>>>>> 29dc8390c0fa8393e89f35ff342a5ca606578cbb
 
                 def extract_clean_paragraphs(raw_text):
+                    """Return a list of long, flowing paragraphs (aiming for 75-350 words each).
+                    Short paragraphs are merged until the minimum word threshold is reached.
+                    """
                     if not raw_text:
                         return []
                     soup = _BeautifulSoup(raw_text, 'html.parser')
-                    text = soup.get_text(separator='\n')
+                    # Prefer semantic paragraphs but fall back to generic text blocks
+                    paras = [p.get_text(' ', strip=True) for p in soup.find_all(['p', 'div', 'article', 'section']) if p.get_text(' ', strip=True)]
+                    if not paras:
+                        text = soup.get_text(separator='\n')
+                        paras = [p.strip() for p in text.split('\n') if p.strip()]
+
+                    # Clean and normalize
                     import re
+<<<<<<< HEAD
+                    cleaned = []
+                    for p in paras:
+                        p = re.sub(r'https?://\S+|www\.\S+|\[.*?\]|\(.*?\)', '', p)
+                        p = re.sub(r'\s+', ' ', p).strip()
+                        if p:
+                            cleaned.append(p)
+=======
                     text = re.sub(r'https?://\S+|www\.\S+|\[.*?\]|\(.*?\)', '', text)
                     paras = [p.strip() for p in text.split('\n') if len(p.strip()) > 55]
                     return paras[:70]  # Plenty of material for long flowing sections
+>>>>>>> 29dc8390c0fa8393e89f35ff342a5ca606578cbb
+
+                    # Merge short paragraphs to reach a minimum word length
+                    merged = []
+                    min_words = 75
+                    max_words = 350
+                    buffer = ''
+                    for p in cleaned:
+                        if not buffer:
+                            buffer = p
+                        else:
+                            buffer = buffer + ' ' + p
+
+                        if len(buffer.split()) >= min_words:
+                            # If it's too long, split by sentence boundaries
+                            if len(buffer.split()) > max_words:
+                                sents = re.split(r'(?<=[.!?]) +', buffer)
+                                cur = ''
+                                for s in sents:
+                                    if not cur:
+                                        cur = s
+                                    else:
+                                        if len((cur + ' ' + s).split()) <= max_words:
+                                            cur = cur + ' ' + s
+                                        else:
+                                            merged.append(cur.strip())
+                                            cur = s
+                                if cur:
+                                    merged.append(cur.strip())
+                                buffer = ''
+                            else:
+                                merged.append(buffer.strip())
+                                buffer = ''
+
+                    if buffer:
+                        merged.append(buffer.strip())
+
+                    # Final filtering and limits
+                    merged = [m for m in merged if len(m) > 55]
+                    return merged[:80]
 
                 newsletter_html = ""
                 used_images = set()
 
+<<<<<<< HEAD
+                # PRIMARY DOSSIER - long flowing executive summary
+=======
                 # PRIMARY DOSSIER - Long flowing Executive Summary (150–250+ words)
+>>>>>>> 29dc8390c0fa8393e89f35ff342a5ca606578cbb
                 if newsletter_sections:
                     primary = newsletter_sections[0]
                     primary['clean_paragraphs'] = extract_clean_paragraphs(primary.get('raw_text', ''))
@@ -1106,23 +1122,46 @@ def generate_article_batch(topic="General"):
                         used_images.add(display_image)
                     key_signal = the_gold_sieve(primary['clean_paragraphs']) or f"Significant strategic developments reported in the {topic} sector."
 
+                    # Ensure main paragraph meets target word-count by joining consecutive paragraphs if needed
+                    main_para = ''
+                    if primary['clean_paragraphs']:
+                        main_para = primary['clean_paragraphs'][0]
+                        idx = 1
+                        while len(main_para.split()) < 75 and idx < len(primary['clean_paragraphs']):
+                            main_para = main_para + ' ' + primary['clean_paragraphs'][idx]
+                            idx += 1
+
+                    display_image_html = f'<img src="{display_image}" style="width:100%; max-height:560px; object-fit:cover; border-radius:26px; margin-bottom:60px; box-shadow:0 24px 60px rgba(0,255,195,0.25);" alt="">' if display_image else ''
+
                     primary_html = f"""
             <div style="margin-bottom:100px;">
                 <h1 style="color:#00ffc3; font-size:36px; text-align:center; margin-bottom:60px; line-height:1.25;">{primary['title']}</h1>
-                {f'<img src="{display_image}" style="width:100%; max-height:560px; object-fit:cover; border-radius:26px; margin-bottom:60px; box-shadow:0 24px 60px rgba(0,255,195,0.25);" alt="">' if display_image else ''}
+                {display_image_html}
                 <div style="background:#1a2634; padding:55px; border-radius:26px; border-left:12px solid #00ffc3;">
                     <h2 style="margin:0 0 36px; color:#00ffc3; font-size:26px;">Executive Intelligence Summary</h2>
                     <p style="color:#00ffc3; font-weight:600; margin-bottom:34px; font-size:19px;">Key Signal: {key_signal}</p>
+<<<<<<< HEAD
+                    <p style="line-height:2.1; color:#e0e0e0; font-size:17.8px;">{main_para}</p>
+=======
                     <p style="line-height:2.1; color:#e0e0e0; font-size:17.8px;">{' '.join(primary['clean_paragraphs'][:48])}</p>
+>>>>>>> 29dc8390c0fa8393e89f35ff342a5ca606578cbb
                 </div>
             </div>
             """
                     newsletter_html += primary_html
 
+<<<<<<< HEAD
+                # SECONDARY DOSSIER - richer cards
+=======
                 # SECONDARY DOSSIER - Richer, longer cards (120–200 words each)
+>>>>>>> 29dc8390c0fa8393e89f35ff342a5ca606578cbb
                 if len(newsletter_sections) > 1:
                     newsletter_html += '<h2 style="color:#00ffc3; margin:90px 0 48px; text-align:center; font-size:26px;">Additional Sector Signals</h2>'
+<<<<<<< HEAD
+                    newsletter_html += '<div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(320px,1fr)); gap:45px;'>
+=======
                     newsletter_html += '<div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(320px,1fr)); gap:45px;">'
+>>>>>>> 29dc8390c0fa8393e89f35ff342a5ca606578cbb
                     for art in newsletter_sections[1:4]:
                         art['clean_paragraphs'] = extract_clean_paragraphs(art.get('raw_text', ''))
                         img, _ = validate_and_select_image(art.get('image'), topic=topic)
@@ -1130,10 +1169,22 @@ def generate_article_batch(topic="General"):
                             img = None
                         if img:
                             used_images.add(img)
+<<<<<<< HEAD
+                        snippet = ''
+                        if art['clean_paragraphs']:
+                            p0 = art['clean_paragraphs'][0]
+                            words = p0.split()
+                            if len(words) > 200:
+                                snippet = ' '.join(words[:200]) + '...'
+                            else:
+                                snippet = p0
+                        img_html = f'<img src="{img}" style="width:100%; aspect-ratio:16/9; object-fit:cover; border-radius:20px; margin-bottom:34px;" alt="">' if img else ''
+=======
                         snippet = (' '.join(art['clean_paragraphs'][:32])[:1950] + '...') if art['clean_paragraphs'] else ''
+>>>>>>> 29dc8390c0fa8393e89f35ff342a5ca606578cbb
                         card = f"""
                 <div style="background:#16202d; padding:38px; border-radius:26px; height:100%; display:flex; flex-direction:column; box-shadow:0 18px 48px rgba(0,0,0,0.5);">
-                    {f'<img src="{img}" style="width:100%; aspect-ratio:16/9; object-fit:cover; border-radius:20px; margin-bottom:34px;" alt="">' if img else ''}
+                    {img_html}
                     <h3 style="margin:0 0 30px; color:#e0e0e0; font-size:21.5px; line-height:1.35;">{art['title']}</h3>
                     <p style="color:#ccc; line-height:1.95; flex-grow:1;">{snippet}</p>
                 </div>
@@ -1141,7 +1192,11 @@ def generate_article_batch(topic="General"):
                         newsletter_html += card
                     newsletter_html += '</div>'
 
+<<<<<<< HEAD
+                # OPERATOR BRIEF - Expanded narrative
+=======
                 # OPERATOR BRIEF - Expanded flowing narrative
+>>>>>>> 29dc8390c0fa8393e89f35ff342a5ca606578cbb
                 newsletter_html += f"""
         <div style="background:#1f2a3c; padding:58px; border-radius:26px; margin:100px 0; border:1px solid #334455;">
             <h2 style="color:#00ffc3; margin-bottom:38px; font-size:26px;">🔍 Operator Intel Brief</h2>
@@ -1159,8 +1214,13 @@ def generate_article_batch(topic="General"):
             <p style="text-align:center; color:#777; margin-top:140px; font-size:14.5px;">
                 Silvius Empire • Curated Intelligence • {datetime.datetime.now().strftime('%B %d, %Y')}
             </p>
+<<<<<<< HEAD
+            <p style="text-align:right; color:#333333; font-size:11px; margin-top:20px; opacity:0.35;">
+                v5.4 • {datetime.datetime.now().strftime('%Y-%m-%d %H:%M')}
+=======
             <p style="text-align:right; color:#333333; font-size:11px; margin-top:20px; opacity:0.35;">
                 v5.3 • {datetime.datetime.now().strftime('%Y-%m-%d %H:%M')}
+>>>>>>> 29dc8390c0fa8393e89f35ff342a5ca606578cbb
             </p>
         </div>
         """
