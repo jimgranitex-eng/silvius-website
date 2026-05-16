@@ -76,6 +76,59 @@ app.secret_key = os.environ.get('FLASK_SECRET_KEY') or os.environ.get('ADMIN_COO
 
 CURRENT_ENGINE_VERSION = os.environ.get('CURRENT_ENGINE_VERSION') or 'XNS_v3.0 | PremiumBuilder Restored | PremiumBuilder v5.0 | 2026-05-15'
 
+
+# ====================== MISSING DB HELPERS (v5.7 fix) ======================
+def get_db():
+    """Safe DB connection for legacy routes and schema setup."""
+    conn = sqlite3.connect(DB_PATH)
+    conn.row_factory = sqlite3.Row
+    return conn
+
+
+def execute_sql(query, params=(), commit=False, fetch_lastrowid=False):
+    """Execute SQL with optional commit and compatibility behavior."""
+    conn = get_db()
+    cur = conn.cursor()
+    try:
+        cur.execute(query, params)
+        statement = (query or '').lstrip().upper()
+        if statement.startswith(('SELECT', 'WITH', 'PRAGMA', 'EXPLAIN')):
+            return cur.fetchall()
+        if commit:
+            conn.commit()
+        if fetch_lastrowid:
+            return cur.lastrowid
+        return cur.rowcount
+    finally:
+        try:
+            cur.close()
+        except Exception:
+            pass
+        try:
+            conn.close()
+        except Exception:
+            pass
+
+
+def query_sql(query, params=(), one=False):
+    rows = execute_sql(query, params)
+    if one:
+        return dict(rows[0]) if rows else None
+    return [dict(r) for r in rows]
+
+
+def fetch_one(query, params=()):
+    return query_sql(query, params, one=True)
+
+
+def scalar(query, params=()):
+    row = fetch_one(query, params)
+    if row:
+        return list(row.values())[0]
+    return None
+
+# =====================================================================
+
 LOGO_KILL_LIST = (
     'googleusercontent.com',
     'gstatic.com',
