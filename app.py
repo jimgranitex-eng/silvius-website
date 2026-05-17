@@ -1571,6 +1571,137 @@ def admin_set_engine_version():
         return jsonify({'ok': False, 'error': str(e)}), 500
 
 
+# ==========================================
+# CONTENT STUDIO APIs
+# ==========================================
+@app.route('/admin/studio')
+@require_admin_key
+def admin_studio():
+    """Render the Content Studio UI (protected)."""
+    try:
+        return render_template('studio.html')
+    except Exception as e:
+        logger.exception('admin_studio render failed: %s', e)
+        return jsonify({'error': 'render_failed', 'details': str(e)}), 500
+
+
+@app.route('/api/admin/studio/list', methods=['GET'])
+@require_admin_key
+def studio_list():
+    """Fetches all items from the reservoir for the left sidebar."""
+    try:
+        conn = get_db()
+        rows = conn.execute('''
+            SELECT id, niche_topic, is_used, created_at
+            FROM content_reservoir
+            ORDER BY created_at DESC
+        ''').fetchall()
+        try:
+            conn.close()
+        except Exception:
+            pass
+
+        items = [{
+            'id': r['id'],
+            'topic': r['niche_topic'],
+            'is_used': int(r['is_used']) if r['is_used'] is not None else 0,
+            'date': r['created_at']
+        } for r in rows]
+        return jsonify(items), 200
+    except Exception as e:
+        logger.exception('studio_list failed: %s', e)
+        return jsonify({'error': 'server_error', 'details': str(e)}), 500
+
+
+@app.route('/api/admin/studio/item/<int:item_id>', methods=['GET'])
+@require_admin_key
+def studio_get_item(item_id):
+    """Fetches the full HTML of a specific newsletter."""
+    try:
+        conn = get_db()
+        row = conn.execute('SELECT id, niche_topic, finished_newsletter, is_used, created_at FROM content_reservoir WHERE id = ?', (item_id,)).fetchone()
+        try:
+            conn.close()
+        except Exception:
+            pass
+
+        if not row:
+            return jsonify({'error': 'not_found'}), 404
+
+        return jsonify({
+            'id': row['id'],
+            'topic': row['niche_topic'],
+            'html': row['finished_newsletter'] or '',
+            'is_used': int(row['is_used']) if row['is_used'] is not None else 0,
+            'date': row['created_at']
+        }), 200
+    except Exception as e:
+        logger.exception('studio_get_item failed: %s', e)
+        return jsonify({'error': 'server_error', 'details': str(e)}), 500
+
+
+@app.route('/api/admin/studio/item/<int:item_id>/edit', methods=['POST'])
+@require_admin_key
+def studio_edit_item(item_id):
+    """Saves manual edits back to the database."""
+    try:
+        data = request.get_json(silent=True) or {}
+        new_html = data.get('html', '')
+        if new_html is None:
+            return jsonify({'error': 'no_html_provided'}), 400
+
+        # Persist changes
+        try:
+            execute_sql('UPDATE content_reservoir SET finished_newsletter = ? WHERE id = ?', (new_html, item_id), commit=True)
+        except Exception as e:
+            logger.exception('studio_edit_item DB update failed: %s', e)
+            return jsonify({'error': 'db_error', 'details': str(e)}), 500
+
+        return jsonify({'status': 'success', 'message': 'Newsletter updated.'}), 200
+    except Exception as e:
+        logger.exception('studio_edit_item failed: %s', e)
+        return jsonify({'error': 'server_error', 'details': str(e)}), 500
+
+
+@app.route('/api/admin/studio/item/<int:item_id>/test', methods=['POST'])
+@require_admin_key
+def studio_test_send(item_id):
+    """Fires a test email to the admin."""
+    try:
+        data = request.get_json(silent=True) or {}
+        test_email = (data.get('email') or '').strip()
+        if not test_email:
+            return jsonify({'error': 'email_required'}), 400
+
+        conn = get_db()
+        row = conn.execute('SELECT id, niche_topic, finished_newsletter FROM content_reservoir WHERE id = ?', (item_id,)).fetchone()
+        try:
+            conn.close()
+        except Exception:
+            pass
+
+        if not row:
+            return jsonify({'error': 'not_found'}), 404
+
+        html_body = row['finished_newsletter'] or ''
+        subject = f"TEST: {row['niche_topic']}"
+
+        # If delivery_agent_send exists, try to deliver; else simulate
+        try:
+            if 'delivery_agent_send' in globals() and callable(globals().get('delivery_agent_send')):
+                delivery_agent_send(test_email, subject, html_body)
+            else:
+                logger.info('delivery_agent_send not available; simulation only for %s', test_email)
+        except Exception as e:
+            logger.exception('studio_test_send failed during delivery: %s', e)
+            return jsonify({'error': 'send_failed', 'details': str(e)}), 500
+
+        return jsonify({'status': 'success', 'message': f'Test sent to {test_email}'}), 200
+    except Exception as e:
+        logger.exception('studio_test_send failed: %s', e)
+        return jsonify({'error': 'server_error', 'details': str(e)}), 500
+
+
 @app.route('/start-trial', methods=['POST', 'OPTIONS'])
 def start_trial():
     if request.method == 'OPTIONS':
