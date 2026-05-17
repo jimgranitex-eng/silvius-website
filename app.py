@@ -76,6 +76,8 @@ app.secret_key = os.environ.get('FLASK_SECRET_KEY') or os.environ.get('ADMIN_COO
 
 CURRENT_ENGINE_VERSION = os.environ.get('CURRENT_ENGINE_VERSION') or 'XNS_v3.0 | PremiumBuilder Restored | PremiumBuilder v5.0 | 2026-05-15'
 
+CURRENT_NEWSLETTER_VERSION = "v6.1"   # Change to "v5.8" or older to switch back
+
 
 # ====================== MISSING DB HELPERS (v5.7 fix) ======================
 def get_db():
