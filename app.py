@@ -2168,13 +2168,29 @@ def version_manager():
         action = request.form.get('action')
         version = request.form.get('version')
         html = request.form.get('html')
-        if action == 'load' and version:
-            backup_file = f"app.py.{version}.bak"
-            if os.path.exists(backup_file):
-                with open(backup_file, 'r', encoding='utf-8') as f:
-                    content = f.read()
-                return jsonify({"success": True, "content": content}), 200
-            return jsonify({"success": False, "error": "version_not_found"}), 404
+        if action == 'load':
+            if not version:
+                return jsonify({"success": False, "error": "version_required"}), 400
+
+            # NORMALIZATION: accept either a full filename (app.py.vX.bak) or a raw token (vX)
+            if isinstance(version, str) and version.startswith('app.py.') and version.endswith('.bak'):
+                backup_file = version
+            else:
+                clean_version = (version or '').replace('app.py.', '').replace('.bak', '')
+                backup_file = f"app.py.{clean_version}.bak"
+
+            # Resolve against BASE_DIR to avoid Render working-directory issues
+            base_path = globals().get('BASE_DIR') or os.path.dirname(os.path.abspath(__file__))
+            full_backup_path = os.path.join(base_path, backup_file)
+
+            if not os.path.exists(full_backup_path):
+                logger.error(f"Version Manager failed to find file at: {full_backup_path}")
+                return jsonify({"success": False, "error": "version_not_found", "path_attempted": backup_file}), 404
+
+            with open(full_backup_path, 'r', encoding='utf-8') as f:
+                content = f.read()
+            return jsonify({"success": True, "content": content}), 200
+
         elif action == 'publish' and html is not None:
             logger.info("Manual newsletter published to reservoir via v4.3 editor")
             # Future expansion: insert into content_reservoir here
