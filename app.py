@@ -1702,6 +1702,55 @@ def studio_test_send(item_id):
         return jsonify({'error': 'server_error', 'details': str(e)}), 500
 
 
+# --- v6.1 compatibility aliases and generation endpoint -----------------
+@app.route('/api/admin/studio/v6.1/generate', methods=['POST'])
+@require_admin_key
+def studio_generate_v6_1():
+    """Forces the engine to generate new content for the specified topic (v6.1 compatibility route)."""
+    try:
+        data = request.get_json(silent=True) or {}
+        topic = (data.get('topic') or data.get('topicFilter') or 'home renovation').strip()
+        # Call existing engine to seed reservoir if empty (best-effort)
+        seeded = False
+        try:
+            seeded = seed_reservoir_if_empty(topic)
+        except Exception as e:
+            logger.warning('studio_generate_v6_1: seeding failed: %s', e)
+        return jsonify({
+            'status': 'success',
+            'topic': topic,
+            'seeded': bool(seeded),
+            'message': f'Generation attempted for {topic}'
+        }), 200
+    except Exception as e:
+        logger.exception('Studio Generation Failed: %s', e)
+        return jsonify({'status': 'error', 'message': str(e)}), 500
+
+
+@app.route('/api/admin/studio/list/v6.1', methods=['GET'])
+@require_admin_key
+def studio_list_v6_1():
+    return studio_list()
+
+
+@app.route('/api/admin/studio/item/v6.1/<int:item_id>', methods=['GET'])
+@require_admin_key
+def studio_get_item_v6_1(item_id):
+    return studio_get_item(item_id)
+
+
+@app.route('/api/admin/studio/item/v6.1/<int:item_id>/edit', methods=['POST'])
+@require_admin_key
+def studio_edit_item_v6_1(item_id):
+    return studio_edit_item(item_id)
+
+
+@app.route('/api/admin/studio/item/v6.1/<int:item_id>/test', methods=['POST'])
+@require_admin_key
+def studio_test_send_v6_1(item_id):
+    return studio_test_send(item_id)
+
+
 @app.route('/start-trial', methods=['POST', 'OPTIONS'])
 def start_trial():
     if request.method == 'OPTIONS':

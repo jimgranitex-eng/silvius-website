@@ -3670,15 +3670,35 @@ window.runRepairRobot = async function(){
     const iframe = document.getElementById('content-visual-preview');
     const meta = document.getElementById('studio-device-meta');
     
+    // Reset all inline styles to prevent conflicts
+    try { iframe.removeAttribute('style'); } catch(e){}
+
     if (device === 'web') {
-      iframe.style = "width: 100%; height: 100%; min-height: 800px; border-radius: 4px; border: none;";
+      iframe.style.width = "100%";
+      iframe.style.height = "100%";
+      iframe.style.minHeight = "800px";
+      iframe.style.border = "none";
+      iframe.style.backgroundColor = "#ffffff";
       meta.innerText = "🖥️ Viewport: Web Domain (Fullscreen)";
     } else if (device === 'email') {
-      iframe.style = "width: 600px; height: 100%; min-height: 800px; border-radius: 0px; border-left: 1px solid #334155; border-right: 1px solid #334155; margin: 0 auto; display: block;";
+      iframe.style.width = "600px";
+      iframe.style.height = "100%";
+      iframe.style.minHeight = "800px";
+      iframe.style.margin = "0 auto";
+      iframe.style.display = "block";
+      iframe.style.borderLeft = "1px solid #334155";
+      iframe.style.borderRight = "1px solid #334155";
+      iframe.style.backgroundColor = "#ffffff";
       meta.innerText = "✉️ Viewport: Standard Email Inbox (600px constraint)";
     } else if (device === 'app') {
-      // Simulate an iPhone screen ratio
-      iframe.style = "width: 390px; height: 844px; border-radius: 40px; border: 12px solid #1e293b; margin: 0 auto; display: block; box-shadow: 0 20px 25px -5px rgba(0,0,0,0.5);";
+      iframe.style.width = "390px";
+      iframe.style.height = "844px";
+      iframe.style.margin = "0 auto";
+      iframe.style.display = "block";
+      iframe.style.borderRadius = "40px";
+      iframe.style.border = "12px solid #1e293b";
+      iframe.style.boxShadow = "0 20px 25px -5px rgba(0,0,0,0.5)";
+      iframe.style.backgroundColor = "#ffffff";
       meta.innerText = "📱 Viewport: Mobile App (iPhone Pro Scale)";
     }
   }
@@ -3694,23 +3714,37 @@ window.runRepairRobot = async function(){
   // --- VISUAL CONTENT STUDIO LOGIC ---
   async function refreshStudioList() {
     const key = document.getElementById('admin-key-input') ? document.getElementById('admin-key-input').value : '';
-    const topicFilter = document.getElementById('studio-topic-filter').value.toLowerCase();
+    let topicFilter = document.getElementById('studio-topic-filter').value;
+    if (topicFilter === "ALL") topicFilter = "home renovation"; // Default fallback for generation
     
     const listDiv = document.getElementById('studio-issue-list');
-    listDiv.innerHTML = '<div style="color:#64748b; font-size:12px; text-align:center; padding: 20px;">Fetching from tank...</div>';
+    listDiv.innerHTML = '<div style="color:#2dd4bf; font-size:12px; text-align:center; padding: 20px; font-weight: bold;">⚙️ Engine Running... Generating Content...</div>';
 
+    // 1. Force the engine to scrape and generate new content
+    try {
+      await fetch('/api/admin/studio/v6.1/generate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Admin-Key': key },
+        body: JSON.stringify({ topic: topicFilter })
+      });
+    } catch (e) {
+      console.error('Generation endpoint failed', e);
+    }
+
+    // 2. Now read the populated tank
+    listDiv.innerHTML = '<div style="color:#64748b; font-size:12px; text-align:center; padding: 20px;">Fetching from tank...</div>';
     const res = await fetch('/api/admin/studio/list/v6.1', { headers: { 'X-Admin-Key': key } });
-    let data = await res.json();
+    let data = [];
+    try { data = await res.json(); } catch(e){ console.error('Failed reading tank list', e); }
     
-    if (topicFilter !== "all") {
-      // Normalize both strings to lowercase for a guaranteed match
-      data = data.filter(item => item.topic && item.topic.toLowerCase() === topicFilter);
+    const rawFilter = document.getElementById('studio-topic-filter').value.toLowerCase();
+    if (rawFilter !== "all") {
+      data = data.filter(item => item.topic && item.topic.toLowerCase() === rawFilter);
     }
 
     listDiv.innerHTML = '';
-    
     if(!data || data.length === 0) {
-      listDiv.innerHTML = '<div style="color:#ef4444; font-size:12px; text-align:center; padding: 20px; font-weight: bold;">No issues found for this topic.</div>';
+      listDiv.innerHTML = '<div style="color:#ef4444; font-size:12px; text-align:center; padding: 20px; font-weight: bold;">No issues found.</div>';
       return;
     }
 
