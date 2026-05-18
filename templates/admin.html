@@ -3722,9 +3722,9 @@ window.runRepairRobot = async function(){
 
     // 1. Force the engine to scrape and generate new content
     try {
-      await fetch('/api/admin/studio/v6.1/generate', {
+      await fetch('/api/admin/studio/v6.1/generate?key=' + encodeURIComponent(key), {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'X-Admin-Key': key },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ topic: topicFilter })
       });
     } catch (e) {
