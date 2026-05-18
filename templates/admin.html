@@ -3503,22 +3503,11 @@ window.runRepairRobot = async function(){
 <div class="admin-card" style="margin-top: 20px; border: 1px solid #334155; border-radius: 8px; background: #0f172a; padding:0; max-width:1200px;">
 
     <div style="display: flex; border-bottom: 1px solid #334155; background: #1e293b; border-radius: 8px 8px 0 0;">
-        <button id="btn-tab-engine" onclick="switchEditorTab('engine')" style="flex: 1; padding: 15px; background: #0f766e; color: white; border: none; font-weight: bold; cursor: pointer;">⚙️ ENGINE MANAGER (.bak)</button>
-        <button id="btn-tab-content" onclick="switchEditorTab('content')" style="flex: 1; padding: 15px; background: transparent; color: #94a3b8; border: none; font-weight: bold; cursor: pointer;">📝 CONTENT STUDIO (HTML)</button>
+        <button id="btn-tab-content" onclick="switchEditorTab('content')" style="flex: 1; padding: 15px; background: #0f766e; color: white; border: none; font-weight: bold; cursor: pointer;">📝 VISUAL CONTENT STUDIO</button>
+        <button id="btn-tab-engine" onclick="switchEditorTab('engine')" style="flex: 1; padding: 15px; background: transparent; color: #94a3b8; border: none; font-weight: bold; cursor: pointer;">⚙️ ENGINE MANAGER (.bak)</button>
     </div>
 
-      <div id="tab-engine" style="padding: 20px; display: block;">
-        <div style="display: flex; gap: 10px; margin-bottom: 15px;">
-            <select id="engine-version-select" style="flex: 1; padding: 10px; background: #1e293b; color: #34d399; border: 1px solid #475569; border-radius: 4px;"></select>
-          <button id="engine-load-btn" onclick="loadEngineVersion()" style="padding: 10px 20px; background: #2dd4bf; color: #0f172a; font-weight: bold; border: none; border-radius: 4px; cursor: pointer;">Load .bak</button>
-        </div>
-        <textarea id="engine-editor" style="width: 100%; height: 400px; background: #000; color: #34d399; font-family: monospace; padding: 15px; border: 1px solid #475569; border-radius: 4px; resize: vertical;" spellcheck="false" placeholder="Raw Python logic will load here..."></textarea>
-        <div style="margin-top: 15px; text-align: right;">
-          <button id="engine-restore-btn" onclick="forceRestoreAlert()" style="padding: 10px 20px; background: #ef4444; color: white; font-weight: bold; border: none; border-radius: 4px; cursor: pointer;">⚠️ Restore Instructions</button>
-        </div>
-    </div>
-
-      <div id="tab-content" style="display: none; height: 600px; padding: 20px;">
+      <div id="tab-content" style="display: block; height: 600px; padding: 20px;">
         <div style="display: flex; height: 100%; gap: 20px;">
           <div style="width: 30%; background: #1e293b; border: 1px solid #475569; border-radius: 4px; display: flex; flex-direction: column;">
             <div style="padding: 10px; background: #334155; font-weight: bold; font-size: 12px; letter-spacing: 1px; color: #cbd5e1; border-bottom: 1px solid #475569;">
@@ -3526,7 +3515,7 @@ window.runRepairRobot = async function(){
               <button onclick="refreshStudioList()" style="float: right; background: transparent; border: none; color: #2dd4bf; cursor: pointer;">↻ Refresh</button>
             </div>
             <div id="studio-issue-list" style="overflow-y: auto; flex: 1; padding: 10px; display: flex; flex-direction: column; gap: 8px;">
-              <div style="color: #64748b; font-size: 12px; text-align: center; margin-top: 20px;">Click Refresh to load issues...</div>
+              <div style="color: #64748b; font-size: 12px; text-align: center; margin-top: 20px;">Loading issues...</div>
             </div>
           </div>
 
@@ -3548,31 +3537,37 @@ window.runRepairRobot = async function(){
         </div>
       </div>
 
+      <div id="tab-engine" style="padding: 20px; display: none;">
+        <div style="display: flex; gap: 10px; margin-bottom: 15px;">
+            <select id="engine-version-select" style="flex: 1; padding: 10px; background: #1e293b; color: #34d399; border: 1px solid #475569; border-radius: 4px;"></select>
+          <button id="engine-load-btn" onclick="loadEngineVersion()" style="padding: 10px 20px; background: #2dd4bf; color: #0f172a; font-weight: bold; border: none; border-radius: 4px; cursor: pointer;">Load .bak</button>
+        </div>
+        <textarea id="engine-editor" style="width: 100%; height: 400px; background: #000; color: #34d399; font-family: monospace; padding: 15px; border: 1px solid #475569; border-radius: 4px; resize: vertical;" spellcheck="false" placeholder="Raw Python logic will load here..."></textarea>
+        <div style="margin-top: 15px; text-align: right;">
+          <button id="engine-restore-btn" onclick="forceRestoreAlert()" style="padding: 10px 20px; background: #ef4444; color: white; font-weight: bold; border: none; border-radius: 4px; cursor: pointer;">⚠️ Restore Instructions</button>
+        </div>
+    </div>
+
 </div>
 
 <script>
   function switchEditorTab(tab) {
-    // Hide both
     var eng = document.getElementById('tab-engine');
     var cont = document.getElementById('tab-content');
-    if(eng) eng.style.display = 'none';
-    if(cont) cont.style.display = 'none';
+    if(eng) eng.style.display = (tab === 'engine') ? 'block' : 'none';
+    if(cont) cont.style.display = (tab === 'content') ? 'block' : 'none';
 
-    // Reset button styles
     var bEng = document.getElementById('btn-tab-engine');
     var bCont = document.getElementById('btn-tab-content');
-    if(bEng){ bEng.style.background = 'transparent'; bEng.style.color = '#94a3b8'; }
-    if(bCont){ bCont.style.background = 'transparent'; bCont.style.color = '#94a3b8'; }
+    if(bEng){ bEng.style.background = (tab === 'engine') ? '#0f766e' : 'transparent'; bEng.style.color = (tab === 'engine') ? 'white' : '#94a3b8'; }
+    if(bCont){ bCont.style.background = (tab === 'content') ? '#0f766e' : 'transparent'; bCont.style.color = (tab === 'content') ? 'white' : '#94a3b8'; }
 
-    // Activate selected
-    if (tab === 'engine') {
-        if(eng) eng.style.display = 'block';
-        if(bEng){ bEng.style.background = '#0f766e'; bEng.style.color = 'white'; }
-    } else {
-        if(cont) cont.style.display = 'block';
-        if(bCont){ bCont.style.background = '#0f766e'; bCont.style.color = 'white'; }
-      try{ refreshStudioList(); }catch(e){}
-    }
+    if (tab === 'content') { try{ refreshStudioList(); }catch(e){} }
+    if (tab === 'engine') { try{ populateEngineDropdown(); }catch(e){} }
+  }
+
+  async function populateEngineDropdown(){
+    return loadEngineVersions();
   }
 
   async function loadEngineVersions(){
