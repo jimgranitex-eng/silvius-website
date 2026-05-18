@@ -3503,30 +3503,30 @@ window.runRepairRobot = async function(){
 <div class="admin-card" style="margin-top: 20px; border: 1px solid #334155; border-radius: 8px; background: #0f172a; padding:0; max-width:1200px;">
 
     <div style="display: flex; border-bottom: 1px solid #334155; background: #1e293b; border-radius: 8px 8px 0 0;">
-        <button id="btn-tab-engine" onclick="switchEditorTab('engine')" style="flex: 1; padding: 15px; background: #0f766e; color: white; border: none; font-weight: bold; cursor: pointer;">⚙️ ENGINE MANAGER (Python)</button>
+        <button id="btn-tab-engine" onclick="switchEditorTab('engine')" style="flex: 1; padding: 15px; background: #0f766e; color: white; border: none; font-weight: bold; cursor: pointer;">⚙️ ENGINE MANAGER (.bak)</button>
         <button id="btn-tab-content" onclick="switchEditorTab('content')" style="flex: 1; padding: 15px; background: transparent; color: #94a3b8; border: none; font-weight: bold; cursor: pointer;">📝 CONTENT STUDIO (HTML)</button>
     </div>
 
-    <div id="tab-engine" style="padding: 20px; display: none;">
+      <div id="tab-engine" style="padding: 20px; display: block;">
         <div style="display: flex; gap: 10px; margin-bottom: 15px;">
             <select id="engine-version-select" style="flex: 1; padding: 10px; background: #1e293b; color: #34d399; border: 1px solid #475569; border-radius: 4px;"></select>
-            <button id="engine-load-btn" style="padding: 10px 20px; background: #2dd4bf; color: #0f172a; font-weight: bold; border: none; border-radius: 4px; cursor: pointer;">Load .bak</button>
+          <button id="engine-load-btn" onclick="loadEngineVersion()" style="padding: 10px 20px; background: #2dd4bf; color: #0f172a; font-weight: bold; border: none; border-radius: 4px; cursor: pointer;">Load .bak</button>
         </div>
         <textarea id="engine-editor" style="width: 100%; height: 400px; background: #000; color: #34d399; font-family: monospace; padding: 15px; border: 1px solid #475569; border-radius: 4px; resize: vertical;" spellcheck="false" placeholder="Raw Python logic will load here..."></textarea>
         <div style="margin-top: 15px; text-align: right;">
-            <button id="engine-restore-btn" style="padding: 10px 20px; background: #ef4444; color: white; font-weight: bold; border: none; border-radius: 4px; cursor: pointer;">⚠️ Force Restore Backend</button>
+          <button id="engine-restore-btn" onclick="forceRestoreAlert()" style="padding: 10px 20px; background: #ef4444; color: white; font-weight: bold; border: none; border-radius: 4px; cursor: pointer;">⚠️ Restore Instructions</button>
         </div>
     </div>
 
-    <div id="tab-content" style="padding: 20px; display: block;">
+      <div id="tab-content" style="padding: 20px; display: none;">
         <div style="display: flex; gap: 10px; margin-bottom: 15px;">
-            <input type="number" id="reservoir-id-input" placeholder="Enter Reservoir Issue ID..." style="flex: 1; padding: 10px; background: #1e293b; color: #f8fafc; border: 1px solid #475569; border-radius: 4px;">
-            <button id="content-load-btn" style="padding: 10px 20px; background: #3b82f6; color: white; font-weight: bold; border: none; border-radius: 4px; cursor: pointer;">Load HTML</button>
+          <input type="number" id="reservoir-id-input" placeholder="Enter Reservoir Issue ID (e.g., 7)..." style="flex: 1; padding: 10px; background: #1e293b; color: #f8fafc; border: 1px solid #475569; border-radius: 4px;">
+          <button id="content-load-btn" onclick="loadReservoirIssueV6()" style="padding: 10px 20px; background: #3b82f6; color: white; font-weight: bold; border: none; border-radius: 4px; cursor: pointer;">Load HTML</button>
         </div>
         <textarea id="content-editor" style="width: 100%; height: 400px; background: #1e293b; color: #cbd5e1; font-family: monospace; padding: 15px; border: 1px solid #475569; border-radius: 4px; resize: vertical;" spellcheck="false" placeholder="Newsletter HTML will load here..."></textarea>
         <div style="margin-top: 15px; display: flex; justify-content: space-between;">
-            <button id="content-preview-btn" style="padding: 10px 20px; background: #2dd4bf; color: #0f172a; font-weight: bold; border: none; border-radius: 4px; cursor: pointer;">👁️ Live Preview</button>
-            <button id="content-save-btn" style="padding: 10px 20px; background: #10b981; color: white; font-weight: bold; border: none; border-radius: 4px; cursor: pointer;">💾 Save to Reservoir</button>
+          <button id="content-preview-btn" onclick="livePreviewHTML()" style="padding: 10px 20px; background: #2dd4bf; color: #0f172a; font-weight: bold; border: none; border-radius: 4px; cursor: pointer;">👁️ Live HTML Preview</button>
+          <button id="content-save-btn" onclick="saveReservoirIssueV6()" style="padding: 10px 20px; background: #10b981; color: white; font-weight: bold; border: none; border-radius: 4px; cursor: pointer;">💾 Save to Reservoir</button>
         </div>
     </div>
 
@@ -3581,7 +3581,7 @@ window.runRepairRobot = async function(){
     }catch(e){ showToast('Load failed: ' + e.message, 'error'); }
   }
 
-  function restoreEngineVersion(){
+  function forceRestoreAlert(){
     var sel = document.getElementById('engine-version-select');
     var version = sel && sel.value ? sel.value : 'app.py.vX.bak';
     alert('To restore safely on Render, run locally:\n\n' +
@@ -3589,13 +3589,17 @@ window.runRepairRobot = async function(){
           'Then let Render redeploy from the pushed commit. Do NOT attempt to overwrite files on the host.');
   }
 
-  async function loadReservoirIssue(){
+  async function loadReservoirIssueV6(){
     try{
       var id = document.getElementById('reservoir-id-input').value; if(!id) return showToast('Enter an issue ID','warning');
-      var res = await fetch('/api/admin/studio/item/' + encodeURIComponent(id), { headers: { 'X-Admin-Key': getAdminKey() || '' } });
+      var res = await fetch('/api/admin/studio/item/v6.1/' + encodeURIComponent(id), { headers: { 'X-Admin-Key': getAdminKey() || '' } });
       if(!res.ok) return showToast('Failed to load issue: ' + res.status,'error');
       var data = await res.json(); document.getElementById('content-editor').value = data.html || ''; showToast('Issue loaded','success');
     }catch(e){ showToast('Load failed: ' + e.message, 'error'); }
+  }
+
+  async function loadReservoirIssue(){
+    return loadReservoirIssueV6();
   }
 
   function livePreviewHTML(){
@@ -3606,24 +3610,28 @@ window.runRepairRobot = async function(){
     previewWindow.document.close();
   }
 
-  async function saveReservoirIssue(){
+  async function saveReservoirIssueV6(){
     try{
       var id = document.getElementById('reservoir-id-input').value; if(!id) return showToast('Enter an issue ID','warning');
       var html = document.getElementById('content-editor').value || '';
-      var res = await fetch('/api/admin/studio/item/' + encodeURIComponent(id) + '/edit', { method: 'POST', headers: Object.assign({'Content-Type':'application/json','X-Admin-Key': getAdminKey() || ''}), body: JSON.stringify({ html: html }) });
+      var res = await fetch('/api/admin/studio/item/v6.1/' + encodeURIComponent(id) + '/edit', { method: 'POST', headers: Object.assign({'Content-Type':'application/json','X-Admin-Key': getAdminKey() || ''}), body: JSON.stringify({ html: html }) });
       var data = await res.json(); if(res.ok && data && data.status === 'success') showToast('Saved to reservoir','success'); else showToast('Save failed: ' + (data && data.error ? data.error : res.status),'error');
     }catch(e){ showToast('Save failed: ' + e.message, 'error'); }
+  }
+
+  async function saveReservoirIssue(){
+    return saveReservoirIssueV6();
   }
 
   document.addEventListener('DOMContentLoaded', function(){
     try{ loadEngineVersions(); }catch(e){}
     var engLoad = document.getElementById('engine-load-btn'); if(engLoad) engLoad.addEventListener('click', loadEngineVersion);
-    var engRestore = document.getElementById('engine-restore-btn'); if(engRestore) engRestore.addEventListener('click', restoreEngineVersion);
-    var contentLoad = document.getElementById('content-load-btn'); if(contentLoad) contentLoad.addEventListener('click', loadReservoirIssue);
+    var engRestore = document.getElementById('engine-restore-btn'); if(engRestore) engRestore.addEventListener('click', forceRestoreAlert);
+    var contentLoad = document.getElementById('content-load-btn'); if(contentLoad) contentLoad.addEventListener('click', loadReservoirIssueV6);
     var previewBtn = document.getElementById('content-preview-btn'); if(previewBtn) previewBtn.addEventListener('click', livePreviewHTML);
-    var saveBtn = document.getElementById('content-save-btn'); if(saveBtn) saveBtn.addEventListener('click', saveReservoirIssue);
-    // default focus on content studio for safety
-    switchEditorTab('content');
+    var saveBtn = document.getElementById('content-save-btn'); if(saveBtn) saveBtn.addEventListener('click', saveReservoirIssueV6);
+    // default focus on engine manager (strict separation)
+    switchEditorTab('engine');
   });
 </script>
 
