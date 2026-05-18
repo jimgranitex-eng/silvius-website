@@ -452,18 +452,6 @@ try:
 except Exception as _e:
     logger.warning('verify_global_schema initial run failed: %s', _e)
 
-# Attempt to mount isolated sectors if available (non-fatal)
-try:
-    from sector_studio_v6_1 import mount_studio_sector
-    try:
-        mount_studio_sector(app, get_db, require_admin_key)
-        logger.info('Sector v6.1 (Content Studio API) mounted successfully (isolation).')
-    except Exception as _mount_err:
-        logger.error('Failed to mount sector v6.1: %s', _mount_err)
-except Exception:
-    # File may not exist in older deployments; that's acceptable
-    pass
-
 
 def get_app_setting(key, default=None):
     """Fetch a simple key/value setting from app_settings table. Returns the string value or default."""
@@ -2236,6 +2224,20 @@ def handle_500(err):
     except Exception:
         logger.error('Unhandled exception (logging failed)')
     return jsonify({"success": False, "error": "Internal system recovered safely.", "details": str(err)}), 500
+
+
+# Attempt to mount isolated sectors if available (non-fatal)
+# NOTE: this must be after require_admin_key and DB helpers are defined.
+try:
+    from sector_studio_v6_1 import mount_studio_sector
+    try:
+        mount_studio_sector(app, get_db, require_admin_key)
+        logger.info('Sector v6.1 (Content Studio API) mounted successfully (isolation).')
+    except Exception as _mount_err:
+        logger.error('Failed to mount sector v6.1: %s', _mount_err)
+except Exception:
+    # File may not exist in older deployments; that's acceptable
+    pass
 
 
 if __name__ == '__main__':
