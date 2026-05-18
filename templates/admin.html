@@ -242,7 +242,7 @@
       <p class="text-xs text-emerald-400">Full Organization &bull; 24/7 Autonomous</p>
       <p id="engine-version-label" class="text-[10px] text-slate-500 mt-1">Engine version: {{ current_engine_version }}</p>
       <p id="delivery-version-label" class="text-[10px] text-slate-500 mt-1">Delivery: {{ delivery_system_version }} &nbsp;·&nbsp; Deployed: {{ deploy_timestamp }}</p>
-      <p id="studio-sector-info" class="text-[10px] text-slate-500 mt-1">SECTOR: <b>Studio API v6.1</b> | STATUS: <span style="color: #10b981;">ONLINE</span> &nbsp; <span id="studio-timestamp" style="margin-left:8px;">System Time: Loading...</span></p>
+      <p id="studio-sector-info" class="text-[10px] text-slate-500 mt-1">SECTOR: <b>Studio API v6.2</b> | STATUS: <span style="color: #10b981;">ONLINE</span> &nbsp; <span id="studio-timestamp" style="margin-left:8px;">System Time: Loading...</span></p>
       <div class="mt-2 flex flex-wrap items-center gap-2">
         <label for="engine-version-select" class="text-[11px] text-slate-400 mr-2">Active Engine:</label>
         <select id="engine-version-select" class="bg-slate-800 border border-slate-700 text-xs rounded px-2 py-1">
@@ -3514,7 +3514,7 @@ window.runRepairRobot = async function(){
             <div style="padding: 15px; background: #0f172a; border-bottom: 1px solid #475569;">
               <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;">
                 <div style="font-weight: bold; font-size: 14px; color: #2dd4bf;">🗄️ RESERVOIR TANK</div>
-                <div style="font-size: 10px; color: #64748b; background: #1e293b; padding: 4px 8px; border-radius: 4px; border: 1px solid #334155;">v6.1 [STUDIO]</div>
+                <div style="font-size: 10px; color: #64748b; background: #1e293b; padding: 4px 8px; border-radius: 4px; border: 1px solid #334155;">v6.2 [STUDIO]</div>
               </div>
               <select id="studio-topic-filter" onchange="refreshStudioList()" style="width: 100%; padding: 10px; background: #0f172a; color: #f8fafc; border: 1px solid #334155; border-radius: 4px; margin-bottom: 10px; font-weight: bold;">
                 <option value="ALL">All Topics</option>
@@ -3722,7 +3722,7 @@ window.runRepairRobot = async function(){
 
     // 1. Force Generation (with URL key injection to bypass 401s)
     try {
-      const genRes = await fetch('/api/admin/studio/v6.1/generate?key=' + encodeURIComponent(key), {
+      const genRes = await fetch('/api/admin/studio/v6.2/generate?key=' + encodeURIComponent(key), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ topic: topicFilter })
@@ -3739,7 +3739,7 @@ window.runRepairRobot = async function(){
     listDiv.innerHTML = '<div style="color:#64748b; font-size:12px; text-align:center; padding: 20px;">Fetching from tank...</div>';
     
     try {
-      const res = await fetch('/api/admin/studio/list/v6.1', { headers: { 'X-Admin-Key': key } });
+      const res = await fetch('/api/admin/studio/list/v6.2?key=' + encodeURIComponent(key));
       let data = await res.json();
       
       // CRITICAL ERROR HANDLING: Check if backend returned an error object instead of an array
@@ -3786,7 +3786,7 @@ window.runRepairRobot = async function(){
     const key = document.getElementById('admin-key-input') ? document.getElementById('admin-key-input').value : '';
     document.getElementById('current-studio-meta').innerText = "Loading Issue ID: " + id + "...";
     
-    const res = await fetch(`/api/admin/studio/item/v6.1/${id}`, { headers: { 'X-Admin-Key': key } });
+    const res = await fetch(`/api/admin/studio/item/v6.2/${id}?key=` + encodeURIComponent(key));
     const data = await res.json();
     
     if (data.html) {
@@ -3844,7 +3844,7 @@ window.runRepairRobot = async function(){
       var id = document.getElementById('active-reservoir-id').value;
       var html = document.getElementById('content-editor').value || '';
       if(!id) return showToast('No issue loaded.', 'warning');
-      var res = await fetch('/api/admin/studio/item/v6.1/' + encodeURIComponent(id) + '/edit', { method: 'POST', headers: Object.assign({'Content-Type':'application/json','X-Admin-Key': getAdminKey() || ''}), body: JSON.stringify({ html: html }) });
+      var res = await fetch('/api/admin/studio/item/v6.2/' + encodeURIComponent(id) + '/edit?key=' + encodeURIComponent(getAdminKey() || ''), { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ html: html }) });
       var data = await res.json();
       if(res.ok && data && data.status === 'success'){
         var iframe = document.getElementById('content-visual-preview'); if(iframe) iframe.srcdoc = html;

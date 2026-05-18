@@ -2288,6 +2288,21 @@ except Exception:
     # File may not exist in older deployments; that's acceptable
     pass
 
+# ---------------------------------------------------------
+# Attempt to mount Sector v6.2 (isolated, auth-hardened)
+# ---------------------------------------------------------
+try:
+    from sector_studio_v6_2 import mount_studio_sector_v6_2
+    try:
+        # Inject existing helpers from app: DB getter, auth decorator, and seed function
+        mount_studio_sector_v6_2(app, get_db, require_admin_key, seed_reservoir_if_empty)
+        logger.info("Sector v6.2 (Content Studio API) mounted successfully.")
+    except Exception as _mount_err2:
+        logger.error('Failed to mount sector v6.2: %s', _mount_err2)
+except Exception:
+    # Non-fatal if the file is not present in some environments
+    pass
+
 
 if __name__ == '__main__':
     ensure_basic_tables()
