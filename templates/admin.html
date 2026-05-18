@@ -3507,20 +3507,26 @@ window.runRepairRobot = async function(){
         <button id="btn-tab-engine" onclick="switchEditorTab('engine')" style="flex: 1; padding: 15px; background: transparent; color: #94a3b8; border: none; font-weight: bold; cursor: pointer;">⚙️ ENGINE MANAGER (.bak)</button>
     </div>
 
-      <div id="vm-tab-content" style="display: block; height: 600px; padding: 20px;">
-        <div style="display: flex; height: 80vh; gap: 20px; padding: 10px;">
+      <div id="vm-tab-content" style="display: block; min-height: 800px; height: 85vh;">
+        <div style="display: flex; height: 100%; gap: 20px; padding: 10px;">
 
           <div style="width: 25%; background: #1e293b; border: 1px solid #475569; border-radius: 8px; display: flex; flex-direction: column; overflow: hidden;">
             <div style="padding: 15px; background: #0f172a; border-bottom: 1px solid #475569;">
-              <div style="font-weight: bold; font-size: 14px; color: #2dd4bf; margin-bottom: 10px;">🗄️ RESERVOIR TANK</div>
-              <select id="studio-topic-filter" onchange="refreshStudioList()" style="width: 100%; padding: 8px; background: #1e293b; color: #f8fafc; border: 1px solid #475569; border-radius: 4px; margin-bottom: 10px;">
+              <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;">
+                <div style="font-weight: bold; font-size: 14px; color: #2dd4bf;">🗄️ RESERVOIR TANK</div>
+                <div style="font-size: 10px; color: #64748b; background: #1e293b; padding: 4px 8px; border-radius: 4px; border: 1px solid #334155;">v6.1 [STUDIO]</div>
+              </div>
+              <select id="studio-topic-filter" onchange="refreshStudioList()" style="width: 100%; padding: 10px; background: #0f172a; color: #f8fafc; border: 1px solid #334155; border-radius: 4px; margin-bottom: 10px; font-weight: bold;">
                 <option value="ALL">All Topics</option>
-                <option value="Home Renovation">Home Renovation</option>
-                <option value="Real Estate">Real Estate</option>
-                <option value="Technology">Technology</option>
-                <option value="Business">Business</option>
+                <option value="lifestyle">Lifestyle</option>
+                <option value="home renovation">Home Renovation</option>
+                <option value="kitchen ideas">Kitchen Ideas</option>
+                <option value="fashion">Fashion</option>
+                <option value="travel">Travel</option>
+                <option value="food">Food</option>
+                <option value="productivity">Productivity</option>
               </select>
-              <button onclick="refreshStudioList()" style="width: 100%; padding: 8px; background: #334155; color: white; border: none; border-radius: 4px; cursor: pointer;">↻ Refresh Tank</button>
+              <button onclick="refreshStudioList()" style="width: 100%; padding: 10px; background: #0f766e; color: white; border: none; border-radius: 4px; cursor: pointer; font-weight: bold;">↻ Refresh Tank</button>
             </div>
             <div id="studio-issue-list" style="overflow-y: auto; flex: 1; padding: 10px; display: flex; flex-direction: column; gap: 8px;">
               <div style="color: #64748b; font-size: 12px; text-align: center; margin-top: 20px;">Loading...</div>
@@ -3536,60 +3542,64 @@ window.runRepairRobot = async function(){
                 <span id="studio-save-status" style="color: #94a3b8; font-size: 12px;">🔴 Unsaved Changes</span>
               </div>
 
-              <div style="display: flex; justify-content: space-between; align-items: center; font-size: 12px; color: #94a3b8;">
-                <span id="studio-timestamp-meta">Rendered: --</span>
-                <span id="studio-device-meta">Viewport: Web Domain</span>
+              <div style="display: flex; justify-content: space-between; align-items: center; font-size: 11px; color: #94a3b8; border-top: 1px solid #334155; padding-top: 10px;">
+                <span id="studio-timestamp-meta">⏱️ Timestamp: --</span>
+                <span id="studio-device-meta">🖥️ Viewport: Web Domain (Fullscreen)</span>
               </div>
 
               <div style="display: flex; gap: 5px; margin-top: 5px;">
-                <button onclick="setViewport('web')" style="flex: 1; padding: 8px; background: #3b82f6; color: white; border: none; border-radius: 4px; cursor: pointer;">💻 Web Domain</button>
-                <button onclick="setViewport('email')" style="flex: 1; padding: 8px; background: #8b5cf6; color: white; border: none; border-radius: 4px; cursor: pointer;">✉️ Email Inbox</button>
-                <button onclick="setViewport('app')" style="flex: 1; padding: 8px; background: #ec4899; color: white; border: none; border-radius: 4px; cursor: pointer;">📱 Mobile App</button>
+                <button onclick="setViewport('web')" style="flex: 1; padding: 8px; background: #3b82f6; color: white; border: none; border-radius: 4px; cursor: pointer; font-weight: bold;">🖥️ Web Domain</button>
+                <button onclick="setViewport('email')" style="flex: 1; padding: 8px; background: #8b5cf6; color: white; border: none; border-radius: 4px; cursor: pointer; font-weight: bold;">✉️ Email Inbox</button>
+                <button onclick="setViewport('app')" style="flex: 1; padding: 8px; background: #ec4899; color: white; border: none; border-radius: 4px; cursor: pointer; font-weight: bold;">📱 Mobile App</button>
               </div>
             </div>
 
-            <div style="flex: 1; background: #020617; display: flex; justify-content: center; align-items: center; padding: 20px; overflow: hidden;">
-              <iframe id="content-visual-preview" style="width: 100%; height: 100%; background: #ffffff; border: none; transition: all 0.3s ease;"></iframe>
-              <textarea id="content-editor" style="display: none; width: 100%; height: 100%; background: #000; color: #cbd5e1; font-family: monospace; padding: 15px; border: none; resize: none;"></textarea>
+            <div style="flex: 1; background: #020617; display: flex; justify-content: center; align-items: center; padding: 20px; overflow-y: auto;">
+              <iframe id="content-visual-preview" style="width: 100%; height: 100%; min-height: 800px; background: #ffffff; border: none; transition: all 0.3s ease;"></iframe>
+              <textarea id="content-editor" style="display: none; width: 100%; height: 100%; min-height: 800px; background: #000; color: #cbd5e1; font-family: monospace; padding: 15px; border: none; resize: none;"></textarea>
             </div>
           </div>
 
           <div style="width: 20%; background: #1e293b; border: 1px solid #475569; border-radius: 8px; display: flex; flex-direction: column; overflow: hidden;">
-            <div style="padding: 15px; background: #0f172a; border-bottom: 1px solid #475569; color: #2dd4bf; font-weight: bold; font-size: 14px;">
-              🎨 TEMPLATE CONFIG
+            <div style="padding: 15px; background: #0f172a; border-bottom: 1px solid #475569; color: #2dd4bf; font-weight: bold; font-size: 14px; display: flex; justify-content: space-between;">
+              <span>🎨 TEMPLATE CMS</span>
+              <span style="font-size: 10px; color: #64748b;">v1.0</span>
             </div>
 
             <div style="padding: 15px; flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 15px;">
               <div>
-                <label style="color: #94a3b8; font-size: 11px; text-transform: uppercase;">Master Layout</label>
-                <select style="width: 100%; padding: 8px; background: #0f172a; color: white; border: 1px solid #334155; border-radius: 4px; margin-top: 5px;">
-                  <option>Template 1: Executive Heavy</option>
-                  <option>Template 2: Visual Heavy</option>
-                  <option>Template 3: Sleek List</option>
-                  <option>Template 4: Grid Matrix</option>
+                <label style="color: #94a3b8; font-size: 11px; text-transform: uppercase; font-weight: bold;">Master Layout (50 Available)</label>
+                <select style="width: 100%; padding: 10px; background: #0f172a; color: white; border: 1px solid #334155; border-radius: 4px; margin-top: 8px;">
+                  <option>01. Executive Heavy (Current)</option>
+                  <option>02. Visual Heavy (Image Lead)</option>
+                  <option>03. Sleek List (Paywall Style)</option>
+                  <option>04. Grid Matrix</option>
+                  <option>05. Editorial Minimalist</option>
+                  <option disabled>... [Load More]</option>
                 </select>
               </div>
 
               <div>
-                <label style="color: #94a3b8; font-size: 11px; text-transform: uppercase;">Typography</label>
-                <select style="width: 100%; padding: 8px; background: #0f172a; color: white; border: 1px solid #334155; border-radius: 4px; margin-top: 5px;">
+                <label style="color: #94a3b8; font-size: 11px; text-transform: uppercase; font-weight: bold;">Typography Engine</label>
+                <select style="width: 100%; padding: 10px; background: #0f172a; color: white; border: 1px solid #334155; border-radius: 4px; margin-top: 8px;">
                   <option>Modern Serif (Georgia)</option>
                   <option>Clean Sans (Helvetica)</option>
                   <option>Monospace (Terminal)</option>
                 </select>
               </div>
 
-              <div style="display: flex; flex-direction: column; gap: 10px; margin-top: 10px;">
-                <label style="color: #94a3b8; font-size: 11px; text-transform: uppercase;">Display Elements</label>
-                <label style="color: #f8fafc; font-size: 13px;"><input type="checkbox" checked> Show Hero Picture</label>
-                <label style="color: #f8fafc; font-size: 13px;"><input type="checkbox" checked> Show Bulletins</label>
-                <label style="color: #f8fafc; font-size: 13px;"><input type="checkbox" checked> Show Footer Links</label>
+              <div style="display: flex; flex-direction: column; gap: 12px; margin-top: 10px; background: #0f172a; padding: 15px; border-radius: 4px; border: 1px solid #334155;">
+                <label style="color: #2dd4bf; font-size: 11px; text-transform: uppercase; font-weight: bold; border-bottom: 1px solid #334155; padding-bottom: 5px;">Display Elements</label>
+                <label style="color: #f8fafc; font-size: 13px; cursor: pointer;"><input type="checkbox" checked style="margin-right: 8px;"> Show Hero Picture</label>
+                <label style="color: #f8fafc; font-size: 13px; cursor: pointer;"><input type="checkbox" checked style="margin-right: 8px;"> Show Bulletins</label>
+                <label style="color: #f8fafc; font-size: 13px; cursor: pointer;"><input type="checkbox" checked style="margin-right: 8px;"> Show Operator Takeaway</label>
+                <label style="color: #f8fafc; font-size: 13px; cursor: pointer;"><input type="checkbox" checked style="margin-right: 8px;"> Show Legal Footer</label>
               </div>
             </div>
 
             <div style="padding: 15px; background: #0f172a; border-top: 1px solid #475569; display: flex; flex-direction: column; gap: 10px;">
-              <button onclick="toggleHTMLView()" id="btn-toggle-html" style="padding: 10px; background: #334155; color: white; border: none; border-radius: 4px; cursor: pointer; font-weight: bold;">[&lt;&gt;] Edit Raw Code</button>
-              <button onclick="saveReservoirIssueV6()" style="padding: 12px; background: #10b981; color: white; border: none; border-radius: 4px; cursor: pointer; font-weight: bold; font-size: 14px;">💾 SAVE CONFIGURATION</button>
+              <button onclick="toggleHTMLView()" id="btn-toggle-html" style="padding: 12px; background: #334155; color: white; border: none; border-radius: 4px; cursor: pointer; font-weight: bold; transition: 0.2%;">[&lt;&gt;] Edit Raw Code</button>
+              <button onclick="saveReservoirIssueV6()" style="padding: 15px; background: #10b981; color: white; border: none; border-radius: 4px; cursor: pointer; font-weight: bold; font-size: 14px; text-transform: uppercase; box-shadow: 0 4px 6px rgba(0,0,0,0.3); transition: 0.2s;">💾 Save Configuration</button>
             </div>
             <input type="hidden" id="active-reservoir-id">
           </div>
@@ -3657,19 +3667,19 @@ window.runRepairRobot = async function(){
 
   // Virtual Device Simulator
   function setViewport(device) {
-    var iframe = document.getElementById('content-visual-preview');
-    var meta = document.getElementById('studio-device-meta');
-    if(!iframe) return;
-
+    const iframe = document.getElementById('content-visual-preview');
+    const meta = document.getElementById('studio-device-meta');
+    
     if (device === 'web') {
-      iframe.style.cssText = "width: 100%; height: 100%; border-radius: 4px; border: none; transition: all 0.3s ease; background: #ffffff;";
-      if(meta) meta.innerText = 'Viewport: Web Domain (Desktop/Fullscreen)';
+      iframe.style = "width: 100%; height: 100%; min-height: 800px; border-radius: 4px; border: none;";
+      meta.innerText = "🖥️ Viewport: Web Domain (Fullscreen)";
     } else if (device === 'email') {
-      iframe.style.cssText = "width: 600px; height: 100%; border-radius: 0px; border-left: 1px solid #ccc; border-right: 1px solid #ccc; transition: all 0.3s ease; background: #ffffff;";
-      if(meta) meta.innerText = 'Viewport: Standard Email Inbox (600px constraint)';
+      iframe.style = "width: 600px; height: 100%; min-height: 800px; border-radius: 0px; border-left: 1px solid #334155; border-right: 1px solid #334155; margin: 0 auto; display: block;";
+      meta.innerText = "✉️ Viewport: Standard Email Inbox (600px constraint)";
     } else if (device === 'app') {
-      iframe.style.cssText = "width: 390px; height: 844px; border-radius: 40px; border: 12px solid #1e293b; box-shadow: 0 20px 25px -5px rgba(0,0,0,0.5); transition: all 0.3s ease; background: #ffffff;";
-      if(meta) meta.innerText = 'Viewport: Mobile App (iPhone Pro Scale)';
+      // Simulate an iPhone screen ratio
+      iframe.style = "width: 390px; height: 844px; border-radius: 40px; border: 12px solid #1e293b; margin: 0 auto; display: block; box-shadow: 0 20px 25px -5px rgba(0,0,0,0.5);";
+      meta.innerText = "📱 Viewport: Mobile App (iPhone Pro Scale)";
     }
   }
 
@@ -3683,63 +3693,60 @@ window.runRepairRobot = async function(){
 
   // --- VISUAL CONTENT STUDIO LOGIC ---
   async function refreshStudioList() {
-    try{
-      var key = getAdminKey() || '';
-      var topicFilterEl = document.getElementById('studio-topic-filter');
-      var topicFilter = topicFilterEl ? topicFilterEl.value : 'ALL';
-      var res = await fetch('/api/admin/studio/list/v6.1', { headers: { 'X-Admin-Key': key } });
-      if(!res.ok) throw new Error('Failed to load issue list: ' + res.status);
-      var data = await res.json();
-      if(topicFilter !== 'ALL' && Array.isArray(data)){
-        data = data.filter(function(item){
-          var topic = String((item && item.topic) || '').toLowerCase();
-          return topic === String(topicFilter || '').toLowerCase();
-        });
-      }
-      var listDiv = document.getElementById('studio-issue-list');
-      if(!listDiv) return;
-      listDiv.innerHTML = '';
+    const key = document.getElementById('admin-key-input') ? document.getElementById('admin-key-input').value : '';
+    const topicFilter = document.getElementById('studio-topic-filter').value.toLowerCase();
+    
+    const listDiv = document.getElementById('studio-issue-list');
+    listDiv.innerHTML = '<div style="color:#64748b; font-size:12px; text-align:center; padding: 20px;">Fetching from tank...</div>';
 
-      if(!Array.isArray(data) || data.length === 0) {
-        listDiv.innerHTML = '<div style="color:#64748b; font-size:12px; text-align:center;">No issues found for this topic.</div>';
-        return;
-      }
-
-      data.forEach(function(item){
-        var badge = item.is_used ? '<span style="color:#ef4444;">[BURNED]</span>' : '<span style="color:#10b981;">[FRESH]</span>';
-        var el = document.createElement('div');
-        el.style = 'padding: 10px; background: #0f172a; border: 1px solid #334155; border-radius: 4px; cursor: pointer; transition: 0.2s;';
-        el.onmouseover = function(){ el.style.borderColor = '#2dd4bf'; };
-        el.onmouseout = function(){ el.style.borderColor = '#334155'; };
-        el.onclick = function(){ loadSpecificIssue(item.id, item.topic, item.date); };
-        el.innerHTML = '<div style="font-weight:bold; color:#f8fafc; font-size:13px;">' + (item.topic || 'Untitled') + '</div>' +
-                       '<div style="font-size:11px; color:#94a3b8; margin-top:4px;">ID: ' + item.id + ' | ' + badge + '</div>' +
-                       '<div style="font-size:10px; color:#64748b; margin-top:2px;">' + (item.date || '') + '</div>';
-        listDiv.appendChild(el);
-      });
-    }catch(e){
-      showToast('Failed to load issue list: ' + e.message, 'error');
+    const res = await fetch('/api/admin/studio/list/v6.1', { headers: { 'X-Admin-Key': key } });
+    let data = await res.json();
+    
+    if (topicFilter !== "all") {
+      // Normalize both strings to lowercase for a guaranteed match
+      data = data.filter(item => item.topic && item.topic.toLowerCase() === topicFilter);
     }
+
+    listDiv.innerHTML = '';
+    
+    if(!data || data.length === 0) {
+      listDiv.innerHTML = '<div style="color:#ef4444; font-size:12px; text-align:center; padding: 20px; font-weight: bold;">No issues found for this topic.</div>';
+      return;
+    }
+
+    data.forEach(item => {
+      const badge = item.is_used ? '<span style="color:#ef4444;">[BURNED]</span>' : '<span style="color:#10b981;">[FRESH]</span>';
+      const el = document.createElement('div');
+      el.style = "padding: 12px; background: #0f172a; border: 1px solid #334155; border-radius: 6px; cursor: pointer; margin-bottom: 5px; transition: 0.2s;";
+      el.onmouseover = () => el.style.borderColor = '#2dd4bf';
+      el.onmouseout = () => el.style.borderColor = '#334155';
+      el.onclick = () => loadSpecificIssue(item.id, item.topic, item.date);
+      el.innerHTML = `<div style="font-weight:bold; color:#f8fafc; font-size:14px; margin-bottom: 5px;">${item.topic}</div>
+                      <div style="display: flex; justify-content: space-between; align-items: center;">
+                          <span style="font-size:11px; color:#94a3b8;">ID: ${item.id}</span>
+                          <span style="font-size:11px; font-weight: bold;">${badge}</span>
+                      </div>`;
+      listDiv.appendChild(el);
+    });
   }
 
   async function loadSpecificIssue(id, topic, date) {
-    try{
-      var key = getAdminKey() || '';
-      var res = await fetch('/api/admin/studio/item/v6.1/' + encodeURIComponent(id), { headers: { 'X-Admin-Key': key } });
-      if(!res.ok) throw new Error('Failed to load issue: ' + res.status);
-      var data = await res.json();
-      if(data && data.html !== undefined){
-        var activeId = document.getElementById('active-reservoir-id'); if(activeId) activeId.value = id;
-        var meta = document.getElementById('current-studio-meta'); if(meta) meta.innerText = 'ID: ' + id + ' | ' + (topic || data.topic || 'Untitled');
-        var ts = document.getElementById('studio-timestamp-meta'); if(ts) ts.innerText = 'Rendered: ' + (date || data.date || '--');
-        var saveStatus = document.getElementById('studio-save-status'); if(saveStatus) { saveStatus.innerHTML = '🟢 Saved to Tank'; saveStatus.style.color = '#10b981'; }
-        var editor = document.getElementById('content-editor'); if(editor) editor.value = data.html || '';
-        var iframe = document.getElementById('content-visual-preview'); if(iframe) iframe.srcdoc = data.html || '';
-        setViewport('web');
-        showToast('Issue loaded','success');
-      }
-    }catch(e){
-      showToast('Load failed: ' + e.message, 'error');
+    const key = document.getElementById('admin-key-input') ? document.getElementById('admin-key-input').value : '';
+    document.getElementById('current-studio-meta').innerText = "Loading Issue ID: " + id + "...";
+    
+    const res = await fetch(`/api/admin/studio/item/v6.1/${id}`, { headers: { 'X-Admin-Key': key } });
+    const data = await res.json();
+    
+    if (data.html) {
+      document.getElementById('active-reservoir-id').value = id;
+      document.getElementById('current-studio-meta').innerText = `ID: ${id} | ${topic}`;
+      document.getElementById('studio-timestamp-meta').innerText = `⏱️ Timestamp: ${date}`;
+      document.getElementById('studio-save-status').innerHTML = `🟢 Loaded & Synced`;
+      document.getElementById('content-editor').value = data.html;
+      document.getElementById('content-visual-preview').srcdoc = data.html;
+      setViewport('web');
+    } else {
+      alert("Failed to load HTML from the database.");
     }
   }
 
@@ -3815,7 +3822,8 @@ window.runRepairRobot = async function(){
         if(saveStatus){ saveStatus.innerHTML = '🟠 Draft Modified'; saveStatus.style.color = '#f59e0b'; }
       });
     }
-    // default focus on visual content studio
+    // Default focus on visual content studio and auto-load tank
+  try { switchEditorTab('content'); refreshStudioList(); } catch(e) { console.warn('Auto-load failed:', e); }
     switchEditorTab('content');
     setViewport('web');
   });
