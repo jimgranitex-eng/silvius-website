@@ -3670,9 +3670,9 @@ window.runRepairRobot = async function(){
     const iframe = document.getElementById('content-visual-preview');
     const meta = document.getElementById('studio-device-meta');
     
-    // Reset all inline styles to prevent conflicts
+    // Reset inline styles
     try { iframe.removeAttribute('style'); } catch(e){}
-
+    
     if (device === 'web') {
       iframe.style.width = "100%";
       iframe.style.height = "100%";
@@ -3689,17 +3689,17 @@ window.runRepairRobot = async function(){
       iframe.style.borderLeft = "1px solid #334155";
       iframe.style.borderRight = "1px solid #334155";
       iframe.style.backgroundColor = "#ffffff";
-      meta.innerText = "✉️ Viewport: Standard Email Inbox (600px constraint)";
+      meta.innerText = "✉️ Viewport: Standard Email Inbox (600px)";
     } else if (device === 'app') {
       iframe.style.width = "390px";
       iframe.style.height = "844px";
-      iframe.style.margin = "0 auto";
+      iframe.style.margin = "20px auto";
       iframe.style.display = "block";
       iframe.style.borderRadius = "40px";
       iframe.style.border = "12px solid #1e293b";
       iframe.style.boxShadow = "0 20px 25px -5px rgba(0,0,0,0.5)";
       iframe.style.backgroundColor = "#ffffff";
-      meta.innerText = "📱 Viewport: Mobile App (iPhone Pro Scale)";
+      meta.innerText = "📱 Viewport: Mobile App (iPhone Pro)";
     }
   }
 
@@ -3715,53 +3715,71 @@ window.runRepairRobot = async function(){
   async function refreshStudioList() {
     const key = document.getElementById('admin-key-input') ? document.getElementById('admin-key-input').value : '';
     let topicFilter = document.getElementById('studio-topic-filter').value;
-    if (topicFilter === "ALL") topicFilter = "home renovation"; // Default fallback for generation
+    if (topicFilter === "ALL") topicFilter = "lifestyle"; // Fallback topic
     
     const listDiv = document.getElementById('studio-issue-list');
     listDiv.innerHTML = '<div style="color:#2dd4bf; font-size:12px; text-align:center; padding: 20px; font-weight: bold;">⚙️ Engine Running... Generating Content...</div>';
 
-    // 1. Force the engine to scrape and generate new content
+    // 1. Force Generation (with URL key injection to bypass 401s)
     try {
-      await fetch('/api/admin/studio/v6.1/generate?key=' + encodeURIComponent(key), {
+      const genRes = await fetch('/api/admin/studio/v6.1/generate?key=' + encodeURIComponent(key), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ topic: topicFilter })
       });
+      const genData = await genRes.json().catch(() => ({}));
+      if(genData.status === "error") {
+        console.warn("Engine generation warning:", genData.message);
+      }
     } catch (e) {
-      console.error('Generation endpoint failed', e);
+      console.error("Engine failed to respond:", e);
     }
 
-    // 2. Now read the populated tank
+    // 2. Fetch the Tank List
     listDiv.innerHTML = '<div style="color:#64748b; font-size:12px; text-align:center; padding: 20px;">Fetching from tank...</div>';
-    const res = await fetch('/api/admin/studio/list/v6.1', { headers: { 'X-Admin-Key': key } });
-    let data = [];
-    try { data = await res.json(); } catch(e){ console.error('Failed reading tank list', e); }
     
-    const rawFilter = document.getElementById('studio-topic-filter').value.toLowerCase();
-    if (rawFilter !== "all") {
-      data = data.filter(item => item.topic && item.topic.toLowerCase() === rawFilter);
-    }
+    try {
+      const res = await fetch('/api/admin/studio/list/v6.1', { headers: { 'X-Admin-Key': key } });
+      let data = await res.json();
+      
+      // CRITICAL ERROR HANDLING: Check if backend returned an error object instead of an array
+      if (!Array.isArray(data)) {
+        if (data && data.error) throw new Error(data.error);
+        throw new Error("Backend returned invalid data format.");
+      }
 
-    listDiv.innerHTML = '';
-    if(!data || data.length === 0) {
-      listDiv.innerHTML = '<div style="color:#ef4444; font-size:12px; text-align:center; padding: 20px; font-weight: bold;">No issues found.</div>';
-      return;
-    }
+      // Filter by topic (case insensitive)
+      const rawFilter = document.getElementById('studio-topic-filter').value.toLowerCase();
+      if (rawFilter !== "all") {
+        data = data.filter(item => item.topic && item.topic.toLowerCase() === rawFilter);
+      }
 
-    data.forEach(item => {
-      const badge = item.is_used ? '<span style="color:#ef4444;">[BURNED]</span>' : '<span style="color:#10b981;">[FRESH]</span>';
-      const el = document.createElement('div');
-      el.style = "padding: 12px; background: #0f172a; border: 1px solid #334155; border-radius: 6px; cursor: pointer; margin-bottom: 5px; transition: 0.2s;";
-      el.onmouseover = () => el.style.borderColor = '#2dd4bf';
-      el.onmouseout = () => el.style.borderColor = '#334155';
-      el.onclick = () => loadSpecificIssue(item.id, item.topic, item.date);
-      el.innerHTML = `<div style="font-weight:bold; color:#f8fafc; font-size:14px; margin-bottom: 5px;">${item.topic}</div>
-                      <div style="display: flex; justify-content: space-between; align-items: center;">
-                          <span style="font-size:11px; color:#94a3b8;">ID: ${item.id}</span>
-                          <span style="font-size:11px; font-weight: bold;">${badge}</span>
-                      </div>`;
-      listDiv.appendChild(el);
-    });
+      listDiv.innerHTML = '';
+      if(data.length === 0) {
+        listDiv.innerHTML = '<div style="color:#ef4444; font-size:12px; text-align:center; padding: 20px; font-weight: bold;">Tank empty for this topic.<br><br>Engine may be failing to scrape.</div>';
+        return;
+      }
+
+      // Render List
+      data.forEach(item => {
+        const badge = item.is_used ? '<span style="color:#ef4444;">[BURNED]</span>' : '<span style="color:#10b981;">[FRESH]</span>';
+        const el = document.createElement('div');
+        el.style = "padding: 12px; background: #0f172a; border: 1px solid #334155; border-radius: 6px; cursor: pointer; margin-bottom: 5px; transition: 0.2s;";
+        el.onmouseover = () => el.style.borderColor = '#2dd4bf';
+        el.onmouseout = () => el.style.borderColor = '#334155';
+        el.onclick = () => loadSpecificIssue(item.id, item.topic, item.date);
+        el.innerHTML = `<div style="font-weight:bold; color:#f8fafc; font-size:14px; margin-bottom: 5px;">${item.topic}</div>
+                        <div style="display: flex; justify-content: space-between; align-items: center;">
+                            <span style="font-size:11px; color:#94a3b8;">ID: ${item.id}</span>
+                            <span style="font-size:11px; font-weight: bold;">${badge}</span>
+                        </div>`;
+        listDiv.appendChild(el);
+      });
+      
+    } catch(error) {
+      // Expose the actual error to the UI instead of failing silently
+      listDiv.innerHTML = `<div style="color:#ef4444; font-size:12px; text-align:center; padding: 20px; font-weight: bold;">CRITICAL ERROR:<br><br>${error.message}</div>`;
+    }
   }
 
   async function loadSpecificIssue(id, topic, date) {
