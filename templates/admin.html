@@ -3518,17 +3518,35 @@ window.runRepairRobot = async function(){
         </div>
     </div>
 
-      <div id="tab-content" style="padding: 20px; display: none;">
-        <div style="display: flex; gap: 10px; margin-bottom: 15px;">
-          <input type="number" id="reservoir-id-input" placeholder="Enter Reservoir Issue ID (e.g., 7)..." style="flex: 1; padding: 10px; background: #1e293b; color: #f8fafc; border: 1px solid #475569; border-radius: 4px;">
-          <button id="content-load-btn" onclick="loadReservoirIssueV6()" style="padding: 10px 20px; background: #3b82f6; color: white; font-weight: bold; border: none; border-radius: 4px; cursor: pointer;">Load HTML</button>
+      <div id="tab-content" style="display: none; height: 600px; padding: 20px;">
+        <div style="display: flex; height: 100%; gap: 20px;">
+          <div style="width: 30%; background: #1e293b; border: 1px solid #475569; border-radius: 4px; display: flex; flex-direction: column;">
+            <div style="padding: 10px; background: #334155; font-weight: bold; font-size: 12px; letter-spacing: 1px; color: #cbd5e1; border-bottom: 1px solid #475569;">
+              RESERVOIR TANK
+              <button onclick="refreshStudioList()" style="float: right; background: transparent; border: none; color: #2dd4bf; cursor: pointer;">↻ Refresh</button>
+            </div>
+            <div id="studio-issue-list" style="overflow-y: auto; flex: 1; padding: 10px; display: flex; flex-direction: column; gap: 8px;">
+              <div style="color: #64748b; font-size: 12px; text-align: center; margin-top: 20px;">Click Refresh to load issues...</div>
+            </div>
+          </div>
+
+          <div style="width: 70%; display: flex; flex-direction: column; gap: 10px;">
+            <div style="display: flex; justify-content: space-between; align-items: center; background: #1e293b; padding: 10px; border: 1px solid #475569; border-radius: 4px;">
+              <span id="current-studio-meta" style="color: #2dd4bf; font-weight: bold; font-size: 14px;">No Issue Loaded</span>
+              <div>
+                <button onclick="toggleHTMLView()" id="btn-toggle-html" style="padding: 5px 15px; background: #3b82f6; color: white; border: none; border-radius: 4px; cursor: pointer;">Show HTML Code</button>
+                <button onclick="saveReservoirIssueV6()" style="padding: 5px 15px; background: #10b981; color: white; border: none; border-radius: 4px; cursor: pointer;">💾 Save Edits</button>
+              </div>
+            </div>
+
+            <iframe id="content-visual-preview" style="flex: 1; width: 100%; background: #ffffff; border: 1px solid #475569; border-radius: 4px; box-shadow: inset 0 0 10px rgba(0,0,0,0.5);"></iframe>
+
+            <textarea id="content-editor" style="display: none; flex: 1; width: 100%; background: #000000; color: #cbd5e1; font-family: monospace; padding: 15px; border: 1px solid #475569; border-radius: 4px; resize: none;" spellcheck="false"></textarea>
+
+            <input type="hidden" id="active-reservoir-id">
+          </div>
         </div>
-        <textarea id="content-editor" style="width: 100%; height: 400px; background: #1e293b; color: #cbd5e1; font-family: monospace; padding: 15px; border: 1px solid #475569; border-radius: 4px; resize: vertical;" spellcheck="false" placeholder="Newsletter HTML will load here..."></textarea>
-        <div style="margin-top: 15px; display: flex; justify-content: space-between;">
-          <button id="content-preview-btn" onclick="livePreviewHTML()" style="padding: 10px 20px; background: #2dd4bf; color: #0f172a; font-weight: bold; border: none; border-radius: 4px; cursor: pointer;">👁️ Live HTML Preview</button>
-          <button id="content-save-btn" onclick="saveReservoirIssueV6()" style="padding: 10px 20px; background: #10b981; color: white; font-weight: bold; border: none; border-radius: 4px; cursor: pointer;">💾 Save to Reservoir</button>
-        </div>
-    </div>
+      </div>
 
 </div>
 
@@ -3553,6 +3571,7 @@ window.runRepairRobot = async function(){
     } else {
         if(cont) cont.style.display = 'block';
         if(bCont){ bCont.style.background = '#0f766e'; bCont.style.color = 'white'; }
+      try{ refreshStudioList(); }catch(e){}
     }
   }
 
@@ -3589,13 +3608,61 @@ window.runRepairRobot = async function(){
           'Then let Render redeploy from the pushed commit. Do NOT attempt to overwrite files on the host.');
   }
 
-  async function loadReservoirIssueV6(){
+  // --- VISUAL CONTENT STUDIO LOGIC ---
+  async function refreshStudioList() {
     try{
-      var id = document.getElementById('reservoir-id-input').value; if(!id) return showToast('Enter an issue ID','warning');
-      var res = await fetch('/api/admin/studio/item/v6.1/' + encodeURIComponent(id), { headers: { 'X-Admin-Key': getAdminKey() || '' } });
-      if(!res.ok) return showToast('Failed to load issue: ' + res.status,'error');
-      var data = await res.json(); document.getElementById('content-editor').value = data.html || ''; showToast('Issue loaded','success');
-    }catch(e){ showToast('Load failed: ' + e.message, 'error'); }
+      var key = getAdminKey() || '';
+      var res = await fetch('/api/admin/studio/list/v6.1', { headers: { 'X-Admin-Key': key } });
+      if(!res.ok) throw new Error('Failed to load issue list: ' + res.status);
+      var data = await res.json();
+      var listDiv = document.getElementById('studio-issue-list');
+      if(!listDiv) return;
+      listDiv.innerHTML = '';
+
+      if(!Array.isArray(data) || data.length === 0) {
+        listDiv.innerHTML = '<div style="color:#64748b; font-size:12px; text-align:center;">Tank is empty.</div>';
+        return;
+      }
+
+      data.forEach(function(item){
+        var badge = item.is_used ? '<span style="color:#ef4444;">[BURNED]</span>' : '<span style="color:#10b981;">[FRESH]</span>';
+        var el = document.createElement('div');
+        el.style = 'padding: 10px; background: #0f172a; border: 1px solid #334155; border-radius: 4px; cursor: pointer; transition: 0.2s;';
+        el.onmouseover = function(){ el.style.borderColor = '#2dd4bf'; };
+        el.onmouseout = function(){ el.style.borderColor = '#334155'; };
+        el.onclick = function(){ loadSpecificIssue(item.id, item.topic, item.date); };
+        el.innerHTML = '<div style="font-weight:bold; color:#f8fafc; font-size:13px;">' + (item.topic || 'Untitled') + '</div>' +
+                       '<div style="font-size:11px; color:#94a3b8; margin-top:4px;">ID: ' + item.id + ' | ' + badge + '</div>' +
+                       '<div style="font-size:10px; color:#64748b; margin-top:2px;">' + (item.date || '') + '</div>';
+        listDiv.appendChild(el);
+      });
+    }catch(e){
+      showToast('Failed to load issue list: ' + e.message, 'error');
+    }
+  }
+
+  async function loadSpecificIssue(id, topic, date) {
+    try{
+      var key = getAdminKey() || '';
+      var res = await fetch('/api/admin/studio/item/v6.1/' + encodeURIComponent(id), { headers: { 'X-Admin-Key': key } });
+      if(!res.ok) throw new Error('Failed to load issue: ' + res.status);
+      var data = await res.json();
+      if(data && data.html !== undefined){
+        var activeId = document.getElementById('active-reservoir-id'); if(activeId) activeId.value = id;
+        var meta = document.getElementById('current-studio-meta'); if(meta) meta.innerText = 'ID: ' + id + ' | ' + (topic || data.topic || 'Untitled');
+        var editor = document.getElementById('content-editor'); if(editor) editor.value = data.html || '';
+        var iframe = document.getElementById('content-visual-preview'); if(iframe) iframe.srcdoc = data.html || '';
+        showToast('Issue loaded','success');
+      }
+    }catch(e){
+      showToast('Load failed: ' + e.message, 'error');
+    }
+  }
+
+  async function loadReservoirIssueV6(){
+    var idInput = document.getElementById('reservoir-id-input');
+    if(!idInput || !idInput.value) return showToast('Select an issue from the list.','warning');
+    return loadSpecificIssue(idInput.value, '', '');
   }
 
   async function loadReservoirIssue(){
@@ -3610,12 +3677,38 @@ window.runRepairRobot = async function(){
     previewWindow.document.close();
   }
 
+  function toggleHTMLView() {
+    var editor = document.getElementById('content-editor');
+    var iframe = document.getElementById('content-visual-preview');
+    var btn = document.getElementById('btn-toggle-html');
+    if(!editor || !iframe || !btn) return;
+
+    if (editor.style.display === 'none' || !editor.style.display) {
+      editor.style.display = 'block';
+      iframe.style.display = 'none';
+      btn.innerText = 'Show Visual Preview';
+    } else {
+      iframe.srcdoc = editor.value || '';
+      editor.style.display = 'none';
+      iframe.style.display = 'block';
+      btn.innerText = 'Show HTML Code';
+    }
+  }
+
   async function saveReservoirIssueV6(){
     try{
-      var id = document.getElementById('reservoir-id-input').value; if(!id) return showToast('Enter an issue ID','warning');
+      var key = getAdminKey() || '';
+      var id = document.getElementById('active-reservoir-id').value;
       var html = document.getElementById('content-editor').value || '';
+      if(!id) return showToast('No issue loaded.', 'warning');
       var res = await fetch('/api/admin/studio/item/v6.1/' + encodeURIComponent(id) + '/edit', { method: 'POST', headers: Object.assign({'Content-Type':'application/json','X-Admin-Key': getAdminKey() || ''}), body: JSON.stringify({ html: html }) });
-      var data = await res.json(); if(res.ok && data && data.status === 'success') showToast('Saved to reservoir','success'); else showToast('Save failed: ' + (data && data.error ? data.error : res.status),'error');
+      var data = await res.json();
+      if(res.ok && data && data.status === 'success'){
+        var iframe = document.getElementById('content-visual-preview'); if(iframe) iframe.srcdoc = html;
+        showToast('Saved successfully!', 'success');
+      } else {
+        showToast('Save failed: ' + (data && data.error ? data.error : res.status),'error');
+      }
     }catch(e){ showToast('Save failed: ' + e.message, 'error'); }
   }
 
@@ -3627,7 +3720,6 @@ window.runRepairRobot = async function(){
     try{ loadEngineVersions(); }catch(e){}
     var engLoad = document.getElementById('engine-load-btn'); if(engLoad) engLoad.addEventListener('click', loadEngineVersion);
     var engRestore = document.getElementById('engine-restore-btn'); if(engRestore) engRestore.addEventListener('click', forceRestoreAlert);
-    var contentLoad = document.getElementById('content-load-btn'); if(contentLoad) contentLoad.addEventListener('click', loadReservoirIssueV6);
     var previewBtn = document.getElementById('content-preview-btn'); if(previewBtn) previewBtn.addEventListener('click', livePreviewHTML);
     var saveBtn = document.getElementById('content-save-btn'); if(saveBtn) saveBtn.addEventListener('click', saveReservoirIssueV6);
     // default focus on engine manager (strict separation)
