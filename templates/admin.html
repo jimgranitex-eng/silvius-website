@@ -3499,124 +3499,130 @@ window.runRepairRobot = async function(){
 </script>
 
 <!-- ====================== VERSION MANAGER v5.0 ====================== -->
-<div class="version-manager-panel" style="margin:60px auto 40px; padding:25px; background:#1a2634; border-radius:16px; border:2px solid #00ffc3; max-width:1200px;">
-    <h2 style="color:#00ffc3; margin-bottom:20px;">📋 Version Manager + Manual Newsletter Editor (v5.0)</h2>
-    <div style="display:flex; flex-wrap:wrap; gap:15px; margin-bottom:25px;">
-        <select id="version-select" style="flex:1; min-width:220px; padding:12px; background:#0f1824; color:#e0e0e0; border-radius:8px; border:1px solid #334455;">
-            <option>Loading versions…</option>
-        </select>
-        <button id="load-version-btn" style="padding:12px 24px; background:#00ffc3; color:#000; border:none; border-radius:8px; font-weight:600;">Load Version</button>
+<div class="admin-card" style="margin-top: 20px; border: 1px solid #334155; border-radius: 8px; background: #0f172a; padding:0; max-width:1200px;">
+
+    <div style="display: flex; border-bottom: 1px solid #334155; background: #1e293b; border-radius: 8px 8px 0 0;">
+        <button id="btn-tab-engine" onclick="switchEditorTab('engine')" style="flex: 1; padding: 15px; background: #0f766e; color: white; border: none; font-weight: bold; cursor: pointer;">⚙️ ENGINE MANAGER (Python)</button>
+        <button id="btn-tab-content" onclick="switchEditorTab('content')" style="flex: 1; padding: 15px; background: transparent; color: #94a3b8; border: none; font-weight: bold; cursor: pointer;">📝 CONTENT STUDIO (HTML)</button>
     </div>
-    <textarea id="newsletter-editor" style="width:100%; height:420px; background:#0f1824; color:#e0e0e0; font-family:monospace; padding:20px; border-radius:12px; border:1px solid #334455; resize:vertical;"></textarea>
-    <div style="margin-top:20px; display:flex; flex-wrap:wrap; gap:15px;">
-        <button id="preview-newsletter-btn" style="flex:1; min-width:200px; padding:14px; background:#00ffc3; color:#000; border:none; border-radius:8px; font-weight:600;">Live Preview</button>
-        <button id="save-draft-btn" style="flex:1; min-width:200px; padding:14px; background:#334455; color:#fff; border:none; border-radius:8px;">Save as Draft</button>
-        <button id="publish-reservoir-btn" style="flex:1; min-width:200px; padding:14px; background:#00ffc3; color:#000; border:none; border-radius:8px; font-weight:600;">Publish to Reservoir</button>
+
+    <div id="tab-engine" style="padding: 20px; display: none;">
+        <div style="display: flex; gap: 10px; margin-bottom: 15px;">
+            <select id="engine-version-select" style="flex: 1; padding: 10px; background: #1e293b; color: #34d399; border: 1px solid #475569; border-radius: 4px;"></select>
+            <button id="engine-load-btn" style="padding: 10px 20px; background: #2dd4bf; color: #0f172a; font-weight: bold; border: none; border-radius: 4px; cursor: pointer;">Load .bak</button>
+        </div>
+        <textarea id="engine-editor" style="width: 100%; height: 400px; background: #000; color: #34d399; font-family: monospace; padding: 15px; border: 1px solid #475569; border-radius: 4px; resize: vertical;" spellcheck="false" placeholder="Raw Python logic will load here..."></textarea>
+        <div style="margin-top: 15px; text-align: right;">
+            <button id="engine-restore-btn" style="padding: 10px 20px; background: #ef4444; color: white; font-weight: bold; border: none; border-radius: 4px; cursor: pointer;">⚠️ Force Restore Backend</button>
+        </div>
     </div>
-    <div id="version-manager-status" style="margin-top:18px; font-size:13px; color:#94a3b8;">v5.0 editor loaded. Version list will populate after admin auth.</div>
+
+    <div id="tab-content" style="padding: 20px; display: block;">
+        <div style="display: flex; gap: 10px; margin-bottom: 15px;">
+            <input type="number" id="reservoir-id-input" placeholder="Enter Reservoir Issue ID..." style="flex: 1; padding: 10px; background: #1e293b; color: #f8fafc; border: 1px solid #475569; border-radius: 4px;">
+            <button id="content-load-btn" style="padding: 10px 20px; background: #3b82f6; color: white; font-weight: bold; border: none; border-radius: 4px; cursor: pointer;">Load HTML</button>
+        </div>
+        <textarea id="content-editor" style="width: 100%; height: 400px; background: #1e293b; color: #cbd5e1; font-family: monospace; padding: 15px; border: 1px solid #475569; border-radius: 4px; resize: vertical;" spellcheck="false" placeholder="Newsletter HTML will load here..."></textarea>
+        <div style="margin-top: 15px; display: flex; justify-content: space-between;">
+            <button id="content-preview-btn" style="padding: 10px 20px; background: #2dd4bf; color: #0f172a; font-weight: bold; border: none; border-radius: 4px; cursor: pointer;">👁️ Live Preview</button>
+            <button id="content-save-btn" style="padding: 10px 20px; background: #10b981; color: white; font-weight: bold; border: none; border-radius: 4px; cursor: pointer;">💾 Save to Reservoir</button>
+        </div>
+    </div>
+
 </div>
-<!-- ================================================================ -->
 
 <script>
-  async function fetchVersionManagerData(){
-    try{
-      var res = await fetch('/api/admin/version-manager', { method: 'GET', headers: { 'X-Admin-Key': getAdminKey() || '' } });
-      var data = await res.json();
-      var bottomSel = document.getElementById('version-select');
-      var topSel = document.getElementById('newsletter-version-select');
-      if(bottomSel){ bottomSel.innerHTML = ''; }
-      if(topSel){ topSel.innerHTML = ''; }
-      if(!data || !data.versions || !data.versions.length){
-        if(bottomSel){ bottomSel.innerHTML = '<option>No versions found</option>'; }
-        if(topSel){ topSel.innerHTML = '<option>No versions found</option>'; }
-        return;
-      }
-      data.versions.forEach(function(v){
-        var opt1 = bottomSel ? document.createElement('option') : null;
-        var opt2 = topSel ? document.createElement('option') : null;
-        if(opt1){ opt1.value = v; opt1.textContent = v; bottomSel.appendChild(opt1); }
-        if(opt2){ opt2.value = v; opt2.textContent = v; topSel.appendChild(opt2); }
-      });
-      if(data.current_version){
-        [bottomSel, topSel].forEach(function(sel){
-          if(!sel) return;
-          var currentOpt = Array.from(sel.options).find(function(o){ return o.value === data.current_version; });
-          if(currentOpt){ currentOpt.selected = true; }
-        });
-      }
-      document.getElementById('version-manager-status').textContent = 'Loaded ' + data.versions.length + ' versions. Current version: ' + (data.current_version || 'unknown');
-    }catch(e){
-      document.getElementById('version-manager-status').textContent = 'Failed to load versions: ' + (e.message || e);
+  function switchEditorTab(tab) {
+    // Hide both
+    var eng = document.getElementById('tab-engine');
+    var cont = document.getElementById('tab-content');
+    if(eng) eng.style.display = 'none';
+    if(cont) cont.style.display = 'none';
+
+    // Reset button styles
+    var bEng = document.getElementById('btn-tab-engine');
+    var bCont = document.getElementById('btn-tab-content');
+    if(bEng){ bEng.style.background = 'transparent'; bEng.style.color = '#94a3b8'; }
+    if(bCont){ bCont.style.background = 'transparent'; bCont.style.color = '#94a3b8'; }
+
+    // Activate selected
+    if (tab === 'engine') {
+        if(eng) eng.style.display = 'block';
+        if(bEng){ bEng.style.background = '#0f766e'; bEng.style.color = 'white'; }
+    } else {
+        if(cont) cont.style.display = 'block';
+        if(bCont){ bCont.style.background = '#0f766e'; bCont.style.color = 'white'; }
     }
   }
 
-  async function loadVersionByName(version){
+  async function loadEngineVersions(){
     try{
-      if(!version){ showToast('Select a version first', 'warning'); return; }
-      var form = new FormData();
-      form.append('action','load');
-      form.append('version', version);
+      var res = await fetch('/api/admin/version-manager', { method: 'GET', headers: { 'X-Admin-Key': getAdminKey() || '' } });
+      if(!res.ok) throw new Error('Failed to list versions');
+      var data = await res.json();
+      var sel = document.getElementById('engine-version-select');
+      if(!sel) return;
+      sel.innerHTML = '';
+      var versions = data.versions || data || [];
+      if(!versions || !versions.length){ sel.innerHTML = '<option>No versions found</option>'; return; }
+      versions.forEach(function(v){ var opt = document.createElement('option'); opt.value = v; opt.textContent = v; sel.appendChild(opt); });
+    }catch(e){ console.error('loadEngineVersions failed', e); }
+  }
+
+  async function loadEngineVersion(){
+    try{
+      var sel = document.getElementById('engine-version-select'); if(!sel || !sel.value) return showToast('Select a backup first','warning');
+      var form = new FormData(); form.append('action','load'); form.append('version', sel.value);
       var res = await fetch('/api/admin/version-manager', { method: 'POST', body: form, headers: { 'X-Admin-Key': getAdminKey() || '' } });
       var data = await res.json();
-      if(data.success && data.content !== undefined){
-        document.getElementById('newsletter-editor').value = data.content;
-        showToast('Version loaded: ' + version, 'success');
-      } else {
-        showToast('Failed to load version: ' + (data.error || 'unknown'), 'error');
-      }
-    }catch(e){ showToast('Load failed: ' + (e.message || e), 'error'); }
+      if(data && data.success){ document.getElementById('engine-editor').value = data.content || ''; showToast('Backup loaded','success'); }
+      else { showToast('Failed to load backup: ' + (data && data.error ? data.error : 'unknown'), 'error'); }
+    }catch(e){ showToast('Load failed: ' + e.message, 'error'); }
   }
 
-  async function loadSelectedVersion(){
-    var sel = document.getElementById('version-select');
-    if(!sel || !sel.value){ showToast('Select a version first', 'warning'); return; }
-    await loadVersionByName(sel.value);
+  function restoreEngineVersion(){
+    var sel = document.getElementById('engine-version-select');
+    var version = sel && sel.value ? sel.value : 'app.py.vX.bak';
+    alert('To restore safely on Render, run locally:\n\n' +
+          'cp ' + version + ' app.py && git add app.py && git commit -m "Restore backend to ' + version + '" && git push origin main\n\n' +
+          'Then let Render redeploy from the pushed commit. Do NOT attempt to overwrite files on the host.');
   }
 
-  async function loadHeaderVersion(){
-    var sel = document.getElementById('newsletter-version-select');
-    if(!sel || !sel.value){ showToast('Select a version first', 'warning'); return; }
-    await loadVersionByName(sel.value);
+  async function loadReservoirIssue(){
+    try{
+      var id = document.getElementById('reservoir-id-input').value; if(!id) return showToast('Enter an issue ID','warning');
+      var res = await fetch('/api/admin/studio/item/' + encodeURIComponent(id), { headers: { 'X-Admin-Key': getAdminKey() || '' } });
+      if(!res.ok) return showToast('Failed to load issue: ' + res.status,'error');
+      var data = await res.json(); document.getElementById('content-editor').value = data.html || ''; showToast('Issue loaded','success');
+    }catch(e){ showToast('Load failed: ' + e.message, 'error'); }
   }
 
-  function previewNewsletter(){
-    var editor = document.getElementById('newsletter-editor');
-    if(!editor) return;
+  function livePreviewHTML(){
+    var html = document.getElementById('content-editor').value || '';
     var previewWindow = window.open('', '_blank');
-    if(!previewWindow){ showToast('Popup blocked. Allow popups and try again.', 'error'); return; }
-    previewWindow.document.write('<!doctype html><html><head><title>Newsletter Preview</title><style>body{background:#0f172a;color:#e0e0e0;font-family:Arial,sans-serif;margin:0;padding:24px;}img{max-width:100%;height:auto;}</style></head><body>' + editor.value + '</body></html>');
+    if(!previewWindow){ return showToast('Popup blocked. Allow popups and try again.', 'error'); }
+    previewWindow.document.write('<!doctype html><html><head><title>Preview</title><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head><body style="background:#0f172a;color:#e0e0e0;margin:0;padding:24px;">' + html + '</body></html>');
     previewWindow.document.close();
   }
 
-  function saveAsDraft(){
-    var editor = document.getElementById('newsletter-editor');
-    if(!editor){ return; }
-    try{ window.localStorage.setItem('v4_3_newsletter_draft', editor.value || ''); showToast('Draft saved locally.', 'success'); }
-    catch(e){ showToast('Draft save failed: ' + (e.message || e), 'error'); }
-  }
-
-  async function publishToReservoir(){
+  async function saveReservoirIssue(){
     try{
-      var editor = document.getElementById('newsletter-editor');
-      if(!editor){ return; }
-      var form = new FormData();
-      form.append('action','publish');
-      form.append('html', editor.value || '');
-      var res = await fetch('/api/admin/version-manager', { method: 'POST', body: form, headers: { 'X-Admin-Key': getAdminKey() || '' } });
-      var data = await res.json();
-      if(data.success){ showToast(data.message || 'Published to reservoir.', 'success'); }
-      else { showToast('Publish failed: ' + (data.error || 'unknown'), 'error'); }
-    }catch(e){ showToast('Publish failed: ' + (e.message || e), 'error'); }
+      var id = document.getElementById('reservoir-id-input').value; if(!id) return showToast('Enter an issue ID','warning');
+      var html = document.getElementById('content-editor').value || '';
+      var res = await fetch('/api/admin/studio/item/' + encodeURIComponent(id) + '/edit', { method: 'POST', headers: Object.assign({'Content-Type':'application/json','X-Admin-Key': getAdminKey() || ''}), body: JSON.stringify({ html: html }) });
+      var data = await res.json(); if(res.ok && data && data.status === 'success') showToast('Saved to reservoir','success'); else showToast('Save failed: ' + (data && data.error ? data.error : res.status),'error');
+    }catch(e){ showToast('Save failed: ' + e.message, 'error'); }
   }
 
   document.addEventListener('DOMContentLoaded', function(){
-    try{ fetchVersionManagerData(); }catch(e){}
-    var loadBtn = document.getElementById('load-version-btn'); if(loadBtn) loadBtn.addEventListener('click', loadSelectedVersion);
-    var headerLoadBtn = document.getElementById('newsletter-load-btn'); if(headerLoadBtn) headerLoadBtn.addEventListener('click', loadHeaderVersion);
-    var headerRefresh = document.getElementById('newsletter-refresh-btn'); if(headerRefresh) headerRefresh.addEventListener('click', fetchVersionManagerData);
-    var previewBtn = document.getElementById('preview-newsletter-btn'); if(previewBtn) previewBtn.addEventListener('click', previewNewsletter);
-    var draftBtn = document.getElementById('save-draft-btn'); if(draftBtn) draftBtn.addEventListener('click', saveAsDraft);
-    var publishBtn = document.getElementById('publish-reservoir-btn'); if(publishBtn) publishBtn.addEventListener('click', publishToReservoir);
+    try{ loadEngineVersions(); }catch(e){}
+    var engLoad = document.getElementById('engine-load-btn'); if(engLoad) engLoad.addEventListener('click', loadEngineVersion);
+    var engRestore = document.getElementById('engine-restore-btn'); if(engRestore) engRestore.addEventListener('click', restoreEngineVersion);
+    var contentLoad = document.getElementById('content-load-btn'); if(contentLoad) contentLoad.addEventListener('click', loadReservoirIssue);
+    var previewBtn = document.getElementById('content-preview-btn'); if(previewBtn) previewBtn.addEventListener('click', livePreviewHTML);
+    var saveBtn = document.getElementById('content-save-btn'); if(saveBtn) saveBtn.addEventListener('click', saveReservoirIssue);
+    // default focus on content studio for safety
+    switchEditorTab('content');
   });
 </script>
 
