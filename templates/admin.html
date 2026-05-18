@@ -3507,37 +3507,97 @@ window.runRepairRobot = async function(){
         <button id="btn-tab-engine" onclick="switchEditorTab('engine')" style="flex: 1; padding: 15px; background: transparent; color: #94a3b8; border: none; font-weight: bold; cursor: pointer;">⚙️ ENGINE MANAGER (.bak)</button>
     </div>
 
-      <div id="tab-content" style="display: block; height: 600px; padding: 20px;">
-        <div style="display: flex; height: 100%; gap: 20px;">
-          <div style="width: 30%; background: #1e293b; border: 1px solid #475569; border-radius: 4px; display: flex; flex-direction: column;">
-            <div style="padding: 10px; background: #334155; font-weight: bold; font-size: 12px; letter-spacing: 1px; color: #cbd5e1; border-bottom: 1px solid #475569;">
-              RESERVOIR TANK
-              <button onclick="refreshStudioList()" style="float: right; background: transparent; border: none; color: #2dd4bf; cursor: pointer;">↻ Refresh</button>
+      <div id="vm-tab-content" style="display: block; height: 600px; padding: 20px;">
+        <div style="display: flex; height: 80vh; gap: 20px; padding: 10px;">
+
+          <div style="width: 25%; background: #1e293b; border: 1px solid #475569; border-radius: 8px; display: flex; flex-direction: column; overflow: hidden;">
+            <div style="padding: 15px; background: #0f172a; border-bottom: 1px solid #475569;">
+              <div style="font-weight: bold; font-size: 14px; color: #2dd4bf; margin-bottom: 10px;">🗄️ RESERVOIR TANK</div>
+              <select id="studio-topic-filter" onchange="refreshStudioList()" style="width: 100%; padding: 8px; background: #1e293b; color: #f8fafc; border: 1px solid #475569; border-radius: 4px; margin-bottom: 10px;">
+                <option value="ALL">All Topics</option>
+                <option value="Home Renovation">Home Renovation</option>
+                <option value="Real Estate">Real Estate</option>
+                <option value="Technology">Technology</option>
+                <option value="Business">Business</option>
+              </select>
+              <button onclick="refreshStudioList()" style="width: 100%; padding: 8px; background: #334155; color: white; border: none; border-radius: 4px; cursor: pointer;">↻ Refresh Tank</button>
             </div>
             <div id="studio-issue-list" style="overflow-y: auto; flex: 1; padding: 10px; display: flex; flex-direction: column; gap: 8px;">
-              <div style="color: #64748b; font-size: 12px; text-align: center; margin-top: 20px;">Loading issues...</div>
+              <div style="color: #64748b; font-size: 12px; text-align: center; margin-top: 20px;">Loading...</div>
             </div>
           </div>
 
-          <div style="width: 70%; display: flex; flex-direction: column; gap: 10px;">
-            <div style="display: flex; justify-content: space-between; align-items: center; background: #1e293b; padding: 10px; border: 1px solid #475569; border-radius: 4px;">
-              <span id="current-studio-meta" style="color: #2dd4bf; font-weight: bold; font-size: 14px;">No Issue Loaded</span>
-              <div>
-                <button onclick="toggleHTMLView()" id="btn-toggle-html" style="padding: 5px 15px; background: #3b82f6; color: white; border: none; border-radius: 4px; cursor: pointer;">Show HTML Code</button>
-                <button onclick="saveReservoirIssueV6()" style="padding: 5px 15px; background: #10b981; color: white; border: none; border-radius: 4px; cursor: pointer;">💾 Save Edits</button>
+          <div style="width: 55%; display: flex; flex-direction: column; background: #0f172a; border: 1px solid #475569; border-radius: 8px; overflow: hidden;">
+
+            <div style="background: #1e293b; padding: 15px; border-bottom: 1px solid #475569; display: flex; flex-direction: column; gap: 10px;">
+
+              <div style="display: flex; justify-content: space-between; align-items: center;">
+                <span id="current-studio-meta" style="color: #f8fafc; font-weight: bold; font-size: 16px;">No Issue Loaded</span>
+                <span id="studio-save-status" style="color: #94a3b8; font-size: 12px;">🔴 Unsaved Changes</span>
+              </div>
+
+              <div style="display: flex; justify-content: space-between; align-items: center; font-size: 12px; color: #94a3b8;">
+                <span id="studio-timestamp-meta">Rendered: --</span>
+                <span id="studio-device-meta">Viewport: Web Domain</span>
+              </div>
+
+              <div style="display: flex; gap: 5px; margin-top: 5px;">
+                <button onclick="setViewport('web')" style="flex: 1; padding: 8px; background: #3b82f6; color: white; border: none; border-radius: 4px; cursor: pointer;">💻 Web Domain</button>
+                <button onclick="setViewport('email')" style="flex: 1; padding: 8px; background: #8b5cf6; color: white; border: none; border-radius: 4px; cursor: pointer;">✉️ Email Inbox</button>
+                <button onclick="setViewport('app')" style="flex: 1; padding: 8px; background: #ec4899; color: white; border: none; border-radius: 4px; cursor: pointer;">📱 Mobile App</button>
               </div>
             </div>
 
-            <iframe id="content-visual-preview" style="flex: 1; width: 100%; background: #ffffff; border: 1px solid #475569; border-radius: 4px; box-shadow: inset 0 0 10px rgba(0,0,0,0.5);"></iframe>
+            <div style="flex: 1; background: #020617; display: flex; justify-content: center; align-items: center; padding: 20px; overflow: hidden;">
+              <iframe id="content-visual-preview" style="width: 100%; height: 100%; background: #ffffff; border: none; transition: all 0.3s ease;"></iframe>
+              <textarea id="content-editor" style="display: none; width: 100%; height: 100%; background: #000; color: #cbd5e1; font-family: monospace; padding: 15px; border: none; resize: none;"></textarea>
+            </div>
+          </div>
 
-            <textarea id="content-editor" style="display: none; flex: 1; width: 100%; background: #000000; color: #cbd5e1; font-family: monospace; padding: 15px; border: 1px solid #475569; border-radius: 4px; resize: none;" spellcheck="false"></textarea>
+          <div style="width: 20%; background: #1e293b; border: 1px solid #475569; border-radius: 8px; display: flex; flex-direction: column; overflow: hidden;">
+            <div style="padding: 15px; background: #0f172a; border-bottom: 1px solid #475569; color: #2dd4bf; font-weight: bold; font-size: 14px;">
+              🎨 TEMPLATE CONFIG
+            </div>
 
+            <div style="padding: 15px; flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 15px;">
+              <div>
+                <label style="color: #94a3b8; font-size: 11px; text-transform: uppercase;">Master Layout</label>
+                <select style="width: 100%; padding: 8px; background: #0f172a; color: white; border: 1px solid #334155; border-radius: 4px; margin-top: 5px;">
+                  <option>Template 1: Executive Heavy</option>
+                  <option>Template 2: Visual Heavy</option>
+                  <option>Template 3: Sleek List</option>
+                  <option>Template 4: Grid Matrix</option>
+                </select>
+              </div>
+
+              <div>
+                <label style="color: #94a3b8; font-size: 11px; text-transform: uppercase;">Typography</label>
+                <select style="width: 100%; padding: 8px; background: #0f172a; color: white; border: 1px solid #334155; border-radius: 4px; margin-top: 5px;">
+                  <option>Modern Serif (Georgia)</option>
+                  <option>Clean Sans (Helvetica)</option>
+                  <option>Monospace (Terminal)</option>
+                </select>
+              </div>
+
+              <div style="display: flex; flex-direction: column; gap: 10px; margin-top: 10px;">
+                <label style="color: #94a3b8; font-size: 11px; text-transform: uppercase;">Display Elements</label>
+                <label style="color: #f8fafc; font-size: 13px;"><input type="checkbox" checked> Show Hero Picture</label>
+                <label style="color: #f8fafc; font-size: 13px;"><input type="checkbox" checked> Show Bulletins</label>
+                <label style="color: #f8fafc; font-size: 13px;"><input type="checkbox" checked> Show Footer Links</label>
+              </div>
+            </div>
+
+            <div style="padding: 15px; background: #0f172a; border-top: 1px solid #475569; display: flex; flex-direction: column; gap: 10px;">
+              <button onclick="toggleHTMLView()" id="btn-toggle-html" style="padding: 10px; background: #334155; color: white; border: none; border-radius: 4px; cursor: pointer; font-weight: bold;">[&lt;&gt;] Edit Raw Code</button>
+              <button onclick="saveReservoirIssueV6()" style="padding: 12px; background: #10b981; color: white; border: none; border-radius: 4px; cursor: pointer; font-weight: bold; font-size: 14px;">💾 SAVE CONFIGURATION</button>
+            </div>
             <input type="hidden" id="active-reservoir-id">
           </div>
+
         </div>
       </div>
 
-      <div id="tab-engine" style="padding: 20px; display: none;">
+      <div id="vm-tab-engine" style="padding: 20px; display: none;">
         <div style="display: flex; gap: 10px; margin-bottom: 15px;">
             <select id="engine-version-select" style="flex: 1; padding: 10px; background: #1e293b; color: #34d399; border: 1px solid #475569; border-radius: 4px;"></select>
           <button id="engine-load-btn" onclick="loadEngineVersion()" style="padding: 10px 20px; background: #2dd4bf; color: #0f172a; font-weight: bold; border: none; border-radius: 4px; cursor: pointer;">Load .bak</button>
@@ -3552,8 +3612,8 @@ window.runRepairRobot = async function(){
 
 <script>
   function switchEditorTab(tab) {
-    var eng = document.getElementById('tab-engine');
-    var cont = document.getElementById('tab-content');
+    var eng = document.getElementById('vm-tab-engine');
+    var cont = document.getElementById('vm-tab-content');
     if(eng) eng.style.display = (tab === 'engine') ? 'block' : 'none';
     if(cont) cont.style.display = (tab === 'content') ? 'block' : 'none';
 
@@ -3595,6 +3655,24 @@ window.runRepairRobot = async function(){
     }catch(e){ showToast('Load failed: ' + e.message, 'error'); }
   }
 
+  // Virtual Device Simulator
+  function setViewport(device) {
+    var iframe = document.getElementById('content-visual-preview');
+    var meta = document.getElementById('studio-device-meta');
+    if(!iframe) return;
+
+    if (device === 'web') {
+      iframe.style.cssText = "width: 100%; height: 100%; border-radius: 4px; border: none; transition: all 0.3s ease; background: #ffffff;";
+      if(meta) meta.innerText = 'Viewport: Web Domain (Desktop/Fullscreen)';
+    } else if (device === 'email') {
+      iframe.style.cssText = "width: 600px; height: 100%; border-radius: 0px; border-left: 1px solid #ccc; border-right: 1px solid #ccc; transition: all 0.3s ease; background: #ffffff;";
+      if(meta) meta.innerText = 'Viewport: Standard Email Inbox (600px constraint)';
+    } else if (device === 'app') {
+      iframe.style.cssText = "width: 390px; height: 844px; border-radius: 40px; border: 12px solid #1e293b; box-shadow: 0 20px 25px -5px rgba(0,0,0,0.5); transition: all 0.3s ease; background: #ffffff;";
+      if(meta) meta.innerText = 'Viewport: Mobile App (iPhone Pro Scale)';
+    }
+  }
+
   function forceRestoreAlert(){
     var sel = document.getElementById('engine-version-select');
     var version = sel && sel.value ? sel.value : 'app.py.vX.bak';
@@ -3607,15 +3685,23 @@ window.runRepairRobot = async function(){
   async function refreshStudioList() {
     try{
       var key = getAdminKey() || '';
+      var topicFilterEl = document.getElementById('studio-topic-filter');
+      var topicFilter = topicFilterEl ? topicFilterEl.value : 'ALL';
       var res = await fetch('/api/admin/studio/list/v6.1', { headers: { 'X-Admin-Key': key } });
       if(!res.ok) throw new Error('Failed to load issue list: ' + res.status);
       var data = await res.json();
+      if(topicFilter !== 'ALL' && Array.isArray(data)){
+        data = data.filter(function(item){
+          var topic = String((item && item.topic) || '').toLowerCase();
+          return topic === String(topicFilter || '').toLowerCase();
+        });
+      }
       var listDiv = document.getElementById('studio-issue-list');
       if(!listDiv) return;
       listDiv.innerHTML = '';
 
       if(!Array.isArray(data) || data.length === 0) {
-        listDiv.innerHTML = '<div style="color:#64748b; font-size:12px; text-align:center;">Tank is empty.</div>';
+        listDiv.innerHTML = '<div style="color:#64748b; font-size:12px; text-align:center;">No issues found for this topic.</div>';
         return;
       }
 
@@ -3645,8 +3731,11 @@ window.runRepairRobot = async function(){
       if(data && data.html !== undefined){
         var activeId = document.getElementById('active-reservoir-id'); if(activeId) activeId.value = id;
         var meta = document.getElementById('current-studio-meta'); if(meta) meta.innerText = 'ID: ' + id + ' | ' + (topic || data.topic || 'Untitled');
+        var ts = document.getElementById('studio-timestamp-meta'); if(ts) ts.innerText = 'Rendered: ' + (date || data.date || '--');
+        var saveStatus = document.getElementById('studio-save-status'); if(saveStatus) { saveStatus.innerHTML = '🟢 Saved to Tank'; saveStatus.style.color = '#10b981'; }
         var editor = document.getElementById('content-editor'); if(editor) editor.value = data.html || '';
         var iframe = document.getElementById('content-visual-preview'); if(iframe) iframe.srcdoc = data.html || '';
+        setViewport('web');
         showToast('Issue loaded','success');
       }
     }catch(e){
@@ -3681,12 +3770,12 @@ window.runRepairRobot = async function(){
     if (editor.style.display === 'none' || !editor.style.display) {
       editor.style.display = 'block';
       iframe.style.display = 'none';
-      btn.innerText = 'Show Visual Preview';
+      btn.innerText = '[👁] Show Visual Preview';
     } else {
       iframe.srcdoc = editor.value || '';
       editor.style.display = 'none';
       iframe.style.display = 'block';
-      btn.innerText = 'Show HTML Code';
+      btn.innerText = '[<>] Edit Raw Code';
     }
   }
 
@@ -3700,6 +3789,8 @@ window.runRepairRobot = async function(){
       var data = await res.json();
       if(res.ok && data && data.status === 'success'){
         var iframe = document.getElementById('content-visual-preview'); if(iframe) iframe.srcdoc = html;
+        var saveStatus = document.getElementById('studio-save-status'); if(saveStatus) { saveStatus.innerHTML = '🟢 Saved to Tank'; saveStatus.style.color = '#10b981'; }
+        var ts = document.getElementById('studio-timestamp-meta'); if(ts) ts.innerText = 'Rendered: ' + new Date().toLocaleString();
         showToast('Saved successfully!', 'success');
       } else {
         showToast('Save failed: ' + (data && data.error ? data.error : res.status),'error');
@@ -3717,12 +3808,20 @@ window.runRepairRobot = async function(){
     var engRestore = document.getElementById('engine-restore-btn'); if(engRestore) engRestore.addEventListener('click', forceRestoreAlert);
     var previewBtn = document.getElementById('content-preview-btn'); if(previewBtn) previewBtn.addEventListener('click', livePreviewHTML);
     var saveBtn = document.getElementById('content-save-btn'); if(saveBtn) saveBtn.addEventListener('click', saveReservoirIssueV6);
+    var editor = document.getElementById('content-editor');
+    if(editor){
+      editor.addEventListener('input', function(){
+        var saveStatus = document.getElementById('studio-save-status');
+        if(saveStatus){ saveStatus.innerHTML = '🟠 Draft Modified'; saveStatus.style.color = '#f59e0b'; }
+      });
+    }
     // default focus on visual content studio
     switchEditorTab('content');
+    setViewport('web');
   });
 </script>
 
-<div id="blackbox-shell" class="fixed bottom-6 left-6 z-[2200] w-[360px] max-w-[calc(100vw-2rem)]">
+<div id="blackbox-shell" style="display: none !important;" class="fixed bottom-6 left-6 z-[2200] w-[360px] max-w-[calc(100vw-2rem)]">
   <div class="glass rounded-2xl border border-slate-700 shadow-2xl overflow-hidden">
     <div class="flex items-center justify-between px-3 py-2 border-b border-slate-800 bg-black/30">
       <div>
