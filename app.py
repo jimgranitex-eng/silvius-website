@@ -816,6 +816,74 @@ def run_ai_task(arg1, arg2=None, top_image=None, max_output_tokens=800, model_hi
         logger.exception('run_ai_task unexpected error: %s', e)
         return str(arg2 or arg1 or '')
 
+
+def run_ai_task_v2(master_dossier_text, top_image=None, topic="Newsletter", max_output_tokens=1200, model_hint=None):
+    """
+    V2 Deep Synthesis Engine: Forces paragraph-based narrative, bans bullet points.
+    """
+    ai_instruction_v2 = f"""
+    You are an elite Editor-in-Chief for a premium newsletter. 
+    You are receiving raw text from multiple source articles about '{topic}'. 
+    Your task is DEEP SYNTHESIS. Do NOT summarize the sources individually. You must weave all the facts into ONE unified, engaging narrative.
+
+    🚨 STRICT NEGATIVE CONSTRAINTS (PENALTY FOR VIOLATION):
+    - NO BULLET POINTS. Do not use <ul>, <li>, or hyphens for lists.
+    - NO LISTS OF ANY KIND.
+    - NO FRAGMENTED QUOTES. Do not start sentences with ellipses ("...").
+    - NO ROBOTIC LABELS. Do not write "Primary Signal:", "Source:", or "Summary:".
+
+    REQUIRED HTML STRUCTURE:
+    1. THE HOOK (Title): Write a clean, purposeful title with a strong hook. Wrap in <h1>.
+    2. THE HERO IMAGE: If provided, insert <img src="{top_image}" style="width:100%; border-radius:8px; margin-bottom:15px;"> immediately after the <h1>.
+    3. THE SYNTHESIS (The Meat): Write 3 to 4 flowing paragraphs. Cross-reference the sources. Explain the reasoning, the 'Why', and the 'How'. Use transition words to keep the reader hooked. Wrap EVERY paragraph in standard <p> tags.
+    4. THE TAKEAWAY: Conclude with a specific, purposeful takeaway for the reader. Wrap in a <div style="background:#0f172a; padding:15px; border-left:4px solid #10b981; margin-top:20px; color:#f8fafc;"> wrapping a <p> tag.
+
+    Return ONLY valid HTML. No markdown formatting ticks.
+
+    RAW SOURCE MATERIAL TO SYNTHESIZE:
+    {master_dossier_text}
+    """
+
+    api_key = os.environ.get('GEMINI_API_KEY') or os.environ.get('GENAI_API_KEY') or os.environ.get('GOOGLE_API_KEY')
+    try:
+        if HAS_GENAI and genai:
+            try:
+                genai.configure(api_key=api_key)
+            except Exception:
+                pass
+            try:
+                out = None
+                if hasattr(genai, 'generate'):
+                    resp = genai.generate(model=(model_hint or 'gemini-1.0'), prompt=ai_instruction_v2, max_output_tokens=max_output_tokens)
+                    out = getattr(resp, 'text', None) or (resp.get('output') if isinstance(resp, dict) else None)
+                elif hasattr(genai, 'text') and hasattr(genai.text, 'generate'):
+                    resp = genai.text.generate(model=(model_hint or 'gemini-1.0'), input=ai_instruction_v2, max_output_tokens=max_output_tokens)
+                    out = getattr(resp, 'text', None) or ''
+                    if not out and isinstance(resp, dict):
+                        out = resp.get('candidates', [{}])[0].get('content') or resp.get('output') or ''
+                else:
+                    out = None
+
+                if out:
+                    raw_html = str(out).strip()
+                    if raw_html.startswith("```html"):
+                        raw_html = raw_html[7:]
+                    if raw_html.endswith("```"):
+                        raw_html = raw_html[:-3]
+                    return raw_html.strip()
+            except Exception as e:
+                logger.warning('run_ai_task_v2: genai call failed, falling back: %s', e)
+    except Exception:
+        pass
+
+    # Fallback: return sanitized dossier as safe HTML
+    try:
+        if master_dossier_text:
+            return sanitize_article_html(master_dossier_text, top_image=top_image)
+    except Exception as e:
+        logger.error(f"v2 AI Synthesis failed in fallback: {e}")
+    return None
+
 def generate_article_batch(topic="General"):
     logger_local = logging.getLogger('silvius')
     logger_local.info(f"Generating high-fidelity article batch for topic: {topic}")
@@ -1227,6 +1295,61 @@ def generate_article_batch(topic="General"):
         return []
 
 
+def generate_article_batch_v2(topic="General"):
+    """
+    V2 Batch Generator: Bypasses the shallow sieve, feeds deep context to AI.
+    """
+    logger.info(f"Starting V2 Article Generation for topic: {topic}")
+    try:
+        encoded_topic = quote_plus(topic or '')
+        feed_url = f"https://news.google.com/rss/search?q={encoded_topic}&hl=en-US&gl=US&ceid=US:en"
+        parsed_feed = _feedparser.parse(feed_url) if _feedparser is not None else type('X', (), {'entries': []})()
+
+        if not getattr(parsed_feed, 'entries', []):
+            logger.warning(f"V2: No RSS entries found for {topic}")
+            return []
+
+        master_dossier_text = ""
+        hero_image = None
+
+        try:
+            from newspaper import Article
+        except Exception:
+            Article = None
+
+        for i, entry in enumerate(getattr(parsed_feed, 'entries', [])[:4]):
+            title = getattr(entry, 'title', 'No Title')
+            link = getattr(entry, 'link', '')
+            summary = getattr(entry, 'summary', '') or ''
+            body_text = summary
+            try:
+                if Article is not None and link:
+                    art = Article(link)
+                    art.download()
+                    art.parse()
+                    if getattr(art, 'text', ''):
+                        body_text = art.text[:1500]
+                    if not hero_image and getattr(art, 'top_image', ''):
+                        hero_image = art.top_image
+            except Exception:
+                # best-effort; continue
+                pass
+
+            master_dossier_text += f"--- SOURCE {i+1} ---\nTITLE: {title}\nCONTENT:\n{body_text}\n\n"
+
+        if not master_dossier_text.strip():
+            return []
+
+        final_html = run_ai_task_v2(master_dossier_text, top_image=hero_image, topic=topic)
+        if not final_html:
+            return []
+
+        return [{'title': f'V2 Synthesis: {topic}', 'html': final_html}]
+    except Exception as e:
+        logger.error('generate_article_batch_v2 failed: %s', e)
+        return []
+
+
 def seed_reservoir_if_empty(topic):
     logger.info(f"Checking reservoir for topic: {topic}")
     try:
@@ -1239,8 +1362,13 @@ def seed_reservoir_if_empty(topic):
             # If table/schema missing or query fails, fall through to seeding
             pass
 
-        logger.info("Reservoir is empty for topic. Triggering generation...")
-        articles = generate_article_batch(topic)
+        logger.info("Reservoir is empty for topic. Triggering generation (v2)...")
+        # Use the non-destructive v2 deep synthesis engine; fallback to v1 if v2 fails
+        try:
+            articles = generate_article_batch_v2(topic)
+        except Exception as _e:
+            logger.warning("generate_article_batch_v2 failed, falling back to generate_article_batch: %s", _e)
+            articles = generate_article_batch(topic)
 
         if not articles:
             logger.warning("No articles generated. Reservoir remains empty.")
