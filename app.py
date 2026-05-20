@@ -2107,13 +2107,13 @@ def api_health():
         return jsonify({
             'status': 'ok',
             'db': 'ready',
-            'version': 'v5.7',
+            'version': 'v6.4',
             'reservoir_count': int(reservoir),
             'subscriber_count': int(subscribers),
         }), 200
     except Exception as e:
         logger.exception('api_health failed: %s', e)
-        return jsonify({'status': 'ok', 'note': 'partial', 'version': 'v5.7'}), 200
+        return jsonify({'status': 'ok', 'note': 'partial', 'version': 'v6.4'}), 200
 
 
 @app.route('/api/agent-factory/status', methods=['GET', 'OPTIONS'])
