@@ -242,7 +242,7 @@
       <p class="text-xs text-emerald-400">Full Organization &bull; 24/7 Autonomous</p>
       <p id="engine-version-label" class="text-[10px] text-slate-500 mt-1">Engine version: {{ current_engine_version }}</p>
       <p id="delivery-version-label" class="text-[10px] text-slate-500 mt-1">Delivery: {{ delivery_system_version }} &nbsp;·&nbsp; Deployed: {{ deploy_timestamp }}</p>
-      <p id="studio-sector-info" class="text-[10px] text-slate-500 mt-1">SECTOR: <b>Studio API v6.3</b> | STATUS: <span style="color: #10b981;">ONLINE</span> &nbsp; <span id="studio-timestamp" style="margin-left:8px;">System Time: Loading...</span></p>
+      <p id="studio-sector-info" class="text-[10px] text-slate-500 mt-1">SECTOR: <b>Studio API v6.4</b> | STATUS: <span style="color: #10b981;">ONLINE</span> &nbsp; <span id="studio-timestamp" style="margin-left:8px;">System Time: Loading...</span></p>
       <div class="mt-2 flex flex-wrap items-center gap-2">
         <label for="engine-version-select" class="text-[11px] text-slate-400 mr-2">Active Engine:</label>
         <select id="engine-version-select" class="bg-slate-800 border border-slate-700 text-xs rounded px-2 py-1">
@@ -3514,7 +3514,7 @@ window.runRepairRobot = async function(){
             <div style="padding: 15px; background: #0f172a; border-bottom: 1px solid #475569;">
               <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;">
                 <div style="font-weight: bold; font-size: 14px; color: #2dd4bf;">🗄️ RESERVOIR TANK</div>
-                <div style="font-size: 10px; color: #64748b; background: #1e293b; padding: 4px 8px; border-radius: 4px; border: 1px solid #334155;">v6.3 [STUDIO]</div>
+                <div style="font-size: 10px; color: #64748b; background: #1e293b; padding: 4px 8px; border-radius: 4px; border: 1px solid #334155;">v6.4 [STUDIO]</div>
               </div>
               <select id="studio-topic-filter" onchange="refreshStudioList()" style="width: 100%; padding: 10px; background: #0f172a; color: #f8fafc; border: 1px solid #334155; border-radius: 4px; margin-bottom: 10px; font-weight: bold;">
                 <option value="ALL">All Topics</option>
@@ -3759,7 +3759,7 @@ window.runRepairRobot = async function(){
 
     // 1. Force Generation
     try {
-      const genRes = await fetch('/api/admin/studio/v6.3/generate?key=' + encodeURIComponent(key), {
+      const genRes = await fetch('/api/admin/studio/v6.4/generate?key=' + encodeURIComponent(key), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ topic: topicFilter })
@@ -3776,7 +3776,7 @@ window.runRepairRobot = async function(){
     listDiv.innerHTML = '<div style="color:#64748b; font-size:12px; text-align:center; padding: 20px;">Fetching from tank...</div>';
 
     try {
-      const res = await fetch('/api/admin/studio/list/v6.3?key=' + encodeURIComponent(key));
+      const res = await fetch('/api/admin/studio/list/v6.4?key=' + encodeURIComponent(key));
       let data = await res.json();
 
       if (!Array.isArray(data)) {
@@ -3814,7 +3814,7 @@ window.runRepairRobot = async function(){
     const key = getStudioAdminKey();
     document.getElementById('current-studio-meta').innerText = 'Loading Issue ID: ' + id + '...';
 
-    const res = await fetch('/api/admin/studio/item/v6.3/' + id + '?key=' + encodeURIComponent(key));
+    const res = await fetch('/api/admin/studio/item/v6.4/' + id + '?key=' + encodeURIComponent(key));
     const data = await res.json();
 
     if (data.html) {
@@ -3872,7 +3872,7 @@ window.runRepairRobot = async function(){
       const id = document.getElementById('active-reservoir-id').value;
       const html = document.getElementById('content-editor').value || '';
       if (!id) return showToast('No issue loaded.', 'warning');
-      const res = await fetch('/api/admin/studio/item/v6.3/' + encodeURIComponent(id) + '/edit?key=' + encodeURIComponent(key), {
+      const res = await fetch('/api/admin/studio/item/v6.4/' + encodeURIComponent(id) + '/edit?key=' + encodeURIComponent(key), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ html: html })

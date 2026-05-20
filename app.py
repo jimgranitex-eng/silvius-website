@@ -1374,6 +1374,96 @@ def smart_pipeline_router(topic):
             return []
 
 
+def curate_content_structure(topic, master_dossier):
+    """
+    Forces the AI/Formatter into a strict Editorial Hierarchy.
+    """
+    return f"""
+You are an Editor-in-Chief. You must structure the newsletter using these sections:
+
+1. LEAD STORY (The Narrative): 300 words of deep synthesis.
+2. PRIMARY SIGNALS: 3 distinct data-driven bullet points.
+3. KEY INSIGHTS: Analysis of the signals.
+4. TAKEAWAY: Actionable closing statement.
+
+Structure the HTML with headers for each section.
+SOURCE MATERIAL: {master_dossier}
+"""
+
+
+def get_raw_dossier_for_recon(topic):
+    """
+    Collects raw scraped snippets for audit before generation.
+    """
+    try:
+        encoded_topic = quote_plus(topic or '')
+        feed_url = f"https://news.google.com/rss/search?q={encoded_topic}&hl=en-US&gl=US&ceid=US:en"
+        parsed_feed = _feedparser.parse(feed_url) if _feedparser is not None else type('X', (), {'entries': []})()
+
+        dossier = []
+        try:
+            from newspaper import Article
+        except Exception:
+            Article = None
+
+        for entry in getattr(parsed_feed, 'entries', [])[:5]:
+            title = (entry.get('title') or '').strip()
+            link = (entry.get('link') or '').strip()
+            summary = (entry.get('summary') or '').strip()
+            body = summary
+
+            if Article is not None and link:
+                try:
+                    art = Article(link)
+                    art.download()
+                    art.parse()
+                    if getattr(art, 'text', ''):
+                        body = art.text[:1800]
+                except Exception:
+                    pass
+
+            dossier.append({
+                'title': title,
+                'link': link,
+                'summary': summary[:900],
+                'body_excerpt': (body or '')[:1800],
+            })
+
+        return dossier
+    except Exception as e:
+        logger.warning("Recon audit failed for topic '%s': %s", topic, e)
+        return []
+
+
+def smart_pipeline_router_v6_4(topic, structured=True):
+    """
+    v6.4 router: supports structured curation mode while preserving fallback safety.
+    """
+    if not structured:
+        return smart_pipeline_router(topic)
+
+    try:
+        if is_ai_enabled():
+            logger.info("ROUTER v6.4: AI ON + structured -> Curated synthesis pipeline")
+            recon = get_raw_dossier_for_recon(topic)
+            master_dossier = "\n\n".join(
+                [f"TITLE: {r.get('title','')}\nLINK: {r.get('link','')}\nBODY: {r.get('body_excerpt','')}" for r in recon]
+            )
+            prompt = curate_content_structure(topic, master_dossier)
+            ai_html = run_ai_task(master_dossier, prompt, top_image=None, max_output_tokens=1400)
+            if ai_html:
+                return [{'title': f'V6.4 Curated: {topic}', 'html': ai_html}]
+
+            logger.warning("ROUTER v6.4: structured AI output empty; falling back to smart pipeline default")
+            return smart_pipeline_router(topic)
+
+        logger.info("ROUTER v6.4: AI OFF -> routing to V1 autonomous pipeline")
+        return generate_article_batch(topic)
+    except Exception as e:
+        logger.warning("ROUTER v6.4: error for topic '%s': %s. Falling back to default smart pipeline.", topic, e)
+        return smart_pipeline_router(topic)
+
+
 def seed_reservoir_if_empty(topic):
     logger.info(f"Checking reservoir for topic: {topic}")
     try:
@@ -2461,6 +2551,20 @@ try:
         logger.info("Sector v6.3 (Smart Router) mounted successfully.")
     except Exception as _mount_err3:
         logger.error('Failed to mount sector v6.3: %s', _mount_err3)
+except Exception:
+    # Non-fatal if the file is not present in some environments
+    pass
+
+# ---------------------------------------------------------
+# Attempt to mount Sector v6.4 (isolated, curation/recon sandbox)
+# ---------------------------------------------------------
+try:
+    from sector_studio_v6_4 import mount_studio_sector_v6_4
+    try:
+        mount_studio_sector_v6_4(app, get_db, require_admin_key, smart_pipeline_router_v6_4, get_raw_dossier_for_recon)
+        logger.info("Sector v6.4 (Curation/Recon) mounted successfully.")
+    except Exception as _mount_err4:
+        logger.error('Failed to mount sector v6.4: %s', _mount_err4)
 except Exception:
     # Non-fatal if the file is not present in some environments
     pass
