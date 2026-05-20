@@ -76,7 +76,7 @@ app.secret_key = os.environ.get('FLASK_SECRET_KEY') or os.environ.get('ADMIN_COO
 
 CURRENT_ENGINE_VERSION = os.environ.get('CURRENT_ENGINE_VERSION') or 'XNS_v3.0 | PremiumBuilder Restored | PremiumBuilder v5.0 | 2026-05-15'
 
-CURRENT_NEWSLETTER_VERSION = "v6.1"   # Change to "v5.8" or older to switch back
+CURRENT_NEWSLETTER_VERSION = "v6.4"   # Updated to v6.4 per engine overhaul
 
 
 # ====================== MISSING DB HELPERS (v5.7 fix) ======================
@@ -822,25 +822,23 @@ def run_ai_task_v2(master_dossier_text, top_image=None, topic="Newsletter", max_
     V2 Deep Synthesis Engine: Forces paragraph-based narrative, bans bullet points.
     """
     ai_instruction_v2 = f"""
-    You are an elite Editor-in-Chief for a premium newsletter. 
-    You are receiving raw text from multiple source articles about '{topic}'. 
-    Your task is DEEP SYNTHESIS. Do NOT summarize the sources individually. You must weave all the facts into ONE unified, engaging narrative.
+    You are the Editor-in-Chief for a premium newsletter in the '{topic}' niche.
+    Your task is DEEP SYNTHESIS. You are receiving raw text from multiple sources. Do not list them. Do not summarize them individually. 
+    You must weave these sources into a cohesive, premium magazine-style narrative.
 
     🚨 STRICT NEGATIVE CONSTRAINTS (PENALTY FOR VIOLATION):
-    - NO BULLET POINTS. Do not use <ul>, <li>, or hyphens for lists.
-    - NO LISTS OF ANY KIND.
-    - NO FRAGMENTED QUOTES. Do not start sentences with ellipses ("...").
-    - NO ROBOTIC LABELS. Do not write "Primary Signal:", "Source:", or "Summary:".
+    - NO BULLET POINTS. Do not use <ul> or <li> tags.
+    - NO FRAGMENTED QUOTES.
+    - NO "Primary Signal" or "Source" labels.
 
     REQUIRED HTML STRUCTURE:
-    1. THE HOOK (Title): Write a clean, purposeful title with a strong hook. Wrap in <h1>.
-    2. THE HERO IMAGE: If provided, insert <img src="{top_image}" style="width:100%; border-radius:8px; margin-bottom:15px;"> immediately after the <h1>.
-    3. THE SYNTHESIS (The Meat): Write 3 to 4 flowing paragraphs. Cross-reference the sources. Explain the reasoning, the 'Why', and the 'How'. Use transition words to keep the reader hooked. Wrap EVERY paragraph in standard <p> tags.
-    4. THE TAKEAWAY: Conclude with a specific, purposeful takeaway for the reader. Wrap in a <div style="background:#0f172a; padding:15px; border-left:4px solid #10b981; margin-top:20px; color:#f8fafc;"> wrapping a <p> tag.
+    1. THE HOOK (<h1>Title</h1>)
+    2. THE NARRATIVE (3-4 flowing paragraphs wrapped in <p> tags. Tell a cohesive story).
+    3. THE TAKEAWAY (A final paragraph wrapped in a styled <div> offering actionable advice).
 
-    Return ONLY valid HTML. No markdown formatting ticks.
+    Return ONLY valid HTML. Do not include markdown ticks.
 
-    RAW SOURCE MATERIAL TO SYNTHESIZE:
+    RAW SOURCE MATERIAL:
     {master_dossier_text}
     """
 
@@ -872,16 +870,12 @@ def run_ai_task_v2(master_dossier_text, top_image=None, topic="Newsletter", max_
                         raw_html = raw_html[:-3]
                     return raw_html.strip()
             except Exception as e:
-                logger.warning('run_ai_task_v2: genai call failed, falling back: %s', e)
+                logger.warning('run_ai_task_v2: genai call failed, failing loudly: %s', e)
     except Exception:
         pass
 
-    # Fallback: return sanitized dossier as safe HTML
-    try:
-        if master_dossier_text:
-            return sanitize_article_html(master_dossier_text, top_image=top_image)
-    except Exception as e:
-        logger.error(f"v2 AI Synthesis failed in fallback: {e}")
+    # FAIL LOUDLY: do not fall back to local sanitizer; return None so callers can observe failure
+    logger.error('run_ai_task_v2: No LLM output for V2 synthesis; failing loudly (no fallback sanitizer).')
     return None
 
 def generate_article_batch(topic="General"):
@@ -1356,22 +1350,22 @@ def smart_pipeline_router(topic):
     AI ON  -> V2 Deep Synthesis
     AI OFF -> V1 Autonomous Scraper (Classic)
     """
+    # DEBUG MODE: Force all traffic to V2 Deep Synthesis to diagnose fallbacks
     try:
-        if is_ai_enabled():
-            logger.info("ROUTER: AI ON -> Routing to V2 Pipeline")
-            articles = generate_article_batch_v2(topic)
-            if not articles:
-                logger.warning("ROUTER: V2 produced no content for '%s'. Falling back to V1.", topic)
-                return generate_article_batch(topic)
-            return articles
-        logger.info("ROUTER: AI OFF -> Routing to V1 Autonomous Pipeline")
-        return generate_article_batch(topic)
-    except Exception as e:
-        logger.warning("ROUTER: Error in selected pipeline for '%s': %s. Falling back to V1.", topic, e)
-        try:
-            return generate_article_batch(topic)
-        except Exception:
+        logger.info(f"ROUTER: Forcing V2 Deep Synthesis Engine for topic '{topic}'")
+
+        # Bypass the AI Switch check temporarily and call V2 only
+        articles = generate_article_batch_v2(topic)
+
+        if not articles:
+            logger.error(f"ROUTER: V2 AI FAILED COMPLETELY for '{topic}'. Check Render logs for API errors.")
+            # Do NOT fall back to V1 here; surface the failure for debugging
             return []
+
+        return articles
+    except Exception as e:
+        logger.exception("ROUTER (forced V2) encountered an exception: %s", e)
+        return []
 
 
 def curate_content_structure(topic, master_dossier):
@@ -2107,13 +2101,13 @@ def api_health():
         return jsonify({
             'status': 'ok',
             'db': 'ready',
-            'version': 'v6.4',
+            'version': CURRENT_NEWSLETTER_VERSION,
             'reservoir_count': int(reservoir),
             'subscriber_count': int(subscribers),
         }), 200
     except Exception as e:
         logger.exception('api_health failed: %s', e)
-        return jsonify({'status': 'ok', 'note': 'partial', 'version': 'v6.4'}), 200
+        return jsonify({'status': 'ok', 'note': 'partial', 'version': CURRENT_NEWSLETTER_VERSION}), 200
 
 
 @app.route('/api/agent-factory/status', methods=['GET', 'OPTIONS'])
@@ -2151,7 +2145,7 @@ def api_admin_system_status():
         return jsonify({
             'status': 'online',
             'ok': True,
-            'version': 'v5.7',
+            'version': CURRENT_NEWSLETTER_VERSION,
             'has_genai': HAS_GENAI,
             'ai_enabled': is_ai_enabled(),
             'ai_engine': 'gemini' if HAS_GENAI else 'scraper-only',
@@ -2166,7 +2160,7 @@ def api_admin_system_status():
         }), 200
     except Exception as e:
         logger.exception('api_admin_system_status failed: %s', e)
-        return jsonify({'status': 'degraded', 'ok': True, 'version': 'v5.7', 'error': str(e)[:100]}), 200
+        return jsonify({'status': 'degraded', 'ok': True, 'version': CURRENT_NEWSLETTER_VERSION, 'error': str(e)[:100]}), 200
 
 
 @app.route('/api/system-status', methods=['GET'])
@@ -2204,7 +2198,7 @@ def api_system_status():
         }), 200
     except Exception as e:
         logger.exception('api_system_status failed: %s', e)
-        return jsonify({'status': 'degraded', 'ok': True, 'version': 'v5.7', 'error': str(e)[:100]}), 200
+        return jsonify({'status': 'degraded', 'ok': True, 'version': CURRENT_NEWSLETTER_VERSION, 'error': str(e)[:100]}), 200
 
 
 @app.route('/api/admin/tank-telemetry', methods=['GET'])
