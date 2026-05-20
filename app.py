@@ -1350,6 +1350,30 @@ def generate_article_batch_v2(topic="General"):
         return []
 
 
+def smart_pipeline_router(topic):
+    """
+    Traffic Cop: Routes content generation based on Master AI Switch.
+    AI ON  -> V2 Deep Synthesis
+    AI OFF -> V1 Autonomous Scraper (Classic)
+    """
+    try:
+        if is_ai_enabled():
+            logger.info("ROUTER: AI ON -> Routing to V2 Pipeline")
+            articles = generate_article_batch_v2(topic)
+            if not articles:
+                logger.warning("ROUTER: V2 produced no content for '%s'. Falling back to V1.", topic)
+                return generate_article_batch(topic)
+            return articles
+        logger.info("ROUTER: AI OFF -> Routing to V1 Autonomous Pipeline")
+        return generate_article_batch(topic)
+    except Exception as e:
+        logger.warning("ROUTER: Error in selected pipeline for '%s': %s. Falling back to V1.", topic, e)
+        try:
+            return generate_article_batch(topic)
+        except Exception:
+            return []
+
+
 def seed_reservoir_if_empty(topic):
     logger.info(f"Checking reservoir for topic: {topic}")
     try:
@@ -1362,13 +1386,8 @@ def seed_reservoir_if_empty(topic):
             # If table/schema missing or query fails, fall through to seeding
             pass
 
-        logger.info("Reservoir is empty for topic. Triggering generation (v2)...")
-        # Use the non-destructive v2 deep synthesis engine; fallback to v1 if v2 fails
-        try:
-            articles = generate_article_batch_v2(topic)
-        except Exception as _e:
-            logger.warning("generate_article_batch_v2 failed, falling back to generate_article_batch: %s", _e)
-            articles = generate_article_batch(topic)
+        logger.info("Reservoir is empty for topic. Triggering generation via Smart Pipeline Router...")
+        articles = smart_pipeline_router(topic)
 
         if not articles:
             logger.warning("No articles generated. Reservoir remains empty.")
@@ -2428,6 +2447,20 @@ try:
         logger.info("Sector v6.2 (Content Studio API) mounted successfully.")
     except Exception as _mount_err2:
         logger.error('Failed to mount sector v6.2: %s', _mount_err2)
+except Exception:
+    # Non-fatal if the file is not present in some environments
+    pass
+
+# ---------------------------------------------------------
+# Attempt to mount Sector v6.3 (isolated, smart-router based)
+# ---------------------------------------------------------
+try:
+    from sector_studio_v6_3 import mount_studio_sector_v6_3
+    try:
+        mount_studio_sector_v6_3(app, get_db, require_admin_key, smart_pipeline_router)
+        logger.info("Sector v6.3 (Smart Router) mounted successfully.")
+    except Exception as _mount_err3:
+        logger.error('Failed to mount sector v6.3: %s', _mount_err3)
 except Exception:
     # Non-fatal if the file is not present in some environments
     pass
