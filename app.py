@@ -74,9 +74,9 @@ app = Flask(__name__, template_folder=os.path.join(BASE_DIR, 'templates'), stati
 CORS(app, resources={r"/*": {"origins": "*"}}, supports_credentials=True)
 app.secret_key = os.environ.get('FLASK_SECRET_KEY') or os.environ.get('ADMIN_COOKIE_SECRET') or 'dev-silvius-secret'
 
-CURRENT_ENGINE_VERSION = os.environ.get('CURRENT_ENGINE_VERSION') or 'XNS_v3.0 | PremiumBuilder Restored | PremiumBuilder v5.0 | 2026-05-15'
+CURRENT_ENGINE_VERSION = "v6.5 [Editorial V1 Engine]"
 
-CURRENT_NEWSLETTER_VERSION = "v6.4"   # Updated to v6.4 per engine overhaul
+CURRENT_NEWSLETTER_VERSION = "v6.5"
 
 
 # ====================== MISSING DB HELPERS (v5.7 fix) ======================
@@ -618,97 +618,51 @@ def the_gold_sieve(raw_paragraphs):
             score += 5
         if re.search(r'\d+', sentence):
             score += 3
-        if score > highest_score:
-            highest_score = score
-            best_sentence = sentence
+        def sanitize_article_html(article_text, top_image=None, rss_summary=""):
+            """
+            Premium Editorial Formatter v6.5: Prioritizes flowing paragraphs, rejects short fragments.
+            Includes safety fallback for short-news feeds.
+            """
+            structured_html = ""
 
-    return best_sentence or sentences[0]
+            try:
+                import bleach
+                import html as _html
 
+                # 1. Hero Image (Safe Injection)
+                if top_image and is_valid_image(top_image):
+                    safe_img = _html.escape(str(top_image))
+                    structured_html += (
+                        f'<img src="{safe_img}" style="width:100%; max-width:600px; height:auto; '
+                        f'border-radius:8px; margin-bottom:24px;" alt="Hero Image">'
+                    )
 
-def sanitize_article_html(article_text, top_image=None):
-    if not article_text:
-        return ""
-        
-    try:
-        import bleach
-        from bs4 import BeautifulSoup
-        import html
-        import re
-        
-        text_to_process = html.unescape(str(article_text))
-        text_to_process = text_to_process.replace("Format the following raw article text into well-structured HTML.", "").strip()
+                structured_html += "<h2 style='font-family: Georgia, serif; color: #1e293b; font-size: 24px; border-bottom: 2px solid #3b82f6; padding-bottom: 8px; margin-top: 30px;'>EXECUTIVE DOSSIER</h2>"
 
-        h2_style = "font-family: Georgia, 'Times New Roman', serif; color: #ffffff; font-size: 26px; font-weight: normal; letter-spacing: 0.5px; border-bottom: 1px solid #334155; padding-bottom: 12px; margin-top: 40px; margin-bottom: 24px;"
-        p_style = "font-family: Georgia, 'Times New Roman', serif; font-size: 17px; line-height: 2.0; color: #f8fafc; margin-bottom: 28px; text-align: left; letter-spacing: 0.2px;"
-        quote_style = "font-family: Georgia, 'Times New Roman', serif; border-left: 2px solid #64748b; margin: 32px 0; padding: 12px 24px; color: #cbd5e1; font-style: italic; font-size: 18px; line-height: 1.8;"
-        source_tag_style = "font-family: Georgia, 'Times New Roman', serif; color: #64748b; font-size: 12px; font-style: italic; margin-top: 16px; margin-bottom: 40px; display: block; text-align: right;"
+                # 2. Extract and format LONG paragraphs
+                if article_text:
+                    raw_paras = [p.strip() for p in str(article_text).split('\n') if len(p.strip()) > 100]
 
-        structured_html = f"<h2 style='{h2_style}'>EXECUTIVE DOSSIER</h2>"
-        blocks = re.split(r'\[SOURCE:\s*(.*?)\]', text_to_process)
-
-        if len(blocks) < 3:
-            for p in text_to_process.split('\n'):
-                clean_p = BeautifulSoup(p.strip(), "html.parser").get_text(separator=" ", strip=True)
-                if len(clean_p) > 30:
-                    structured_html += f"<p style='{p_style}'>{clean_p}</p>"
-        else:
-            for i in range(1, len(blocks), 2):
-                raw_title = BeautifulSoup(blocks[i].strip(), "html.parser").get_text(strip=True)
-                source_title = re.sub(r'\.\s*(com|org|net|co|us|uk|io)', '', raw_title, flags=re.IGNORECASE)
-                source_body = blocks[i+1].strip()
-
-                feed_parts = source_body.split("[FEED SUMMARY]:")
-                main_paragraphs = feed_parts[0].strip()
-                rss_summary = feed_parts[1].strip() if len(feed_parts) > 1 else ""
-
-                if rss_summary:
-                    clean_rss = BeautifulSoup(rss_summary, "html.parser").get_text(separator=" ", strip=True)
-                    if len(clean_rss) > 10:
-                        # Replace the labeled blockquote with a neutral, styled paragraph to avoid fragmentary labels
-                        rss_style = "font-family: Georgia, 'Times New Roman', serif; font-size:16px; line-height:1.6; color:#e2e8f0; margin-bottom:20px;"
-                        structured_html += f"<p style='{rss_style}'>{clean_rss}</p>"
-
-                if main_paragraphs and len(main_paragraphs) > 50:
-                    for p in main_paragraphs.split('\n'):
-                        clean_p = BeautifulSoup(p.strip(), "html.parser").get_text(separator=" ", strip=True)
-                        if len(clean_p) > 30:
-                            structured_html += f"<p style='{p_style}'>{clean_p}</p>"
+                    if raw_paras:
+                        for p in raw_paras[:4]:
+                            clean_p = bleach.clean(p, tags=['b', 'i', 'strong', 'em'], strip=True)
+                            structured_html += f"<p style='font-size: 16px; line-height: 1.8; color: #334155; margin-bottom: 16px;'>{clean_p}</p>"
+                    elif rss_summary:
+                        # SAFETY FALLBACK: If article has no long paragraphs, use a cleaned version of the summary
+                        clean_rss = bleach.clean(rss_summary, strip=True)
+                        structured_html += f"<p style='font-size: 16px; line-height: 1.8; color: #334155; margin-bottom: 16px;'>{clean_rss}</p>"
+                    else:
+                        structured_html += "<p style='font-size: 16px; line-height: 1.8; color: #334155;'>Monitoring active signals in this sector. Full analytical breakdown pending further data aggregation.</p>"
                 else:
-                    structured_html += f"<p style='{p_style} font-size:14px; font-style:italic; color:#64748b;'>[Source data secured by publisher]</p>"
+                    structured_html += "<p style='font-size: 16px; line-height: 1.8; color: #334155;'>Monitoring active signals in this sector. Full analytical breakdown pending further data aggregation.</p>"
 
-                structured_html += f"<span style='{source_tag_style}'>— Reference: {source_title}</span>"
-
-        hero_html = ""
-        if top_image:
-            hero_html = f'<img src="{html.escape(str(top_image))}" style="width:100%; max-width:100%; height:auto; border-radius:4px; margin-bottom:40px; border: 1px solid #334155;" alt="Briefing Asset" />\n'
-            
-        allowed_tags = ['p', 'h2', 'h3', 'strong', 'em', 'u', 'br', 'ul', 'ol', 'li', 'img', 'div', 'blockquote', 'span']
-        allowed_attrs = {'*': ['style'], 'img': ['src', 'alt']}
-        
-        clean_html = bleach.clean(structured_html, tags=allowed_tags, attributes=allowed_attrs, strip=True)
-        
-        # THE ARMOR-PLATED LINK VACUUM: Protect hero images, neutralize everything else
-        vacuum_soup = BeautifulSoup(clean_html, 'html.parser')
-        
-        # 1. Protect images wrapped in links (unwrap the <a> but keep the <img> intact)
-        for a_tag in vacuum_soup.find_all('a'):
-            if a_tag.find('img'):
-                a_tag.unwrap() 
-            else:
-                # Replace standard text links with unclickable text
-                new_span = vacuum_soup.new_tag("span")
-                new_span.string = f"{a_tag.get_text()} [Link Removed]"
-                new_span['style'] = "color: #94a3b8; font-style: italic;"
-                a_tag.replace_with(new_span)
-                
-        # 2. Scrub raw text URLs without destroying HTML attributes
-        for text_node in vacuum_soup.find_all(string=True):
-            if text_node.parent.name in ['style', 'script', 'head', 'title', 'meta', '[document]']:
-                continue
-            
-            scrubbed_text = re.sub(r'(https?://[^\s<>"]+|www\.[^\s<>"]+)', '[Link removed by Silvius Secure Nodes]', str(text_node), flags=re.IGNORECASE)
-            if scrubbed_text != str(text_node):
-                text_node.replace_with(scrubbed_text)
+                return structured_html
+            except Exception as e:
+                try:
+                    import html as _html
+                    return f"<p style='color:#e2e8f0; line-height:1.6;'>{_html.escape(str(article_text))[:2000]}</p>"
+                except Exception:
+                    return "<p>Content unavailable.</p>"
 
         vacuumed_html = str(vacuum_soup)
         return hero_html + vacuumed_html
@@ -1030,9 +984,9 @@ def generate_article_batch(topic="General"):
                     if paragraphs:
                         master_sieve_paragraphs.extend(paragraphs[:2])
                     elif rss_summary:
-                        fallback_signal = the_gold_sieve([rss_summary]) or rss_summary.strip()
-                        if fallback_signal:
-                            master_sieve_paragraphs.append(fallback_signal)
+                        # SAFETY: do not call the_gold_sieve here; preserve the raw RSS summary as a fallback
+                        if rss_summary and rss_summary.strip():
+                            master_sieve_paragraphs.append(rss_summary.strip())
                     
                     successful_articles += 1
                     
@@ -1189,7 +1143,17 @@ def generate_article_batch(topic="General"):
                 display_image, _ = validate_and_select_image(primary.get('image'), topic=topic)
                 if display_image:
                     used_images.add(display_image)
-                key_signal = the_gold_sieve(primary_paras) or f"Significant strategic developments reported in the {topic} sector."
+                # Safe Key Signal Extraction (Replaces the_gold_sieve)
+                raw_text_for_signal = primary.get('raw_text', '') or ''
+                paras_for_signal = [p.strip() for p in raw_text_for_signal.split('\n') if len(p.strip()) > 80]
+
+                if paras_for_signal:
+                    key_signal = (paras_for_signal[0][:80].rstrip() + '...')
+                elif master_source_titles:
+                    key_signal = " | ".join(master_source_titles[:3])
+                else:
+                    key_signal = "Significant strategic developments reported."
+
                 executive_summary = ' '.join(primary_paras[:65]) if primary_paras else f"Comprehensive daily intelligence briefing on global {topic} trends, opportunities, and strategic signals."
 
                 # SECONDARY DOSSIER
@@ -1249,13 +1213,6 @@ def generate_article_batch(topic="General"):
             # HARD-ROUTE FALLBACK: If AI API fails, trigger the anti-link scraper instead of printing text.
             clean_html = sanitize_article_html(master_dossier_text, top_image=master_hero_image)
 
-        if master_sieve_paragraphs:
-            sieve_text = "\n\n".join(master_sieve_paragraphs[:3])
-        elif master_source_titles:
-            sieve_text = " | ".join(master_source_titles[:3])
-        else:
-            sieve_text = "Intelligence feed active. Primary source extraction pending."
-
         title_text = f"Master Intelligence Briefing: {topic}".strip()
         # Display the active engine version (persisted setting) if set, otherwise fall back to compile-time CURRENT_ENGINE_VERSION
         active_engine_version = get_app_setting('active_engine_version') or CURRENT_ENGINE_VERSION
@@ -1267,7 +1224,6 @@ def generate_article_batch(topic="General"):
             </div>
             <h1 style="font-size: 24px; color: #f1f5f9; margin-bottom: 20px; line-height: 1.2;">{_html.escape(title_text)}</h1>
             {clean_html}
-            <blockquote style="border-left: 3px solid #10b981; margin: 0 0 30px 0; padding: 15px 20px; background-color: #1e293b; font-style: italic; color: #94a3b8; line-height: 1.6; font-size: 15px;">"{str(sieve_text)}"</blockquote>
             <div style="margin-top: 20px; padding-top: 10px; font-size:12px; color:#94a3b8;">Engine: {_html.escape(str(active_engine_version))}</div>
             <div style="margin-top: 18px; padding-top: 20px; border-top: 1px solid #334155; font-family: sans-serif; font-size: 11px; color: #64748b; line-height: 1.5; text-align: justify;">
                 <strong>INTELLIGENCE MANIFESTO:</strong> This briefing is an executive digest curated by autonomous intelligence agents. Silvius Empire aggregates, synthesizes, and transforms raw market data into actionable insights. We do not claim ownership of underlying source material. All source URLs are provided for direct reference. Content is processed under Fair Use guidelines for commentary, research, and educational purposes. This is an intelligence product, not a verbatim copy.<br><br>
@@ -2196,7 +2152,7 @@ def api_system_status():
         return jsonify({
             'status': 'online',
             'ok': True,
-            'version': 'v5.7',
+            'version': CURRENT_NEWSLETTER_VERSION,
             'reservoir_unused': int(unused),
             'reservoir_used': int(used),
             'reservoir_total': int(total),
