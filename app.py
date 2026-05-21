@@ -664,7 +664,9 @@ def sanitize_article_html(article_text, top_image=None):
                 if rss_summary:
                     clean_rss = BeautifulSoup(rss_summary, "html.parser").get_text(separator=" ", strip=True)
                     if len(clean_rss) > 10:
-                        structured_html += f"<blockquote style='{quote_style}'><strong>Primary Signal:</strong> {clean_rss}</blockquote>"
+                        # Replace the labeled blockquote with a neutral, styled paragraph to avoid fragmentary labels
+                        rss_style = "font-family: Georgia, 'Times New Roman', serif; font-size:16px; line-height:1.6; color:#e2e8f0; margin-bottom:20px;"
+                        structured_html += f"<p style='{rss_style}'>{clean_rss}</p>"
 
                 if main_paragraphs and len(main_paragraphs) > 50:
                     for p in main_paragraphs.split('\n'):
@@ -1350,22 +1352,26 @@ def smart_pipeline_router(topic):
     AI ON  -> V2 Deep Synthesis
     AI OFF -> V1 Autonomous Scraper (Classic)
     """
-    # DEBUG MODE: Force all traffic to V2 Deep Synthesis to diagnose fallbacks
+    # Normal behavior: respect the master AI switch and fall back to V1 when AI is disabled
     try:
-        logger.info(f"ROUTER: Forcing V2 Deep Synthesis Engine for topic '{topic}'")
+        try:
+            ai_active = is_ai_enabled()
+        except NameError:
+            ai_active = False
 
-        # Bypass the AI Switch check temporarily and call V2 only
-        articles = generate_article_batch_v2(topic)
-
-        if not articles:
-            logger.error(f"ROUTER: V2 AI FAILED COMPLETELY for '{topic}'. Check Render logs for API errors.")
-            # Do NOT fall back to V1 here; surface the failure for debugging
-            return []
-
-        return articles
+        if ai_active:
+            logger.info(f"ROUTER: AI ON -> Routing to V2 Pipeline for topic '{topic}'")
+            return generate_article_batch_v2(topic)
+        else:
+            logger.info(f"ROUTER: AI OFF -> Routing to V1 Autonomous Pipeline for topic '{topic}'")
+            return generate_article_batch(topic)
     except Exception as e:
-        logger.exception("ROUTER (forced V2) encountered an exception: %s", e)
-        return []
+        logger.exception("ROUTER encountered an exception: %s", e)
+        # In case of unexpected errors, attempt safe fallback to V1
+        try:
+            return generate_article_batch(topic)
+        except Exception:
+            return []
 
 
 def curate_content_structure(topic, master_dossier):
