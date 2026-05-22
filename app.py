@@ -618,58 +618,79 @@ def the_gold_sieve(raw_paragraphs):
             score += 5
         if re.search(r'\d+', sentence):
             score += 3
-        def sanitize_article_html(article_text, top_image=None, rss_summary=""):
-            """
-            Premium Editorial Formatter v6.5: Prioritizes flowing paragraphs, rejects short fragments.
-            Includes safety fallback for short-news feeds.
-            """
-            structured_html = ""
+        if re.search(r'\b(announced|reported|said|revealed|found|declared)\b', sentence, re.IGNORECASE):
+            score += 2
+        if score > highest_score:
+            highest_score = score
+            best_sentence = sentence
+    return best_sentence
 
-            try:
-                import bleach
-                import html as _html
 
-                # 1. Hero Image (Safe Injection)
-                if top_image and is_valid_image(top_image):
-                    safe_img = _html.escape(str(top_image))
-                    structured_html += (
-                        f'<img src="{safe_img}" style="width:100%; max-width:600px; height:auto; '
-                        f'border-radius:8px; margin-bottom:24px;" alt="Hero Image">'
-                    )
+def dedupe_paragraphs(paragraphs):
+    """Normalize, remove '— Reference: ...' lines and drop duplicate paragraphs."""
+    import re
+    out = []
+    seen = set()
+    for p in paragraphs:
+        norm = re.sub(r'\s+', ' ', p).strip()
+        # Aggressively remove explicit "— Reference: ..." annotations
+        norm = re.sub(r'\s*—\s*Reference:.*$', '', norm)
+        if not norm:
+            continue
+        if norm in seen:
+            continue
+        seen.add(norm)
+        out.append(norm)
+    return out
 
-                structured_html += "<h2 style='font-family: Georgia, serif; color: #1e293b; font-size: 24px; border-bottom: 2px solid #3b82f6; padding-bottom: 8px; margin-top: 30px;'>EXECUTIVE DOSSIER</h2>"
 
-                # 2. Extract and format LONG paragraphs
-                if article_text:
-                    raw_paras = [p.strip() for p in str(article_text).split('\n') if len(p.strip()) > 100]
+def sanitize_article_html(article_text, top_image=None, rss_summary=""):
+    """
+    Premium Editorial Formatter v6.5: Prioritizes flowing paragraphs, rejects short fragments.
+    Includes safety fallback, reference scrubbing, and de-duplication.
+    """
+    structured_html = ""
+    try:
+        import bleach
+        import html as _html
 
-                    if raw_paras:
-                        for p in raw_paras[:4]:
-                            clean_p = bleach.clean(p, tags=['b', 'i', 'strong', 'em'], strip=True)
-                            structured_html += f"<p style='font-size: 16px; line-height: 1.8; color: #334155; margin-bottom: 16px;'>{clean_p}</p>"
-                    elif rss_summary:
-                        # SAFETY FALLBACK: If article has no long paragraphs, use a cleaned version of the summary
-                        clean_rss = bleach.clean(rss_summary, strip=True)
-                        structured_html += f"<p style='font-size: 16px; line-height: 1.8; color: #334155; margin-bottom: 16px;'>{clean_rss}</p>"
-                    else:
-                        structured_html += "<p style='font-size: 16px; line-height: 1.8; color: #334155;'>Monitoring active signals in this sector. Full analytical breakdown pending further data aggregation.</p>"
-                else:
-                    structured_html += "<p style='font-size: 16px; line-height: 1.8; color: #334155;'>Monitoring active signals in this sector. Full analytical breakdown pending further data aggregation.</p>"
+        # 1. Hero Image (Safe Injection)
+        if top_image and is_valid_image(top_image):
+            safe_img = _html.escape(str(top_image))
+            structured_html += (
+                f'<img src="{safe_img}" style="width:100%; max-width:600px; height:auto; '
+                f'border-radius:8px; margin-bottom:24px;" alt="Hero Image">'
+            )
 
-                return structured_html
-            except Exception as e:
-                try:
-                    import html as _html
-                    return f"<p style='color:#e2e8f0; line-height:1.6;'>{_html.escape(str(article_text))[:2000]}</p>"
-                except Exception:
-                    return "<p>Content unavailable.</p>"
+        structured_html += ("<h2 style='font-family: Georgia, serif; color: #1e293b; "
+                            "font-size: 24px; border-bottom: 2px solid #3b82f6; "
+                            "padding-bottom: 8px; margin-top: 30px;'>EXECUTIVE DOSSIER</h2>")
 
-        vacuumed_html = str(vacuum_soup)
-        return hero_html + vacuumed_html
-        
-    except Exception as e:
-        import html
-        return f"<p style='color:#e2e8f0; line-height:1.6;'>{html.escape(str(article_text))[:2000]}</p>"
+        # 2. Extract, Scrub, De-Dupe, and format LONG paragraphs
+        if article_text:
+            raw_paras = [p.strip() for p in str(article_text).split('\n') if len(p.strip()) > 100]
+            # The Magic Filter: Scrub references and kill duplicates
+            raw_paras = dedupe_paragraphs(raw_paras)
+
+            if raw_paras:
+                for p in raw_paras[:4]:
+                    clean_p = bleach.clean(p, tags=['b', 'i', 'strong', 'em'], strip=True)
+                    structured_html += f"<p style='font-size: 16px; line-height: 1.8; color: #334155; margin-bottom: 16px;'>{clean_p}</p>"
+            elif rss_summary:
+                clean_rss = bleach.clean(rss_summary, strip=True)
+                structured_html += f"<p style='font-size: 16px; line-height: 1.8; color: #334155; margin-bottom: 16px;'>{clean_rss}</p>"
+            else:
+                structured_html += "<p style='font-size: 16px; line-height: 1.8; color: #334155;'>Monitoring active signals in this sector. Full analytical breakdown pending further data aggregation.</p>"
+        else:
+            structured_html += "<p style='font-size: 16px; line-height: 1.8; color: #334155;'>Monitoring active signals in this sector. Full analytical breakdown pending further data aggregation.</p>"
+
+        return structured_html
+    except Exception:
+        try:
+            import html as _html
+            return f"<p style='color:#e2e8f0; line-height:1.6;'>{_html.escape(str(article_text))[:2000]}</p>"
+        except Exception:
+            return "<p>Content unavailable.</p>"
 
 
 def run_ai_task(arg1, arg2=None, top_image=None, max_output_tokens=800, model_hint=None):
