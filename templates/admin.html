@@ -1672,7 +1672,8 @@ async function checkBackendAndRevealAdmin(){
     const j = await res.json().catch(()=>null);
     const label = document.getElementById('backend-status-label');
     const dot = document.getElementById('backend-dot');
-    if(res.ok && j && j.ok){
+    var backendOk = !!(res.ok && j && (j.ok === true || String(j.status || '').toLowerCase() === 'ok' || String(j.status || '').toLowerCase() === 'online'));
+    if(backendOk){
       if(label) label.textContent = 'Backend: healthy';
       if(dot){ dot.classList.remove('bg-slate-600','bg-red-500'); dot.classList.add('bg-emerald-400'); }
     } else {
@@ -2259,7 +2260,7 @@ async function refreshProtectedDashboard(){
 async function runHealthCheck(){
   try{
     var j=await api('/api/health',{},false);
-    var ok=!!j.ok;
+    var ok=!!(j && (j.ok === true || String(j.status || '').toLowerCase() === 'ok' || String(j.status || '').toLowerCase() === 'online'));
     document.getElementById('health-status').textContent=ok?'GREEN':'RED';
     document.getElementById('health-status').className='font-bold '+(ok?'text-emerald-400':'text-red-400');
     document.getElementById('health-detail').textContent='v='+j.version+' db='+j.db;

@@ -19,6 +19,64 @@ def _row_get(row, key, index, default=None):
 
 def mount_studio_sector_v6_4(app, get_db_connection, require_admin_key, smart_router_func, recon_audit_func):
 
+    @app.route('/api/admin/reset-test-account', methods=['POST', 'OPTIONS'])
+    @require_admin_key
+    def reset_test_account_v6_4():
+        """Reset the dedicated test mailbox state used by the admin dashboard control."""
+        payload = request.get_json(silent=True) or {}
+        requested_email = str(payload.get('email') or 'uubjin@gmail.com').strip().lower()
+        allowed_email = 'uubjin@gmail.com'
+        if requested_email != allowed_email:
+            return jsonify({
+                'ok': False,
+                'error': 'forbidden_email',
+                'message': f'Only {allowed_email} can be reset via this control.'
+            }), 400
+
+        conn = get_db_connection()
+        deleted_delivery_logs = 0
+        deleted_delivery_log = 0
+        removed_subscribers = 0
+        try:
+            try:
+                cur = conn.execute(
+                    'DELETE FROM delivery_logs WHERE LOWER(COALESCE(email, "")) = ? OR LOWER(COALESCE(target_email, "")) = ?',
+                    (allowed_email, allowed_email),
+                )
+                deleted_delivery_logs = int(cur.rowcount or 0)
+            except Exception:
+                deleted_delivery_logs = 0
+
+            try:
+                cur = conn.execute('DELETE FROM delivery_log WHERE LOWER(COALESCE(email, "")) = ?', (allowed_email,))
+                deleted_delivery_log = int(cur.rowcount or 0)
+            except Exception:
+                deleted_delivery_log = 0
+
+            try:
+                cur = conn.execute('DELETE FROM subscribers WHERE LOWER(COALESCE(email, "")) = ?', (allowed_email,))
+                removed_subscribers = int(cur.rowcount or 0)
+            except Exception:
+                removed_subscribers = 0
+
+            conn.commit()
+        finally:
+            conn.close()
+
+        return jsonify({
+            'ok': True,
+            'email': allowed_email,
+            'deleted_delivery_logs': deleted_delivery_logs,
+            'deleted_delivery_log': deleted_delivery_log,
+            'removed_subscribers': removed_subscribers,
+            'message': (
+                f'Reset completed for {allowed_email}. '
+                f'delivery_logs={deleted_delivery_logs}, '
+                f'delivery_log={deleted_delivery_log}, '
+                f'subscribers={removed_subscribers}.'
+            ),
+        }), 200
+
     @app.route('/api/admin/studio/recon/v6.4/<topic>', methods=['GET'])
     @require_admin_key
     def studio_recon_v6_4(topic):
