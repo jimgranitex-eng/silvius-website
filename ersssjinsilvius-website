@@ -1,0 +1,10 @@
+  backup-main-202605192302  [m 956bf42 feat: Deploy v2 Deep Synthesis AI engine (non-destructive)
+  ci/add-checks             [m a1c740f ci: add CI checks for compile, templates, merge markers and secret scan
+  cleanup/archive-legacy    [m b9fbe4b [[34morigin/cleanup/archive-legacy[m] new versoon 4.1a
+  diagnostic/trial-gemini   [m e52a436 Empire Upgrades - CRM, Templates, and Delivery Loop
+  engine-overhaul-force-v2  [m d7ec39a fix: Engine overhaul. Force V2 narrative synthesis and update version strings
+* [32mfeat/v6.9-premium-facelift[m cd03157 [[34morigin/feat/v6.9-premium-facelift[m: ahead 60, behind 1] tmp
+  fix/welcome-portal-main   [m 82fcd5f Fix signup delivery to use secure portal unlock email
++ [36mmain                      [m e370368 ([36mC:/Users/ssjin/silvius-mainfix[m) [[34morigin/main[m: behind 7] chore: resolve merge conflicts; prefer CURRENT_NEWSLETTER_VERSION
+  render                    [m 060db89 [[34morigin/render[m: behind 3] Trigger redeploy: refresh render
+  sync/render               [m 8df156c [[34morigin/render[m: ahead 1, behind 563] Resolve merge conflicts and replace prints with logging; tidy utility scripts
