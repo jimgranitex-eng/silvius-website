@@ -12,7 +12,7 @@ def mount_studio_sector(app, get_db_connection_func, require_admin_key_decorator
     Passes in the DB connection and Auth decorator to maintain isolation.
     """
 
-    @app.route('/api/admin/studio/list/v6.1', methods=['GET'])
+    @app.route('/api/admin/studio/list/v6.1', methods=['GET'], endpoint='sector_v61_studio_list')
     @require_admin_key_decorator
     def studio_list_v6_1():
         try:
@@ -23,7 +23,7 @@ def mount_studio_sector(app, get_db_connection_func, require_admin_key_decorator
         except Exception as e:
             return jsonify({"error": str(e)}), 500
 
-    @app.route('/api/admin/studio/item/v6.1/<int:item_id>', methods=['GET'])
+    @app.route('/api/admin/studio/item/v6.1/<int:item_id>', methods=['GET'], endpoint='sector_v61_studio_get_item')
     @require_admin_key_decorator
     def studio_get_item_v6_1(item_id):
         conn = get_db_connection_func()
@@ -45,7 +45,7 @@ def mount_studio_sector(app, get_db_connection_func, require_admin_key_decorator
             is_used_val = int(item[3]) if item[3] is not None else 0
         return jsonify({"id": id_val, "topic": topic_val, "html": html_val or '', "is_used": is_used_val})
 
-    @app.route('/api/admin/studio/item/v6.1/<int:item_id>/edit', methods=['POST'])
+    @app.route('/api/admin/studio/item/v6.1/<int:item_id>/edit', methods=['POST'], endpoint='sector_v61_studio_edit_item')
     @require_admin_key_decorator
     def studio_edit_item_v6_1(item_id):
         new_html = request.json.get('html')

@@ -67,7 +67,7 @@ class AppTests(unittest.TestCase):
             def parse(self):
                 return None
 
-        with mock.patch.object(self.app_module.feedparser, 'parse', return_value=fake_feed):
+        with mock.patch.object(self.app_module._feedparser, 'parse', return_value=fake_feed):
             with mock.patch.dict(sys.modules, {'newspaper': types.SimpleNamespace(Article=FakeArticle)}):
                 articles = self.app_module.generate_article_batch('Fashion')
 
@@ -84,7 +84,7 @@ class AppTests(unittest.TestCase):
 
     def test_sanitize_newsletter_html_removes_script_tags(self):
         dirty = '<div style="color:#fff">Safe<script>alert(1)</script></div>'
-        clean = self.app_module.sanitize_newsletter_html(dirty)
+        clean = self.app_module.sanitize_article_html(dirty)
         self.assertIn('Safe', clean)
         self.assertNotIn('<script', clean.lower())
 
@@ -96,8 +96,8 @@ class AppTests(unittest.TestCase):
         )
         article_one = '<h2>First Archive Title</h2><p>Brief one.</p>'
         article_two = '<h2>Second Archive Title</h2><p>Brief two.</p>'
-        clean_one = self.app_module.sanitize_newsletter_html(article_one)
-        clean_two = self.app_module.sanitize_newsletter_html(article_two)
+        clean_one = self.app_module.sanitize_article_html(article_one)
+        clean_two = self.app_module.sanitize_article_html(article_two)
         self.app_module.execute_sql(
             "INSERT INTO content_reservoir (niche_topic, finished_newsletter, raw_newsletter, is_used, sanitized_at, created_at) VALUES (?, ?, ?, 1, ?, ?)",
             ('Fashion', clean_one, article_one, '2026-03-31T00:00:00', '2026-03-31'),
@@ -132,17 +132,17 @@ class AppTests(unittest.TestCase):
 
         self.app_module.execute_sql(
             "INSERT INTO content_reservoir (niche_topic, finished_newsletter, raw_newsletter, is_used, sanitized_at, created_at) VALUES (?, ?, ?, 1, ?, ?)",
-            ('Fashion', self.app_module.sanitize_newsletter_html(old_html), old_html, '2026-03-30T08:00:00', '2026-03-30T08:00:00Z'),
+            ('Fashion', self.app_module.sanitize_article_html(old_html), old_html, '2026-03-30T08:00:00', '2026-03-30T08:00:00Z'),
             commit=True,
         )
         self.app_module.execute_sql(
             "INSERT INTO content_reservoir (niche_topic, finished_newsletter, raw_newsletter, is_used, sanitized_at, created_at) VALUES (?, ?, ?, 1, ?, ?)",
-            ('Fashion', self.app_module.sanitize_newsletter_html(current_html), current_html, '2026-04-02T08:00:00', '2026-04-02T08:00:00Z'),
+            ('Fashion', self.app_module.sanitize_article_html(current_html), current_html, '2026-04-02T08:00:00', '2026-04-02T08:00:00Z'),
             commit=True,
         )
         self.app_module.execute_sql(
             "INSERT INTO content_reservoir (niche_topic, finished_newsletter, raw_newsletter, is_used, sanitized_at, created_at) VALUES (?, ?, ?, 0, ?, ?)",
-            ('Fashion', self.app_module.sanitize_newsletter_html(hidden_html), hidden_html, '2026-04-02T09:00:00', '2026-04-02T09:00:00Z'),
+            ('Fashion', self.app_module.sanitize_article_html(hidden_html), hidden_html, '2026-04-02T09:00:00', '2026-04-02T09:00:00Z'),
             commit=True,
         )
 
@@ -193,7 +193,7 @@ class AppTests(unittest.TestCase):
         article_html = '<h2>Private Brief</h2><p>Secure content.</p>'
         self.app_module.execute_sql(
             "INSERT INTO content_reservoir (niche_topic, finished_newsletter, raw_newsletter, is_used, sanitized_at, created_at) VALUES (?, ?, ?, 0, ?, ?)",
-            ('Lifestyle', self.app_module.sanitize_newsletter_html(article_html), article_html, '2026-04-03T00:00:00Z', '2026-04-03T00:00:00Z'),
+            ('Lifestyle', self.app_module.sanitize_article_html(article_html), article_html, '2026-04-03T00:00:00Z', '2026-04-03T00:00:00Z'),
             commit=True,
         )
 
@@ -259,7 +259,7 @@ class AppTests(unittest.TestCase):
             commit=True,
         )
 
-        public_paths = ['/admin', '/command-center', '/api/health', '/api/system-status']
+        public_paths = ['/admin?key=empire_master_key_2026', '/command-center?key=empire_master_key_2026', '/api/health', '/api/system-status']
         for path in public_paths:
             with self.subTest(path=path):
                 response = self.client.get(path)

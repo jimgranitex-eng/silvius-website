@@ -24,52 +24,6 @@ def main() -> int:
 
     print("=== SILVIUS EMPIRE PRE-DEPLOY SAFETY CHECK ===")
 
-<<<<<<< HEAD
-try:
-    import app
-    print("✅ Full import test: PASS (app loaded cleanly)")
-except Exception as e:
-    print("❌ Import failed (this would crash Render):")
-    print(traceback.format_exc())
-    sys.exit(1)
-print('\n--- Now running admin smoke tests via Flask test client ---')
-try:
-    import importlib
-    mod = importlib.import_module('app')
-    # Debug: list registered routes to diagnose missing endpoints
-    try:
-        print('\n[debug] Registered Flask routes:')
-        for r in sorted(mod.app.url_map.iter_rules(), key=lambda x: x.rule):
-            print('  ', r.rule, sorted(list(r.methods)))
-    except Exception as e:
-        print('[debug] Failed to list routes:', e)
-    flask_app = getattr(mod, 'app', None)
-    if flask_app is None:
-        print('ERROR: Flask app object not found as `app` in module')
-        sys.exit(1)
-
-    client = flask_app.test_client()
-    headers = {'X-Admin-Key': os.environ['ADMIN_API_KEY']}
-
-    print('Calling /api/admin/seed-status (GET)')
-    r = client.get('/api/admin/seed-status', headers=headers)
-    print(' ->', r.status_code, getattr(r, 'json', r.data.decode('utf-8')[:400]))
-
-    print('Calling /api/admin/pump-water-tower (POST)')
-    r = client.post('/api/admin/pump-water-tower', headers=headers, json={'topic': 'Smoke Test', 'count': 2})
-    print(' ->', r.status_code, getattr(r, 'json', r.data.decode('utf-8')[:400]))
-
-    print('Calling /api/admin/run-cloud-scout (POST)')
-    r = client.post('/api/admin/run-cloud-scout', headers=headers, json={'topic': 'Smoke Test'})
-    print(' ->', r.status_code, getattr(r, 'json', r.data.decode('utf-8')[:400]))
-
-    print('Calling /api/admin/resend-welcome (POST)')
-    r = client.post('/api/admin/resend-welcome', headers=headers, json={'email': 'smoke@example.com'})
-    print(' ->', r.status_code, getattr(r, 'json', r.data.decode('utf-8')[:400]))
-
-    # Use the app's helper functions for DB checks (no SQLAlchemy required)
-=======
->>>>>>> 45a01650dfafde75b15f7d3723052a8e3563dcde
     try:
         import py_compile
         py_compile.compile("app.py", doraise=True)
