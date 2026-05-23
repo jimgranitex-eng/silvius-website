@@ -857,7 +857,8 @@ def run_ai_task_v2(master_dossier_text, top_image=None, topic="Newsletter", max_
 
 def generate_article_batch(topic="General"):
     logger_local = logging.getLogger('silvius')
-    logger_local.info(f"Generating high-fidelity article batch for topic: {topic}")
+    active_newsletter_version = get_app_setting('active_newsletter_version') or CURRENT_NEWSLETTER_VERSION
+    logger_local.info(f"Generating high-fidelity article batch for topic: {topic} (newsletter version: {active_newsletter_version})")
     try:
         # Try to use newspaper3k when available, else fallback to BeautifulSoup parsing
         try:
@@ -1130,27 +1131,30 @@ def generate_article_batch(topic="General"):
             else:
                 logger_local.info("[ENGINE] AI OFF → Premium Raw Magazine Builder v5.8 (Long-Form Narrative)")
 
-                def extract_clean_paragraphs(raw_text):
-                    if not raw_text:
-                        return []
-                    soup = _BeautifulSoup(raw_text, 'html.parser')
-                    text = soup.get_text(separator='\n')
-                    import re
-                    text = re.sub(r'https?://\S+|www\.\S+|\[.*?\]|\(.*?\)', '', text)
-                    lines = [line.strip() for line in text.split('\n') if line.strip()]
-                    # Merge lines into rich flowing paragraphs (target 150-300 words each)
-                    paragraphs = []
-                    current = []
-                    for line in lines:
-                        if len(line) < 55 and not current:
-                            continue
-                        current.append(line)
-                        if len(' '.join(current)) > 280 or len(current) > 9:
-                            paragraphs.append(' '.join(current))
-                            current = []
-                    if current:
-                        paragraphs.append(' '.join(current))
-                    return paragraphs[:90]
+                if active_newsletter_version.lower().startswith('v7'):
+                    clean_html = generate_premium_newsletter_v7_0(newsletter_sections, topic=topic)
+                else:
+                    def extract_clean_paragraphs(raw_text):
+                          if not raw_text:
+                              return []
+                              soup = _BeautifulSoup(raw_text, 'html.parser')
+                              text = soup.get_text(separator='\n')
+                              import re
+                              text = re.sub(r'https?://\S+|www\.\S+|\[.*?\]|\(.*?\)', '', text)
+                              lines = [line.strip() for line in text.split('\n') if line.strip()]
+                              # Merge lines into rich flowing paragraphs (target 150-300 words each)
+                              paragraphs = []
+                              current = []
+                              for line in lines:
+                                if len(line) < 55 and not current:
+                                  continue
+                                current.append(line)
+                                if len(' '.join(current)) > 280 or len(current) > 9:
+                                  paragraphs.append(' '.join(current))
+                                  current = []
+                                if current:
+                                  paragraphs.append(' '.join(current))
+                                return paragraphs[:90]
 
                 used_images = set()
 
@@ -1716,10 +1720,11 @@ def serve_admin_dashboard():
 
     deploy_timestamp = datetime.datetime.utcnow().isoformat() + 'Z'
 
-    # Expose current engine version and delivery info to the admin template
+    # Expose current engine version, newsletter version, and delivery info to the admin template
     return render_template(
         'admin.html',
         current_engine_version=get_app_setting('active_engine_version') or CURRENT_ENGINE_VERSION,
+        current_newsletter_version=get_app_setting('active_newsletter_version') or CURRENT_NEWSLETTER_VERSION,
         delivery_system_version=delivery_system_version,
         deploy_timestamp=deploy_timestamp,
     )
@@ -1743,10 +1748,11 @@ def admin_engine_versions():
         # Always include the running current engine identifier
         versions = []
         seen = set()
-        # Add active/current
+        # Add active/current version by actual identifier value
         active = get_app_setting('active_engine_version') or CURRENT_ENGINE_VERSION
-        versions.append({'name': 'CURRENT', 'label': str(active)})
-        seen.add('CURRENT')
+        active_name = str(active)
+        versions.append({'name': active_name, 'label': f'CURRENT ({active_name})'})
+        seen.add(active_name)
 
         for f in sorted(files):
             if f in seen:
@@ -1766,6 +1772,43 @@ def admin_engine_versions():
 
 
 @app.route('/api/admin/engine/set-version', methods=['POST', 'OPTIONS'])
+
+
+@app.route('/api/admin/newsletter/versions')
+@require_admin_key
+def admin_newsletter_versions():
+    try:
+        current_newsletter = get_app_setting('active_newsletter_version') or CURRENT_NEWSLETTER_VERSION
+        versions = [
+            {'name': current_newsletter, 'label': f'CURRENT ({current_newsletter})'},
+            {'name': 'v6.5', 'label': 'v6.5'},
+            {'name': 'v7.0', 'label': 'v7.0'},
+        ]
+        return jsonify({'versions': versions}), 200
+    except Exception as e:
+        logger.exception('admin_newsletter_versions failed: %s', e)
+        return jsonify({'versions': [], 'error': str(e)}), 500
+
+
+@app.route('/api/admin/newsletter/set-version', methods=['POST', 'OPTIONS'])
+@require_admin_key
+def admin_set_newsletter_version():
+    if request.method == 'OPTIONS':
+        return jsonify({'ok': True}), 200
+    try:
+        data = request.get_json(silent=True) or {}
+        version = (data.get('version') or '').strip()
+        if not version:
+            return jsonify({'ok': False, 'error': 'version_required'}), 400
+        ok = set_app_setting('active_newsletter_version', version)
+        if not ok:
+            return jsonify({'ok': False, 'error': 'failed_to_set'}), 500
+        return jsonify({'ok': True, 'active_version': version}), 200
+    except Exception as e:
+        logger.exception('admin_set_newsletter_version failed: %s', e)
+        return jsonify({'ok': False, 'error': str(e)}), 500
+
+
 @require_admin_key
 def admin_set_engine_version():
     if request.method == 'OPTIONS':
@@ -2547,6 +2590,153 @@ except Exception:
     pass
 
 
-if __name__ == '__main__':
-    ensure_basic_tables()
-    app.run(host='0.0.0.0', port=int(os.environ.get('PORT', 5000)), debug=os.environ.get('FLASK_DEBUG', '0') in ('1', 'true', 'True'))
+# ====================== v7.0 Strong Long-Form Narrative (Additive) ======================
+
+def generate_premium_newsletter_v7_0(newsletter_sections, topic="General"):
+    """v7.0 - Forces long flowing paragraphs (180-400+ words) like Food Sector example"""
+    logger.info(f"[ENGINE] v7.0 Long-Form Narrative activated for {topic}")
+
+    def extract_clean_paragraphs(raw_text):
+        if not raw_text or len(raw_text) < 150:
+            return ["Comprehensive daily intelligence briefing with major developments, risks, opportunities, and strategic context."]
+        try:
+            if _BeautifulSoup is not None:
+                soup = _BeautifulSoup(raw_text, 'html.parser')
+                text = soup.get_text(separator='\n')
+            else:
+                text = str(raw_text)
+        except Exception:
+            text = str(raw_text)
+        lines = [line.strip() for line in text.split('\n') if len(line.strip()) > 60]
+        paragraphs = []
+        current = []
+        for line in lines:
+            current.append(line)
+            if len(' '.join(current)) > 380 or len(current) > 16:
+                paragraphs.append(' '.join(current))
+                current = []
+        if current:
+            paragraphs.append(' '.join(current))
+        return paragraphs[:160]
+
+    primary = newsletter_sections[0] if newsletter_sections else {'title': f'{topic} Update', 'raw_text': '', 'image': ''}
+    primary_paras = extract_clean_paragraphs(primary.get('raw_text', ''))
+    executive_summary = '\n\n'.join(primary_paras[:98]) if primary_paras else "In-depth analysis of sector movements, risks, and opportunities."
+
+    secondary_html = ""
+    for art in newsletter_sections[1:5]:
+        paras = extract_clean_paragraphs(art.get('raw_text', ''))
+        snippet = '\n\n'.join(paras[:68]) if paras else art.get('title', '')
+        img = art.get('image') or ''
+        secondary_html += f'''
+        <div style="background:#1e2937; border-radius:16px; padding:28px; margin-bottom:28px;">
+            {f'<img src="{img}" style="width:100%; border-radius:14px; margin-bottom:22px; height:260px; object-fit:cover;" alt="Sector">' if img else ''}
+            <h3 style="color:#00ffc3; margin:0 0 18px 0;">{art.get('title', 'Sector Signal')}</h3>
+            <p style="line-height:1.95; color:#e2e8f0; font-size:16.2px;">{snippet}</p>
+        </div>
+        '''
+
+    finished_newsletter = f"""
+    <div style="font-family:system-ui,-apple-system,sans-serif; max-width:700px; margin:0 auto; background:#0f172a; color:#e2e8f0; padding:48px 30px; line-height:1.92;">
+        <h1 style="color:#00ffc3; text-align:center; font-size:29px;">Master Intelligence Briefing: {topic}</h1>
+        <p style="text-align:center; color:#94a3b8; font-size:14.5px; margin:10px 0 38px;">{datetime.datetime.now().strftime('%B %d, %Y')}</p>
+        
+        {f'<img src="{primary.get("image","" )}" style="width:100%; border-radius:22px; margin:25px 0 40px;" alt="Featured">' if primary.get('image') else ''}
+        
+        <div style="background:#1e2937; padding:34px; border-radius:18px; margin:30px 0;">
+            <h2 style="color:#00ffc3; margin-top:0;">Executive Dossier</h2>
+            <p style="font-size:17.2px; line-height:2.05;">{executive_summary}</p>
+        </div>
+
+        <h2 style="color:#00ffc3; margin:48px 0 24px 0;">Additional Sector Signals</h2>
+        {secondary_html}
+
+        <div style="background:#1e2937; padding:30px; border-radius:18px; margin:45px 0;">
+            <h3 style="color:#00ffc3;">Operator Intel Brief</h3>
+            <p style="line-height:1.95;">Key actionable takeaways and developments to monitor closely.</p>
+        </div>
+
+        <p style="text-align:right; color:#64748b; font-size:13px; margin-top:65px; opacity:0.65;">
+            Silvius Empire • v7.0 Long-Form Narrative • {datetime.datetime.now().strftime('%Y-%m-%d %H:%M')}
+        </p>
+    </div>
+    """
+    return finished_newsletter
+# =====================================================================
+
+
+# ====================== v7.0 Strong Long-Form Narrative (Additive) ======================
+
+def generate_premium_newsletter_v7_0(newsletter_sections, topic="General"):
+    """v7.0 - Forces long flowing paragraphs (180-400+ words) like Food Sector example"""
+    logger.info(f"[ENGINE] v7.0 Long-Form Narrative activated for {topic}")
+
+    def extract_clean_paragraphs(raw_text):
+        if not raw_text or len(raw_text) < 150:
+            return ["Comprehensive daily intelligence briefing with major developments, risks, opportunities, and strategic context."]
+        try:
+            if _BeautifulSoup is not None:
+                soup = _BeautifulSoup(raw_text, 'html.parser')
+                text = soup.get_text(separator='\n')
+            else:
+                text = str(raw_text)
+        except Exception:
+            text = str(raw_text)
+        lines = [line.strip() for line in text.split('\n') if len(line.strip()) > 60]
+        paragraphs = []
+        current = []
+        for line in lines:
+            current.append(line)
+            if len(' '.join(current)) > 380 or len(current) > 16:
+                paragraphs.append(' '.join(current))
+                current = []
+        if current:
+            paragraphs.append(' '.join(current))
+        return paragraphs[:160]
+
+    primary = newsletter_sections[0] if newsletter_sections else {'title': f'{topic} Update', 'raw_text': '', 'image': ''}
+    primary_paras = extract_clean_paragraphs(primary.get('raw_text', ''))
+    executive_summary = '\n\n'.join(primary_paras[:98]) if primary_paras else "In-depth analysis of sector movements, risks, and opportunities."
+
+    secondary_html = ""
+    for art in newsletter_sections[1:5]:
+        paras = extract_clean_paragraphs(art.get('raw_text', ''))
+        snippet = '\n\n'.join(paras[:68]) if paras else art.get('title', '')
+        img = art.get('image') or ''
+        secondary_html += f'''
+        <div style="background:#1e2937; border-radius:16px; padding:28px; margin-bottom:28px;">
+            {f'<img src="{img}" style="width:100%; border-radius:14px; margin-bottom:22px; height:260px; object-fit:cover;" alt="Sector">' if img else ''}
+            <h3 style="color:#00ffc3; margin:0 0 18px 0;">{art.get('title', 'Sector Signal')}</h3>
+            <p style="line-height:1.95; color:#e2e8f0; font-size:16.2px;">{snippet}</p>
+        </div>
+        '''
+
+    finished_newsletter = f"""
+    <div style="font-family:system-ui,-apple-system,sans-serif; max-width:700px; margin:0 auto; background:#0f172a; color:#e2e8f0; padding:48px 30px; line-height:1.92;">
+        <h1 style="color:#00ffc3; text-align:center; font-size:29px;">Master Intelligence Briefing: {topic}</h1>
+        <p style="text-align:center; color:#94a3b8; font-size:14.5px; margin:10px 0 38px;">{datetime.datetime.now().strftime('%B %d, %Y')}</p>
+        
+        {f'<img src="{primary.get("image","" )}" style="width:100%; border-radius:22px; margin:25px 0 40px;" alt="Featured">' if primary.get('image') else ''}
+        
+        <div style="background:#1e2937; padding:34px; border-radius:18px; margin:30px 0;">
+            <h2 style="color:#00ffc3; margin-top:0;">Executive Dossier</h2>
+            <p style="font-size:17.2px; line-height:2.05;">{executive_summary}</p>
+        </div>
+
+        <h2 style="color:#00ffc3; margin:48px 0 24px 0;">Additional Sector Signals</h2>
+        {secondary_html}
+
+        <div style="background:#1e2937; padding:30px; border-radius:18px; margin:45px 0;">
+            <h3 style="color:#00ffc3;">Operator Intel Brief</h3>
+            <p style="line-height:1.95;">Key actionable takeaways and developments to monitor closely.</p>
+        </div>
+
+        <p style="text-align:right; color:#64748b; font-size:13px; margin-top:65px; opacity:0.65;">
+            Silvius Empire • v7.0 Long-Form Narrative • {datetime.datetime.now().strftime('%Y-%m-%d %H:%M')}
+        </p>
+    </div>
+    """
+    return finished_newsletter
+# =====================================================================
+
+

@@ -230,6 +230,7 @@
 <body class="antialiased min-h-screen">
 <script>
   window.CURRENT_ENGINE_VERSION = "{{ current_engine_version }}";
+  window.CURRENT_NEWSLETTER_VERSION = "{{ current_newsletter_version }}";
   window.DELIVERY_SYSTEM_VERSION = "{{ delivery_system_version }}";
   window.DEPLOY_TIMESTAMP = "{{ deploy_timestamp }}";
 </script>
@@ -397,6 +398,55 @@
         }catch(e){ console.warn('loadEngineVersions failed', e); showToast('Failed to load versions','error'); }
       }
 
+      async function loadNewsletterVersions(){
+        try{
+          var key = getAdminKey();
+          var base = getBackendBase();
+          var url = base + '/api/admin/newsletter/versions' + (key? ('?key=' + encodeURIComponent(key)) : '');
+          var r = await fetch(url, { method: 'GET' });
+          var data = await r.json();
+          var sel = document.getElementById('newsletter-version-select');
+          sel.innerHTML = '';
+          if(!data || !data.versions || data.versions.length===0){
+            var o = document.createElement('option'); o.text = 'No versions found'; sel.appendChild(o); return;
+          }
+          data.versions.forEach(function(v){
+            var o = document.createElement('option'); o.value = v.name; o.text = v.label; sel.appendChild(o);
+          });
+          try{
+            var current = window.CURRENT_NEWSLETTER_VERSION || '';
+            for(var i=0;i<sel.options.length;i++){
+              if(sel.options[i].text===current || sel.options[i].value===current){
+                sel.selectedIndex = i; break;
+              }
+            }
+          }catch(e){/* ignore */}
+        }catch(e){ console.warn('loadNewsletterVersions failed', e); showToast('Failed to load newsletter versions','error'); }
+      }
+
+      async function setNewsletterVersion(){
+        try{
+          var sel = document.getElementById('newsletter-version-select');
+          var chosen = sel.value;
+          if(!chosen){ showToast('Select a newsletter version first','warning'); return; }
+          requireConfirmation('Set Newsletter Version', 'Set active newsletter version to  + chosen + ?', async function(){
+            try{
+              var key = getAdminKey();
+              var base = getBackendBase();
+              var url = base + '/api/admin/newsletter/set-version' + (key? ('?key=' + encodeURIComponent(key)) : '');
+              var r = await fetch(url, { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({version: chosen}) });
+              var data = await r.json();
+              if(r.ok && data && data.ok){
+                showToast('Newsletter version set to '+chosen,'success');
+                window.CURRENT_NEWSLETTER_VERSION = chosen;
+              } else {
+                showToast('Failed to set newsletter version: '+(data && data.error? data.error : JSON.stringify(data)),'error');
+              }
+            }catch(e){ console.warn(e); showToast('Activation failed: '+e.message,'error'); }
+          });
+        }catch(e){ console.warn('setNewsletterVersion', e); showToast('Newsletter activation error','error'); }
+      }
+
       async function activateEngineVersion(){
         try{
           var sel = document.getElementById('engine-version-select');
@@ -424,8 +474,10 @@
 
       document.addEventListener('DOMContentLoaded', function(){
         try{ var btn = document.getElementById('engine-activate-btn'); if(btn) btn.addEventListener('click', activateEngineVersion); }catch(e){}
+        try{ var btn2 = document.getElementById('newsletter-load-btn'); if(btn2) btn2.addEventListener('click', setNewsletterVersion); }catch(e){}
+        try{ var btn3 = document.getElementById('newsletter-refresh-btn'); if(btn3) btn3.addEventListener('click', loadNewsletterVersions); }catch(e){}
         // Load versions after page loads
-        setTimeout(loadEngineVersions, 250);
+        setTimeout(function(){ loadEngineVersions(); loadNewsletterVersions(); }, 250);
       });
 
       // --- Toast & Modal helpers (non-blocking) ---
