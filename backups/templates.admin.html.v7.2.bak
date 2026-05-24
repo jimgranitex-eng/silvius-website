@@ -1,0 +1,1204 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Newsletter Empire AI Command Center</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    // Strip inline onclick attributes on DOMContentLoaded and record simple function names
+    document.addEventListener('DOMContentLoaded', function(){
+      try{
+        document.querySelectorAll('[onclick]').forEach(function(el){
+          try{
+            var v = el.getAttribute('onclick') || '';
+            var m = v.trim().match(/^([a-zA-Z0-9_$]+)\s*\(\s*(["']?)([^"')]+)?/);
+            if(m && m[1]){
+              el.dataset.call = m[1];
+              if(m[3]) el.dataset.callArg = m[3];
+            }
+            el.removeAttribute('onclick');
+          }catch(e){}
+        });
+      }catch(e){}
+    });
+    // Ensure BACKEND_URL is available early so inline scripts don't error
+    try{
+      if(!window.BACKEND_URL){
+        (function(){
+          var h = window.location.hostname;
+          if(h==='localhost' || h==='127.0.0.1') window.BACKEND_URL = window.location.origin;
+          else window.BACKEND_URL = '';
+        })();
+      }
+    }catch(e){ window.BACKEND_URL = ''; }
+    // Also create a global identifier so earlier script-level references work
+    try{ if(typeof BACKEND_URL === 'undefined') { var BACKEND_URL = window.BACKEND_URL; } }catch(e){ window.BACKEND_URL = window.BACKEND_URL || ''; }
+  </script>
+  <!-- Compatibility shims to reduce SES/lockdown removal warnings for newer intrinsics -->
+  <script>
+    try{
+      // Load Temporal polyfill if Temporal is not present (best-effort)
+      if (typeof Temporal === 'undefined') {
+        var s = document.createElement('script');
+        s.src = 'https://cdn.jsdelivr.net/npm/@js-temporal/polyfill/dist/index.umd.min.js';
+        s.async = false;
+        document.head.appendChild(s);
+      }
+
+      // Provide minimal getOrInsert helpers for Map/WeakMap if missing
+      if (!Map.prototype.getOrInsert) {
+        Object.defineProperty(Map.prototype, 'getOrInsert', {
+          configurable: true,
+          writable: true,
+          value: function(key, make) {
+            if (this.has(key)) return this.get(key);
+            var v = (typeof make === 'function') ? make() : make;
+            this.set(key, v);
+            return v;
+          }
+        });
+      }
+      if (!Map.prototype.getOrInsertComputed) {
+        Object.defineProperty(Map.prototype, 'getOrInsertComputed', {
+          configurable: true,
+          writable: true,
+          value: function(key, compute) {
+            if (this.has(key)) return this.get(key);
+            var v = compute(key);
+            this.set(key, v);
+            return v;
+          }
+        });
+      }
+      if (!WeakMap.prototype.getOrInsert) {
+        Object.defineProperty(WeakMap.prototype, 'getOrInsert', {
+          configurable: true,
+          writable: true,
+          value: function(key, make) {
+            try{
+              if (this.has(key)) return this.get(key);
+              var v = (typeof make === 'function') ? make() : make;
+              this.set(key, v);
+              return v;
+            }catch(e){ return undefined; }
+          }
+        });
+      }
+    }catch(e){ /* best-effort only */ }
+  </script>
+  <script>
+    // Safe accessor for backend base so scripts running in locked-down realms
+    // can call without triggering ReferenceError for `BACKEND_URL`.
+    try{
+      window.getBackendBase = function(){
+        try{ var _b=''; if(typeof BACKEND_URL !== 'undefined' && BACKEND_URL) _b = BACKEND_URL; }catch(e){ var _b=''; }
+        try{ if(window && window.BACKEND_URL) _b = window.BACKEND_URL || _b; }catch(e){}
+        try{
+          // If the detected backend base points to the production domain but
+          // we're running on a different host (staging), prefer relative paths
+          // so same-origin requests go to the current host instead of silvius.world.
+          var host = (window && window.location && window.location.hostname) ? window.location.hostname : '';
+          if(_b && _b.indexOf('silvius.world') !== -1 && host && host.indexOf('silvius.world') === -1){
+            return '';
+          }
+        }catch(e){}
+        try{ if(_b) return _b; }catch(e){}
+        try{ return (window && window.location && window.location.origin) || ''; }catch(e){ return ''; }
+      };
+    }catch(e){ /* ignore */ }
+  </script>
+  <script>
+    // Global fetch wrapper: include credentials by default so HttpOnly admin cookie is sent.
+    (function(){
+      try{
+        if(typeof window !== 'undefined' && window.fetch){
+          var _origFetch = window.fetch.bind(window);
+          window.fetch = function(url, opts){
+            opts = opts || {};
+            try{ if(!opts.credentials) opts.credentials = 'include'; }catch(e){}
+            try{ if(!opts.headers) opts.headers = {}; }catch(e){}
+            return _origFetch(url, opts);
+          };
+        }
+      }catch(e){}
+    })();
+  </script>
+  <script>
+    // Capture clicks at document level and invoke mapped handlers in-page.
+    // This avoids relying on inline `onclick` attributes which may execute
+    // in a different SES compartment and not see our globals.
+    (function(){
+      function safeCall(fnName, evt){
+        try{
+          var fn = (window && window[fnName]);
+          if(typeof fn === 'function') { fn(evt); return true; }
+        }catch(e){}
+        return false;
+      }
+
+      document.addEventListener('click', function(e){
+        try{
+          var btn = e.target.closest && e.target.closest('button, a');
+          if(!btn) return;
+          var id = btn.id || '';
+
+          // Known ID mappings
+          if(id === 'set-admin-btn'){ e.preventDefault(); if(safeCall('showAdminKeyInput')) return; }
+          if(id === 'engine-toggle-btn'){ e.preventDefault(); if(safeCall('toggleEngine')) return; }
+          if(id === 'ai-toggle-btn'){ e.preventDefault(); if(safeCall('toggleAIEngine')) return; }
+          if(id === 'master-kill-btn'){ e.preventDefault(); if(safeCall('toggleMasterPower')) return; }
+          if(id === 'btn-health'){ e.preventDefault(); if(safeCall('runHealthCheck')) return; }
+          if(id === 'btn-delivery'){ e.preventDefault(); if(safeCall('runDeliveryCheck')) return; }
+          if(id === 'btn-db'){ e.preventDefault(); if(safeCall('runDbCheck')) return; }
+          if(id === 'btn-audit-run'){ e.preventDefault(); if(safeCall('runExecutiveAudit')) return; }
+          if(id === 'btn-send'){ e.preventDefault(); if(safeCall('runSendCheck')) return; }
+
+          // Support dataset-based call mapping (we strip inline onclicks to avoid SES execution)
+          if(btn.dataset && btn.dataset.call){
+            try{
+              e.preventDefault();
+              var fnName = btn.dataset.call;
+              var arg = btn.dataset.callArg;
+              var fn = (window && window[fnName]);
+              if(typeof fn === 'function'){
+                if(typeof arg !== 'undefined' && arg !== null && String(arg).length > 0){
+                  try{ fn(arg, btn); }catch(e){ try{ fn(arg); }catch(e){} }
+                } else {
+                  try{ fn(e, btn); }catch(e){ try{ fn(e); }catch(e){} }
+                }
+              }
+              return;
+            }catch(e){}
+          }
+        }catch(err){/* ignore */}
+      }, true);
+    })();
+  </script>
+  <script>
+    // Admin auth shim: use server-side HttpOnly JWT cookie via /api/admin/login
+    (function(){
+      try{
+        // Define getAdminKey early so upper scripts can call it before bottom script declarations.
+        window.getAdminKey = window.getAdminKey || function(){
+          try{
+            var k = (window && window.sessionAdminKey) ? String(window.sessionAdminKey || '') : '';
+            if(!k){
+              var urlKey = new URLSearchParams(window.location.search).get('key');
+              if(urlKey) k = String(urlKey).trim();
+            }
+            return k || '';
+          }catch(e){ return ''; }
+        };
+
+        // The authoritative saveAdminKeyFromInput implementation is defined later in the page
+
+        window.clearAdminKeyFromInput = function(){
+          try{
+            window.sessionAdminKey = null;
+            var k=document.getElementById('admin-key-inline'); if(k) k.style.display='none';
+            showToast('Admin session cleared', 'success');
+          }catch(e){ showToast('Failed to clear admin session', 'error'); }
+        };
+
+        window.showAdminKeyInput = function(){ var k=document.getElementById('admin-key-inline'); if(!k) return; k.style.display = (k.style.display==='flex'?'none':'flex'); };
+
+        // Defensive binding for inline-disabled environments
+        document.addEventListener('DOMContentLoaded', function(){
+          try{
+            var setBtn = document.getElementById('set-admin-btn'); if(setBtn && !setBtn._shim) { setBtn.addEventListener('click', showAdminKeyInput); setBtn._shim = true; }
+            var saveBtn = document.querySelector('#admin-key-inline button:nth-child(2)'); if(saveBtn && !saveBtn._shim) { saveBtn.addEventListener('click', saveAdminKeyFromInput); saveBtn._shim = true; }
+            var clearBtn = document.querySelector('#admin-key-inline button:nth-child(3)'); if(clearBtn && !clearBtn._shim){ clearBtn.addEventListener('click', clearAdminKeyFromInput); clearBtn._shim = true; }
+          }catch(e){}
+        });
+      }catch(e){/* fail silently */}
+    })();
+  </script>
+  <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css" rel="stylesheet">
+  <style>
+    body { background:#0a0f1e; font-family:'Inter',-apple-system,sans-serif; color:#e2e8f0; }
+    .glass { background:rgba(15,23,42,0.82); backdrop-filter:blur(14px); border:1px solid rgba(51,65,85,0.5); }
+    .metric-card { transition:transform .2s,border-color .2s; }
+    .metric-card:hover { transform:translateY(-3px); border-color:rgba(16,185,129,.5); }
+    .tab-active { background:#10b981!important; color:#fff!important; border-color:transparent!important; }
+    .pulse-green { animation:pgreen 2s infinite; }
+    .pulse-red   { animation:pred  1.5s infinite; }
+    @keyframes pgreen{0%,100%{box-shadow:0 0 0 0 rgba(16,185,129,.6)}50%{box-shadow:0 0 0 6px rgba(16,185,129,0)}}
+    @keyframes pred  {0%,100%{box-shadow:0 0 0 0 rgba(239,68,68,.6)} 50%{box-shadow:0 0 0 6px rgba(239,68,68,0)}}
+  </style>
+</head>
+<body class="antialiased min-h-screen">
+<script>
+  window.CURRENT_ENGINE_VERSION = "{{ current_engine_version }}";
+  window.DELIVERY_SYSTEM_VERSION = "{{ delivery_system_version }}";
+  window.DEPLOY_TIMESTAMP = "{{ deploy_timestamp }}";
+</script>
+
+<header class="bg-slate-900 border-b border-slate-800 px-6 py-4 sticky top-0 z-50 flex justify-between items-center">
+  <div class="flex items-center gap-3">
+    <div class="w-10 h-10 bg-emerald-600 rounded-xl flex items-center justify-center text-2xl">&#128081;</div>
+    <div>
+      <h1 class="text-xl font-bold leading-tight">Newsletter Empire AI Command Center</h1>
+      <p class="text-xs text-emerald-400">Full Organization &bull; 24/7 Autonomous</p>
+      <p id="engine-version-label" class="text-[10px] text-slate-500 mt-1">Engine version: {{ current_engine_version }}</p>
+      <p id="delivery-version-label" class="text-[10px] text-slate-500 mt-1">Delivery: {{ delivery_system_version }} &nbsp;·&nbsp; Deployed: {{ deploy_timestamp }}</p>
+      <p id="studio-sector-info" class="text-[10px] text-slate-500 mt-1">SECTOR: <b>Studio API v6.4</b> | STATUS: <span style="color: #10b981;">ONLINE</span> &nbsp; <span id="studio-timestamp" style="margin-left:8px;">System Time: Loading...</span></p>
+      <div class="mt-2 flex flex-wrap items-center gap-2">
+        <label for="engine-version-select" class="text-[11px] text-slate-400 mr-2">Active Engine:</label>
+        <select id="engine-version-select" class="bg-slate-800 border border-slate-700 text-xs rounded px-2 py-1">
+          <option>Loading…</option>
+        </select>
+        <button id="engine-activate-btn" class="ml-2 px-2 py-1 rounded bg-emerald-600 text-xs">Activate</button>
+        <span id="engine-version-display" class="ml-3 text-xs text-emerald-300">{{ current_engine_version }}</span>
+      </div>
+      <div class="mt-2 flex flex-wrap items-center gap-2">
+        <label for="newsletter-version-select" class="text-[11px] text-slate-400 mr-2">Newsletter Version:</label>
+        <select id="newsletter-version-select" class="bg-slate-800 border border-slate-700 text-xs rounded px-2 py-1 min-w-[12rem]">
+          <option>Loading…</option>
+        </select>
+        <button id="newsletter-load-btn" class="px-2 py-1 rounded bg-slate-700 text-xs text-white">Load</button>
+        <button id="newsletter-refresh-btn" class="px-2 py-1 rounded bg-slate-600 text-xs text-white">Refresh</button>
+      </div>
+    </div>
+  </div>
+  <div class="flex items-center gap-6 text-sm">
+    <div class="text-right">
+      <p class="text-xs text-slate-400">LIVE REVENUE</p>
+      <p id="live-revenue-display" class="text-2xl font-bold text-emerald-400">$0.00</p>
+      <div class="text-xs text-slate-400 mt-1">
+        Active Subs: <span id="stat-active-subs">0</span>
+        &nbsp;·&nbsp; Paid Subs: <span id="stat-paid-subs">0</span>
+        &nbsp;·&nbsp; Trial Subs: <span id="stat-trial-subs">0</span>
+      </div>
+      <div id="stat-total-revenue" class="text-xs text-slate-400 mt-1">$0.00</div>
+    </div>
+    <!-- Admin key inline input (hidden by default; shown automatically when backend unreachable) -->
+    <div id="admin-key-inline" style="display:none;" class="flex items-center gap-2">
+      <input id="admin-key-input" type="password" placeholder="Admin key" class="px-2 py-1 rounded-lg bg-slate-800 border border-slate-700 text-xs" />
+      <button data-call="saveAdminKeyFromInput" class="px-2 py-1 rounded-lg bg-emerald-600 text-xs">Save</button>
+      <button data-call="clearAdminKeyFromInput" class="px-2 py-1 rounded-lg bg-red-600 text-xs">Clear</button>
+    </div>
+    <div class="flex items-center gap-2">
+      <span id="backend-dot" class="w-2.5 h-2.5 rounded-full bg-slate-600 inline-block"></span>
+      <span id="backend-status-label" class="text-xs text-slate-400">Backend: checking&hellip;</span>
+      <span class="ml-4 text-xs text-slate-400">Tank:</span>
+      <span id="tank-count" class="ml-1 text-sm font-semibold text-emerald-300">—</span>
+      <span id="tank-updated" class="ml-2 text-xs text-slate-400">(updated: —)</span>
+    </div>
+    <button id="set-admin-btn" data-call="showAdminKeyInput" class="px-3 py-1.5 rounded-lg bg-slate-700 hover:bg-slate-600 text-xs font-semibold transition-all">
+      <i class="fas fa-key mr-1"></i>Set Admin Key
+    </button>
+  </div>
+</header>
+
+<div class="flex items-start w-full max-w-screen-2xl mx-auto">
+
+  <aside class="w-52 flex-shrink-0 p-4 space-y-1 border-r border-slate-800 min-h-screen self-start">
+    <button data-call="switchTab" data-call-arg="executive"  class="tab-btn tab-active w-full text-left px-4 py-2.5 rounded-xl text-slate-300 hover:bg-slate-800 transition-all text-sm" data-tab="executive"><i class="fas fa-crown w-5 mr-2 text-yellow-400"></i>Executive</button>
+    <button data-call="switchTab" data-call-arg="marketing"  class="tab-btn w-full text-left px-4 py-2.5 rounded-xl text-slate-400 hover:bg-slate-800 transition-all text-sm" data-tab="marketing"><i class="fas fa-bullhorn w-5 mr-2 text-pink-400"></i>Marketing</button>
+    <button data-call="switchTab" data-call-arg="content"    class="tab-btn w-full text-left px-4 py-2.5 rounded-xl text-slate-400 hover:bg-slate-800 transition-all text-sm" data-tab="content"><i class="fas fa-newspaper w-5 mr-2 text-blue-400"></i>Content Studio</button>
+    <button data-call="switchTab" data-call-arg="growth"     class="tab-btn w-full text-left px-4 py-2.5 rounded-xl text-slate-400 hover:bg-slate-800 transition-all text-sm" data-tab="growth"><i class="fas fa-users w-5 mr-2 text-cyan-400"></i>Growth &amp; Leads</button>
+    <button data-call="switchTab" data-call-arg="service"    class="tab-btn w-full text-left px-4 py-2.5 rounded-xl text-slate-400 hover:bg-slate-800 transition-all text-sm" data-tab="service"><i class="fas fa-headset w-5 mr-2 text-emerald-400"></i>Customer Service</button>
+    <button data-call="switchTab" data-call-arg="finance"    class="tab-btn w-full text-left px-4 py-2.5 rounded-xl text-slate-400 hover:bg-slate-800 transition-all text-sm" data-tab="finance"><i class="fas fa-dollar-sign w-5 mr-2 text-green-400"></i>Finance</button>
+  <button data-call="switchTab" data-call-arg="supplychain" class="tab-btn w-full text-left px-4 py-2.5 rounded-xl text-slate-400 hover:bg-slate-800 transition-all text-sm" data-tab="supplychain"><i class="fas fa-truck-moving w-5 mr-2 text-emerald-300"></i>Supply Chain Metrics</button>
+  <button data-call="switchTab" data-call-arg="flowtest"   class="tab-btn w-full text-left px-4 py-2.5 rounded-xl text-slate-400 hover:bg-slate-800 transition-all text-sm" data-tab="flowtest"><i class="fas fa-vial w-5 mr-2 text-rose-300"></i>Factory Flow Test</button>
+    <button data-call="switchTab" data-call-arg="compliance" class="tab-btn w-full text-left px-4 py-2.5 rounded-xl text-slate-400 hover:bg-slate-800 transition-all text-sm" data-tab="compliance"><i class="fas fa-shield-alt w-5 mr-2 text-indigo-400"></i>Compliance</button>
+    <button data-call="switchTab" data-call-arg="legal"      class="tab-btn w-full text-left px-4 py-2.5 rounded-xl text-slate-400 hover:bg-slate-800 transition-all text-sm" data-tab="legal"><i class="fas fa-gavel w-5 mr-2 text-rose-300"></i>Legal</button>
+    <button data-call="switchTab" data-call-arg="pass"       class="tab-btn w-full text-left px-4 py-2.5 rounded-xl text-slate-400 hover:bg-slate-800 transition-all text-sm" data-tab="pass"><i class="fas fa-passport w-5 mr-2 text-amber-300"></i>The Pass (QC)</button>
+    <button data-call="switchTab" data-call-arg="factory"    class="tab-btn w-full text-left px-4 py-2.5 rounded-xl text-slate-400 hover:bg-slate-800 transition-all text-sm" data-tab="factory"><i class="fas fa-robot w-5 mr-2 text-purple-400"></i>Agent Factory</button>
+    <button data-call="switchTab" data-call-arg="personnel"  class="tab-btn w-full text-left px-4 py-2.5 rounded-xl text-slate-400 hover:bg-slate-800 transition-all text-sm" data-tab="personnel"><i class="fas fa-network-wired w-5 mr-2 text-fuchsia-400"></i>AI Personnel</button>
+    <button data-call="switchTab" data-call-arg="workforce" class="tab-btn w-full text-left px-4 py-2.5 rounded-xl text-slate-400 hover:bg-slate-800 transition-all text-sm" data-tab="workforce"><i class="fas fa-hard-hat w-5 mr-2 text-yellow-400"></i>Workforce</button>
+    <button data-call="switchTab" data-call-arg="audit" class="tab-btn w-full text-left px-4 py-2.5 rounded-xl text-slate-400 hover:bg-slate-800 transition-all text-sm" data-tab="audit"><i class="fas fa-clipboard-list w-5 mr-2 text-amber-400"></i>Audit Log</button>
+  </aside>
+
+  <main class="flex-1 w-full overflow-x-hidden p-4 md:p-8 space-y-6 self-start">
+
+    <div class="flex flex-wrap items-center gap-2">
+      <button data-call="showSection" data-call-arg="crm-section" class="nav-btn bg-blue-600 hover:bg-blue-500 text-white font-bold py-2 px-4 rounded ml-2">Operator CRM</button>
+      <button data-call="showSection" data-call-arg="qc-section" class="nav-btn bg-emerald-600 hover:bg-emerald-500 text-white font-bold py-2 px-4 rounded ml-2">Div 5: Quality Check</button>
+    </div>
+
+    <div class="bg-slate-900 border border-slate-800 rounded-xl p-6 shadow-[0_0_30px_rgba(0,0,0,0.5)]">
+      <div class="flex justify-between items-center mb-4 border-b border-slate-800 pb-4">
+        <h2 class="text-xl font-bold text-white"><i class="fas fa-server text-blue-500 mr-2"></i>Div 1: Main Reactor</h2>
+        <div id="engine-status-badge" class="px-4 py-1.5 rounded-full text-sm font-bold border flex items-center gap-2">
+          <div id="engine-pulse" class="w-2 h-2 rounded-full"></div>
+          <span id="engine-status-text">Checking...</span>
+        </div>
+      </div>
+
+      <div class="flex gap-4 flex-wrap">
+        <button id="engine-toggle-btn" class="flex-1 py-4 rounded-lg font-bold text-lg transition-all border-b-4 active:border-b-0 active:translate-y-1">
+          <i class="fas fa-power-off mr-2"></i><span id="btn-text">Turn Engine Key</span>
+        </button>
+
+        <button data-call="manualIgnition" class="flex-1 bg-yellow-600 hover:bg-yellow-500 text-white border-yellow-700 py-4 rounded-lg font-bold text-lg transition-all border-b-4 active:border-b-0 active:translate-y-1">
+          <i class="fas fa-bolt mr-2"></i>Manual Ignition (Force Run)
+        </button>
+
+        <button id="ai-toggle-btn" data-call="toggleAIEngine" class="btn btn-outline-info flex-1 bg-slate-700 hover:bg-slate-600 text-white border-slate-800 py-4 rounded-lg font-bold text-lg transition-all border-b-4 active:border-b-0 active:translate-y-1">
+          ⚙️ AI Curation: OFF (Raw Extract)
+        </button>
+
+
+        <button data-call="forceFillReservoir" class="flex-1 bg-emerald-600 hover:bg-emerald-500 text-white border-emerald-700 py-4 rounded-lg font-bold text-lg transition-all border-b-4 active:border-b-0 active:translate-y-1" title="Generates 5 New Articles">
+          <i class="fas fa-layer-group mr-2"></i>Force Fill Tank (Generates 5 New Articles)
+        </button>
+
+        <button data-call="resetTestAccount" class="w-full mt-4 bg-slate-700 hover:bg-slate-600 text-white font-bold py-2 px-4 border border-slate-500 rounded transition-colors text-sm">
+          Reset Test Mailbox (uubjin@gmail.com only)
+        </button>
+
+        <div class="w-full mt-4 border border-red-900 bg-red-900/20 p-4 rounded-lg">
+          <p class="text-red-500 text-xs font-bold uppercase mb-2 tracking-widest">⚠️ Restricted Action: Legal / Fallout Purge</p>
+          <div class="flex gap-2">
+            <input type="password" id="nuclear-code" placeholder="Enter Auth Code..." class="flex-1 bg-black border border-red-900 text-red-500 px-3 py-2 rounded text-sm outline-none focus:border-red-500 placeholder-red-900/50">
+            <button data-call="triggerNuclearFallout" class="bg-red-900 hover:bg-red-700 text-white font-bold py-2 px-6 rounded transition-colors text-sm">
+              EXECUTE
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+        <script>
+      // Button handlers wired to backend admin endpoints. Use inline admin input value for header.
+      function getInlineAdminKey() {
+        try { return (window.sessionAdminKey || null); } catch(e){ return null; }
+      }
+      // New secure session key (memory-only)
+      window.sessionAdminKey = null;
+
+      // Engine version controls: load available snapshots and enable activation
+      async function loadEngineVersions(){
+        try{
+          var key = getAdminKey();
+          var base = getBackendBase();
+          var url = base + '/api/admin/engine/versions' + (key? ('?key=' + encodeURIComponent(key)) : '');
+          var r = await fetch(url, { method: 'GET' });
+          var data = await r.json();
+          var sel = document.getElementById('engine-version-select');
+          sel.innerHTML = '';
+          if(!data || !data.versions || data.versions.length===0){
+            var o = document.createElement('option'); o.text = 'No versions found'; sel.appendChild(o); return;
+          }
+          data.versions.forEach(function(v){
+            var o = document.createElement('option'); o.value = v.name; o.text = v.label; sel.appendChild(o);
+          });
+          // Preselect CURRENT if present
+          try{
+            var current = window.CURRENT_ENGINE_VERSION || document.getElementById('engine-version-display')?.textContent || '';
+            for(var i=0;i<sel.options.length;i++){
+              if(sel.options[i].text===current || sel.options[i].value===current || sel.options[i].value==='CURRENT'){
+                sel.selectedIndex = i; break;
+              }
+            }
+          }catch(e){/* ignore */}
+        }catch(e){ console.warn('loadEngineVersions failed', e); showToast('Failed to load versions','error'); }
+      }
+
+      async function activateEngineVersion(){
+        try{
+          var sel = document.getElementById('engine-version-select');
+          var chosen = sel.value;
+          if(!chosen){ showToast('Select a version first','warning'); return; }
+          requireConfirmation('Activate Engine Version', 'Activate "'+chosen+'" as active engine for display?', async function(){
+            try{
+              var key = getAdminKey();
+              var base = getBackendBase();
+              var url = base + '/api/admin/engine/set-version' + (key? ('?key=' + encodeURIComponent(key)) : '');
+              var r = await fetch(url, { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({version: chosen}) });
+              var data = await r.json();
+              if(r.ok && data && data.ok){
+                showToast('Active engine set to '+chosen,'success');
+                window.CURRENT_ENGINE_VERSION = chosen;
+                var lab = document.getElementById('engine-version-label'); if(lab) lab.textContent = 'Engine version: ' + chosen;
+                var disp = document.getElementById('engine-version-display'); if(disp) disp.textContent = chosen;
+              } else {
+                showToast('Failed to set active engine: '+(data && data.error? data.error : JSON.stringify(data)),'error');
+              }
+            }catch(e){ console.warn(e); showToast('Activation failed: '+e.message,'error'); }
+          });
+        }catch(e){ console.warn('activateEngineVersion', e); showToast('Activation error','error'); }
+      }
+
+      document.addEventListener('DOMContentLoaded', function(){
+        try{ var btn = document.getElementById('engine-activate-btn'); if(btn) btn.addEventListener('click', activateEngineVersion); }catch(e){}
+        // Load versions after page loads
+        setTimeout(loadEngineVersions, 250);
+      });
+
+      // --- Toast & Modal helpers (non-blocking) ---
+      (function(){
+        // Toast container
+        function ensureToastContainer(){
+          if(window._toast_container) return window._toast_container;
+          const c = document.createElement('div'); c.id = 'toast-container';
+          c.style.position = 'fixed'; c.style.right = '20px'; c.style.top = '20px'; c.style.zIndex = 99999;
+          document.body.appendChild(c);
+          window._toast_container = c; return c;
+        }
+
+        window.showToast = function(message, type, timeout){
+          try{
+            const cont = ensureToastContainer();
+            const el = document.createElement('div');
+            el.className = 'toast ' + (type||'');
+            el.style.background = type==='error'? 'linear-gradient(90deg,#7f1d1d,#991b1b)' : type==='warning'? 'linear-gradient(90deg,#78350f,#92400e)' : 'linear-gradient(90deg,#064e3b,#065f46)';
+            el.style.color = '#fff'; el.style.padding = '10px 14px'; el.style.marginTop='8px'; el.style.borderRadius='10px'; el.style.boxShadow='0 6px 18px rgba(2,6,23,0.6)';
+            el.textContent = String(message||'');
+            cont.appendChild(el);
+            const t = typeof timeout === 'number' ? timeout : 3500;
+            setTimeout(()=>{ el.style.opacity = '0'; setTimeout(()=>el.remove(),300); }, t);
+            return el;
+          }catch(e){ console.log('toast', message); }
+        };
+
+        // Simple confirmation modal (non-blocking, uses callback)
+        window.requireConfirmation = function(title, message, onConfirm){
+          try{
+            const wrapper = document.createElement('div');
+            wrapper.style.position='fixed'; wrapper.style.left=0; wrapper.style.top=0; wrapper.style.width='100%'; wrapper.style.height='100%'; wrapper.style.background='rgba(0,0,0,0.6)'; wrapper.style.display='flex'; wrapper.style.alignItems='center'; wrapper.style.justifyContent='center'; wrapper.style.zIndex=100000;
+            const box = document.createElement('div'); box.style.background='#0b1220'; box.style.padding='18px'; box.style.borderRadius='12px'; box.style.maxWidth='520px'; box.style.width='90%'; box.style.color='#e6eef4';
+            const h = document.createElement('div'); h.style.fontWeight='700'; h.style.marginBottom='8px'; h.textContent = title || 'Confirm';
+            const p = document.createElement('div'); p.style.fontSize='13px'; p.style.marginBottom='14px'; p.textContent = message || '';
+            const btnRow = document.createElement('div'); btnRow.style.display='flex'; btnRow.style.gap='8px'; btnRow.style.justifyContent='flex-end';
+            const cancel = document.createElement('button'); cancel.textContent='Cancel'; cancel.style.padding='8px 12px'; cancel.style.borderRadius='8px'; cancel.style.background='transparent'; cancel.style.border='1px solid rgba(255,255,255,0.06)'; cancel.style.color='#cbd5e1';
+            const ok = document.createElement('button'); ok.textContent='Confirm'; ok.style.padding='8px 12px'; ok.style.borderRadius='8px'; ok.style.background='#10b981'; ok.style.border='none'; ok.style.color='#042';
+            btnRow.appendChild(cancel); btnRow.appendChild(ok);
+            box.appendChild(h); box.appendChild(p); box.appendChild(btnRow); wrapper.appendChild(box); document.body.appendChild(wrapper);
+            cancel.addEventListener('click', ()=>{ wrapper.remove(); });
+            ok.addEventListener('click', ()=>{ try{ onConfirm && onConfirm(); }catch(e){} wrapper.remove(); });
+          }catch(e){ console.warn('requireConfirmation failed', e); }
+        };
+
+        // Input prompt modal that returns a Promise<string|null>
+        window.requireInput = function(title, placeholder){
+          return new Promise((resolve)=>{
+            try{
+              const wrapper = document.createElement('div');
+              wrapper.style.position='fixed'; wrapper.style.left=0; wrapper.style.top=0; wrapper.style.width='100%'; wrapper.style.height='100%'; wrapper.style.background='rgba(0,0,0,0.6)'; wrapper.style.display='flex'; wrapper.style.alignItems='center'; wrapper.style.justifyContent='center'; wrapper.style.zIndex=100000;
+              const box = document.createElement('div'); box.style.background='#0b1220'; box.style.padding='18px'; box.style.borderRadius='12px'; box.style.maxWidth='520px'; box.style.width='90%'; box.style.color='#e6eef4';
+              const h = document.createElement('div'); h.style.fontWeight='700'; h.style.marginBottom='8px'; h.textContent = title || 'Input';
+              const input = document.createElement('input'); input.type='text'; input.placeholder = placeholder || ''; input.style.width='100%'; input.style.padding='10px'; input.style.borderRadius='8px'; input.style.border='1px solid rgba(255,255,255,0.06)'; input.style.marginBottom='12px'; input.style.background='transparent'; input.style.color='#e6eef4';
+              const btnRow = document.createElement('div'); btnRow.style.display='flex'; btnRow.style.gap='8px'; btnRow.style.justifyContent='flex-end';
+              const cancel = document.createElement('button'); cancel.textContent='Cancel'; cancel.style.padding='8px 12px'; cancel.style.borderRadius='8px'; cancel.style.background='transparent'; cancel.style.border='1px solid rgba(255,255,255,0.06)'; cancel.style.color='#cbd5e1';
+              const ok = document.createElement('button'); ok.textContent='OK'; ok.style.padding='8px 12px'; ok.style.borderRadius='8px'; ok.style.background='#10b981'; ok.style.border='none'; ok.style.color='#042';
+              btnRow.appendChild(cancel); btnRow.appendChild(ok);
+              box.appendChild(h); box.appendChild(input); box.appendChild(btnRow); wrapper.appendChild(box); document.body.appendChild(wrapper);
+              input.focus();
+              cancel.addEventListener('click', ()=>{ wrapper.remove(); resolve(null); });
+              ok.addEventListener('click', ()=>{ const v = String(input.value||'').trim(); wrapper.remove(); resolve(v.length? v : null); });
+              input.addEventListener('keydown', (ev)=>{ if(ev.key==='Enter'){ ok.click(); } if(ev.key==='Escape'){ cancel.click(); } });
+            }catch(e){ console.warn('requireInput failed', e); resolve(null); }
+          });
+        };
+      })();
+
+    </script>
+
+    <div class="grid grid-cols-2 md:grid-cols-4 xl:grid-cols-6 gap-4">
+      <div class="glass rounded-2xl p-5 metric-card text-center"><p class="text-xs text-slate-400 mb-1">Active Subs</p><p id="stat-active" class="text-3xl font-bold text-emerald-400">--</p></div>
+      <div class="glass rounded-2xl p-5 metric-card text-center"><p class="text-xs text-slate-400 mb-1">Trial Subs</p><p id="stat-trial" class="text-3xl font-bold text-blue-400">--</p></div>
+      <div class="glass rounded-2xl p-5 metric-card text-center"><p class="text-xs text-slate-400 mb-1">Paid Subs</p><p id="stat-paid" class="text-3xl font-bold text-purple-400">--</p></div>
+      <div class="glass rounded-2xl p-5 metric-card text-center"><p class="text-xs text-slate-400 mb-1">Today</p><p id="metric-today" class="text-3xl font-bold text-amber-400">--</p></div>
+      <div class="glass rounded-2xl p-5 metric-card text-center"><p class="text-xs text-slate-400 mb-1">Conversion</p><p id="metric-conversion" class="text-lg font-bold text-slate-200">--</p></div>
+      <div class="glass rounded-2xl p-5 metric-card text-center"><p class="text-xs text-slate-400 mb-1">Revenue</p><p id="stat-revenue" class="text-lg font-bold text-slate-200">--</p></div>
+    </div>
+
+    <!-- EXECUTIVE TAB -->
+    <div id="tab-executive" class="tab-content space-y-6">
+      <div class="glass rounded-2xl p-6">
+        <h2 class="text-xl font-bold mb-1"><i class="fas fa-crown text-yellow-400 mr-2"></i>Master COO &mdash; Issue Order</h2>
+        <p class="text-slate-400 text-sm mb-4">Type any high-level order. The COO will delegate it and log a verifiable audit entry.</p>
+        <textarea id="master-order" rows="3" placeholder="E.g. Launch 50 new leads in Florida today" class="w-full bg-slate-800 border border-slate-700 rounded-xl p-4 text-sm resize-none focus:outline-none focus:border-emerald-500"></textarea>
+        <button data-call="sendMasterOrder" class="mt-3 bg-emerald-600 hover:bg-emerald-500 text-white px-6 py-3 rounded-xl font-bold text-sm w-full transition-all">
+          <i class="fas fa-paper-plane mr-2"></i>SEND ORDER TO MASTER COO
+        </button>
+        <div id="coo-response" class="mt-4 bg-black/40 border border-slate-700 rounded-xl p-4 text-emerald-400 font-mono text-sm min-h-20 whitespace-pre-wrap">Awaiting order&hellip;</div>
+      </div>
+
+      <div class="glass rounded-2xl p-6">
+        <!-- MASTER POWER CONTROL - inserted by assistant -->
+        <!-- MASTER POWER CONTROL - Nuclear Option -->
+        <div class="bg-red-950/30 border-2 border-red-500 rounded-2xl p-6 mb-6 relative overflow-hidden">
+          <div class="absolute top-0 right-0 w-32 h-32 bg-red-500/10 rounded-full blur-3xl"></div>
+
+          <div class="flex justify-between items-center mb-4">
+            <div>
+              <h2 class="text-2xl font-bold text-red-400 flex items-center gap-2">
+                <i class="fas fa-radiation"></i> Master Power Control
+              </h2>
+              <p class="text-red-300/70 text-sm">Emergency shutdown for entire fleet or individual divisions</p>
+            </div>
+            <div class="text-right">
+              <div class="text-xs text-red-400/70 uppercase tracking-wider">System Status</div>
+              <div id="master-status" class="text-2xl font-bold text-emerald-400">ONLINE</div>
+            </div>
+          </div>
+
+          <div class="grid md:grid-cols-3 gap-4 mb-4">
+            <!-- MAIN BREAKER – now persistent -->
+            <div class="bg-black/40 rounded-xl p-4 text-center border border-red-500/30">
+              <div class="text-xs text-red-400 mb-2 uppercase">MAIN BREAKER</div>
+              <button id="master-kill-btn" 
+                  class="w-full bg-red-600 hover:bg-red-500 text-white font-black py-4 rounded-lg text-lg transition-all">
+                <i class="fas fa-power-off mr-2"></i>EMERGENCY STOP
+              </button>
+              <div class="text-[10px] text-red-400/50 mt-2">Halts ALL operations immediately – persists after refresh</div>
+            </div>
+
+            <!-- Division buttons stay exactly as you have them -->
+            <div class="bg-black/40 rounded-xl p-4 text-center border border-orange-500/30">
+              <div class="text-xs text-orange-400 mb-2 uppercase">Division 6: Scouts</div>
+              <button id="d6-switch" data-call="toggleDivision" data-call-arg="6" 
+                  class="w-full bg-emerald-600 hover:bg-orange-600 text-white font-bold py-3 rounded-lg transition-all">
+                <i class="fas fa-search mr-2"></i>ACTIVE
+              </button>
+              <div class="text-[10px] text-gray-500 mt-2">Lead discovery agents</div>
+            </div>
+
+            <div class="bg-black/40 rounded-xl p-4 text-center border border-blue-500/30">
+              <div class="text-xs text-blue-400 mb-2 uppercase">Division 2: Closers</div>
+              <button id="d2-switch" data-call="toggleDivision" data-call-arg="2" 
+                  class="w-full bg-emerald-600 hover:bg-blue-600 text-white font-bold py-3 rounded-lg transition-all">
+                <i class="fas fa-envelope mr-2"></i>ACTIVE
+              </button>
+              <div class="text-[10px] text-gray-500 mt-2">Sales/Email agents</div>
+            </div>
+          </div>
+
+          <!-- Agent Factory toggle stays exactly as you have it -->
+          <div class="flex items-center justify-between bg-black/40 rounded-lg p-3 border border-yellow-500/30">
+            <div class="flex items-center gap-3">
+              <i class="fas fa-robot text-yellow-500"></i>
+              <div>
+                <div class="text-sm font-bold text-yellow-400">Agent Factory</div>
+                <div class="text-xs text-gray-500">Creation of new agents</div>
+              </div>
+            </div>
+            <label class="relative inline-flex items-center cursor-pointer">
+              <input type="checkbox" id="factory-toggle" class="sr-only peer" checked>
+              <div class="w-14 h-7 bg-gray-700 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-0.5 after:left-[4px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-6 after:w-6 after:transition-all peer-checked:bg-yellow-500"></div>
+            </label>
+          </div>
+
+          <div id="kill-log" class="mt-4 p-3 bg-black/60 rounded text-xs font-mono text-red-300 h-24 overflow-y-auto">
+            &gt; System initialized...<br>
+            &gt; All divisions operational...<br>
+            &gt; Awaiting commands...
+          </div>
+        </div>
+
+        <!-- 50K AGENT WORKFORCE COMMAND -->
+        <div class="bg-blue-950/20 border border-blue-500/30 rounded-2xl p-6 mb-6">
+          <div class="flex justify-between items-center mb-6">
+            <div>
+              <h2 class="text-xl font-bold text-blue-400">
+                <i class="fas fa-users-cog mr-2"></i>Workforce Command (Divisions 6 & 2)
+              </h2>
+              <p class="text-blue-300/50 text-sm">50,000 Agent Roster & Deployment</p>
+            </div>
+            <div class="flex gap-2">
+              <span class="bg-blue-500/20 text-blue-300 px-3 py-1 rounded-full text-xs font-bold">
+                <span id="active-agents">0</span> Active
+              </span>
+              <span class="bg-emerald-500/20 text-emerald-300 px-3 py-1 rounded-full text-xs font-bold">
+                <span id="conversion-count">0</span> Conversions
+              </span>
+            </div>
+          </div>
+
+          <!-- Deployment Interface -->
+          <div class="grid md:grid-cols-2 gap-4 mb-6">
+            <div class="bg-gray-900/50 rounded-xl p-4 border border-orange-500/20">
+              <h3 class="text-orange-400 font-bold mb-3 text-sm uppercase">Division 6: Scout Deployment</h3>
+              <div class="space-y-3">
+                <select id="scout-target" class="w-full bg-gray-800 border border-gray-700 rounded px-3 py-2 text-sm text-white">
+                  <option value="cooking_blogs">Cooking Blogs (Senior 65+ Target)</option>
+                  <option value="senior_facebook">Senior Facebook Groups</option>
+                  <option value="aarp_communities">AARP Communities</option>
+                  <option value="retirement_forums">Retirement Forums</option>
+                  <option value="tech_ceo">Tech CEOs (LinkedIn)</option>
+                </select>
+                <div class="flex gap-2">
+                  <input type="number" id="scout-count" value="100" min="10" max="5000" 
+                       class="flex-1 bg-gray-800 border border-gray-700 rounded px-3 py-2 text-sm">
+                  <button data-call="deployScouts" class="bg-orange-600 hover:bg-orange-500 text-white px-4 py-2 rounded font-bold text-sm">
+                    Deploy
+                  </button>
+                </div>
+                <div class="text-[10px] text-gray-500">
+                  Deploys lead discovery agents. They clock in, find emails, clock out.
+                </div>
+              </div>
+            </div>
+
+            <div class="bg-gray-900/50 rounded-xl p-4 border border-blue-500/20">
+              <h3 class="text-blue-400 font-bold mb-3 text-sm uppercase">Division 2: Closer Deployment</h3>
+              <div class="space-y-3">
+                <div class="flex justify-between text-sm text-gray-400 mb-2">
+                  <span>Leads in Queue:</span>
+                  <span id="queue-count" class="text-white font-bold">0</span>
+                </div>
+                <input type="number" id="closer-count" value="50" min="1" max="1000" 
+                     class="w-full bg-gray-800 border border-gray-700 rounded px-3 py-2 text-sm text-white">
+                <button data-call="deployClosers" class="w-full bg-blue-600 hover:bg-blue-500 text-white py-2 rounded font-bold text-sm">
+                  Deploy Closer Army
+                </button>
+                <div class="text-[10px] text-gray-500">
+                  Sales agents send personalized emails via Resend.
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Live Roster Table -->
+          <div class="bg-black/40 rounded-xl border border-gray-800 overflow-hidden">
+            <div class="px-4 py-3 border-b border-gray-800 flex justify-between items-center">
+              <h4 class="font-bold text-sm text-gray-300">Active Duty Roster (Clocked In)</h4>
+              <button data-call="refreshRoster" class="text-xs text-blue-400 hover:text-blue-300">
+                <i class="fas fa-sync-alt"></i> Refresh
+              </button>
+            </div>
+            <div class="max-h-64 overflow-y-auto">
+              <table class="w-full text-xs">
+                <thead class="bg-gray-900 text-gray-500">
+                  <tr>
+                    <th class="px-3 py-2 text-left">Agent ID</th>
+                    <th class="px-3 py-2 text-left">Division</th>
+                    <th class="px-3 py-2 text-left">Specialty</th>
+                    <th class="px-3 py-2 text-left">Clock In</th>
+                    <th class="px-3 py-2 text-left">Tasks</th>
+                    <th class="px-3 py-2 text-left">Conv.</th>
+                    <th class="px-3 py-2 text-left">Status</th>
+                  </tr>
+                </thead>
+                <tbody id="roster-body" class="divide-y divide-gray-800">
+                  <!-- Populated by JS -->
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <script>
+        // Kill Switch Logic (backend-authoritative state)
+        async function syncControlTruth() {
+          try {
+            const data = await api('/api/admin/system-status', {}, true);
+            const masterKilled = data.master_status === 'killed';
+            const status = document.getElementById('master-status');
+            const btn = document.getElementById('master-kill-btn');
+            const d6 = document.getElementById('d6-switch');
+            const d2 = document.getElementById('d2-switch');
+            const factory = document.getElementById('factory-toggle');
+
+            if (status) {
+              status.innerText = masterKilled ? 'OFFLINE' : 'ONLINE';
+              status.className = 'text-2xl font-bold ' + (masterKilled ? 'text-red-500' : 'text-emerald-400');
+            }
+            if (btn) {
+              btn.innerHTML = masterKilled ? '<i class="fas fa-play mr-2"></i>RESUME OPERATIONS' : '<i class="fas fa-power-off mr-2"></i>EMERGENCY STOP';
+            }
+            if (d6) {
+              const d6Active = data.division_6 === 'active';
+              d6.innerHTML = d6Active ? '<i class="fas fa-search mr-2"></i>ACTIVE' : '<i class="fas fa-pause mr-2"></i>HALTED';
+              d6.classList.toggle('bg-emerald-600', d6Active);
+              d6.classList.toggle('bg-gray-600', !d6Active);
+            }
+            if (d2) {
+              const d2Active = data.division_2 === 'active';
+              d2.innerHTML = d2Active ? '<i class="fas fa-envelope mr-2"></i>ACTIVE' : '<i class="fas fa-pause mr-2"></i>HALTED';
+              d2.classList.toggle('bg-emerald-600', d2Active);
+              d2.classList.toggle('bg-gray-600', !d2Active);
+            }
+            if (factory) factory.checked = data.factory === 'enabled';
+
+            if (data.engine_state) updateEngineUI(data.engine_state);
+          } catch (e) {
+            // If admin auth is missing/expired, leave current display as-is.
+          }
+        }
+
+        async function toggleMasterPower() {
+          const btn = document.getElementById('master-kill-btn');
+          const isKill = btn && (btn.innerHTML || '').includes('EMERGENCY STOP');
+          const base = (typeof getBackendBase === 'function' ? getBackendBase() : ((typeof BACKEND_URL !== 'undefined' && BACKEND_URL) ? BACKEND_URL : '')) || '';
+
+          if (isKill) {
+            addToKillLog('[!] MASTER KILL SWITCH ACTIVATED...');
+            try{
+              const res = await fetch(base + '/api/admin/kill-switch', {method: 'POST', headers: {'X-Admin-Key': getAdminKey(), 'Content-Type':'application/json'}, body: JSON.stringify({})});
+              if (res && res.ok) {
+                addToKillLog('[✓] All agents halted. System offline (persists).');
+                await syncControlTruth();
+              } else {
+                addToKillLog('[!] Kill request failed: ' + (res && res.statusText ? res.statusText : (res && res.status ? ('HTTP ' + res.status) : 'unknown')));
+              }
+            }catch(e){ addToKillLog('[!] Kill request failed: ' + (e && e.message ? e.message : String(e))); }
+          } else {
+            addToKillLog('[+] Clearing kill latch; reactor remains OFFLINE until manual ignition...');
+            try{
+              const res = await fetch(base + '/api/admin/resume', {method: 'POST', headers: {'X-Admin-Key': getAdminKey(), 'Content-Type':'application/json'}, body: JSON.stringify({})});
+              if (res && res.ok) {
+                addToKillLog('[✓] Kill latch released. Use Reactor key to go ONLINE.');
+                await syncControlTruth();
+              } else {
+                addToKillLog('[!] Resume request failed: ' + (res && res.statusText ? res.statusText : (res && res.status ? ('HTTP ' + res.status) : 'unknown')));
+              }
+            }catch(e){ addToKillLog('[!] Resume request failed: ' + (e && e.message ? e.message : String(e))); }
+          }
+        }
+
+        async function toggleDivision(div) {
+          const btn = document.getElementById(`d${div}-switch`);
+          const isActive = btn.innerHTML.includes('ACTIVE');
+            
+          const endpoint = isActive ? `/api/admin/division/${div}/stop` : `/api/admin/division/${div}/start`;
+          const res = await fetch((typeof getBackendBase === 'function' ? getBackendBase() : (typeof BACKEND_URL !== 'undefined' && BACKEND_URL ? BACKEND_URL : '')) + endpoint, {method: 'POST', headers: {'X-Admin-Key': getAdminKey(), 'Content-Type':'application/json'}, body: JSON.stringify({})});
+            
+          if (res.ok) {
+            if (isActive) {
+              btn.innerHTML = '<i class="fas fa-pause mr-2"></i>HALTED';
+              btn.classList.replace('bg-emerald-600', 'bg-gray-600');
+            } else {
+              btn.innerHTML = '<i class="fas fa-play mr-2"></i>ACTIVE';
+              btn.classList.replace('bg-gray-600', 'bg-emerald-600');
+            }
+          }
+        }
+
+        async function toggleFactory() {
+          const checkbox = document.getElementById('factory-toggle');
+          const enabled = checkbox.checked;
+            
+          const base = (typeof getBackendBase === 'function' ? getBackendBase() : ((typeof BACKEND_URL !== 'undefined' && BACKEND_URL) ? BACKEND_URL : '')) || '';
+          await fetch(base + '/api/admin/factory/toggle', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json', 'X-Admin-Key': getAdminKey()},
+            body: JSON.stringify({enabled: enabled})
+          });
+          addToKillLog('[' + (enabled ? '+' : '!') + '] Agent Factory ' + (enabled ? 'enabled' : 'disabled'));
+        }
+
+        // Poll backend authority every 5s for true control state
+        setInterval(async () => {
+          try {
+            await syncControlTruth();
+          } catch (e) {
+            // ignore polling errors
+          }
+        }, 5000);
+
+        async function deployScouts() {
+          const target = document.getElementById('scout-target').value;
+          const count = document.getElementById('scout-count').value;
+          addToKillLog(`Deploying ${count} scouts to ${target}...`);
+
+          const res = await fetch((typeof getBackendBase === 'function' ? getBackendBase() : (typeof BACKEND_URL !== 'undefined' && BACKEND_URL ? BACKEND_URL : '')) + '/api/fleet/deploy', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json', 'X-Admin-Key': getAdminKey()},
+            body: JSON.stringify({division: '6', target: target, count: parseInt(count, 10)})
+          });
+          const data = await res.json().catch(function(){ return {}; });
+          addToKillLog(`[ok] ${data.deployed || 0} scouts deployed. ${data.queue_depth || 0} leads queued.`);
+          refreshRoster();
+        }
+
+        async function deployClosers() {
+          const count = document.getElementById('closer-count').value;
+          addToKillLog(`Deploying ${count} closers...`);
+
+          const res = await fetch((typeof getBackendBase === 'function' ? getBackendBase() : (typeof BACKEND_URL !== 'undefined' && BACKEND_URL ? BACKEND_URL : '')) + '/api/fleet/deploy', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json', 'X-Admin-Key': getAdminKey()},
+            body: JSON.stringify({division: '2', count: parseInt(count, 10)})
+          });
+          const data = await res.json().catch(function(){ return {}; });
+          addToKillLog(`[ok] ${data.deployed || 0} closers deployed.`);
+          refreshRoster();
+        }
+
+        async function refreshRoster() {
+          document.getElementById('active-agents').textContent = '0';
+          document.getElementById('queue-count').textContent = '0';
+          document.getElementById('conversion-count').textContent = '0';
+          const tbody = document.getElementById('roster-body');
+          if (tbody) {
+            tbody.innerHTML = '<tr><td colspan="7" class="px-3 py-4 text-slate-500">Fleet roster polling has been disabled in lean mode.</td></tr>';
+          }
+        }
+
+        function addToKillLog(msg) {
+          try{
+            const log = document.getElementById('kill-log');
+            if(!log) return;
+            const line = document.createElement('div');
+            line.className = 'kill-log-line text-xs font-mono text-red-300';
+            line.textContent = '> ' + String(msg || '');
+            log.appendChild(line);
+            log.scrollTop = log.scrollHeight;
+          }catch(e){ console.warn('addToKillLog failed', e); }
+        }
+
+        refreshRoster();
+        </script>
+
+        <!-- END MASTER / WORKFORCE INSERT -->
+
+        <h3 class="font-bold mb-4"><i class="fas fa-stethoscope text-indigo-400 mr-2"></i>System Diagnostics</h3>
+        <div class="flex flex-wrap gap-3 mb-4">
+          <button id="btn-health"    class="px-4 py-2.5 rounded-xl bg-slate-700 hover:bg-slate-600 text-sm font-semibold transition-all"><i class="fas fa-heartbeat mr-1 text-emerald-400"></i>Health</button>
+          <button id="btn-delivery"  class="px-4 py-2.5 rounded-xl bg-slate-700 hover:bg-slate-600 text-sm font-semibold transition-all"><i class="fas fa-envelope mr-1 text-blue-400"></i>Delivery</button>
+          <button id="btn-db"        class="px-4 py-2.5 rounded-xl bg-slate-700 hover:bg-slate-600 text-sm font-semibold transition-all"><i class="fas fa-database mr-1 text-purple-400"></i>Database</button>
+          <button id="btn-audit-run" class="px-4 py-2.5 rounded-xl bg-indigo-700 hover:bg-indigo-600 text-sm font-semibold transition-all"><i class="fas fa-chart-line mr-1"></i>Full Audit</button>
+          <button id="btn-send"      class="px-4 py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-600 text-sm font-semibold transition-all"><i class="fas fa-paper-plane mr-1"></i>Send Test</button>
+        </div>
+        <div id="diag-result" class="p-3 rounded-lg bg-slate-900/80 text-sm text-slate-300 min-h-8">View-only mode is active until an admin key is entered.</div>
+      </div>
+
+      <div class="grid grid-cols-2 md:grid-cols-4 gap-4 text-sm">
+        <div class="glass rounded-xl p-4"><p class="text-slate-400 text-xs mb-1">API Health</p><p id="health-status" class="font-bold">--</p><p id="health-detail" class="text-xs text-slate-500">--</p></div>
+        <div class="glass rounded-xl p-4"><p class="text-slate-400 text-xs mb-1">Delivery</p><p id="delivery-status" class="font-bold">--</p></div>
+        <div class="glass rounded-xl p-4"><p class="text-slate-400 text-xs mb-1">Database</p><p id="db-status" class="font-bold">--</p></div>
+        <div class="glass rounded-xl p-4"><p class="text-slate-400 text-xs mb-1">Network</p><p id="net-status" class="font-bold">--</p><p id="net-detail" class="text-xs text-slate-500"></p></div>
+      </div>
+
+      <!-- REAL-TIME ACTIVITY RADIO - Live Feed -->
+      <div class="bg-black border border-gray-800 rounded-2xl p-6 mb-6">
+        <div class="flex justify-between items-center mb-4">
+          <div class="flex items-center gap-3">
+            <div class="w-3 h-3 bg-red-500 rounded-full animate-pulse" id="live-indicator"></div>
+            <h2 class="text-xl font-bold text-white">Live Agent Radio</h2>
+            <span class="text-xs text-gray-500 bg-gray-900 px-2 py-1 rounded">EST Timezone</span>
+          </div>
+            <div class="flex gap-2">
+            <button data-call="toggleLiveFeed" id="feed-toggle" class="text-xs bg-emerald-600 px-3 py-1 rounded text-white">
+              <i class="fas fa-broadcast-tower mr-1"></i> LIVE
+            </button>
+            <button data-call="refreshFeed" class="text-xs bg-gray-700 hover:bg-gray-600 px-3 py-1 rounded text-white">
+              <i class="fas fa-sync-alt"></i>
+            </button>
+          </div>
+        </div>
+
+        <div id="live-radio-feed" class="font-mono text-sm h-64 overflow-y-auto bg-gray-950 rounded-lg p-4 space-y-2 border border-gray-800">
+          <div class="text-gray-600 italic">Connecting to live agent stream...</div>
+        </div>
+
+        <div class="mt-4 flex justify-between items-center text-xs text-gray-500 border-t border-gray-800 pt-2">
+          <span id="current-est-time">Loading EST time...</span>
+          <span>Auto-refresh every 3 seconds</span>
+        </div>
+      </div>
+
+      <div class="bg-gray-900 border border-gray-700 rounded-2xl p-6 mb-6">
+        <div class="flex justify-between items-center mb-6">
+          <h2 class="text-2xl font-bold text-white">
+            <i class="fas fa-user-tie mr-2 text-blue-400"></i>Agent Workforce
+          </h2>
+          <div class="flex gap-4 text-sm">
+            <div class="text-center">
+              <div class="text-2xl font-bold text-emerald-400" id="hired-count">0</div>
+              <div class="text-xs text-gray-500">Hired</div>
+            </div>
+            <div class="text-center">
+              <div class="text-2xl font-bold text-blue-400" id="working-count">0</div>
+              <div class="text-xs text-gray-500">On Duty</div>
+            </div>
+            <div class="text-center">
+              <div class="text-2xl font-bold text-purple-400" id="active-count">0</div>
+              <div class="text-xs text-gray-500">Active Now</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="grid md:grid-cols-3 gap-4 mb-6">
+          <div class="bg-gray-800 p-4 rounded-xl border border-orange-500/30">
+            <h3 class="text-orange-400 font-bold mb-2">Division 6: Scouts</h3>
+            <p class="text-xs text-gray-400 mb-3">Find leads, scrape sources</p>
+            <div class="flex gap-2">
+              <input type="number" id="hire-scout-count" value="10" min="1" max="1000" class="flex-1 bg-gray-900 border border-gray-700 rounded px-2 text-white text-sm">
+              <button data-call="hireAgents" data-call-arg='["scout"]' class="bg-orange-600 hover:bg-orange-500 text-white px-4 py-2 rounded font-bold text-sm">Hire</button>
+            </div>
+          </div>
+
+          <div class="bg-gray-800 p-4 rounded-xl border border-blue-500/30">
+            <h3 class="text-blue-400 font-bold mb-2">Division 2: Closers</h3>
+            <p class="text-xs text-gray-400 mb-3">Send emails, close sales</p>
+            <div class="flex gap-2">
+              <input type="number" id="hire-closer-count" value="5" min="1" max="500" class="flex-1 bg-gray-900 border border-gray-700 rounded px-2 text-white text-sm">
+              <button data-call="hireAgents" data-call-arg='["closer"]' class="bg-blue-600 hover:bg-blue-500 text-white px-4 py-2 rounded font-bold text-sm">Hire</button>
+            </div>
+          </div>
+
+          <div class="bg-gray-800 p-4 rounded-xl border border-purple-500/30">
+            <h3 class="text-purple-400 font-bold mb-2">Specialists</h3>
+            <p class="text-xs text-gray-400 mb-3">Support & analysis</p>
+            <div class="flex gap-2">
+              <input type="number" id="hire-specialist-count" value="2" min="1" max="100" class="flex-1 bg-gray-900 border border-gray-700 rounded px-2 text-white text-sm">
+              <button data-call="hireAgents" data-call-arg='["specialist"]' class="bg-purple-600 hover:bg-purple-500 text-white px-4 py-2 rounded font-bold text-sm">Hire</button>
+            </div>
+          </div>
+        </div>
+
+        <button onclick="openAgentRoster()" class="w-full bg-slate-800 hover:bg-slate-700 text-slate-300 font-bold py-3 px-4 rounded border border-slate-700 shadow flex items-center justify-center transition-colors">
+          <svg class="w-5 h-5 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 10h16M4 14h16M4 18h16"></path></svg>
+          View Full Agent Roster (Sub-page)
+        </button>
+      </div>
+
+      <div class="glass rounded-2xl p-6">
+        <h3 class="font-bold mb-4"><i class="fas fa-scroll text-slate-400 mr-2"></i>Internal Comms Log</h3>
+        <div id="last-logs" class="space-y-1.5 max-h-64 overflow-y-auto text-xs"></div>
+      </div>
+    </div>
+
+    <!-- SUPPLY CHAIN METRICS TAB -->
+    <div id="tab-supplychain" class="tab-content hidden space-y-6">
+      <div class="glass rounded-2xl p-6">
+        <h2 class="text-xl font-bold mb-2"><i class="fas fa-truck-moving text-emerald-300 mr-2"></i>Logistics &amp; Supply Chain</h2>
+        <p class="text-slate-400 text-sm mb-4">Live telemetry for the Gas Tank: inventory, burn rate, and historical output.</p>
+
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-4 mb-4">
+          <div class="bg-slate-800 rounded-xl p-4 text-center">
+            <p class="text-xs text-slate-400 mb-2">Live Gas Tank</p>
+            <div class="text-3xl font-bold text-emerald-400" id="scm-live-count">--</div>
+            <div class="mt-3 text-xs text-slate-400">Ceiling: <span id="scm-dynamic-ceiling">--</span></div>
+            <div class="mt-3 bg-gray-700 h-3 rounded overflow-hidden">
+              <div id="scm-progress" class="h-3 bg-emerald-400" style="width:0%"></div>
+            </div>
+            <div class="mt-2 text-xs text-slate-400" id="scm-percentage">--%</div>
+          </div>
+
+          <div class="bg-slate-800 rounded-xl p-4 text-center">
+            <p class="text-xs text-slate-400 mb-2">Burn Rate &amp; ETA</p>
+            <div class="text-2xl font-bold text-amber-300" id="scm-burn">--</div>
+            <div class="mt-2 text-xs text-slate-400" id="scm-days">ETA: -- days</div>
+          </div>
+
+          <div class="bg-slate-800 rounded-xl p-4 text-center">
+            <p class="text-xs text-slate-400 mb-2">Historical Output</p>
+            <div class="text-3xl font-bold text-purple-400" id="scm-used">--</div>
+            <div class="mt-2 text-xs text-slate-400">Total Delivered</div>
+          </div>
+        </div>
+
+        <div class="bg-slate-900/60 rounded-xl p-4 text-sm text-slate-300">
+          <p class="mb-2">This board refreshes every 60 seconds. Use the admin key to fetch live telemetry.</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- FACTORY FLOW TEST TAB -->
+    <div id="tab-flowtest" class="tab-content hidden space-y-6">
+      <div class="glass rounded-2xl p-6 border border-rose-500/30">
+        <h2 class="text-xl font-bold mb-2"><i class="fas fa-vial text-rose-300 mr-2"></i>Factory Flow Test</h2>
+        <p class="text-slate-400 text-sm mb-5">Inject a controlled test subscriber profile directly into the system without public signup.</p>
+
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-4 mb-4">
+          <div>
+            <label for="flowtest-email" class="block text-xs text-slate-400 mb-2">Target Email</label>
+              <input id="flowtest-email" type="email" value="" placeholder="recipient@example.com" class="w-full bg-slate-800 border border-slate-700 rounded-xl p-3 text-sm focus:outline-none focus:border-rose-400" />
+          </div>
+
+          <div>
+            <label for="flowtest-tier" class="block text-xs text-slate-400 mb-2">Subscription Tier</label>
+            <select id="flowtest-tier" class="w-full bg-slate-800 border border-slate-700 rounded-xl p-3 text-sm focus:outline-none focus:border-rose-400">
+              <option value="Trial">Trial (Public Board)</option>
+              <option value="Standard">Standard ($4.99 Walled Garden)</option>
+              <option value="Premium">Premium ($19.99 AI Butler)</option>
+            </select>
+          </div>
+
+          <div>
+            <label for="flowtest-theme" class="block text-xs text-slate-400 mb-2">Theme</label>
+            <select id="flowtest-theme" class="w-full bg-slate-800 border border-slate-700 rounded-xl p-3 text-sm focus:outline-none focus:border-rose-400">
+              <option value="Classic Paper">Classic Paper</option>
+              <option value="Evening Coffee">Evening Coffee</option>
+            </select>
+          </div>
+        </div>
+
+        <button id="run-flowtest-btn" data-call="runCrashTestInjection" class="w-full py-4 rounded-xl font-black text-lg bg-rose-600 hover:bg-rose-500 text-white border-b-4 border-rose-800 active:border-b-0 active:translate-y-1 transition-all">
+          <i class="fas fa-flask mr-2"></i>Run Crash Test Injection
+        </button>
+
+        <div id="flowtest-result" class="mt-4 p-3 rounded-lg bg-slate-900/80 text-sm text-slate-300 min-h-8">Ready for simulation.</div>
+      </div>
+    </div>
+
+    <!-- MARKETING TAB -->
+    <div id="tab-marketing" class="tab-content hidden space-y-6">
+      <div class="glass rounded-2xl p-6">
+        <h2 class="text-xl font-bold mb-4"><i class="fas fa-bullhorn text-pink-400 mr-2"></i>Marketing Division</h2>
+        <div class="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
+          <div class="bg-slate-800 rounded-xl p-4 text-center"><p class="text-xs text-slate-400 mb-1">Leads (30 min)</p><p id="m-leads" class="text-3xl font-bold text-emerald-400">--</p></div>
+          <div class="bg-slate-800 rounded-xl p-4 text-center"><p class="text-xs text-slate-400 mb-1">Conversion Rate</p><p id="m-conversion" class="text-3xl font-bold text-blue-400">--</p></div>
+          <div class="bg-slate-800 rounded-xl p-4 text-center"><p class="text-xs text-slate-400 mb-1">Revenue (Square)</p><p id="m-revenue" class="text-3xl font-bold text-purple-400">--</p></div>
+          <div class="bg-slate-800 rounded-xl p-4 text-center"><p class="text-xs text-slate-400 mb-1">Avg Compliance</p><p id="m-compliance" class="text-3xl font-bold text-amber-400">--</p></div>
+        </div>
+        <div class="grid grid-cols-2 gap-4">
+          <div class="bg-slate-800 rounded-xl p-4">
+            <h4 class="text-sm font-semibold mb-2">Live Acquisition Stream</h4>
+            <div id="m-live-feed" class="space-y-2 max-h-64 overflow-y-auto text-xs text-slate-400"></div>
+          </div>
+          <div class="bg-slate-800 rounded-xl p-4">
+            <h4 class="text-sm font-semibold mb-2">Agent Table</h4>
+            <table class="w-full text-xs"><thead><tr class="text-slate-500 border-b border-slate-700"><th class="text-left pb-2">Agent</th><th class="text-left pb-2">Status</th><th class="text-left pb-2">Score</th></tr></thead><tbody id="agent-table-body"></tbody></table>
+            <div id="agent-table-empty" class="text-slate-500 text-xs text-center py-4">No agents deployed yet.</div>
+          </div>
+        </div>
+        <p id="agent-count-label" class="text-xs text-slate-500 mt-3"></p>
+      </div>
+    </div>
+
+    <!-- CONTENT TAB -->
+    <div id="tab-content" class="tab-content hidden space-y-6">
+      <div class="glass rounded-2xl p-6">
+        <h2 class="text-xl font-bold mb-4"><i class="fas fa-newspaper text-blue-400 mr-2"></i>Content Studio</h2>
+        <div class="flex gap-3 mb-3">
+          <input id="theme-input" type="text" placeholder="Editorial theme, e.g. AI Automation" class="flex-1 bg-slate-800 border border-slate-700 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:border-emerald-500">
+          <button data-call="saveTheme" class="px-4 py-2.5 bg-emerald-600 hover:bg-emerald-500 rounded-xl text-sm font-semibold">Set Theme</button>
+        </div>
+        <button data-call="triggerAssembly" class="w-full py-3 bg-indigo-700 hover:bg-indigo-600 rounded-xl text-sm font-semibold">
+          <i class="fas fa-play mr-2"></i>Run Autonomous Assembly Line
+        </button>
+        <div id="assembly-result" class="text-xs text-slate-400 bg-slate-900 rounded-xl p-3 mt-3 min-h-10"></div>
+      </div>
+    </div>
+
+    <!-- GROWTH TAB -->
+    <div id="tab-growth" class="tab-content hidden space-y-6">
+      <div class="glass rounded-2xl p-6">
+        <h2 class="text-xl font-bold mb-4"><i class="fas fa-users text-cyan-400 mr-2"></i>Growth &amp; Leads</h2>
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div><h4 class="text-sm font-semibold mb-2">All Subscribers</h4><div id="subscriber-list" class="space-y-1 max-h-80 overflow-y-auto text-xs"></div></div>
+          <div><h4 class="text-sm font-semibold mb-2">New Today</h4><div id="subscriber-today" class="space-y-1 max-h-80 overflow-y-auto text-xs"></div></div>
+        </div>
+        <button data-call="loadSubscribers" class="mt-3 px-4 py-2 bg-slate-700 hover:bg-slate-600 rounded-xl text-xs font-semibold"><i class="fas fa-sync-alt mr-1"></i>Refresh</button>
+      </div>
+    </div>
+
+    <!-- CUSTOMER SERVICE TAB -->
+    <div id="tab-service" class="tab-content hidden space-y-6">
+      <h2 class="text-xl font-bold"><i class="fas fa-headset text-emerald-400 mr-2"></i>Customer Service Center</h2>
+      <div class="glass rounded-2xl p-6">
+        <h3 class="font-bold mb-4">Square Payment Log</h3>
+        <div id="payment-log" class="space-y-2 text-sm">Loading&hellip;</div>
+      </div>
+      <div class="glass rounded-2xl p-6">
+        <h3 class="font-bold mb-4">Recent Customers</h3>
+        <div id="customer-list" class="space-y-2">Loading&hellip;</div>
+      </div>
+      <div class="grid grid-cols-3 gap-4">
+        <div class="glass p-6 rounded-2xl text-center"><p class="text-slate-400 text-xs">Total Revenue</p><p id="square-revenue" class="text-4xl font-bold text-emerald-400 mt-1">$0.00</p></div>
+        <div class="glass p-6 rounded-2xl text-center"><p class="text-slate-400 text-xs">Avg Order</p><p id="avg-order" class="text-4xl font-bold text-blue-400 mt-1">$0.00</p></div>
+        <div class="glass p-6 rounded-2xl text-center"><p class="text-slate-400 text-xs">Active Customers</p><p id="active-customers" class="text-4xl font-bold text-purple-400 mt-1">0</p></div>
+      </div>
+    </div>
+
+    <!-- FINANCE TAB -->
+    <div id="tab-finance" class="tab-content hidden space-y-6">
+      <div class="glass rounded-2xl p-6">
+        <h2 class="text-xl font-bold mb-4"><i class="fas fa-dollar-sign text-green-400 mr-2"></i>Finance &amp; Revenue</h2>
+        <div class="grid grid-cols-2 md:grid-cols-4 gap-4 mb-4">
+          <div class="bg-slate-800 rounded-xl p-4 text-center"><p class="text-xs text-slate-400">Est. Monthly</p><p id="fin-monthly" class="text-2xl font-bold text-emerald-400">--</p></div>
+          <div class="bg-slate-800 rounded-xl p-4 text-center"><p class="text-xs text-slate-400">Paid Subs</p><p id="fin-paid" class="text-2xl font-bold text-blue-400">--</p></div>
+          <div class="bg-slate-800 rounded-xl p-4 text-center"><p class="text-xs text-slate-400">Conversion</p><p id="fin-conv" class="text-2xl font-bold text-purple-400">--</p></div>
+          <div class="bg-slate-800 rounded-xl p-4 text-center"><p class="text-xs text-slate-400">Today</p><p id="fin-today" class="text-2xl font-bold text-amber-400">--</p></div>
+        </div>
+        <button data-call="loadFinance" class="px-4 py-2 bg-slate-700 hover:bg-slate-600 rounded-xl text-xs font-semibold"><i class="fas fa-sync-alt mr-1"></i>Refresh</button>
+      </div>
+    </div>
+
+    <!-- COMPLIANCE TAB -->
+    <div id="tab-compliance" class="tab-content hidden space-y-6">
+      <div class="glass rounded-2xl p-6">
+        <h2 class="text-xl font-bold mb-4"><i class="fas fa-shield-alt text-indigo-400 mr-2"></i>Compliance &amp; Audit</h2>
+        <button data-call="runExecutiveAudit" class="mb-4 px-4 py-2 bg-indigo-700 hover:bg-indigo-600 rounded-xl text-sm font-semibold"><i class="fas fa-clipboard-check mr-1"></i>Run Executive Audit Now</button>
+        <div id="audit-result-block" class="bg-slate-900/60 rounded-xl p-4 text-sm text-slate-300 min-h-24">Run audit to see results.</div>
+      </div>
+    </div>
+
+    <div id="tab-legal" class="tab-content hidden space-y-6">
+      <div class="glass rounded-2xl p-6 space-y-5">
+        <div class="flex items-start justify-between gap-4 flex-wrap">
+          <div>
+            <h2 class="text-xl font-bold mb-1"><i class="fas fa-gavel text-rose-300 mr-2"></i>Legal Review Gate</h2>
+            <p class="text-sm text-slate-400">Manual queue + AI auto-approval switch + low-tank refill controls for rights-safe issue delivery.</p>
+          </div>
+          <button data-call="loadLegalReviews" class="px-3 py-1.5 bg-slate-700 hover:bg-slate-600 rounded-xl text-xs font-semibold"><i class="fas fa-sync-alt mr-1"></i>Refresh</button>
+        </div>
+
+        <div class="grid md:grid-cols-2 gap-4">
+          <div class="bg-slate-800 rounded-xl p-4">
+            <div class="flex items-center justify-between gap-3 mb-2">
+              <div>
+                <div class="text-xs text-slate-400">AI Auto Approval</div>
+                <div id="legal-auto-status" class="text-sm font-semibold text-emerald-300">Checking…</div>
+              </div>
+              <button data-call="toggleLegalAutoApproval" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-xs font-bold">Toggle</button>
+            </div>
+            <p class="text-xs text-slate-400">When on, curated in-house briefings are approved automatically. When off, they remain in the manual queue until approved.</p>
+          </div>
+          <div class="bg-slate-800 rounded-xl p-4">
+            <div class="flex items-center justify-between gap-3 mb-2">
+              <div>
+                <div class="text-xs text-slate-400">Tank Auto Refill</div>
+                <div id="legal-refill-status" class="text-sm font-semibold text-cyan-300">Checking…</div>
+              </div>
+              <button data-call="toggleLegalAutoRefill" class="px-3 py-1.5 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-xs font-bold">Toggle</button>
+            </div>
+            <p class="text-xs text-slate-400">If curated inventory drops under three unused items, the system refills the tank automatically.</p>
+          </div>
+        </div>
+
+        <div class="bg-slate-800 rounded-xl p-4 space-y-3">
+          <div class="flex items-center justify-between gap-3 flex-wrap">
+            <h3 class="font-semibold text-sm">Manual Approval Stack</h3>
+            <div class="flex gap-2 flex-wrap">
+              <button data-call="bulkApproveLegal" data-call-arg="today" class="px-3 py-1.5 bg-rose-600 hover:bg-rose-500 rounded-lg text-xs font-semibold">Approve Today</button>
+              <button data-call="bulkApproveLegal" data-call-arg="week" class="px-3 py-1.5 bg-amber-600 hover:bg-amber-500 rounded-lg text-xs font-semibold">Approve 7 Days</button>
+              <button data-call="bulkApproveLegal" data-call-arg="month" class="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 rounded-lg text-xs font-semibold">Approve 30 Days</button>
+            </div>
+          </div>
+          <div class="flex gap-2 flex-wrap">
+            <input id="legal-topic-input" type="text" placeholder="Optional topic for bulk approval (e.g. Travel)" class="flex-1 min-w-[220px] bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-sm" />
+            <button data-call="approveTopicLegal" class="px-3 py-2 bg-blue-600 hover:bg-blue-500 rounded-xl text-xs font-semibold">Approve Topic Queue</button>
+          </div>
+        </div>
+
+        <div class="grid md:grid-cols-2 gap-4">
+          <div class="bg-slate-900/70 rounded-xl border border-slate-700 overflow-hidden">
+            <div class="px-4 py-3 border-b border-slate-700 flex items-center justify-between gap-3">
+              <h3 class="font-semibold text-sm">Approval + Delivery Pipeline</h3>
+              <div class="text-xs text-slate-500">Input / output status</div>
+            </div>
+            <div id="legal-pipeline-status" class="p-4 text-sm text-slate-400">Loading pipeline state…</div>
+          </div>
+          <div class="bg-slate-900/70 rounded-xl border border-slate-700 overflow-hidden">
+            <div class="px-4 py-3 border-b border-slate-700 flex items-center justify-between gap-3">
+              <h3 class="font-semibold text-sm">Per-Topic Reservoir Status</h3>
+              <div class="text-xs text-slate-500">Queue health</div>
+            </div>
+            <div id="legal-reservoir-status" class="divide-y divide-slate-800 text-sm">
+              <div class="px-4 py-3 text-slate-400">Loading reservoir status…</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="bg-slate-900/70 rounded-xl border border-slate-700 overflow-hidden">
+          <div class="px-4 py-3 border-b border-slate-700 flex items-center justify-between gap-3">
+            <h3 class="font-semibold text-sm">Recent Legal Reviews</h3>
+            <div class="text-xs text-slate-500">Rights-safe briefings only</div>
+          </div>
+          <div id="legal-review-list" class="divide-y divide-slate-800 text-sm">
+            <div class="px-4 py-3 text-slate-400">Loading legal review queue…</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+... (trimmed for brevity in backup) ...

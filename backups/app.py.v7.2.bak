@@ -1,0 +1,598 @@
+import os
+import sqlite3
+import threading
+import time
+import json
+import base64
+import logging
+import random
+import re
+import html
+import datetime
+import functools
+import requests
+from flask import (
+    Flask,
+    request,
+    jsonify,
+    make_response,
+    send_from_directory,
+    redirect,
+    render_template,
+    session,
+    send_file,
+)
+from flask_cors import CORS
+
+# ============================================================
+# V3 RESTORED GLOBALS — All connectors plugged back in.
+# Stripped during wipe commit 2727057. Restored here.
+# MUST appear before any module-level code that references them.
+# ============================================================
+
+# --- Optional third-party feature flags (fail-safe imports) ---
+HAS_RESEND = False
+HAS_CELERY = False
+HAS_REDIS = False
+HAS_STRIPE = False
+
+try:
+    import resend as _resend_pkg
+    HAS_RESEND = True
+except Exception:
+    _resend_pkg = None
+
+try:
+    from celery import Celery
+    HAS_CELERY = True
+except Exception:
+    Celery = None
+
+try:
+    import redis as _redis_pkg
+    HAS_REDIS = True
+except Exception:
+    _redis_pkg = None
+
+try:
+    import stripe
+    HAS_STRIPE = True
+    stripe.api_key = os.environ.get('STRIPE_SECRET_KEY', '')
+except ImportError:
+    HAS_STRIPE = False
+
+# --- App & Logging -------------------------------------------------
+LOG_LEVEL = logging.DEBUG if os.environ.get('DEBUG', 'false').lower() in ('1', 'true', 'yes') else logging.INFO
+logging.basicConfig(format='%(asctime)s %(levelname)s %(name)s: %(message)s')
+logger = logging.getLogger('silvius')
+logger.setLevel(LOG_LEVEL)
+
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+DB_PATH = os.environ.get('SILVIUS_DB_PATH') or os.environ.get('DB_PATH') or os.path.join(BASE_DIR, 'empire_customers.db')
+
+app = Flask(__name__, template_folder=os.path.join(BASE_DIR, 'templates'), static_folder=os.path.join(BASE_DIR, 'assets'))
+CORS(app, resources={r"/*": {"origins": "*"}}, supports_credentials=True)
+app.secret_key = os.environ.get('FLASK_SECRET_KEY') or os.environ.get('ADMIN_COOKIE_SECRET') or 'dev-silvius-secret'
+
+CURRENT_ENGINE_VERSION = "v6.5 [Editorial V1 Engine]"
+
+CURRENT_NEWSLETTER_VERSION = "v6.5"
+
+
+# ====================== MISSING DB HELPERS (v5.7 fix) ======================
+def get_db():
+    """Safe DB connection for legacy routes and schema setup."""
+    conn = sqlite3.connect(DB_PATH)
+    conn.row_factory = sqlite3.Row
+    return conn
+
+
+def execute_sql(query, params=(), commit=False, fetch_lastrowid=False):
+    """Execute SQL with optional commit and compatibility behavior."""
+    conn = get_db()
+    cur = conn.cursor()
+    try:
+        cur.execute(query, params)
+        statement = (query or '').lstrip().upper()
+        if statement.startswith(('SELECT', 'WITH', 'PRAGMA', 'EXPLAIN')):
+            return cur.fetchall()
+        if commit:
+            conn.commit()
+        if fetch_lastrowid:
+            return cur.lastrowid
+        return cur.rowcount
+    finally:
+        try:
+            cur.close()
+        except Exception:
+            pass
+        try:
+            conn.close()
+        except Exception:
+            pass
+
+
+def query_sql(query, params=(), one=False):
+    rows = execute_sql(query, params)
+    if one:
+        return dict(rows[0]) if rows else None
+    return [dict(r) for r in rows]
+
+
+def fetch_one(query, params=()):
+    return query_sql(query, params, one=True)
+
+
+def scalar(query, params=()):
+    row = fetch_one(query, params)
+    if row:
+        return list(row.values())[0]
+    return None
+
+# =====================================================================
+
+LOGO_KILL_LIST = (
+    'googleusercontent.com',
+    'gstatic.com',
+)
+
+def is_likely_logo_or_junk(url: str) -> bool:
+    """Heuristic to detect tiny favicons, proxy-served logo images, or known CDN proxies.
+    This does not make network calls and should be cheap to run inline.
+    """
+    if not url:
+        return False
+    try:
+        u = url.lower()
+        # Fast kill-list check for common Google CDN proxies
+        if any(k in u for k in LOGO_KILL_LIST):
+            return True
+        # Path-based heuristics (.ico, .svg, favicon, and size tokens in path)
+        path = urlparse(u).path if '://' in u else u
+        if path:
+            if path.endswith('.ico') or path.endswith('.svg'):
+                return True
+            if 'favicon' in path:
+                return True
+            if re.search(r'/\d{1,4}x\d{1,4}/', path):
+                return True
+        return False
+    except Exception:
+        return False
+
+
+def is_valid_image(url: str, timeout: int = 3) -> bool:
+    """Perform a lightweight HEAD (with small GET fallback) to verify the URL
+    points to a real image and meets minimum size thresholds (15KB).
+    Returns True when the URL looks like a usable hero image.
+    """
+    if not url or not str(url).lower().startswith('http'):
+        return False
+    try:
+        headers = {'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)'}
+        head = requests.head(url, timeout=timeout, allow_redirects=True, headers=headers)
+
+        # If HEAD fails, try a small GET as a fallback
+        if not head or not getattr(head, 'ok', False):
+            try:
+                g = requests.get(url, timeout=timeout, stream=True, headers=headers)
+                if not g or not getattr(g, 'ok', False):
+                    return False
+                content_type = (g.headers.get('Content-Type') or g.headers.get('content-type') or '').lower()
+                content_length = g.headers.get('Content-Length') or g.headers.get('content-length')
+                if content_length:
+                    try:
+                        if int(content_length) < 15000:
+                            return False
+                    except Exception:
+                        pass
+                if content_type and 'image' in content_type:
+                    return True
+                return url.lower().endswith(('.jpg', '.jpeg', '.png', '.gif', '.webp', '.bmp'))
+            except Exception:
+                return False
+
+        # Examine HEAD response headers
+        content_length = head.headers.get('Content-Length') or head.headers.get('content-length')
+        if content_length:
+            try:
+                if int(content_length) < 15000:  # 15KB minimum
+                    return False
+            except Exception:
+                pass
+
+        content_type = (head.headers.get('Content-Type') or head.headers.get('content-type') or '').lower()
+        if content_type and 'image' in content_type:
+            return True
+
+        # As a last-ditch effort, fetch a small portion and inspect the headers
+        try:
+            g = requests.get(url, timeout=timeout, stream=True, headers=headers)
+            if getattr(g, 'ok', False):
+                ctype = (g.headers.get('Content-Type') or g.headers.get('content-type') or '').lower()
+                if ctype and 'image' in ctype:
+                    return True
+        except Exception:
+            pass
+
+        # Finally fallback to extension heuristic
+        return url.lower().endswith(('.jpg', '.jpeg', '.png', '.gif', '.webp', '.bmp'))
+    except Exception:
+        return False
+        rows = cur.fetchall()
+        return rows
+    finally:
+        try:
+            cur.close()
+        except Exception:
+            pass
+        try:
+            conn.close()
+        except Exception:
+            pass
+
+
+def query_sql(query, params=(), one=False):
+    rows = execute_sql(query, params)
+    if one:
+        return dict(rows[0]) if rows else None
+    return [dict(r) for r in rows]
+
+
+def fetch_one(query, params=()):
+    return query_sql(query, params, one=True)
+
+
+def scalar(query, params=()):
+    row = fetch_one(query, params)
+    if row:
+        return list(row.values())[0]
+    return None
+
+
+def ensure_basic_tables():
+    # Create conservative, compatible schemas used by admin UI and delivery helpers
+    try:
+        execute_sql('''
+            CREATE TABLE IF NOT EXISTS app_settings (
+                key TEXT PRIMARY KEY,
+                value TEXT,
+                updated_at TEXT
+            )
+        ''', commit=True)
+
+        execute_sql('''
+            CREATE TABLE IF NOT EXISTS subscribers (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                email TEXT UNIQUE,
+                plan TEXT,
+                join_date TEXT,
+                last_engaged TEXT,
+                status TEXT,
+                topic_preference TEXT,
+                verified_at TEXT,
+                created_at TEXT DEFAULT CURRENT_TIMESTAMP
+            )
+        ''', commit=True)
+
+        execute_sql('''
+            CREATE TABLE IF NOT EXISTS delivery_logs (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                email TEXT,
+                target_email TEXT,
+                subject TEXT,
+                topic TEXT,
+                source TEXT,
+                referrer TEXT,
+                status TEXT,
+                provider_response TEXT,
+                timestamp INTEGER,
+                created_at TEXT DEFAULT CURRENT_TIMESTAMP
+            )
+        ''', commit=True)
+
+        execute_sql('''
+            CREATE TABLE IF NOT EXISTS content_reservoir (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                niche_topic TEXT,
+                finished_newsletter TEXT,
+                is_used INTEGER DEFAULT 0,
+                created_at TEXT DEFAULT CURRENT_TIMESTAMP
+            )
+        ''', commit=True)
+
+        # Optional tables used by some admin flows; non-fatal if left empty
+        execute_sql('''
+            CREATE TABLE IF NOT EXISTS legal_reviews (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                article_id INTEGER,
+                topic TEXT,
+                original_title TEXT,
+                display_title TEXT,
+                source_url TEXT,
+                source_domain TEXT,
+                image_mode TEXT,
+                text_mode TEXT,
+                status TEXT,
+                auto_approved INTEGER DEFAULT 0,
+                notes TEXT,
+                checked_at TEXT,
+                approved_at TEXT
+            )
+        ''', commit=True)
+
+    except Exception as e:
+        logger.error('Failed to ensure basic tables: %s', e)
+
+
+def verify_global_schema():
+    """Ensure a comprehensive set of tables exist for the full application.
+    This function is idempotent and safe to run at import/startup.
+    """
+    master_tables = {
+        'app_settings': '''
+            CREATE TABLE IF NOT EXISTS app_settings (
+                key TEXT PRIMARY KEY,
+                value TEXT,
+                updated_at TEXT
+            )
+        ''',
+        'subscribers': '''
+            CREATE TABLE IF NOT EXISTS subscribers (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                email TEXT UNIQUE,
+                plan TEXT,
+                join_date TEXT,
+                last_engaged TEXT,
+                status TEXT,
+                topic_preference TEXT,
+                verified_at TEXT,
+                created_at TEXT DEFAULT CURRENT_TIMESTAMP
+            )
+        ''',
+        'delivery_logs': '''
+            CREATE TABLE IF NOT EXISTS delivery_logs (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                email TEXT,
+                target_email TEXT,
+                subject TEXT,
+                topic TEXT,
+                source TEXT,
+                referrer TEXT,
+                status TEXT,
+                provider_response TEXT,
+                timestamp INTEGER,
+                created_at TEXT DEFAULT CURRENT_TIMESTAMP
+            )
+        ''',
+        'delivery_log': '''
+            CREATE TABLE IF NOT EXISTS delivery_log (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                email TEXT,
+                provider_response TEXT,
+                status TEXT,
+                article_id INTEGER,
+                created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+            )
+        ''',
+        'content_reservoir': '''
+            CREATE TABLE IF NOT EXISTS content_reservoir (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                niche_topic TEXT,
+                finished_newsletter TEXT,
+                raw_source_data TEXT,
+                is_used INTEGER DEFAULT 0,
+                created_at TEXT DEFAULT CURRENT_TIMESTAMP
+            )
+        ''',
+        'legal_reviews': '''
+            CREATE TABLE IF NOT EXISTS legal_reviews (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                article_id INTEGER,
+                topic TEXT,
+                original_title TEXT,
+                display_title TEXT,
+                source_url TEXT,
+                source_domain TEXT,
+                image_mode TEXT,
+                text_mode TEXT,
+                status TEXT,
+                auto_approved INTEGER DEFAULT 0,
+                notes TEXT,
+                checked_at TEXT,
+                approved_at TEXT
+            )
+        ''',
+        'agent_audit': '''
+            CREATE TABLE IF NOT EXISTS agent_audit (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                timestamp TEXT,
+                agent TEXT,
+                task TEXT,
+                source TEXT,
+                output TEXT,
+                compliance INTEGER,
+                reason TEXT
+            )
+        ''',
+        'agent_shifts': '''
+            CREATE TABLE IF NOT EXISTS agent_shifts (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                agent_id TEXT,
+                division TEXT,
+                specialty TEXT,
+                clock_in TEXT,
+                clock_out TEXT,
+                tasks_count INTEGER DEFAULT 0,
+                conversions INTEGER DEFAULT 0,
+                performance_score REAL DEFAULT 0,
+                status TEXT DEFAULT 'active'
+            )
+        ''',
+        'system_logs': '''
+            CREATE TABLE IF NOT EXISTS system_logs (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                level TEXT,
+                message TEXT,
+                created_at TEXT DEFAULT CURRENT_TIMESTAMP
+            )
+        ''',
+    }
+
+    for name, ddl in master_tables.items():
+        try:
+            execute_sql(ddl, commit=True)
+        except Exception as e:
+            logger.warning('verify_global_schema failed for %s: %s', name, e)
+
+
+# Run the schema verifier at import/startup to heal missing tables
+try:
+    verify_global_schema()
+except Exception as _e:
+    logger.warning('verify_global_schema initial run failed: %s', _e)
+
+
+def get_app_setting(key, default=None):
+    """Fetch a simple key/value setting from app_settings table. Returns the string value or default."""
+    try:
+        row = fetch_one('SELECT value FROM app_settings WHERE key = ?', (key,))
+        if row and isinstance(row, dict) and 'value' in row:
+            return row['value']
+    except Exception:
+        pass
+    return default
+
+
+def set_app_setting(key, value):
+    """Insert or update a value into app_settings table."""
+    try:
+        existing = fetch_one('SELECT key FROM app_settings WHERE key = ?', (key,))
+        if existing:
+            execute_sql('UPDATE app_settings SET value = ?, updated_at = CURRENT_TIMESTAMP WHERE key = ?', (value, key), commit=True)
+        else:
+            execute_sql('INSERT INTO app_settings (key, value, updated_at) VALUES (?, ?, CURRENT_TIMESTAMP)', (key, value), commit=True)
+        return True
+    except Exception as e:
+        logger.debug('set_app_setting failed: %s', e)
+        return False
+
+
+# --- Admin helpers / auth -----------------------------------------
+def current_admin_api_key():
+    return (os.environ.get('ADMIN_API_KEY') or os.environ.get('ADMIN_KEY') or '').strip()
+
+
+def _admin_key_valid(req):
+    configured = current_admin_api_key()
+    if not configured:
+        return False
+    header_key = (req.headers.get('X-Admin-Key') or '').strip()
+    auth_header = (req.headers.get('Authorization') or '').strip()
+    bearer_key = auth_header.split(' ', 1)[1].strip() if auth_header.lower().startswith('bearer ') else ''
+    # Also allow query-string key for convenience from the admin UI (secure when served over HTTPS)
+    query_key = (req.args.get('key') or '').strip() if hasattr(req, 'args') else ''
+    return header_key == configured or bearer_key == configured or query_key == configured
+
+
+def require_admin_key(func):
+    @functools.wraps(func)
+    def wrapper(*args, **kwargs):
+        if request.method == 'OPTIONS':
+            return make_response('', 200)
+        if session.get('admin_authenticated'):
+            return func(*args, **kwargs)
+        if not _admin_key_valid(request):
+            return jsonify({'error': 'unauthorized'}), 401
+        return func(*args, **kwargs)
+
+    return wrapper
+
+
+# --- Resend client initialization (safe) --------------------------
+resend_client = None
+if HAS_RESEND and _resend_pkg is not None:
+    try:
+        _api_key = os.environ.get('RESEND_API_KEY', '')
+        if _api_key and hasattr(_resend_pkg, 'Resend'):
+            try:
+                resend_client = _resend_pkg.Resend(_api_key)
+                logger.info('Resend client initialized')
+            except Exception as _e:
+                logger.warning('Resend client failed to initialize: %s', _e)
+        else:
+            logger.info('Resend SDK present but no RESEND_API_KEY provided')
+    except Exception as _e:
+        logger.warning('Resend init failed: %s', _e)
+else:
+    resend_client = None
+
+
+# --- Scraper agent feature flags & imports (fail-safe) ----------
+HAS_FEEDPARSER = False
+HAS_NEWSPAPER = False
+HAS_BS4 = False
+
+try:
+    import feedparser as _feedparser
+    HAS_FEEDPARSER = True
+except Exception:
+    _feedparser = None
+
+try:
+    import newspaper as _newspaper_pkg
+    HAS_NEWSPAPER = True
+except Exception:
+    _newspaper_pkg = None
+
+try:
+    from bs4 import BeautifulSoup as _BeautifulSoup
+    HAS_BS4 = True
+except Exception:
+    _BeautifulSoup = None
+
+# Aggressive AI Initialization (best-effort import)
+HAS_GENAI = False
+try:
+    import google.generativeai as genai
+    HAS_GENAI = True
+except Exception:
+    genai = None
+    HAS_GENAI = False
+
+import re
+import html as _html
+from urllib.parse import urlparse, quote_plus
+
+
+# The Vault Matrix: Expanded Topic Fallbacks
+VAULT_MATRIX = {
+    "travel": [
+        "https://images.unsplash.com/photo-1436491865332-7a61a109cc05?q=80&w=1200&auto=format&fit=crop",  # Jet
+        "https://images.unsplash.com/photo-1476514525535-07fb3b4ae5f1?q=80&w=1200&auto=format&fit=crop"   # Boat
+    ],
+    "lifestyle": [
+        "https://images.unsplash.com/photo-1505330622279-bf7d7fc918f4?q=80&w=1200&auto=format&fit=crop",  # Architecture
+        "https://images.unsplash.com/photo-1522708323590-d24dbb6b0267?q=80&w=1200&auto=format&fit=crop"   # Interior
+    ],
+    "food": [
+        "https://images.unsplash.com/photo-1414235077428-338989a2e8c0?q=80&w=1200&auto=format&fit=crop",  # Fine Dining Plating
+        "https://images.unsplash.com/photo-1550966871-3ed3cdb5ed0c?q=80&w=1200&auto=format&fit=crop"   # Restaurant ambience
+    ],
+    "fashion": [
+        "https://images.unsplash.com/photo-1490481651871-ab68de25d43d?q=80&w=1200&auto=format&fit=crop",  # Fabric/Texture
+        "https://images.unsplash.com/photo-1445205170230-053b83016050?q=80&w=1200&auto=format&fit=crop"   # Runway aesthetic
+    ],
+    "home": [
+        "https://images.unsplash.com/photo-1600596542815-ffad4c1539a9?q=80&w=1200&auto=format&fit=crop",  # Luxury Mansion
+        "https://images.unsplash.com/photo-1512917774080-9991f1c4c750?q=80&w=1200&auto=format&fit=crop"   # Premium Kitchen
+    ],
+    "productivity": [
+        "https://images.unsplash.com/photo-1499951360447-b19be8fe80f5?q=80&w=1200&auto=format&fit=crop",  # Clean workspace
+        "https://images.unsplash.com/photo-1507925922837-326f12d9348d?q=80&w=1200&auto=format&fit=crop"   # Data/Flow state
+    ],
+    "default": [
+        "https://images.unsplash.com/photo-1486406146926-c627a92ad1ab?q=80&w=1200&auto=format&fit=crop",  # Business
+        "https://images.unsplash.com/photo-1451187580459-43490279c0fa?q=80&w=1200&auto=format&fit=crop"   # Global
+    ]
+}
