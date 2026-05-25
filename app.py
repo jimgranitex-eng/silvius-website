@@ -76,7 +76,9 @@ app.secret_key = os.environ.get('FLASK_SECRET_KEY') or os.environ.get('ADMIN_COO
 
 CURRENT_ENGINE_VERSION = "v6.5 [Editorial V1 Engine]"
 
-CURRENT_NEWSLETTER_VERSION = "v6.5"
+# Compile-time visible newsletter runtime version. Bumped to v7.2 via additive upgrade.
+# Note: Admin UI can still override via the persisted 'active_engine_version' app_setting.
+CURRENT_NEWSLETTER_VERSION = "v7.2"
 
 
 # ====================== MISSING DB HELPERS (v5.7 fix) ======================
@@ -2545,6 +2547,125 @@ try:
 except Exception:
     # Non-fatal if the file is not present in some environments
     pass
+
+
+# -----------------------------
+# Additive v7.2 generators
+# -----------------------------
+def generate_premium_newsletter_v7_2(topic="General", tone="magazine"):
+    """Additive v7.2: premium long-form newsletter generator (additive-only).
+
+    Attempts deep LLM synthesis via run_ai_task_v2 when available, with
+    conservative local fallbacks. Returns a list of dicts [{'title','html'}].
+    """
+    logger.info(f"[v7.2] Generating premium newsletter for topic: {topic}")
+    try:
+        # Assemble a small master dossier from recon helper (best-effort)
+        try:
+            recon = get_raw_dossier_for_recon(topic) or []
+        except Exception:
+            recon = []
+
+        master_text = "\n\n".join([
+            f"TITLE: {r.get('title','')}\nBODY: {r.get('body_excerpt','') or r.get('summary','')}" for r in recon
+        ])
+
+        hero_image = None
+        final_html = None
+
+        # Prefer deep GenAI path if available
+        try:
+            if HAS_GENAI and genai:
+                prompt = f"""
+You are the Editor-in-Chief for a premium magazine newsletter on the topic '{topic}'.
+
+Produce a single coherent article with the following structure:
+- A strong title wrapped in <h1> tags.
+- Three flowing narrative paragraphs (each 180-400 words) wrapped in <p> tags. No lists or bullets.
+- A final actionable takeaway wrapped in a <div> with a short paragraph inside.
+
+RAW_SOURCE:
+{master_text}
+"""
+                api_key = os.environ.get('GEMINI_API_KEY') or os.environ.get('GENAI_API_KEY') or os.environ.get('GOOGLE_API_KEY')
+                try:
+                    genai.configure(api_key=api_key)
+                except Exception:
+                    pass
+
+                try:
+                    if hasattr(genai, 'generate'):
+                        resp = genai.generate(model='gemini-1.0', prompt=prompt, max_output_tokens=1800)
+                        final_html = getattr(resp, 'text', None) or (resp.get('output') if isinstance(resp, dict) else None)
+                    elif hasattr(genai, 'text') and hasattr(genai.text, 'generate'):
+                        resp = genai.text.generate(model='gemini-1.0', input=prompt, max_output_tokens=1800)
+                        final_html = getattr(resp, 'text', None) or ''
+                except Exception as e:
+                    logger.warning('[v7.2] GenAI call failed (falling back): %s', e)
+        except Exception:
+            final_html = None
+
+        # If we have valid LLM output, return it
+        if final_html:
+            return [{'title': f'v7.2 Premium: {topic}', 'html': final_html}]
+
+        # Local fallback: attempt V2 batch generator
+        try:
+            v2 = generate_article_batch_v2(topic)
+            if v2:
+                return v2
+        except Exception:
+            pass
+
+        # Conservative local synthesis: join summaries into longer paragraphs
+        paras = []
+        for r in recon:
+            snippet = (r.get('body_excerpt') or r.get('summary') or '').strip()
+            if not snippet:
+                continue
+            parts = [p.strip() for p in re.split(r'\n{1,3}', snippet) if p.strip()]
+            for p in parts:
+                if len(p.split()) > 40:
+                    paras.append(p)
+
+        if len(paras) < 3:
+            joined = ' '.join([r.get('summary','') or r.get('body_excerpt','') or '' for r in recon])
+            words = joined.split()
+            if words:
+                # create 3 rough paragraphs
+                sz = max(150, int(len(words) / 3))
+                paras = [' '.join(words[i*sz:(i+1)*sz]) for i in range(3)]
+
+        body_html = ''
+        from html import escape as _escape
+        for p in paras[:3]:
+            body_html += f"<p style='font-size:16px;line-height:1.95;margin-bottom:18px;color:#e2e8f0;'>" + _escape(p) + "</p>"
+
+        if not body_html:
+            body_html = "<p>No source material available for this topic at this time.</p>"
+
+        final_html = f"<h1 style='font-size:28px;color:#00ffc3;margin-bottom:12px;'>Premium Briefing: {html.escape(topic)}</h1>" + body_html
+        final_html += "<div style='background:#f1f5f9;padding:14px;border-left:4px solid #0f766e;margin-top:20px;color:#0f172a;'><p style='margin:0;'>Takeaway: Curated strategic insight for operators and decision-makers.</p></div>"
+        return [{'title': f'Premium Briefing: {topic}', 'html': str(final_html)}]
+    except Exception as e:
+        logger.exception('[v7.2] generate_premium_newsletter_v7_2 failed: %s', e)
+        return []
+
+
+def generate_newsletter_by_version(topic='General'):
+    """Router that dispatches to the appropriate generator based on active version."""
+    try:
+        active = (get_app_setting('active_engine_version') or CURRENT_NEWSLETTER_VERSION or '').lower()
+        if 'v7.2' in active:
+            return generate_premium_newsletter_v7_2(topic)
+        if 'v6' in active:
+            return generate_article_batch(topic)
+        if is_ai_enabled():
+            return generate_article_batch_v2(topic)
+        return generate_article_batch(topic)
+    except Exception as e:
+        logger.exception('generate_newsletter_by_version router failed: %s', e)
+        return generate_article_batch(topic)
 
 
 if __name__ == '__main__':
