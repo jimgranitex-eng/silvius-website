@@ -74,9 +74,9 @@ app = Flask(__name__, template_folder=os.path.join(BASE_DIR, 'templates'), stati
 CORS(app, resources={r"/*": {"origins": "*"}}, supports_credentials=True)
 app.secret_key = os.environ.get('FLASK_SECRET_KEY') or os.environ.get('ADMIN_COOKIE_SECRET') or 'dev-silvius-secret'
 
-CURRENT_ENGINE_VERSION = "v7.2 [Editorial V2 Engine]"
+CURRENT_ENGINE_VERSION = "v7.1.0 [Editorial V2 Engine]"
 
-CURRENT_NEWSLETTER_VERSION = "v7.2"
+CURRENT_NEWSLETTER_VERSION = "v7.1.0"
 
 
 # ====================== MISSING DB HELPERS (v5.7 fix) ======================
@@ -479,7 +479,7 @@ def set_app_setting(key, value):
 
 
 def get_effective_engine_version():
-    """Return the effective engine version, normalizing legacy v6.* values to v7.2."""
+    """Return the effective engine version, normalizing legacy v6.* values to v7.1.0."""
     active = get_app_setting('active_engine_version')
     if isinstance(active, str) and active.lower().startswith('v6.'):
         set_app_setting('active_engine_version', CURRENT_ENGINE_VERSION)
@@ -655,7 +655,7 @@ def dedupe_paragraphs(paragraphs):
 
 def sanitize_article_html(article_text, top_image=None, rss_summary=""):
     """
-    Premium Editorial Formatter v7.2: Prioritizes flowing paragraphs, rejects short fragments.
+    Premium Editorial Formatter v7.1.0: Prioritizes flowing paragraphs, rejects short fragments.
     Includes safety fallback, reference scrubbing, and de-duplication.
     """
     structured_html = ""
@@ -1790,7 +1790,7 @@ def admin_newsletter_versions():
         current_newsletter = get_app_setting('active_newsletter_version') or CURRENT_NEWSLETTER_VERSION
         versions = [
             {'name': current_newsletter, 'label': f'CURRENT ({current_newsletter})'},
-            {'name': 'v7.2', 'label': 'v7.2'},
+            {'name': 'v7.1.0', 'label': 'v7.1.0'},
             {'name': 'v7.0', 'label': 'v7.0'},
             {'name': 'v6.5', 'label': 'v6.5'},
         ]
@@ -2602,8 +2602,8 @@ except Exception:
 
 
 def generate_premium_newsletter_v7_2(newsletter_sections, topic="General"):
-    """v7.2 - Forces long flowing narrative paragraphs (220-450+ words) for premium briefing output"""
-    logger.info(f"[ENGINE] v7.2 Long-Form Narrative activated for {topic}")
+    """v7.1.0 - Forces long flowing narrative paragraphs (220-450+ words) for premium briefing output"""
+    logger.info(f"[ENGINE] v7.1.0 Long-Form Narrative activated for {topic}")
 
     def extract_clean_paragraphs(raw_text):
         if not raw_text or len(raw_text) < 150:
@@ -2666,7 +2666,7 @@ def generate_premium_newsletter_v7_2(newsletter_sections, topic="General"):
         </div>
 
         <p style="text-align:right; color:#64748b; font-size:13px; margin-top:65px; opacity:0.65;">
-            Silvius Empire • v7.2 Long-Form Narrative • {datetime.datetime.now().strftime('%Y-%m-%d %H:%M')}
+            Silvius Empire • v7.1.0 Long-Form Narrative • {datetime.datetime.now().strftime('%Y-%m-%d %H:%M')}
         </p>
     </div>
     """
