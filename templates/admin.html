@@ -217,6 +217,12 @@
   <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css" rel="stylesheet">
   <style>
     body { background:#0a0f1e; font-family:'Inter',-apple-system,sans-serif; color:#e2e8f0; }
+    /* Force high-contrast readability for critical admin/newsletter areas */
+    body, .executive-dossier, .newsletter-content {
+      color: #f0f0f0 !important; /* Pure off-white */
+      background-color: #0b1120 !important; /* Deep dark blue-black */
+    }
+    a { color: #38bdf8 !important; } /* Bright blue links */
     .glass { background:rgba(15,23,42,0.82); backdrop-filter:blur(14px); border:1px solid rgba(51,65,85,0.5); }
     .metric-card { transition:transform .2s,border-color .2s; }
     .metric-card:hover { transform:translateY(-3px); border-color:rgba(16,185,129,.5); }

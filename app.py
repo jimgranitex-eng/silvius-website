@@ -74,9 +74,9 @@ app = Flask(__name__, template_folder=os.path.join(BASE_DIR, 'templates'), stati
 CORS(app, resources={r"/*": {"origins": "*"}}, supports_credentials=True)
 app.secret_key = os.environ.get('FLASK_SECRET_KEY') or os.environ.get('ADMIN_COOKIE_SECRET') or 'dev-silvius-secret'
 
-CURRENT_ENGINE_VERSION = "v7.1.0 [Editorial V2 Engine]"
+CURRENT_ENGINE_VERSION = "v7.1.2 [Recovered]"
 
-CURRENT_NEWSLETTER_VERSION = "v7.1.0"
+CURRENT_NEWSLETTER_VERSION = "v7.1.2"
 
 
 # ====================== MISSING DB HELPERS (v5.7 fix) ======================
@@ -479,12 +479,30 @@ def set_app_setting(key, value):
 
 
 def get_effective_engine_version():
-    """Return the effective engine version, normalizing legacy v6.* values to v7.1.0."""
+    """Return the effective engine version, normalizing legacy v6.* values to the current v7.x runtime."""
     active = get_app_setting('active_engine_version')
     if isinstance(active, str) and active.lower().startswith('v6.'):
         set_app_setting('active_engine_version', CURRENT_ENGINE_VERSION)
         return CURRENT_ENGINE_VERSION
     return active or CURRENT_ENGINE_VERSION
+
+
+# Ensure persistent app settings reflect the currently bundled versions.
+# This runs at import/startup and is safe to call repeatedly.
+try:
+    try:
+        if get_app_setting('active_engine_version') != CURRENT_ENGINE_VERSION:
+            set_app_setting('active_engine_version', CURRENT_ENGINE_VERSION)
+    except Exception:
+        # No-op if DB not yet writable or running in thin env
+        pass
+    try:
+        if get_app_setting('active_newsletter_version') != CURRENT_NEWSLETTER_VERSION:
+            set_app_setting('active_newsletter_version', CURRENT_NEWSLETTER_VERSION)
+    except Exception:
+        pass
+except Exception:
+    logger.debug('initial app_settings update failed during startup')
 
 
 # --- Admin helpers / auth -----------------------------------------
@@ -760,11 +778,20 @@ def run_ai_task(arg1, arg2=None, top_image=None, max_output_tokens=800, model_hi
                     pass
 
                 # Preferred method varies by SDK version; try common entrypoints
+                # Use a defensive configuration dict for Gemini calls; include penalties to reduce repetition
+                model_to_use = (model_hint or os.environ.get('GENAI_DEFAULT_MODEL') or 'gemini-1.5-flash')
+                genai_kwargs = {
+                    'max_output_tokens': max_output_tokens,
+                    'temperature': 0.7,
+                    'frequency_penalty': 0.5,
+                    'presence_penalty': 0.5,
+                }
+
                 if hasattr(genai, 'generate'):
-                    resp = genai.generate(model=(model_hint or 'gemini-1.0'), prompt=final_prompt, max_output_tokens=max_output_tokens)
+                    resp = genai.generate(model=model_to_use, prompt=final_prompt, **genai_kwargs)
                     out = getattr(resp, 'text', None) or (resp.get('output') if isinstance(resp, dict) else None)
                 elif hasattr(genai, 'text') and hasattr(genai.text, 'generate'):
-                    resp = genai.text.generate(model=(model_hint or 'gemini-1.0'), input=final_prompt, max_output_tokens=max_output_tokens)
+                    resp = genai.text.generate(model=model_to_use, input=final_prompt, **genai_kwargs)
                     # Some SDKs return a nested structure
                     out = ''
                     if hasattr(resp, 'text'):
@@ -837,11 +864,18 @@ def run_ai_task_v2(master_dossier_text, top_image=None, topic="Newsletter", max_
                 pass
             try:
                 out = None
+                model_to_use = (model_hint or os.environ.get('GENAI_DEFAULT_MODEL') or 'gemini-1.5-flash')
+                genai_kwargs = {
+                    'max_output_tokens': max_output_tokens,
+                    'temperature': 0.7,
+                    'frequency_penalty': 0.5,
+                    'presence_penalty': 0.5,
+                }
                 if hasattr(genai, 'generate'):
-                    resp = genai.generate(model=(model_hint or 'gemini-1.0'), prompt=ai_instruction_v2, max_output_tokens=max_output_tokens)
+                    resp = genai.generate(model=model_to_use, prompt=ai_instruction_v2, **genai_kwargs)
                     out = getattr(resp, 'text', None) or (resp.get('output') if isinstance(resp, dict) else None)
                 elif hasattr(genai, 'text') and hasattr(genai.text, 'generate'):
-                    resp = genai.text.generate(model=(model_hint or 'gemini-1.0'), input=ai_instruction_v2, max_output_tokens=max_output_tokens)
+                    resp = genai.text.generate(model=model_to_use, input=ai_instruction_v2, **genai_kwargs)
                     out = getattr(resp, 'text', None) or ''
                     if not out and isinstance(resp, dict):
                         out = resp.get('candidates', [{}])[0].get('content') or resp.get('output') or ''
@@ -2602,8 +2636,8 @@ except Exception:
 
 
 def generate_premium_newsletter_v7_2(newsletter_sections, topic="General"):
-    """v7.1.0 - Forces long flowing narrative paragraphs (220-450+ words) for premium briefing output"""
-    logger.info(f"[ENGINE] v7.1.0 Long-Form Narrative activated for {topic}")
+    """v7.1.2 - Forces long flowing narrative paragraphs (220-450+ words) for premium briefing output"""
+    logger.info(f"[ENGINE] v7.1.2 Long-Form Narrative activated for {topic}")
 
     def extract_clean_paragraphs(raw_text):
         if not raw_text or len(raw_text) < 150:
@@ -2666,7 +2700,7 @@ def generate_premium_newsletter_v7_2(newsletter_sections, topic="General"):
         </div>
 
         <p style="text-align:right; color:#64748b; font-size:13px; margin-top:65px; opacity:0.65;">
-            Silvius Empire • v7.1.0 Long-Form Narrative • {datetime.datetime.now().strftime('%Y-%m-%d %H:%M')}
+            Silvius Empire • v7.1.2 Long-Form Narrative • {datetime.datetime.now().strftime('%Y-%m-%d %H:%M')}
         </p>
     </div>
     """
