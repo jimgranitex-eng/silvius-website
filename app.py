@@ -1,55 +1,112 @@
+# ==========================================
+# [SYSTEM_ID: IMPORTS_AND_BOOTSTRAP_START]
+# RESPONSIBILITY: Module imports and Flask bootstrap (logging, app creation, CORS)
+# ==========================================
 import os
-        if True:
-            try:
-                # Configure the SDK (idempotent)
-                try:
-                    genai.configure(api_key=api_key)
-                except Exception:
-                    # Some genai versions expect client setup elsewhere; ignore failures
-                    pass
+import sqlite3
 
-                # Preferred method varies by SDK version; try common entrypoints
-                model_to_use = (model_hint or os.environ.get('GENAI_DEFAULT_MODEL') or 'gemini-1.5-flash')
-                # If we have raw_text, we want a deep synthesis; increase tokens and penalties.
-                if raw_text:
-                    genai_kwargs = {
-                        'max_output_tokens': max(max_output_tokens or 0, 3000),
-                        'temperature': 0.8,
-                        'frequency_penalty': 0.8,
-                        'presence_penalty': 0.8,
-                    }
+import datetime
+from datetime import datetime as _dt
+import threading
+import time
+import requests
+import base64
+import random
+import re
+import feedparser
+from urllib.parse import urlparse, quote_plus
+from flask import Flask, request, jsonify, make_response, send_from_directory, redirect, render_template, session, Response, stream_with_context
+from flask_cors import CORS
+import json
+
+# Optional modular agents package. If present we prefer its implementations so
+# the heavy extraction and delivery logic can live in a separate package.
+try:
+    import agents.content_engine as content_engine
+    import agents.delivery_agent as delivery_agent
+    import agents.compliance_desk as compliance_desk
+except Exception:
+    # If the agents package isn't available in this environment, leave
+    # content_engine/delivery_agent/compliance_desk as None so callers can fall back.
+    content_engine = None
+    delivery_agent = None
+    compliance_desk = None
+try:
+    import v2_engine
+except Exception:
+    v2_engine = None
+import logging
+from contextlib import contextmanager
+import functools
+
+# Configure logging
+LOG_LEVEL = logging.DEBUG if os.environ.get('DEBUG', 'false').lower() in ('1', 'true', 'yes') else logging.INFO
+logging.basicConfig(format='%(asctime)s %(levelname)s %(name)s: %(message)s')
+
+# Logger and Flask app
+logger = logging.getLogger('silvius')
+logger.setLevel(LOG_LEVEL)
+
+# --- Helper adapters / fallbacks for modularized helpers ---
+def evaluate_content_compliance(topic, original_title='', source_url='', html_content=''):
+    """Adapter that delegates to agents.compliance_desk if available, else returns conservative stub."""
+    try:
+        if 'compliance_desk' in globals() and compliance_desk:
+            return compliance_desk.evaluate_content_compliance(topic, original_title=original_title, source_url=source_url, html_content=html_content)
+    except Exception:
+        logger.debug('compliance_desk.evaluate_content_compliance failed', exc_info=True)
+    return {'status': 'pending_manual', 'auto_approved': 0, 'notes': 'Fallback review (stub).', 'compliance_score': 0}
+
+
+def record_legal_review(article_id, review):
+    """Adapter to persist a legal review; delegates to compliance_desk when present."""
+    try:
+        if 'compliance_desk' in globals() and compliance_desk and hasattr(compliance_desk, 'record_legal_review'):
+            return compliance_desk.record_legal_review(article_id, review)
+    except Exception:
+        logger.debug('compliance_desk.record_legal_review failed', exc_info=True)
+    logger.info('Fallback record_legal_review: article_id=%s review=%s', article_id, review)
+    return True
+
+
+def sanitize_newsletter_html(html_content):
+    """Lightweight sanitizer for generated newsletter HTML used before DB insertion.
+
+    - Strips script/style/iframe/form/input/button tags
+    - Removes inline event handlers and javascript: hrefs
+    - Ensures image src is present or removes the img tag
+    """
+    try:
+        from bs4 import BeautifulSoup
+        import html as _html
+        soup = BeautifulSoup(html_content or '', 'html.parser')
+        for tag in soup(['script', 'style', 'iframe', 'form', 'input', 'button']):
+            tag.decompose()
+        for el in soup.find_all(True):
+            attrs = dict(el.attrs)
+            for a in list(attrs):
+                if a.lower().startswith('on') or a.lower() in ('style', 'srcset', 'data-src'):
+                    del el.attrs[a]
+                if a.lower() == 'href':
+                    href = el.attrs.get('href', '')
+                    if isinstance(href, str) and href.strip().lower().startswith('javascript:'):
+                        del el.attrs['href']
+            if el.name == 'img':
+                src = el.attrs.get('src') or el.attrs.get('data-src') or ''
+                if not src:
+                    el.decompose()
                 else:
-                    genai_kwargs = {
-                        'max_output_tokens': max_output_tokens,
-                        'temperature': 0.7,
-                        'frequency_penalty': 0.5,
-                        'presence_penalty': 0.5,
-                    }
-
-                if hasattr(genai, 'generate'):
-                    resp = genai.generate(model=model_to_use, prompt=final_prompt, **genai_kwargs)
-                    out = getattr(resp, 'text', None) or (resp.get('output') if isinstance(resp, dict) else None)
-                elif hasattr(genai, 'text') and hasattr(genai.text, 'generate'):
-                    resp = genai.text.generate(model=model_to_use, input=final_prompt, **genai_kwargs)
-                    # Some SDKs return a nested structure
-                    out = ''
-                    if hasattr(resp, 'text'):
-                        out = resp.text
-                    elif isinstance(resp, dict):
-                        out = resp.get('candidates', [{}])[0].get('content') or resp.get('output') or ''
-                    else:
-                        out = str(resp)
-                else:
-                    # Last-resort: try a simple call
-                    resp = genai.generate_text if hasattr(genai, 'generate_text') else None
-                    if resp:
-                        r = resp(model=model_to_use, prompt=final_prompt)
-                        out = getattr(r, 'text', None) or str(r)
-                    else:
-                        out = None
-
-                if out:
-                    return str(out).strip()
+                    el.attrs['src'] = src
+                    if not el.attrs.get('alt'):
+                        el.attrs['alt'] = 'Image'
+        return str(soup)
+    except Exception:
+        logger.debug('sanitize_newsletter_html failed', exc_info=True)
+        try:
+            import html as _html2
+            return _html2.escape(html_content or '')
+        except Exception:
+            return ''
 HAS_REDIS = False
 HAS_STRIPE = False
 
