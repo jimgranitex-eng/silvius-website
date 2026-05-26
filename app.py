@@ -1,38 +1,55 @@
 import os
-import sqlite3
-import threading
-import time
-import json
-import base64
-import logging
-import random
-import re
-import html
-import datetime
-import functools
-import requests
-from flask import (
-    Flask,
-    request,
-    jsonify,
-    make_response,
-    send_from_directory,
-    redirect,
-    render_template,
-    session,
-    send_file,
-)
-from flask_cors import CORS
+        if True:
+            try:
+                # Configure the SDK (idempotent)
+                try:
+                    genai.configure(api_key=api_key)
+                except Exception:
+                    # Some genai versions expect client setup elsewhere; ignore failures
+                    pass
 
-# ============================================================
-# V3 RESTORED GLOBALS — All connectors plugged back in.
-# Stripped during wipe commit 2727057. Restored here.
-# MUST appear before any module-level code that references them.
-# ============================================================
+                # Preferred method varies by SDK version; try common entrypoints
+                model_to_use = (model_hint or os.environ.get('GENAI_DEFAULT_MODEL') or 'gemini-1.5-flash')
+                # If we have raw_text, we want a deep synthesis; increase tokens and penalties.
+                if raw_text:
+                    genai_kwargs = {
+                        'max_output_tokens': max(max_output_tokens or 0, 3000),
+                        'temperature': 0.8,
+                        'frequency_penalty': 0.8,
+                        'presence_penalty': 0.8,
+                    }
+                else:
+                    genai_kwargs = {
+                        'max_output_tokens': max_output_tokens,
+                        'temperature': 0.7,
+                        'frequency_penalty': 0.5,
+                        'presence_penalty': 0.5,
+                    }
 
-# --- Optional third-party feature flags (fail-safe imports) ---
-HAS_RESEND = False
-HAS_CELERY = False
+                if hasattr(genai, 'generate'):
+                    resp = genai.generate(model=model_to_use, prompt=final_prompt, **genai_kwargs)
+                    out = getattr(resp, 'text', None) or (resp.get('output') if isinstance(resp, dict) else None)
+                elif hasattr(genai, 'text') and hasattr(genai.text, 'generate'):
+                    resp = genai.text.generate(model=model_to_use, input=final_prompt, **genai_kwargs)
+                    # Some SDKs return a nested structure
+                    out = ''
+                    if hasattr(resp, 'text'):
+                        out = resp.text
+                    elif isinstance(resp, dict):
+                        out = resp.get('candidates', [{}])[0].get('content') or resp.get('output') or ''
+                    else:
+                        out = str(resp)
+                else:
+                    # Last-resort: try a simple call
+                    resp = genai.generate_text if hasattr(genai, 'generate_text') else None
+                    if resp:
+                        r = resp(model=model_to_use, prompt=final_prompt)
+                        out = getattr(r, 'text', None) or str(r)
+                    else:
+                        out = None
+
+                if out:
+                    return str(out).strip()
 HAS_REDIS = False
 HAS_STRIPE = False
 
@@ -830,14 +847,19 @@ def run_ai_task(arg1, arg2=None, top_image=None, max_output_tokens=800, model_hi
         return str(arg2 or arg1 or '')
 
 
-def run_ai_task_v2(master_dossier_text, top_image=None, topic="Newsletter", max_output_tokens=1200, model_hint=None):
+def run_ai_task_v2(master_dossier_text, top_image=None, topic="Newsletter", max_output_tokens=3000, model_hint=None):
     """
     V2 Deep Synthesis Engine: Forces paragraph-based narrative, bans bullet points.
     """
     ai_instruction_v2 = f"""
     You are the Editor-in-Chief for a premium newsletter in the '{topic}' niche.
-    Your task is DEEP SYNTHESIS. You are receiving raw text from multiple sources. Do not list them. Do not summarize them individually. 
+    Your task is DEEP SYNTHESIS. You are receiving raw text from multiple sources. Do not list them. Do not summarize them individually.
     You must weave these sources into a cohesive, premium magazine-style narrative.
+
+    REQUIREMENTS:
+    - REQUIREMENT 1 (Length): You must write at least 800-1000 words. Provide extreme detail and expand on implications.
+    - REQUIREMENT 2 (Uniqueness): Do not repeat any facts or phrasing. If a detail was mentioned in the intro, do not repeat it later.
+    - REQUIREMENT 3 (Contrast): Focus on providing high-value, actionable insights rather than mere summary.
 
     🚨 STRICT NEGATIVE CONSTRAINTS (PENALTY FOR VIOLATION):
     - NO BULLET POINTS. Do not use <ul> or <li> tags.
@@ -846,7 +868,7 @@ def run_ai_task_v2(master_dossier_text, top_image=None, topic="Newsletter", max_
 
     REQUIRED HTML STRUCTURE:
     1. THE HOOK (<h1>Title</h1>)
-    2. THE NARRATIVE (3-4 flowing paragraphs wrapped in <p> tags. Tell a cohesive story).
+    2. THE NARRATIVE (multiple flowing paragraphs wrapped in <p> tags; aim for tightly connected paragraphs and do not repeat text).
     3. THE TAKEAWAY (A final paragraph wrapped in a styled <div> offering actionable advice).
 
     Return ONLY valid HTML. Do not include markdown ticks.
@@ -865,11 +887,12 @@ def run_ai_task_v2(master_dossier_text, top_image=None, topic="Newsletter", max_
             try:
                 out = None
                 model_to_use = (model_hint or os.environ.get('GENAI_DEFAULT_MODEL') or 'gemini-1.5-flash')
+                # Force a larger generation window and stronger anti-duplication penalties for deep synthesis
                 genai_kwargs = {
-                    'max_output_tokens': max_output_tokens,
-                    'temperature': 0.7,
-                    'frequency_penalty': 0.5,
-                    'presence_penalty': 0.5,
+                    'max_output_tokens': max(max_output_tokens or 0, 3000),
+                    'temperature': 0.8,
+                    'frequency_penalty': 0.8,
+                    'presence_penalty': 0.8,
                 }
                 if hasattr(genai, 'generate'):
                     resp = genai.generate(model=model_to_use, prompt=ai_instruction_v2, **genai_kwargs)
@@ -2680,7 +2703,7 @@ def generate_premium_newsletter_v7_2(newsletter_sections, topic="General"):
         '''
 
     finished_newsletter = f"""
-    <div style="font-family:system-ui,-apple-system,sans-serif; max-width:700px; margin:0 auto; background:#0f172a; color:#e2e8f0; padding:48px 30px; line-height:1.92;">
+    <div style="font-family:system-ui,-apple-system,sans-serif; max-width:700px; margin:0 auto; background:#0b1120; color:#ffffff; padding:20px; line-height:1.92;">
         <h1 style="color:#00ffc3; text-align:center; font-size:29px;">Master Intelligence Briefing: {topic}</h1>
         <p style="text-align:center; color:#94a3b8; font-size:14.5px; margin:10px 0 38px;">{datetime.datetime.now().strftime('%B %d, %Y')}</p>
         
