@@ -1141,7 +1141,7 @@ def generate_article_batch(topic="General"):
                 logger_local.info("[ENGINE] AI OFF → Premium Raw Magazine Builder v5.8 (Long-Form Narrative)")
 
                 if active_newsletter_version.lower().startswith('v7'):
-                    clean_html = generate_premium_newsletter_v7_0(newsletter_sections, topic=topic)
+                    clean_html = generate_premium_newsletter_v7_2(newsletter_sections, topic=topic)
                 else:
                     def extract_clean_paragraphs(raw_text):
                           if not raw_text:
@@ -2601,7 +2601,7 @@ except Exception:
 
 
 
-def generate_premium_newsletter_v7_0(newsletter_sections, topic="General"):
+def generate_premium_newsletter_v7_2(newsletter_sections, topic="General"):
     """v7.2 - Forces long flowing narrative paragraphs (220-450+ words) for premium briefing output"""
     logger.info(f"[ENGINE] v7.2 Long-Form Narrative activated for {topic}")
 
