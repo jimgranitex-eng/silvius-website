@@ -159,9 +159,9 @@ app = Flask(__name__, template_folder=os.path.join(BASE_DIR, 'templates'), stati
 CORS(app, resources={r"/*": {"origins": "*"}}, supports_credentials=True)
 app.secret_key = os.environ.get('FLASK_SECRET_KEY') or os.environ.get('ADMIN_COOKIE_SECRET') or 'dev-silvius-secret'
 
-CURRENT_ENGINE_VERSION = "v7.2.1 [Recovered]"
+CURRENT_ENGINE_VERSION = "v7.2.2 [Editorial V2 Engine]"
 
-CURRENT_NEWSLETTER_VERSION = "v7.2.1"
+CURRENT_NEWSLETTER_VERSION = "v7.2.2"
 
 
 # ====================== MISSING DB HELPERS (v5.7 fix) ======================
@@ -1150,8 +1150,9 @@ def generate_article_batch(topic="General"):
                         'link': final_publisher_url
                     })
                     
-                # EARLY EXIT: Stop scraping if we have 3 good articles to save server time
-                if successful_articles >= 3:
+                # EARLY EXIT: Stop scraping once we have a sufficient number of validated articles
+                # Increase threshold to improve coverage for premium edition
+                if successful_articles >= 7:
                     break
             except Exception as e:
                 logger_local.debug('Failed to process feed entry: %s', e)
