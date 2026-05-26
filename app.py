@@ -868,8 +868,6 @@ def run_ai_task(arg1, arg2=None, top_image=None, max_output_tokens=800, model_hi
                 genai_kwargs = {
                     'max_output_tokens': max_output_tokens,
                     'temperature': 0.7,
-                    'frequency_penalty': 0.5,
-                    'presence_penalty': 0.5,
                 }
 
                 if hasattr(genai, 'generate'):
@@ -959,8 +957,6 @@ def run_ai_task_v2(master_dossier_text, top_image=None, topic="Newsletter", max_
                 genai_kwargs = {
                     'max_output_tokens': max(max_output_tokens or 0, 3000),
                     'temperature': 0.8,
-                    'frequency_penalty': 0.8,
-                    'presence_penalty': 0.8,
                 }
                 if hasattr(genai, 'generate'):
                     resp = genai.generate(model=model_to_use, prompt=ai_instruction_v2, **genai_kwargs)
