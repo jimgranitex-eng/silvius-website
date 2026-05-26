@@ -47,6 +47,17 @@ logging.basicConfig(format='%(asctime)s %(levelname)s %(name)s: %(message)s')
 logger = logging.getLogger('silvius')
 logger.setLevel(LOG_LEVEL)
 
+# Feature flags - initialize to safe defaults
+HAS_RESEND = False
+HAS_CELERY = False
+HAS_REDIS = False
+HAS_STRIPE = False
+HAS_FEEDPARSER = False
+HAS_NEWSPAPER = False
+HAS_BS4 = False
+HAS_GENAI = False
+_resend_pkg = None
+
 # --- Helper adapters / fallbacks for modularized helpers ---
 def evaluate_content_compliance(topic, original_title='', source_url='', html_content=''):
     """Adapter that delegates to agents.compliance_desk if available, else returns conservative stub."""
