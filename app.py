@@ -74,9 +74,9 @@ app = Flask(__name__, template_folder=os.path.join(BASE_DIR, 'templates'), stati
 CORS(app, resources={r"/*": {"origins": "*"}}, supports_credentials=True)
 app.secret_key = os.environ.get('FLASK_SECRET_KEY') or os.environ.get('ADMIN_COOKIE_SECRET') or 'dev-silvius-secret'
 
-CURRENT_ENGINE_VERSION = "v6.5 [Editorial V1 Engine]"
+CURRENT_ENGINE_VERSION = "v7.2 [Editorial V2 Engine]"
 
-CURRENT_NEWSLETTER_VERSION = "v6.5"
+CURRENT_NEWSLETTER_VERSION = "v7.2"
 
 
 # ====================== MISSING DB HELPERS (v5.7 fix) ======================
@@ -478,6 +478,15 @@ def set_app_setting(key, value):
         return False
 
 
+def get_effective_engine_version():
+    """Return the effective engine version, normalizing legacy v6.* values to v7.2."""
+    active = get_app_setting('active_engine_version')
+    if isinstance(active, str) and active.lower().startswith('v6.'):
+        set_app_setting('active_engine_version', CURRENT_ENGINE_VERSION)
+        return CURRENT_ENGINE_VERSION
+    return active or CURRENT_ENGINE_VERSION
+
+
 # --- Admin helpers / auth -----------------------------------------
 def current_admin_api_key():
     return (os.environ.get('ADMIN_API_KEY') or os.environ.get('ADMIN_KEY') or '').strip()
@@ -646,7 +655,7 @@ def dedupe_paragraphs(paragraphs):
 
 def sanitize_article_html(article_text, top_image=None, rss_summary=""):
     """
-    Premium Editorial Formatter v6.5: Prioritizes flowing paragraphs, rejects short fragments.
+    Premium Editorial Formatter v7.2: Prioritizes flowing paragraphs, rejects short fragments.
     Includes safety fallback, reference scrubbing, and de-duplication.
     """
     structured_html = ""
@@ -1723,7 +1732,7 @@ def serve_admin_dashboard():
     # Expose current engine version, newsletter version, and delivery info to the admin template
     return render_template(
         'admin.html',
-        current_engine_version=get_app_setting('active_engine_version') or CURRENT_ENGINE_VERSION,
+        current_engine_version=get_effective_engine_version(),
         current_newsletter_version=get_app_setting('active_newsletter_version') or CURRENT_NEWSLETTER_VERSION,
         delivery_system_version=delivery_system_version,
         deploy_timestamp=deploy_timestamp,
@@ -1749,7 +1758,7 @@ def admin_engine_versions():
         versions = []
         seen = set()
         # Add active/current version by actual identifier value
-        active = get_app_setting('active_engine_version') or CURRENT_ENGINE_VERSION
+        active = get_effective_engine_version()
         active_name = str(active)
         versions.append({'name': active_name, 'label': f'CURRENT ({active_name})'})
         seen.add(active_name)
@@ -1781,8 +1790,9 @@ def admin_newsletter_versions():
         current_newsletter = get_app_setting('active_newsletter_version') or CURRENT_NEWSLETTER_VERSION
         versions = [
             {'name': current_newsletter, 'label': f'CURRENT ({current_newsletter})'},
-            {'name': 'v6.5', 'label': 'v6.5'},
+            {'name': 'v7.2', 'label': 'v7.2'},
             {'name': 'v7.0', 'label': 'v7.0'},
+            {'name': 'v6.5', 'label': 'v6.5'},
         ]
         return jsonify({'versions': versions}), 200
     except Exception as e:
@@ -2590,11 +2600,10 @@ except Exception:
     pass
 
 
-# ====================== v7.0 Strong Long-Form Narrative (Additive) ======================
 
 def generate_premium_newsletter_v7_0(newsletter_sections, topic="General"):
-    """v7.0 - Forces long flowing paragraphs (180-400+ words) like Food Sector example"""
-    logger.info(f"[ENGINE] v7.0 Long-Form Narrative activated for {topic}")
+    """v7.2 - Forces long flowing narrative paragraphs (220-450+ words) for premium briefing output"""
+    logger.info(f"[ENGINE] v7.2 Long-Form Narrative activated for {topic}")
 
     def extract_clean_paragraphs(raw_text):
         if not raw_text or len(raw_text) < 150:
@@ -2612,7 +2621,7 @@ def generate_premium_newsletter_v7_0(newsletter_sections, topic="General"):
         current = []
         for line in lines:
             current.append(line)
-            if len(' '.join(current)) > 380 or len(current) > 16:
+            if len(' '.join(current)) > 520 or len(current) > 18:
                 paragraphs.append(' '.join(current))
                 current = []
         if current:
@@ -2621,7 +2630,7 @@ def generate_premium_newsletter_v7_0(newsletter_sections, topic="General"):
 
     primary = newsletter_sections[0] if newsletter_sections else {'title': f'{topic} Update', 'raw_text': '', 'image': ''}
     primary_paras = extract_clean_paragraphs(primary.get('raw_text', ''))
-    executive_summary = '\n\n'.join(primary_paras[:98]) if primary_paras else "In-depth analysis of sector movements, risks, and opportunities."
+    executive_summary = '\n\n'.join(primary_paras[:120]) if primary_paras else "In-depth analysis of sector movements, risks, and opportunities."
 
     secondary_html = ""
     for art in newsletter_sections[1:5]:
@@ -2657,82 +2666,7 @@ def generate_premium_newsletter_v7_0(newsletter_sections, topic="General"):
         </div>
 
         <p style="text-align:right; color:#64748b; font-size:13px; margin-top:65px; opacity:0.65;">
-            Silvius Empire • v7.0 Long-Form Narrative • {datetime.datetime.now().strftime('%Y-%m-%d %H:%M')}
-        </p>
-    </div>
-    """
-    return finished_newsletter
-# =====================================================================
-
-
-# ====================== v7.0 Strong Long-Form Narrative (Additive) ======================
-
-def generate_premium_newsletter_v7_0(newsletter_sections, topic="General"):
-    """v7.0 - Forces long flowing paragraphs (180-400+ words) like Food Sector example"""
-    logger.info(f"[ENGINE] v7.0 Long-Form Narrative activated for {topic}")
-
-    def extract_clean_paragraphs(raw_text):
-        if not raw_text or len(raw_text) < 150:
-            return ["Comprehensive daily intelligence briefing with major developments, risks, opportunities, and strategic context."]
-        try:
-            if _BeautifulSoup is not None:
-                soup = _BeautifulSoup(raw_text, 'html.parser')
-                text = soup.get_text(separator='\n')
-            else:
-                text = str(raw_text)
-        except Exception:
-            text = str(raw_text)
-        lines = [line.strip() for line in text.split('\n') if len(line.strip()) > 60]
-        paragraphs = []
-        current = []
-        for line in lines:
-            current.append(line)
-            if len(' '.join(current)) > 380 or len(current) > 16:
-                paragraphs.append(' '.join(current))
-                current = []
-        if current:
-            paragraphs.append(' '.join(current))
-        return paragraphs[:160]
-
-    primary = newsletter_sections[0] if newsletter_sections else {'title': f'{topic} Update', 'raw_text': '', 'image': ''}
-    primary_paras = extract_clean_paragraphs(primary.get('raw_text', ''))
-    executive_summary = '\n\n'.join(primary_paras[:98]) if primary_paras else "In-depth analysis of sector movements, risks, and opportunities."
-
-    secondary_html = ""
-    for art in newsletter_sections[1:5]:
-        paras = extract_clean_paragraphs(art.get('raw_text', ''))
-        snippet = '\n\n'.join(paras[:68]) if paras else art.get('title', '')
-        img = art.get('image') or ''
-        secondary_html += f'''
-        <div style="background:#1e2937; border-radius:16px; padding:28px; margin-bottom:28px;">
-            {f'<img src="{img}" style="width:100%; border-radius:14px; margin-bottom:22px; height:260px; object-fit:cover;" alt="Sector">' if img else ''}
-            <h3 style="color:#00ffc3; margin:0 0 18px 0;">{art.get('title', 'Sector Signal')}</h3>
-            <p style="line-height:1.95; color:#e2e8f0; font-size:16.2px;">{snippet}</p>
-        </div>
-        '''
-
-    finished_newsletter = f"""
-    <div style="font-family:system-ui,-apple-system,sans-serif; max-width:700px; margin:0 auto; background:#0f172a; color:#e2e8f0; padding:48px 30px; line-height:1.92;">
-        <h1 style="color:#00ffc3; text-align:center; font-size:29px;">Master Intelligence Briefing: {topic}</h1>
-        <p style="text-align:center; color:#94a3b8; font-size:14.5px; margin:10px 0 38px;">{datetime.datetime.now().strftime('%B %d, %Y')}</p>
-        
-        {f'<img src="{primary.get("image","" )}" style="width:100%; border-radius:22px; margin:25px 0 40px;" alt="Featured">' if primary.get('image') else ''}
-        
-        <div style="background:#1e2937; padding:34px; border-radius:18px; margin:30px 0;">
-            <h2 style="color:#00ffc3; margin-top:0;">Executive Dossier</h2>
-            <p style="font-size:17.2px; line-height:2.05;">{executive_summary}</p>
-        </div>
-
-        <h2 style="color:#00ffc3; margin:48px 0 24px 0;">Additional Sector Signals</h2>
-        {secondary_html}
-
-        <div style="background:#1e2937; padding:30px; border-radius:18px; margin:45px 0;">
-            <h3 style="color:#00ffc3;">Operator Intel Brief</h3>
-            <p style="line-height:1.95;">Key actionable takeaways and developments to monitor closely.</p>
-        </div>
-
-        <p style="text-align:right; color:#64748b; font-size:13px; margin-top:65px; opacity:0.65;">
-            Silvius Empire • v7.0 Long-Form Narrative • {datetime.datetime.now().strftime('%Y-%m-%d %H:%M')}
+            Silvius Empire • v7.2 Long-Form Narrative • {datetime.datetime.now().strftime('%Y-%m-%d %H:%M')}
         </p>
     </div>
     """
