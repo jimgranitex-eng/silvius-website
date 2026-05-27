@@ -159,9 +159,9 @@ app = Flask(__name__, template_folder=os.path.join(BASE_DIR, 'templates'), stati
 CORS(app, resources={r"/*": {"origins": "*"}}, supports_credentials=True)
 app.secret_key = os.environ.get('FLASK_SECRET_KEY') or os.environ.get('ADMIN_COOKIE_SECRET') or 'dev-silvius-secret'
 
-CURRENT_ENGINE_VERSION = "v7.2.2"
+CURRENT_ENGINE_VERSION = "v7.2.3a | 2026-05-27T05:53:58Z"
 
-CURRENT_NEWSLETTER_VERSION = "v7.2.2"
+CURRENT_NEWSLETTER_VERSION = "v7.2.3a | 2026-05-27T05:53:58Z"
 
 
 # ====================== MISSING DB HELPERS (v5.7 fix) ======================
