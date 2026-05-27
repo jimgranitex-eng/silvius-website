@@ -159,10 +159,14 @@ app = Flask(__name__, template_folder=os.path.join(BASE_DIR, 'templates'), stati
 CORS(app, resources={r"/*": {"origins": "*"}}, supports_credentials=True)
 app.secret_key = os.environ.get('FLASK_SECRET_KEY') or os.environ.get('ADMIN_COOKIE_SECRET') or 'dev-silvius-secret'
 
-CURRENT_ENGINE_VERSION = "v7.2.3a | 2026-05-27T05:53:58Z"
+CURRENT_ENGINE_VERSION = "v7.2.3b | 2026-05-27T18:30:00Z"
 
-CURRENT_NEWSLETTER_VERSION = "v7.2.3a | 2026-05-27T05:53:58Z"
+CURRENT_NEWSLETTER_VERSION = "v7.2.3b | 2026-05-27T18:30:00Z"
 
+# Polite crawler identification and dossier targets (configurable via env)
+SILVIUS_USER_AGENT = os.environ.get('SILVIUS_USER_AGENT', 'SilviusBot/1.0 (+https://silvius.world/bot)')
+MIN_DOSSIER_WORDS = int(os.environ.get('SILVIUS_MIN_WORDS', '300'))
+MAX_FEED_ENTRIES = int(os.environ.get('SILVIUS_MAX_FEED_ENTRIES', '10'))
 
 # ====================== MISSING DB HELPERS (v5.7 fix) ======================
 def get_db():
@@ -780,12 +784,12 @@ def sanitize_article_html(article_text, top_image=None, rss_summary=""):
 
         # 2. Extract, Scrub, De-Dupe, and format LONG paragraphs
         if article_text:
-            raw_paras = [p.strip() for p in str(article_text).split('\n') if len(p.strip()) > 100]
+            raw_paras = [p.strip() for p in str(article_text).split('\n') if len(p.strip()) > 50]
             # The Magic Filter: Scrub references and kill duplicates
             raw_paras = dedupe_paragraphs(raw_paras)
 
             if raw_paras:
-                for p in raw_paras[:4]:
+                for p in raw_paras[:10]:
                     clean_p = bleach.clean(p, tags=['b', 'i', 'strong', 'em'], strip=True)
                     structured_html += f"<p style='font-size: 16px; line-height: 1.8; color: #334155; margin-bottom: 16px;'>{clean_p}</p>"
             elif rss_summary:
@@ -1012,7 +1016,8 @@ def generate_article_batch(topic="General"):
         # Collect hero image candidates discovered while scraping; we select final
         # hero after the feed loop so we can prefer non-proxied, full-size assets.
         hero_candidates = []
-        for entry in getattr(parsed_feed, 'entries', [])[:10]:
+        collected_texts = []
+        for entry in getattr(parsed_feed, 'entries', [])[:MAX_FEED_ENTRIES]:
             try:
                 hero_image = ''
                 domain = urlparse(entry.get('link', '#')).netloc.replace('www.', '').upper() if entry.get('link') else 'MARKET SOURCE'
@@ -1024,7 +1029,7 @@ def generate_article_batch(topic="General"):
                     try:
                         from newspaper import Config
                         config = Config()
-                        config.browser_user_agent = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36'
+                        config.browser_user_agent = SILVIUS_USER_AGENT
                         config.request_timeout = 15
                         # THE SYNC WELD: Ensure one source of truth for the real URL
                         final_publisher_url = entry.get('link')
@@ -1053,7 +1058,7 @@ def generate_article_batch(topic="General"):
                         # Hero Hunt Fallback: best-effort fetch of publisher OG image when top_image is missing or proxied
                         if not hero_image and final_publisher_url:
                             try:
-                                headers = {'User-Agent': getattr(config, 'browser_user_agent', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)')}
+                                headers = {'User-Agent': getattr(config, 'browser_user_agent', SILVIUS_USER_AGENT)}
                                 r_img = requests.get(final_publisher_url, timeout=6, headers=headers)
                                 if r_img.ok:
                                     # Prefer the already-imported BS4 if available
@@ -1080,7 +1085,7 @@ def generate_article_batch(topic="General"):
 
                 if not raw_text and _BeautifulSoup is not None and (final_publisher_url or entry.get('link')):
                     try:
-                        headers = {'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36'}
+                        headers = {'User-Agent': SILVIUS_USER_AGENT}
                         r = requests.get(final_publisher_url or entry.get('link'), timeout=8, headers=headers)
                         soup = _BeautifulSoup(r.content, 'html.parser')
                         
@@ -1125,6 +1130,8 @@ def generate_article_batch(topic="General"):
 
                 # CONTENT BYPASS: Use scraped body if available, otherwise fallback to RSS summary
                 final_body = scraped_body if scraped_body and len(scraped_body) > 100 else rss_summary
+                final_body = re.sub(r'\[SOURCE:\s*.*?\]|\[FEED SUMMARY:\s*.*?\]', '', final_body, flags=re.I|re.S)
+                final_body = re.sub(r'^\s*---\s*SOURCE.*$', '', final_body, flags=re.I|re.M).strip()
                 article_text_for_sanitize = final_body
 
                 # STRICT CONTENT GUARD: Ensure we scraped real article meat (Lowered for higher pass rate)
@@ -1132,6 +1139,7 @@ def generate_article_batch(topic="General"):
                 if final_body and len(final_body) > 40:
                     master_source_titles.append(source_title)
                     master_dossier_text += f"{article_text_for_sanitize}\n\n"
+                    collected_texts.append(article_text_for_sanitize)
                     if paragraphs:
                         master_sieve_paragraphs.extend(paragraphs[:2])
                     elif rss_summary:
@@ -1149,8 +1157,8 @@ def generate_article_batch(topic="General"):
                         'link': final_publisher_url
                     })
                     
-                # EARLY EXIT: Stop scraping if we have 3 good articles to save server time
-                if successful_articles >= 3:
+                # Stop once stitched text reaches long-form target
+                if len(' '.join(collected_texts).split()) >= MIN_DOSSIER_WORDS:
                     break
             except Exception as e:
                 logger_local.debug('Failed to process feed entry: %s', e)
@@ -2643,7 +2651,8 @@ def version_manager():
 def api_catch_all(subpath):
     # Generic fallback to ensure frontend never receives a 404 for /api/*
     try:
-        return jsonify({'status': 'online', 'endpoint': f'/api/{subpath}', 'message': 'Mock endpoint active', 'data': {}}), 200
+        logger.warning('Unimplemented API route requested: /api/%s', subpath)
+        return jsonify({'status': 'not_implemented', 'endpoint': f'/api/{subpath}', 'message': 'Endpoint not implemented', 'note': 'Catch-all returns 501 for missing API implementations.'}), 501
     except Exception as e:
         logger.exception('api_catch_all failed for %s: %s', subpath, e)
         return jsonify({'status': 'error', 'error': str(e)}), 500
@@ -2725,8 +2734,8 @@ except Exception:
 
 
 def generate_premium_newsletter_v7_2(newsletter_sections, topic="General"):
-    """v7.2.2 - Forces long flowing narrative paragraphs (220-450+ words) for premium briefing output"""
-    logger.info(f"[ENGINE] v7.2.2 Long-Form Narrative activated for {topic}")
+    """v7.2.3b - Forces long flowing narrative paragraphs for premium briefing output"""
+    logger.info(f"[ENGINE] v7.2.3b Long-Form Narrative activated for {topic}")
 
     def extract_clean_paragraphs(raw_text):
         if not raw_text or len(raw_text) < 150:
@@ -2789,7 +2798,7 @@ def generate_premium_newsletter_v7_2(newsletter_sections, topic="General"):
         </div>
 
         <p style="text-align:right; color:#64748b; font-size:13px; margin-top:65px; opacity:0.65;">
-            Silvius Empire • v7.2.2 Long-Form Narrative • {datetime.datetime.now().strftime('%Y-%m-%d %H:%M')}
+            Silvius Empire • v7.2.3b Long-Form Narrative • {datetime.datetime.now().strftime('%Y-%m-%d %H:%M')}
         </p>
     </div>
     """
