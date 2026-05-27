@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Silvius — Senior Executive Landing</title>
+  <link rel="stylesheet" href="/assets/css/dashboard.css">
+</head>
+<body class="bg-slate-900 text-slate-100">
+  <main class="max-w-4xl mx-auto p-6">
+    <header class="mb-6">
+      <h1 class="text-3xl font-bold">Executive Digest — Silvius</h1>
+      <p class="text-slate-400 mt-2">High-signal summaries tailored for busy leaders. Subscribe for daily briefs.</p>
+    </header>
+
+    <section id="hero" class="bg-slate-800 rounded-lg p-6 mb-6">
+      <h2 class="text-xl font-semibold">What's new</h2>
+      <div id="hero-summary" class="mt-4 text-slate-300">Loading…</div>
+      <div class="mt-4 flex gap-3">
+        <input id="email-input" type="email" placeholder="you@company.com" class="px-3 py-2 rounded bg-slate-900 border border-slate-700 flex-1" />
+        <button id="subscribe-btn" class="px-4 py-2 bg-emerald-600 rounded font-semibold">Join</button>
+      </div>
+    </section>
+
+    <section id="features" class="grid md:grid-cols-3 gap-4">
+      <div class="bg-slate-800 rounded-lg p-4">
+        <h3 class="font-bold">Verified Sources</h3>
+        <p class="text-slate-400 text-sm mt-2">We only summarize RSS feeds and display verified publisher images with a Press Citation Block for provenance.</p>
+      </div>
+      <div class="bg-slate-800 rounded-lg p-4">
+        <h3 class="font-bold">Short & Actionable</h3>
+        <p class="text-slate-400 text-sm mt-2">Each brief is under 300 words and includes a citation and link to the original publisher.</p>
+      </div>
+      <div class="bg-slate-800 rounded-lg p-4">
+        <h3 class="font-bold">A/B Controlled</h3>
+        <p class="text-slate-400 text-sm mt-2">We run simple A/B tests to optimize subject lines and landing behavior.</p>
+      </div>
+    </section>
+
+    <footer class="mt-8 text-xs text-slate-500">Built on Silvius — for legal-first publishers. Contact ops@silvius.example</footer>
+  </main>
+  <script>
+    document.getElementById('subscribe-btn').addEventListener('click', async function(){
+      const email = document.getElementById('email-input').value.trim();
+      if(!email) return alert('Enter an email');
+      await fetch('/api/verify/send-code', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({email})});
+      alert('Verification code sent to ' + email + ' — check your inbox.');
+    });
+  </script>
+</body>
+</html>

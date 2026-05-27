@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Don't Leave Empty Handed</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="/assets/js/dialog-overrides.js"></script>
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" rel="stylesheet">
+    <style>
+        .exit-modal { display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.8); z-index: 100; align-items: center; justify-content: center; }
+        .exit-modal.active { display: flex; animation: fadeIn 0.3s; }
+        @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+        .modal-content { animation: slideUp 0.3s; }
+        @keyframes slideUp { from { transform: translateY(50px); opacity: 0; } to { transform: translateY(0); opacity: 1; } }
+    </style>
+</head>
+<body class="bg-gray-950 text-gray-100">
+
+<div class="max-w-2xl mx-auto px-4 py-24 text-center">
+    <h1 class="text-4xl font-bold mb-6">Not Ready to Subscribe?</h1>
+    <p class="text-xl text-gray-400 mb-8">No problem. Try before you buy.</p>
+    
+    <div class="space-y-4">
+        <a href="sample-v2-instant.html" class="block bg-gray-800 hover:bg-gray-700 border border-gray-700 rounded-xl p-6 transition-all">
+            <i class="fas fa-book-open text-3xl mb-3 text-blue-400"></i>
+            <h3 class="font-bold text-lg">Read Sample Issue</h3>
+            <p class="text-sm text-gray-500 mt-1">No email required</p>
+        </a>
+        
+        <a href="index.html" class="block bg-blue-600 hover:bg-blue-500 rounded-xl p-6 transition-all">
+            <i class="fas fa-rocket text-3xl mb-3 text-white"></i>
+            <h3 class="font-bold text-lg text-white">Start 3-Day Trial</h3>
+            <p class="text-sm text-blue-200 mt-1">Full access, instant delivery</p>
+        </a>
+    </div>
+
+    <p class="mt-12 text-gray-600 text-sm">Move your mouse to the top of the browser to see something...</p>
+</div>
+
+<!-- Exit Intent Modal -->
+<div id="exitModal" class="exit-modal" data-call="closeExitModal">
+    <div class="modal-content bg-gray-900 border-2 border-yellow-500 rounded-2xl p-8 max-w-md mx-4 relative" data-stop-prop="true">
+        <button data-call="closeExitModal" class="absolute top-4 right-4 text-gray-500 hover:text-white">
+            <i class="fas fa-times"></i>
+        </button>
+        
+        <div class="text-center">
+            <div class="w-16 h-16 bg-yellow-500/20 rounded-full flex items-center justify-center mx-auto mb-4">
+                <i class="fas fa-gift text-3xl text-yellow-400"></i>
+            </div>
+            <h2 class="text-2xl font-bold mb-2">Wait! Take a Free Sample</h2>
+            <p class="text-gray-400 mb-6">No commitment. Just one issue to your inbox.</p>
+            
+            <form data-submit="handleTrialSubmit" class="space-y-3" novalidate>
+                <input name="email" type="email" id="exit-email" placeholder="Email address" required class="w-full bg-gray-950 border border-gray-700 rounded-lg px-4 py-3 focus:border-yellow-500 focus:outline-none">
+                <button type="submit" class="w-full bg-yellow-500 hover:bg-yellow-400 text-black font-bold py-3 rounded-lg transition-all">
+                    Send It Now →
+                </button>
+            </form>
+            
+            <button data-call="closeExitModal" class="text-gray-500 text-sm mt-4 hover:text-white">
+                No thanks, I'll pass
+            </button>
+        </div>
+    </div>
+</div>
+
+<script>
+    var exitShown = false;
+
+    document.addEventListener('mouseleave', function(e) {
+        if (e.clientY < 10 && !exitShown) {
+            showExitModal();
+            exitShown = true;
+        }
+    });
+
+    function showExitModal(e) {
+        if (e) e.preventDefault();
+        document.getElementById('exitModal').classList.add('active');
+    }
+
+    function closeExitModal(e) {
+        if (e) e.stopPropagation();
+        document.getElementById('exitModal').classList.remove('active');
+    }
+
+    async function handleTrialSubmit(e) {
+        e.preventDefault();
+        const form = e.target;
+        const email = (form.querySelector('[type=email]')||{}).value||'';
+        if(!email||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)){ alert('Please enter a valid email.'); return; }
+        const fd = new FormData(); fd.append('email', email);
+        const btn = form.querySelector('[type=submit]'); if(btn)btn.disabled=true;
+        try{ const res = await fetch('/start-trial',{ method:'POST', body: fd }); if(!res.ok) throw new Error('Activation failed'); closeExitModal(); alert('Thanks — check your inbox.'); }catch(err){ alert('Activation failed. Please try again.'); if(btn)btn.disabled=false }
+    }
+        // Local delegator for data-call, data-submit and stop-propagation flags
+        document.addEventListener('click', function(ev){
+            var el = ev.target && ev.target.closest ? ev.target.closest('[data-call]') : null;
+            if (!el) return;
+            ev.preventDefault();
+            var fn = window[el.dataset.call];
+            if (typeof fn === 'function') try{ fn(ev); } catch(e){ console.error(e); }
+        });
+        document.addEventListener('submit', function(ev){
+            var form = ev.target;
+            if (!form || !form.dataset || !form.dataset.submit) return;
+            ev.preventDefault();
+            var fn = window[form.dataset.submit];
+            if (typeof fn === 'function') try{ fn(ev); } catch(e){ console.error(e); }
+        });
+        document.querySelectorAll && document.querySelectorAll('[data-stop-prop]').forEach(function(el){ el.addEventListener('click', function(e){ e.stopPropagation(); }); });
+</script>
+</body>
+</html>
