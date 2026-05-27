@@ -159,9 +159,9 @@ app = Flask(__name__, template_folder=os.path.join(BASE_DIR, 'templates'), stati
 CORS(app, resources={r"/*": {"origins": "*"}}, supports_credentials=True)
 app.secret_key = os.environ.get('FLASK_SECRET_KEY') or os.environ.get('ADMIN_COOKIE_SECRET') or 'dev-silvius-secret'
 
-CURRENT_ENGINE_VERSION = "v7.2.1 [Recovered]"
+CURRENT_ENGINE_VERSION = "v7.2.2"
 
-CURRENT_NEWSLETTER_VERSION = "v7.2.1"
+CURRENT_NEWSLETTER_VERSION = "v7.2.2"
 
 
 # ====================== MISSING DB HELPERS (v5.7 fix) ======================
@@ -572,17 +572,17 @@ def get_effective_engine_version():
     return active or CURRENT_ENGINE_VERSION
 
 
-# Ensure persistent app settings reflect the currently bundled versions.
-# This runs at import/startup and is safe to call repeatedly.
+# Ensure required app setting keys exist at startup.
+# Do not clobber user-selected versions if already present.
 try:
     try:
-        if get_app_setting('active_engine_version') != CURRENT_ENGINE_VERSION:
+        if not get_app_setting('active_engine_version'):
             set_app_setting('active_engine_version', CURRENT_ENGINE_VERSION)
     except Exception:
         # No-op if DB not yet writable or running in thin env
         pass
     try:
-        if get_app_setting('active_newsletter_version') != CURRENT_NEWSLETTER_VERSION:
+        if not get_app_setting('active_newsletter_version'):
             set_app_setting('active_newsletter_version', CURRENT_NEWSLETTER_VERSION)
     except Exception:
         pass
@@ -1125,13 +1125,12 @@ def generate_article_batch(topic="General"):
 
                 # CONTENT BYPASS: Use scraped body if available, otherwise fallback to RSS summary
                 final_body = scraped_body if scraped_body and len(scraped_body) > 100 else rss_summary
-                article_text_for_sanitize = f"{final_body}\n\n[FEED SUMMARY]: {rss_summary}"
+                article_text_for_sanitize = final_body
 
                 # STRICT CONTENT GUARD: Ensure we scraped real article meat (Lowered for higher pass rate)
                 # Lowered Meat Guard to allow short paywall summaries into the layout
                 if final_body and len(final_body) > 40:
                     master_source_titles.append(source_title)
-                    master_dossier_text += f"\n[SOURCE: {source_title}]\n"
                     master_dossier_text += f"{article_text_for_sanitize}\n\n"
                     if paragraphs:
                         master_sieve_paragraphs.extend(paragraphs[:2])
@@ -1901,9 +1900,6 @@ def admin_engine_versions():
         return jsonify({'versions': [], 'error': str(e)}), 500
 
 
-@app.route('/api/admin/engine/set-version', methods=['POST', 'OPTIONS'])
-
-
 @app.route('/api/admin/newsletter/versions')
 @require_admin_key
 def admin_newsletter_versions():
@@ -1942,6 +1938,7 @@ def admin_set_newsletter_version():
         return jsonify({'ok': False, 'error': str(e)}), 500
 
 
+@app.route('/api/admin/engine/set-version', methods=['POST', 'OPTIONS'])
 @require_admin_key
 def admin_set_engine_version():
     if request.method == 'OPTIONS':
@@ -2237,6 +2234,7 @@ def api_stats():
 
 @app.route('/api/health', methods=['GET'])
 def api_health():
+    active_newsletter_version = get_app_setting('active_newsletter_version') or CURRENT_NEWSLETTER_VERSION
     try:
         conn = sqlite3.connect(DB_PATH)
         conn.row_factory = sqlite3.Row
@@ -2260,13 +2258,13 @@ def api_health():
         return jsonify({
             'status': 'ok',
             'db': 'ready',
-            'version': CURRENT_NEWSLETTER_VERSION,
+            'version': active_newsletter_version,
             'reservoir_count': int(reservoir),
             'subscriber_count': int(subscribers),
         }), 200
     except Exception as e:
         logger.exception('api_health failed: %s', e)
-        return jsonify({'status': 'ok', 'note': 'partial', 'version': CURRENT_NEWSLETTER_VERSION}), 200
+        return jsonify({'status': 'ok', 'note': 'partial', 'version': active_newsletter_version}), 200
 
 
 @app.route('/api/agent-factory/status', methods=['GET', 'OPTIONS'])
@@ -2281,6 +2279,7 @@ def api_agent_factory_status():
 @app.route('/api/admin/system-status')
 @require_admin_key
 def api_admin_system_status():
+    active_newsletter_version = get_app_setting('active_newsletter_version') or CURRENT_NEWSLETTER_VERSION
     try:
         conn = sqlite3.connect(DB_PATH)
         conn.row_factory = sqlite3.Row
@@ -2304,7 +2303,7 @@ def api_admin_system_status():
         return jsonify({
             'status': 'online',
             'ok': True,
-            'version': CURRENT_NEWSLETTER_VERSION,
+            'version': active_newsletter_version,
             'has_genai': HAS_GENAI,
             'ai_enabled': is_ai_enabled(),
             'ai_engine': 'gemini' if HAS_GENAI else 'scraper-only',
@@ -2319,11 +2318,12 @@ def api_admin_system_status():
         }), 200
     except Exception as e:
         logger.exception('api_admin_system_status failed: %s', e)
-        return jsonify({'status': 'degraded', 'ok': True, 'version': CURRENT_NEWSLETTER_VERSION, 'error': str(e)[:100]}), 200
+        return jsonify({'status': 'degraded', 'ok': True, 'version': active_newsletter_version, 'error': str(e)[:100]}), 200
 
 
 @app.route('/api/system-status', methods=['GET'])
 def api_system_status():
+    active_newsletter_version = get_app_setting('active_newsletter_version') or CURRENT_NEWSLETTER_VERSION
     try:
         conn = sqlite3.connect(DB_PATH)
         conn.row_factory = sqlite3.Row
@@ -2349,7 +2349,7 @@ def api_system_status():
         return jsonify({
             'status': 'online',
             'ok': True,
-            'version': CURRENT_NEWSLETTER_VERSION,
+            'version': active_newsletter_version,
             'reservoir_unused': int(unused),
             'reservoir_used': int(used),
             'reservoir_total': int(total),
@@ -2357,7 +2357,7 @@ def api_system_status():
         }), 200
     except Exception as e:
         logger.exception('api_system_status failed: %s', e)
-        return jsonify({'status': 'degraded', 'ok': True, 'version': CURRENT_NEWSLETTER_VERSION, 'error': str(e)[:100]}), 200
+        return jsonify({'status': 'degraded', 'ok': True, 'version': active_newsletter_version, 'error': str(e)[:100]}), 200
 
 
 @app.route('/api/admin/tank-telemetry', methods=['GET'])
@@ -2725,8 +2725,8 @@ except Exception:
 
 
 def generate_premium_newsletter_v7_2(newsletter_sections, topic="General"):
-    """v7.2.1 - Forces long flowing narrative paragraphs (220-450+ words) for premium briefing output"""
-    logger.info(f"[ENGINE] v7.2.1 Long-Form Narrative activated for {topic}")
+    """v7.2.2 - Forces long flowing narrative paragraphs (220-450+ words) for premium briefing output"""
+    logger.info(f"[ENGINE] v7.2.2 Long-Form Narrative activated for {topic}")
 
     def extract_clean_paragraphs(raw_text):
         if not raw_text or len(raw_text) < 150:
@@ -2789,7 +2789,7 @@ def generate_premium_newsletter_v7_2(newsletter_sections, topic="General"):
         </div>
 
         <p style="text-align:right; color:#64748b; font-size:13px; margin-top:65px; opacity:0.65;">
-            Silvius Empire • v7.2.1 Long-Form Narrative • {datetime.datetime.now().strftime('%Y-%m-%d %H:%M')}
+            Silvius Empire • v7.2.2 Long-Form Narrative • {datetime.datetime.now().strftime('%Y-%m-%d %H:%M')}
         </p>
     </div>
     """
