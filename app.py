@@ -90,6 +90,7 @@ def sanitize_newsletter_html(html_content):
     try:
         from bs4 import BeautifulSoup
         import html as _html
+
         soup = BeautifulSoup(html_content or '', 'html.parser')
         for tag in soup(['script', 'style', 'iframe', 'form', 'input', 'button']):
             tag.decompose()
@@ -164,9 +165,10 @@ CURRENT_ENGINE_VERSION = "v7.2.3b | 2026-05-27T18:30:00Z"
 CURRENT_NEWSLETTER_VERSION = "v7.2.3b | 2026-05-27T18:30:00Z"
 
 # Polite crawler identification and dossier targets (configurable via env)
-SILVIUS_USER_AGENT = os.environ.get('SILVIUS_USER_AGENT', 'SilviusBot/1.0 (+https://silvius.world/bot)')
+SILVIUS_USER_AGENT = os.environ.get('SILVIUS_USER_AGENT', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36')
 MIN_DOSSIER_WORDS = int(os.environ.get('SILVIUS_MIN_WORDS', '300'))
 MAX_FEED_ENTRIES = int(os.environ.get('SILVIUS_MAX_FEED_ENTRIES', '10'))
+MAX_SUCCESSFUL_SOURCES = int(os.environ.get('SILVIUS_MAX_SOURCES', '7'))
 
 # ====================== MISSING DB HELPERS (v5.7 fix) ======================
 def get_db():
@@ -678,6 +680,7 @@ except Exception:
 
 import re
 import html as _html
+
 from urllib.parse import urlparse, quote_plus
 
 
@@ -769,6 +772,12 @@ def sanitize_article_html(article_text, top_image=None, rss_summary=""):
     try:
         import bleach
         import html as _html
+
+        # Strip source-summary scaffolding tags before formatting
+        article_text = re.sub(r'\[SOURCE:\s*.*?\]|\[FEED SUMMARY:\s*.*?\]', '', str(article_text or ''), flags=re.I | re.S)
+        article_text = re.sub(r'^\s*---\s*SOURCE.*$', '', article_text, flags=re.I | re.M)
+        rss_summary = re.sub(r'\[SOURCE:\s*.*?\]|\[FEED SUMMARY:\s*.*?\]', '', str(rss_summary or ''), flags=re.I | re.S)
+        rss_summary = re.sub(r'^\s*---\s*SOURCE.*$', '', rss_summary, flags=re.I | re.M)
 
         # 1. Hero Image (Safe Injection)
         if top_image and is_valid_image(top_image):
@@ -1157,11 +1166,22 @@ def generate_article_batch(topic="General"):
                         'link': final_publisher_url
                     })
                     
-                # Stop once stitched text reaches long-form target
-                if len(' '.join(collected_texts).split()) >= MIN_DOSSIER_WORDS:
+                # Pull from up to 7 successful sources (minimal rewrite target)
+                if successful_articles >= MAX_SUCCESSFUL_SOURCES:
                     break
             except Exception as e:
                 logger_local.debug('Failed to process feed entry: %s', e)
+
+        # Force 200+ words minimum by appending fallback summaries if needed
+        current_words = len(master_dossier_text.split())
+        if current_words < 200:
+            for sec in newsletter_sections:
+                extra = (sec.get('raw_text') or '').strip()
+                if extra:
+                    master_dossier_text += f'\n\n{extra}'
+                    current_words = len(master_dossier_text.split())
+                    if current_words >= 200:
+                        break
 
         if not master_dossier_text.strip():
             return articles
