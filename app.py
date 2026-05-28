@@ -1172,15 +1172,15 @@ def generate_article_batch(topic="General"):
             except Exception as e:
                 logger_local.debug('Failed to process feed entry: %s', e)
 
-        # Force 200+ words minimum by appending fallback summaries if needed
+        # Force 600+ words minimum by appending fallback summaries if needed
         current_words = len(master_dossier_text.split())
-        if current_words < 200:
+        if current_words < 600:
             for sec in newsletter_sections:
                 extra = (sec.get('raw_text') or '').strip()
                 if extra:
                     master_dossier_text += f'\n\n{extra}'
                     current_words = len(master_dossier_text.split())
-                    if current_words >= 200:
+                    if current_words >= 600:
                         break
 
         if not master_dossier_text.strip():
