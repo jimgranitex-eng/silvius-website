@@ -90,6 +90,7 @@ def sanitize_newsletter_html(html_content):
     try:
         from bs4 import BeautifulSoup
         import html as _html
+
         soup = BeautifulSoup(html_content or '', 'html.parser')
         for tag in soup(['script', 'style', 'iframe', 'form', 'input', 'button']):
             tag.decompose()
@@ -159,10 +160,15 @@ app = Flask(__name__, template_folder=os.path.join(BASE_DIR, 'templates'), stati
 CORS(app, resources={r"/*": {"origins": "*"}}, supports_credentials=True)
 app.secret_key = os.environ.get('FLASK_SECRET_KEY') or os.environ.get('ADMIN_COOKIE_SECRET') or 'dev-silvius-secret'
 
-CURRENT_ENGINE_VERSION = "v7.2.2 [Editorial V2 Engine]"
+CURRENT_ENGINE_VERSION = "v7.3.1 | 2026-05-28T14:30:00Z | 600 word count test 101 with systsis"
 
-CURRENT_NEWSLETTER_VERSION = "v7.2.2"
+CURRENT_NEWSLETTER_VERSION = "v7.3.1 | 2026-05-28T14:30:00Z | 600 word count test 101 with systsis"
 
+# Polite crawler identification and dossier targets (configurable via env)
+SILVIUS_USER_AGENT = os.environ.get('SILVIUS_USER_AGENT', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36')
+MIN_DOSSIER_WORDS = int(os.environ.get('SILVIUS_MIN_WORDS', '300'))
+MAX_FEED_ENTRIES = int(os.environ.get('SILVIUS_MAX_FEED_ENTRIES', '10'))
+MAX_SUCCESSFUL_SOURCES = int(os.environ.get('SILVIUS_MAX_SOURCES', '7'))
 
 # ====================== MISSING DB HELPERS (v5.7 fix) ======================
 def get_db():
@@ -572,17 +578,17 @@ def get_effective_engine_version():
     return active or CURRENT_ENGINE_VERSION
 
 
-# Ensure persistent app settings reflect the currently bundled versions.
-# This runs at import/startup and is safe to call repeatedly.
+# Ensure required app setting keys exist at startup.
+# Do not clobber user-selected versions if already present.
 try:
     try:
-        if get_app_setting('active_engine_version') != CURRENT_ENGINE_VERSION:
+        if not get_app_setting('active_engine_version'):
             set_app_setting('active_engine_version', CURRENT_ENGINE_VERSION)
     except Exception:
         # No-op if DB not yet writable or running in thin env
         pass
     try:
-        if get_app_setting('active_newsletter_version') != CURRENT_NEWSLETTER_VERSION:
+        if not get_app_setting('active_newsletter_version'):
             set_app_setting('active_newsletter_version', CURRENT_NEWSLETTER_VERSION)
     except Exception:
         pass
@@ -592,19 +598,19 @@ except Exception:
 
 # --- Admin helpers / auth -----------------------------------------
 def current_admin_api_key():
-    return (os.environ.get('ADMIN_API_KEY') or os.environ.get('ADMIN_KEY') or '').strip()
+    # Use ADMIN_API_KEY environment variable exclusively for admin API key
+    return (os.environ.get('ADMIN_API_KEY') or '').strip()
 
 
 def _admin_key_valid(req):
     configured = current_admin_api_key()
     if not configured:
         return False
+    # Enforce header-based admin auth only (X-Admin-Key or Authorization: Bearer <key>)
     header_key = (req.headers.get('X-Admin-Key') or '').strip()
     auth_header = (req.headers.get('Authorization') or '').strip()
     bearer_key = auth_header.split(' ', 1)[1].strip() if auth_header.lower().startswith('bearer ') else ''
-    # Also allow query-string key for convenience from the admin UI (secure when served over HTTPS)
-    query_key = (req.args.get('key') or '').strip() if hasattr(req, 'args') else ''
-    return header_key == configured or bearer_key == configured or query_key == configured
+    return header_key == configured or bearer_key == configured
 
 
 def require_admin_key(func):
@@ -674,6 +680,7 @@ except Exception:
 
 import re
 import html as _html
+
 from urllib.parse import urlparse, quote_plus
 
 
@@ -766,6 +773,12 @@ def sanitize_article_html(article_text, top_image=None, rss_summary=""):
         import bleach
         import html as _html
 
+        # Strip source-summary scaffolding tags before formatting
+        article_text = re.sub(r'\[SOURCE:\s*.*?\]|\[FEED SUMMARY:\s*.*?\]', '', str(article_text or ''), flags=re.I | re.S)
+        article_text = re.sub(r'^\s*---\s*SOURCE.*$', '', article_text, flags=re.I | re.M)
+        rss_summary = re.sub(r'\[SOURCE:\s*.*?\]|\[FEED SUMMARY:\s*.*?\]', '', str(rss_summary or ''), flags=re.I | re.S)
+        rss_summary = re.sub(r'^\s*---\s*SOURCE.*$', '', rss_summary, flags=re.I | re.M)
+
         # 1. Hero Image (Safe Injection)
         if top_image and is_valid_image(top_image):
             safe_img = _html.escape(str(top_image))
@@ -780,12 +793,12 @@ def sanitize_article_html(article_text, top_image=None, rss_summary=""):
 
         # 2. Extract, Scrub, De-Dupe, and format LONG paragraphs
         if article_text:
-            raw_paras = [p.strip() for p in str(article_text).split('\n') if len(p.strip()) > 100]
+            raw_paras = [p.strip() for p in str(article_text).split('\n') if len(p.strip()) > 50]
             # The Magic Filter: Scrub references and kill duplicates
             raw_paras = dedupe_paragraphs(raw_paras)
 
             if raw_paras:
-                for p in raw_paras[:4]:
+                for p in raw_paras[:10]:
                     clean_p = bleach.clean(p, tags=['b', 'i', 'strong', 'em'], strip=True)
                     structured_html += f"<p style='font-size: 16px; line-height: 1.8; color: #334155; margin-bottom: 16px;'>{clean_p}</p>"
             elif rss_summary:
@@ -1012,7 +1025,8 @@ def generate_article_batch(topic="General"):
         # Collect hero image candidates discovered while scraping; we select final
         # hero after the feed loop so we can prefer non-proxied, full-size assets.
         hero_candidates = []
-        for entry in getattr(parsed_feed, 'entries', [])[:10]:
+        collected_texts = []
+        for entry in getattr(parsed_feed, 'entries', [])[:MAX_FEED_ENTRIES]:
             try:
                 hero_image = ''
                 domain = urlparse(entry.get('link', '#')).netloc.replace('www.', '').upper() if entry.get('link') else 'MARKET SOURCE'
@@ -1024,7 +1038,7 @@ def generate_article_batch(topic="General"):
                     try:
                         from newspaper import Config
                         config = Config()
-                        config.browser_user_agent = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36'
+                        config.browser_user_agent = SILVIUS_USER_AGENT
                         config.request_timeout = 15
                         # THE SYNC WELD: Ensure one source of truth for the real URL
                         final_publisher_url = entry.get('link')
@@ -1053,7 +1067,7 @@ def generate_article_batch(topic="General"):
                         # Hero Hunt Fallback: best-effort fetch of publisher OG image when top_image is missing or proxied
                         if not hero_image and final_publisher_url:
                             try:
-                                headers = {'User-Agent': getattr(config, 'browser_user_agent', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)')}
+                                headers = {'User-Agent': getattr(config, 'browser_user_agent', SILVIUS_USER_AGENT)}
                                 r_img = requests.get(final_publisher_url, timeout=6, headers=headers)
                                 if r_img.ok:
                                     # Prefer the already-imported BS4 if available
@@ -1080,7 +1094,7 @@ def generate_article_batch(topic="General"):
 
                 if not raw_text and _BeautifulSoup is not None and (final_publisher_url or entry.get('link')):
                     try:
-                        headers = {'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36'}
+                        headers = {'User-Agent': SILVIUS_USER_AGENT}
                         r = requests.get(final_publisher_url or entry.get('link'), timeout=8, headers=headers)
                         soup = _BeautifulSoup(r.content, 'html.parser')
                         
@@ -1125,14 +1139,16 @@ def generate_article_batch(topic="General"):
 
                 # CONTENT BYPASS: Use scraped body if available, otherwise fallback to RSS summary
                 final_body = scraped_body if scraped_body and len(scraped_body) > 100 else rss_summary
-                article_text_for_sanitize = f"{final_body}\n\n[FEED SUMMARY]: {rss_summary}"
+                final_body = re.sub(r'\[SOURCE:\s*.*?\]|\[FEED SUMMARY:\s*.*?\]', '', final_body, flags=re.I|re.S)
+                final_body = re.sub(r'^\s*---\s*SOURCE.*$', '', final_body, flags=re.I|re.M).strip()
+                article_text_for_sanitize = final_body
 
                 # STRICT CONTENT GUARD: Ensure we scraped real article meat (Lowered for higher pass rate)
                 # Lowered Meat Guard to allow short paywall summaries into the layout
                 if final_body and len(final_body) > 40:
                     master_source_titles.append(source_title)
-                    master_dossier_text += f"\n[SOURCE: {source_title}]\n"
                     master_dossier_text += f"{article_text_for_sanitize}\n\n"
+                    collected_texts.append(article_text_for_sanitize)
                     if paragraphs:
                         master_sieve_paragraphs.extend(paragraphs[:2])
                     elif rss_summary:
@@ -1150,12 +1166,40 @@ def generate_article_batch(topic="General"):
                         'link': final_publisher_url
                     })
                     
-                # EARLY EXIT: Stop scraping once we have a sufficient number of validated articles
-                # Increase threshold to improve coverage for premium edition
-                if successful_articles >= 7:
+                # Pull from up to 7 successful sources (minimal rewrite target)
+                if successful_articles >= MAX_SUCCESSFUL_SOURCES:
                     break
             except Exception as e:
                 logger_local.debug('Failed to process feed entry: %s', e)
+
+        # Strip list tags to avoid bullet-list artifacts in the master dossier
+        try:
+            master_dossier_text = re.sub(r'</?(ul|ol|li)[^>]*>', ' ', master_dossier_text, flags=re.I)
+        except Exception:
+            pass
+
+        # Force 600+ words minimum by appending fallback text if needed
+        current_words = len(master_dossier_text.split())
+        if current_words < 600:
+            # Prefer clean collected_texts and master_sieve_paragraphs to avoid bullet-list artifacts
+            for extra in (collected_texts + master_sieve_paragraphs):
+                try:
+                    if not extra:
+                        continue
+                    extra = str(extra).strip()
+                    # Remove list tags from the appended context as well
+                    try:
+                        extra = re.sub(r'</?(ul|ol|li)[^>]*>', ' ', extra, flags=re.I)
+                    except Exception:
+                        pass
+                    if not extra:
+                        continue
+                    master_dossier_text += f'\n\n{extra}'
+                    current_words = len(master_dossier_text.split())
+                    if current_words >= 600:
+                        break
+                except Exception:
+                    continue
 
         if not master_dossier_text.strip():
             return articles
@@ -1252,7 +1296,8 @@ def generate_article_batch(topic="General"):
                 ai_out = run_ai_task(master_dossier_text, ai_instruction, top_image=master_hero_image)
 
                 import bleach
-                allowed_tags = ['p', 'h2', 'h3', 'strong', 'em', 'u', 'br', 'ul', 'ol', 'li', 'img', 'div', 'blockquote', 'span']
+                # Disallow list tags to enforce narrative paragraphs; strip <ul>/<ol>/<li> if present
+                allowed_tags = ['p', 'h2', 'h3', 'strong', 'em', 'u', 'br', 'img', 'div', 'blockquote', 'span']
                 allowed_attrs = {'*': ['style'], 'img': ['src', 'alt']}
 
                 hero_html = f'<img src="{_html.escape(str(master_hero_image))}" style="width:100%; max-width:100%; height:auto; border-radius:4px; margin-bottom:40px; border: 1px solid #334155;" alt="Briefing Asset" />\n'
@@ -1835,8 +1880,9 @@ def index():
 @app.route('/admin')
 @app.route('/command-center')
 def serve_admin_dashboard():
-    key = request.args.get('key')
-    if key != 'empire_master_key_2026':
+    # Require header-based admin key or an established admin session.
+    # Query-param based keys are deprecated and no longer accepted here.
+    if not session.get('admin_authenticated') and not _admin_key_valid(request):
         return "Unauthorized. Invalid Admin Key.", 403
     # Compute delivery system version string for dashboard display
     try:
@@ -1902,9 +1948,6 @@ def admin_engine_versions():
         return jsonify({'versions': [], 'error': str(e)}), 500
 
 
-@app.route('/api/admin/engine/set-version', methods=['POST', 'OPTIONS'])
-
-
 @app.route('/api/admin/newsletter/versions')
 @require_admin_key
 def admin_newsletter_versions():
@@ -1943,6 +1986,7 @@ def admin_set_newsletter_version():
         return jsonify({'ok': False, 'error': str(e)}), 500
 
 
+@app.route('/api/admin/engine/set-version', methods=['POST', 'OPTIONS'])
 @require_admin_key
 def admin_set_engine_version():
     if request.method == 'OPTIONS':
@@ -1960,6 +2004,30 @@ def admin_set_engine_version():
         return jsonify({'ok': True, 'active_version': version}), 200
     except Exception as e:
         logger.exception('admin_set_engine_version failed: %s', e)
+        return jsonify({'ok': False, 'error': str(e)}), 500
+
+
+@app.route('/api/admin/login', methods=['POST', 'OPTIONS'])
+def api_admin_login():
+    """Authenticate admin by key and establish an HttpOnly session cookie.
+    Accepts JSON {"key": "..."} and sets session['admin_authenticated']=True on success.
+    """
+    if request.method == 'OPTIONS':
+        return jsonify({'ok': True}), 200
+    try:
+        data = request.get_json(silent=True) or {}
+        key = (data.get('key') or '').strip()
+        if not key:
+            return jsonify({'ok': False, 'error': 'key_required'}), 400
+        if key == current_admin_api_key():
+            try:
+                session['admin_authenticated'] = True
+            except Exception:
+                pass
+            return jsonify({'ok': True, 'message': 'authenticated'}), 200
+        return jsonify({'error': 'unauthorized'}), 401
+    except Exception as e:
+        logger.exception('api_admin_login failed: %s', e)
         return jsonify({'ok': False, 'error': str(e)}), 500
 
 
@@ -2238,6 +2306,7 @@ def api_stats():
 
 @app.route('/api/health', methods=['GET'])
 def api_health():
+    active_newsletter_version = get_app_setting('active_newsletter_version') or CURRENT_NEWSLETTER_VERSION
     try:
         conn = sqlite3.connect(DB_PATH)
         conn.row_factory = sqlite3.Row
@@ -2261,13 +2330,13 @@ def api_health():
         return jsonify({
             'status': 'ok',
             'db': 'ready',
-            'version': CURRENT_NEWSLETTER_VERSION,
+            'version': active_newsletter_version,
             'reservoir_count': int(reservoir),
             'subscriber_count': int(subscribers),
         }), 200
     except Exception as e:
         logger.exception('api_health failed: %s', e)
-        return jsonify({'status': 'ok', 'note': 'partial', 'version': CURRENT_NEWSLETTER_VERSION}), 200
+        return jsonify({'status': 'ok', 'note': 'partial', 'version': active_newsletter_version}), 200
 
 
 @app.route('/api/agent-factory/status', methods=['GET', 'OPTIONS'])
@@ -2282,6 +2351,7 @@ def api_agent_factory_status():
 @app.route('/api/admin/system-status')
 @require_admin_key
 def api_admin_system_status():
+    active_newsletter_version = get_app_setting('active_newsletter_version') or CURRENT_NEWSLETTER_VERSION
     try:
         conn = sqlite3.connect(DB_PATH)
         conn.row_factory = sqlite3.Row
@@ -2305,7 +2375,7 @@ def api_admin_system_status():
         return jsonify({
             'status': 'online',
             'ok': True,
-            'version': CURRENT_NEWSLETTER_VERSION,
+            'version': active_newsletter_version,
             'has_genai': HAS_GENAI,
             'ai_enabled': is_ai_enabled(),
             'ai_engine': 'gemini' if HAS_GENAI else 'scraper-only',
@@ -2320,11 +2390,12 @@ def api_admin_system_status():
         }), 200
     except Exception as e:
         logger.exception('api_admin_system_status failed: %s', e)
-        return jsonify({'status': 'degraded', 'ok': True, 'version': CURRENT_NEWSLETTER_VERSION, 'error': str(e)[:100]}), 200
+        return jsonify({'status': 'degraded', 'ok': True, 'version': active_newsletter_version, 'error': str(e)[:100]}), 200
 
 
 @app.route('/api/system-status', methods=['GET'])
 def api_system_status():
+    active_newsletter_version = get_app_setting('active_newsletter_version') or CURRENT_NEWSLETTER_VERSION
     try:
         conn = sqlite3.connect(DB_PATH)
         conn.row_factory = sqlite3.Row
@@ -2350,7 +2421,7 @@ def api_system_status():
         return jsonify({
             'status': 'online',
             'ok': True,
-            'version': CURRENT_NEWSLETTER_VERSION,
+            'version': active_newsletter_version,
             'reservoir_unused': int(unused),
             'reservoir_used': int(used),
             'reservoir_total': int(total),
@@ -2358,7 +2429,7 @@ def api_system_status():
         }), 200
     except Exception as e:
         logger.exception('api_system_status failed: %s', e)
-        return jsonify({'status': 'degraded', 'ok': True, 'version': CURRENT_NEWSLETTER_VERSION, 'error': str(e)[:100]}), 200
+        return jsonify({'status': 'degraded', 'ok': True, 'version': active_newsletter_version, 'error': str(e)[:100]}), 200
 
 
 @app.route('/api/admin/tank-telemetry', methods=['GET'])
@@ -2457,12 +2528,11 @@ def api_admin_force_fill_reservoir():
         return jsonify({'ok': False, 'error': str(e)}), 500
 
 
-# Padlock excision applied: @require_admin_key intentionally removed so browser purge
+# Padlock restored: require_admin_key enforced; replace hardcoded query key with header/session auth
 @app.route('/api/admin/purge-reservoir', methods=['GET', 'POST'])
+@require_admin_key
 def api_purge_reservoir():
-    """Emergency valve to clear corrupted cache. Authenticated via query param for easy browser access."""
-    if request.args.get('key') != 'empire_master_key_2026':
-        return jsonify({"error": "Unauthorized. Invalid key."}), 401
+    """Emergency valve to clear corrupted cache. Authenticated via X-Admin-Key header or admin session."""
     try:
         db = get_db()
         db.execute("DELETE FROM content_reservoir")
@@ -2644,7 +2714,8 @@ def version_manager():
 def api_catch_all(subpath):
     # Generic fallback to ensure frontend never receives a 404 for /api/*
     try:
-        return jsonify({'status': 'online', 'endpoint': f'/api/{subpath}', 'message': 'Mock endpoint active', 'data': {}}), 200
+        logger.warning('Unimplemented API route requested: /api/%s', subpath)
+        return jsonify({'status': 'not_implemented', 'endpoint': f'/api/{subpath}', 'message': 'Endpoint not implemented', 'note': 'Catch-all returns 501 for missing API implementations.'}), 501
     except Exception as e:
         logger.exception('api_catch_all failed for %s: %s', subpath, e)
         return jsonify({'status': 'error', 'error': str(e)}), 500
@@ -2726,8 +2797,8 @@ except Exception:
 
 
 def generate_premium_newsletter_v7_2(newsletter_sections, topic="General"):
-    """v7.2.1 - Forces long flowing narrative paragraphs (220-450+ words) for premium briefing output"""
-    logger.info(f"[ENGINE] v7.2.1 Long-Form Narrative activated for {topic}")
+    """v7.2.3b - Forces long flowing narrative paragraphs for premium briefing output"""
+    logger.info(f"[ENGINE] v7.2.3b Long-Form Narrative activated for {topic}")
 
     def extract_clean_paragraphs(raw_text):
         if not raw_text or len(raw_text) < 150:
@@ -2790,7 +2861,7 @@ def generate_premium_newsletter_v7_2(newsletter_sections, topic="General"):
         </div>
 
         <p style="text-align:right; color:#64748b; font-size:13px; margin-top:65px; opacity:0.65;">
-            Silvius Empire • v7.2.1 Long-Form Narrative • {datetime.datetime.now().strftime('%Y-%m-%d %H:%M')}
+            Silvius Empire • v7.2.3b Long-Form Narrative • {datetime.datetime.now().strftime('%Y-%m-%d %H:%M')}
         </p>
     </div>
     """
