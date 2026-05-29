@@ -1442,8 +1442,11 @@ def index():
 @app.route('/admin')
 @app.route('/command-center')
 def serve_admin_dashboard():
-    key = request.args.get('key')
-    if key != 'empire_master_key_2026':
+    configured = (os.environ.get('ADMIN_API_KEY') or '').strip()
+    header_key = (request.headers.get('X-Admin-Key') or '').strip()
+    auth_header = (request.headers.get('Authorization') or '').strip()
+    bearer_key = auth_header.split(' ', 1)[1].strip() if auth_header.lower().startswith('bearer ') else ''
+    if not configured or (header_key != configured and bearer_key != configured):
         return "Unauthorized. Invalid Admin Key.", 403
     # Compute delivery system version string for dashboard display
     try:
@@ -1643,8 +1646,12 @@ def api_admin_force_fill_reservoir():
 # Padlock excision applied: @require_admin_key intentionally removed so browser purge
 @app.route('/api/admin/purge-reservoir', methods=['GET', 'POST'])
 def api_purge_reservoir():
-    """Emergency valve to clear corrupted cache. Authenticated via query param for easy browser access."""
-    if request.args.get('key') != 'empire_master_key_2026':
+    """Emergency valve to clear corrupted cache. Authenticated via header or bearer token."""
+    configured = (os.environ.get('ADMIN_API_KEY') or '').strip()
+    header_key = (request.headers.get('X-Admin-Key') or '').strip()
+    auth_header = (request.headers.get('Authorization') or '').strip()
+    bearer_key = auth_header.split(' ', 1)[1].strip() if auth_header.lower().startswith('bearer ') else ''
+    if not configured or (header_key != configured and bearer_key != configured):
         return jsonify({"error": "Unauthorized. Invalid key."}), 401
     try:
         db = get_db()

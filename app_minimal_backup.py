@@ -162,8 +162,11 @@ def index():
 @app.route('/admin')
 @app.route('/command-center')
 def serve_admin_dashboard():
-    key = request.args.get('key')
-    if key != 'empire_master_key_2026':
+    configured = (os.environ.get('ADMIN_API_KEY') or '').strip()
+    header_key = (request.headers.get('X-Admin-Key') or '').strip()
+    bearer = (request.headers.get('Authorization') or '').strip()
+    bearer_key = bearer.split(' ', 1)[1].strip() if bearer.lower().startswith('bearer ') else ''
+    if not configured or (header_key != configured and bearer_key != configured):
         return "Unauthorized. Invalid Admin Key.", 403
     if os.path.exists(os.path.join(app.template_folder, 'admin.html')):
         return render_template('admin.html')
