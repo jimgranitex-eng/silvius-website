@@ -15,13 +15,14 @@ Optional env/API key usage:
 """
 
 import argparse
+import os
 import time
 import sys
 import requests
 from urllib.parse import urljoin
 
 DEFAULT_BASE = "https://silvius.world"
-DEFAULT_PURGE_KEY = "empire_master_key_2026"
+DEFAULT_PURGE_KEY = os.environ.get("ADMIN_API_KEY", "")
 TARGET_VERSION = "v7.2.2"
 
 
@@ -53,8 +54,9 @@ def wait_for_version(base, target=TARGET_VERSION, timeout=300, interval=5):
 
 def purge_reservoir(base, purge_key=DEFAULT_PURGE_KEY):
     try:
-        url = join(base, f"/api/admin/purge-reservoir?key={purge_key}")
-        r = requests.get(url, timeout=10)
+        url = join(base, "/api/admin/purge-reservoir")
+        headers = {'X-Admin-Key': purge_key} if purge_key else {}
+        r = requests.get(url, headers=headers, timeout=10)
         return r.status_code, r.text
     except Exception as e:
         return 500, str(e)

@@ -164,7 +164,7 @@ All tables created/verified at import via `verify_global_schema()` then `ensure_
 | Route | Methods | Auth | Real / Mock | Purpose |
 |---|---|---|---|---|
 | `/` | GET | None | Real | Serves index.html |
-| `/admin`, `/command-center` | GET | Query key `empire_master_key_2026` | Real | Admin dashboard |
+| `/admin`, `/command-center` | GET | Header key `ADMIN_API_KEY` | Real | Admin dashboard |
 | `/start-trial` | POST, OPTIONS | None | Real | Email signup → subscribe → background delivery thread |
 | `/api/stats` | GET | None | Real | Subscriber count |
 | `/api/agent-factory/status` | GET, OPTIONS | None | Mock stub | Returns idle scaffold JSON |
@@ -400,7 +400,7 @@ app.py Flask
                     └─ Simulation (if no key)
 
 Admin User
-    │ GET /admin?key=empire_master_key_2026
+    │ GET /admin (with `X-Admin-Key: <ADMIN_API_KEY>`)
     ▼
 templates/admin.html
     │ JS calls:

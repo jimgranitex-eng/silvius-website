@@ -708,7 +708,7 @@ The suite expects older behavior, including things like:
 - `feedparser` as a top-level module attr (current code uses `_feedparser`)
 - many admin routes that are not implemented
 - delivery without Resend key should fail (current code simulates instead)
-- `/admin` and `/command-center` open access (current code requires `?key=empire_master_key_2026`)
+- `/admin` and `/command-center` protected by `ADMIN_API_KEY` header/session auth
 
 ### TST-5 Conclusion
 The test suite is **not aligned with the current source**.

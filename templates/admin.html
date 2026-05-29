@@ -2709,7 +2709,7 @@ function openAgentRoster(){
     }
 
     var base = (typeof getBackendBase === 'function' ? getBackendBase() : (typeof BACKEND_URL !== 'undefined' && BACKEND_URL ? BACKEND_URL : '')) || '';
-    var target = base + '/agent-roster?key=' + encodeURIComponent(key);
+    var target = base + '/agent-roster';
     window.open(target, '_blank', 'width=1200,height=800');
   }catch(e){
     alert('Unable to open roster: ' + (e && e.message ? e.message : e));
@@ -2722,10 +2722,6 @@ function showAgentRoster(){ openAgentRoster(); }
 function viewAgentProfile(agentId){
   var base = (typeof getBackendBase === 'function' ? getBackendBase() : (typeof BACKEND_URL !== 'undefined' && BACKEND_URL ? BACKEND_URL : ''));
   var url = base + '/agent-profile?id=' + encodeURIComponent(agentId || '');
-  try{
-    var k = (document.getElementById('admin-key-input') && document.getElementById('admin-key-input').value) || '';
-    if(k && k.trim()) url += '&key=' + encodeURIComponent(k.trim());
-  }catch(e){}
   window.open(url, '_blank');
 }
 
@@ -3880,9 +3876,9 @@ window.runRepairRobot = async function(){
 
     // 1. Force Generation
     try {
-      const genRes = await fetch('/api/admin/studio/v6.4/generate?key=' + encodeURIComponent(key), {
+      const genRes = await fetch('/api/admin/studio/v6.4/generate', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: Object.assign({'Content-Type': 'application/json'}, adminHeaders ? adminHeaders() : {}),
         body: JSON.stringify({ topic: topicFilter })
       });
       const genData = await genRes.json().catch(() => ({}));
@@ -3897,7 +3893,7 @@ window.runRepairRobot = async function(){
     listDiv.innerHTML = '<div style="color:#64748b; font-size:12px; text-align:center; padding: 20px;">Fetching from tank...</div>';
 
     try {
-      const res = await fetch('/api/admin/studio/list/v6.4?key=' + encodeURIComponent(key));
+      const res = await fetch('/api/admin/studio/list/v6.4', { headers: adminHeaders ? adminHeaders() : {} });
       let data = await res.json();
 
       if (!Array.isArray(data)) {
@@ -3935,7 +3931,7 @@ window.runRepairRobot = async function(){
     const key = getStudioAdminKey();
     document.getElementById('current-studio-meta').innerText = 'Loading Issue ID: ' + id + '...';
 
-    const res = await fetch('/api/admin/studio/item/v6.4/' + id + '?key=' + encodeURIComponent(key));
+    const res = await fetch('/api/admin/studio/item/v6.4/' + id, { headers: adminHeaders ? adminHeaders() : {} });
     const data = await res.json();
 
     if (data.html) {
@@ -3993,9 +3989,9 @@ window.runRepairRobot = async function(){
       const id = document.getElementById('active-reservoir-id').value;
       const html = document.getElementById('content-editor').value || '';
       if (!id) return showToast('No issue loaded.', 'warning');
-      const res = await fetch('/api/admin/studio/item/v6.4/' + encodeURIComponent(id) + '/edit?key=' + encodeURIComponent(key), {
+      const res = await fetch('/api/admin/studio/item/v6.4/' + encodeURIComponent(id) + '/edit', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: Object.assign({'Content-Type': 'application/json'}, adminHeaders ? adminHeaders() : {}),
         body: JSON.stringify({ html: html })
       });
       const data = await res.json();
