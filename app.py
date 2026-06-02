@@ -159,7 +159,8 @@ app = Flask(__name__, template_folder=os.path.join(BASE_DIR, 'templates'), stati
 CORS(app, resources={r"/*": {"origins": "*"}}, supports_credentials=True)
 app.secret_key = os.environ.get('FLASK_SECRET_KEY') or os.environ.get('ADMIN_COOKIE_SECRET') or 'dev-silvius-secret'
 
-CURRENT_ENGINE_VERSION = "v7.2.2 [Recovered]"
+CURRENT_VERSION = "v7.3.2 | 2026-06-01T20:00:00Z | dedupe Secondary Dossier + dashboard version control"
+CURRENT_ENGINE_VERSION = CURRENT_VERSION
 
 CURRENT_NEWSLETTER_VERSION = "v7.2.2"
 
@@ -448,16 +449,6 @@ def verify_global_schema():
                 provider_response TEXT,
                 timestamp INTEGER,
                 created_at TEXT DEFAULT CURRENT_TIMESTAMP
-            )
-        ''',
-        'delivery_log': '''
-            CREATE TABLE IF NOT EXISTS delivery_log (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                email TEXT,
-                provider_response TEXT,
-                status TEXT,
-                article_id INTEGER,
-                created_at DATETIME DEFAULT CURRENT_TIMESTAMP
             )
         ''',
         'content_reservoir': '''
@@ -2796,5 +2787,3 @@ def generate_premium_newsletter_v7_2(newsletter_sections, topic="General"):
     """
     return finished_newsletter
 # =====================================================================
-
-
