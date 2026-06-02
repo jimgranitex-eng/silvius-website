@@ -160,7 +160,7 @@ app = Flask(__name__, template_folder=os.path.join(BASE_DIR, 'templates'), stati
 CORS(app, resources={r"/*": {"origins": "*"}}, supports_credentials=True)
 app.secret_key = os.environ.get('FLASK_SECRET_KEY') or os.environ.get('ADMIN_COOKIE_SECRET') or 'dev-silvius-secret'
 
-CURRENT_VERSION = "v7.3.3 | 2026-06-02T01:30:00Z | dedupe + clean raw quote graveyard"
+CURRENT_VERSION = "v7.3.2 | 2026-06-01T20:00:00Z | dedupe Secondary Dossier + dashboard version control"
 CURRENT_ENGINE_VERSION = CURRENT_VERSION
 
 CURRENT_NEWSLETTER_VERSION = CURRENT_VERSION
@@ -832,26 +832,6 @@ def dedupe_article_body(body: str) -> str:
                     continue
                 last_marker_block = stripped
             deduped.append(block)
-        return '\n\n'.join(deduped)
-    except Exception:
-        return body
-
-
-def clean_raw_content(body: str) -> str:
-    """V2.1 content quality fix — removes quote graveyards and duplicate paragraphs."""
-    if not body or len(body) < 100:
-        return body
-    try:
-        lines = [line.strip() for line in str(body).split('\n') if line.strip()]
-        deduped = []
-        seen = set()
-        for line in lines:
-            if any(quote in line.lower() for quote in ['"', '”', '“']) and len(line) > 120:
-                continue  # skip long quote blocks
-            key = line[:80].lower()
-            if key not in seen:
-                seen.add(key)
-                deduped.append(line)
         return '\n\n'.join(deduped)
     except Exception:
         return body
@@ -1537,9 +1517,6 @@ def generate_article_batch(topic="General"):
 
         # V2 FIX: idempotent cleanup for exact consecutive dossier marker duplication
         base_body = dedupe_article_body(base_body)
-
-        # V2.1 FIX: clean quote graveyard + duplicate paragraphs in raw mode
-        base_body = clean_raw_content(base_body)
 
         articles.append(base_body)
         for i in range(2, 6):
