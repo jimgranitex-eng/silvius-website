@@ -159,10 +159,10 @@ app = Flask(__name__, template_folder=os.path.join(BASE_DIR, 'templates'), stati
 CORS(app, resources={r"/*": {"origins": "*"}}, supports_credentials=True)
 app.secret_key = os.environ.get('FLASK_SECRET_KEY') or os.environ.get('ADMIN_COOKIE_SECRET') or 'dev-silvius-secret'
 
-CURRENT_VERSION = "v7.3.2 | 2026-06-01T20:00:00Z | dedupe Secondary Dossier + dashboard version control"
+CURRENT_VERSION = "v7.3.3 | 2026-06-02T12:00:00Z | Unified Runbook Consolidation + Telemetry Schema Weld"
 CURRENT_ENGINE_VERSION = CURRENT_VERSION
 
-CURRENT_NEWSLETTER_VERSION = "v7.2.2"
+CURRENT_NEWSLETTER_VERSION = "v7.3.3"
 
 
 # ====================== MISSING DB HELPERS (v5.7 fix) ======================
@@ -518,6 +518,14 @@ def verify_global_schema():
     for name, ddl in master_tables.items():
         try:
             execute_sql(ddl, commit=True)
+            # Migration: Ensure existing tables have modern columns (Telemetry fix)
+            if name == 'delivery_logs':
+                cols = [r['name'] for r in execute_sql("PRAGMA table_info(delivery_logs)")]
+                for col in ['target_email', 'status', 'provider_response', 'subject']:
+                    if col not in cols:
+                        try:
+                            execute_sql(f"ALTER TABLE delivery_logs ADD COLUMN {col} TEXT", commit=True)
+                        except Exception: pass
         except Exception as e:
             logger.warning('verify_global_schema failed for %s: %s', name, e)
 
