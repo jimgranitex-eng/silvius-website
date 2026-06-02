@@ -160,9 +160,10 @@ app = Flask(__name__, template_folder=os.path.join(BASE_DIR, 'templates'), stati
 CORS(app, resources={r"/*": {"origins": "*"}}, supports_credentials=True)
 app.secret_key = os.environ.get('FLASK_SECRET_KEY') or os.environ.get('ADMIN_COOKIE_SECRET') or 'dev-silvius-secret'
 
-CURRENT_ENGINE_VERSION = "v7.3.1 | 2026-05-28T14:30:00Z | 600 word count test 101 with systsis"
+CURRENT_VERSION = "v7.3.2 | 2026-06-01T20:00:00Z | dedupe Secondary Dossier + dashboard version control"
+CURRENT_ENGINE_VERSION = CURRENT_VERSION
 
-CURRENT_NEWSLETTER_VERSION = "v7.3.1 | 2026-05-28T14:30:00Z | 600 word count test 101 with systsis"
+CURRENT_NEWSLETTER_VERSION = CURRENT_VERSION
 
 # Polite crawler identification and dossier targets (configurable via env)
 SILVIUS_USER_AGENT = os.environ.get('SILVIUS_USER_AGENT', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36')
@@ -811,6 +812,29 @@ def dedupe_paragraphs(paragraphs):
         seen.add(norm)
         out.append(norm)
     return out
+
+
+def dedupe_article_body(body: str) -> str:
+    """V2 surgical deduplication — removes exact consecutive EXECUTIVE/Secondary markers.
+    Safe by design: only skips repeated marker blocks and preserves other content verbatim.
+    """
+    if not body or len(body) < 200:
+        return body
+    try:
+        blocks = str(body).split('\n\n')
+        deduped = []
+        last_marker_block = None
+        for block in blocks:
+            stripped = (block or '').strip()
+            lowered = stripped.lower()
+            if lowered.startswith('executive dossier') or lowered.startswith('secondary dossier'):
+                if stripped == last_marker_block:
+                    continue
+                last_marker_block = stripped
+            deduped.append(block)
+        return '\n\n'.join(deduped)
+    except Exception:
+        return body
 
 
 def sanitize_article_html(article_text, top_image=None, rss_summary=""):
@@ -1486,9 +1510,17 @@ def generate_article_batch(topic="General"):
         sixth_title = master_source_titles[5] if len(master_source_titles) > 5 else lead_title
         compatibility_markers = f"<div class='briefing-document'><h2>Secondary Dossier</h2><p>Briefing Detail</p><p>{_html.escape(lead_title)}</p><p>{_html.escape(sixth_title)}</p><p>Intercepted Data Stream</p></div>"
 
-        articles.append(html_content + compatibility_markers)
+        # V2 FIX: avoid injecting duplicate Secondary Dossier marker if body already contains it
+        base_body = html_content
+        if 'secondary dossier' not in (html_content or '').lower():
+            base_body += compatibility_markers
+
+        # V2 FIX: idempotent cleanup for exact consecutive dossier marker duplication
+        base_body = dedupe_article_body(base_body)
+
+        articles.append(base_body)
         for i in range(2, 6):
-            articles.append(html_content + compatibility_markers + f"<div data-edition='{i}'>Edition {i}</div>")
+            articles.append(base_body + f"<div data-edition='{i}'>Edition {i}</div>")
 
         try:
             execute_sql('''
