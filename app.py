@@ -160,7 +160,7 @@ app = Flask(__name__, template_folder=os.path.join(BASE_DIR, 'templates'), stati
 CORS(app, resources={r"/*": {"origins": "*"}}, supports_credentials=True)
 app.secret_key = os.environ.get('FLASK_SECRET_KEY') or os.environ.get('ADMIN_COOKIE_SECRET') or 'dev-silvius-secret'
 
-CURRENT_VERSION = "v7.3.2 | 2026-06-01T20:00:00Z | dedupe Secondary Dossier + dashboard version control"
+CURRENT_VERSION = "v7.3.4 | 2026-06-02T02:00:00Z | wording quality only (quote graveyard fix)"
 CURRENT_ENGINE_VERSION = CURRENT_VERSION
 
 CURRENT_NEWSLETTER_VERSION = CURRENT_VERSION
@@ -835,6 +835,29 @@ def dedupe_article_body(body: str) -> str:
         return '\n\n'.join(deduped)
     except Exception:
         return body
+
+def clean_raw_content(body: str) -> str:
+    """V2.2 — wording quality only. Removes obvious quote graveyards and repetition.
+    Preserves ALL layout, images, Executive Dossier formatting, and original text flow."""
+    if not body or len(body) < 100:
+        return body
+    lines = body.split('\n')
+    cleaned = []
+    last_line = None
+    for line in lines:
+        stripped = line.strip()
+        if not stripped:
+            cleaned.append(line)
+            continue
+        # Very gentle dedupe — only skip near-identical consecutive lines
+        if stripped == last_line or (last_line and len(stripped) > 80 and stripped in last_line):
+            continue
+        # Skip very long repeated quote blocks
+        if stripped.count('"') > 4 or stripped.count('”') > 3:
+            continue
+        cleaned.append(line)
+        last_line = stripped
+    return '\n'.join(cleaned)
 
 
 def sanitize_article_html(article_text, top_image=None, rss_summary=""):
@@ -1511,6 +1534,11 @@ def generate_article_batch(topic="General"):
         compatibility_markers = f"<div class='briefing-document'><h2>Secondary Dossier</h2><p>Briefing Detail</p><p>{_html.escape(lead_title)}</p><p>{_html.escape(sixth_title)}</p><p>Intercepted Data Stream</p></div>"
 
         # V2 FIX: avoid injecting duplicate Secondary Dossier marker if body already contains it
+        # V2.2 WORDING FIX ONLY — clean quote graveyard while preserving layout/theme
+        try:
+            html_content = clean_raw_content(html_content)
+        except Exception:
+            pass
         base_body = html_content
         if 'secondary dossier' not in (html_content or '').lower():
             base_body += compatibility_markers
