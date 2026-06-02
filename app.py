@@ -2096,6 +2096,7 @@ def admin_newsletter_versions():
         current_newsletter = get_app_setting('active_newsletter_version') or CURRENT_NEWSLETTER_VERSION
         versions = [
             {'name': current_newsletter, 'label': f'CURRENT ({current_newsletter})'},
+            {'name': 'v7.2.2', 'label': 'v7.2.2'},
             {'name': 'v7.2.1', 'label': 'v7.2.1'},
             {'name': 'v7.2', 'label': 'v7.2'},
             {'name': 'v7.1.0', 'label': 'v7.1.0'},
