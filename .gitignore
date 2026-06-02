@@ -18,6 +18,9 @@ ENV/
 *.db.bak
 empire_customers.db
 
+# Ignore nested backup repository paths
+merge_baks/
+
 # Node
 node_modules/
 package-lock.json

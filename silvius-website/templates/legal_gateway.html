@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Silvius Empire - Terms of Access</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-slate-950 text-slate-300 h-screen flex items-center justify-center p-4">
+    <div class="max-w-2xl bg-slate-900 p-8 rounded-lg border border-slate-700 shadow-2xl">
+        <h1 class="text-3xl font-black text-emerald-500 mb-6 border-b border-slate-700 pb-4">Terms of Access & Liability Waiver</h1>
+        
+        <div class="h-64 overflow-y-auto bg-slate-950 p-4 rounded border border-slate-800 mb-8 text-sm leading-relaxed text-slate-400">
+            <p class="mb-4"><strong>1. Content Aggregation:</strong> Silvius Empire utilizes autonomous networks to aggregate intelligence, news, and data from third-party public sources.</p>
+            <p class="mb-4"><strong>2. No Verification or Liability:</strong> We do not verify the accuracy, safety, or validity of any aggregated content (including but not limited to financial advice, health practices, travel safety, or physical procedures). Silvius Empire accepts ZERO liability for any damages, losses, or injuries sustained as a result of acting upon this intelligence.</p>
+            <p class="mb-4"><strong>3. Entertainment Purposes Only:</strong> All content is provided strictly "as-is" for entertainment and informational purposes.</p>
+            <p>By clicking "I Accept", you acknowledge that you have read and agree to these terms, and release Silvius Empire from all associated liabilities.</p>
+        </div>
+        
+        <div class="flex flex-col sm:flex-row gap-4 justify-between items-center mt-6">
+            <button onclick="window.location.href='mailto:support@silvius.world?subject=Refund Request - Declined Terms'" class="text-slate-500 hover:text-slate-300 text-sm underline transition-colors">I Decline (Request Refund)</button>
+            <button onclick="acceptAndProceed()" class="bg-emerald-600 hover:bg-emerald-500 text-white font-bold py-3 px-8 rounded shadow-lg transition-transform hover:scale-105">I ACCEPT THESE TERMS</button>
+        </div>
+    </div>
+
+    <script>
+        function acceptAndProceed() {
+            // Redirect back to the unlock route, appending the accepted flag
+            const urlParams = new URLSearchParams(window.location.search);
+            const token = urlParams.get('token');
+            const articleId = urlParams.get('article');
+            
+            let redirectUrl = `/api/unlock-edition?token=${token}&accepted_terms=true`;
+            if(articleId) redirectUrl += `&article=${articleId}`;
+            
+            window.location.href = redirectUrl;
+        }
+    </script>
+</body>
+</html>
