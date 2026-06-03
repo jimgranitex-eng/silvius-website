@@ -159,10 +159,10 @@ app = Flask(__name__, template_folder=os.path.join(BASE_DIR, 'templates'), stati
 CORS(app, resources={r"/*": {"origins": "*"}}, supports_credentials=True)
 app.secret_key = os.environ.get('FLASK_SECRET_KEY') or os.environ.get('ADMIN_COOKIE_SECRET') or 'dev-silvius-secret'
 
-CURRENT_VERSION = "v7.3.3 | 2026-06-02T12:00:00Z | Unified Runbook Consolidation + Telemetry Schema Weld"
+CURRENT_VERSION = "v7.3.4 | 2026-06-02T15:00:00Z | Narrative Fallback Weld + Quote Graveyard Fix"
 CURRENT_ENGINE_VERSION = CURRENT_VERSION
 
-CURRENT_NEWSLETTER_VERSION = "v7.3.3"
+CURRENT_NEWSLETTER_VERSION = "v7.3.4"
 
 
 # ====================== MISSING DB HELPERS (v5.7 fix) ======================
@@ -1364,8 +1364,12 @@ def generate_article_batch(topic="General"):
 
         except Exception as _e:
             logger_local.debug('Master dossier curation failed: %s', _e)
-            # HARD-ROUTE FALLBACK: If AI API fails, trigger the anti-link scraper instead of printing text.
-            clean_html = sanitize_article_html(master_dossier_text, top_image=master_hero_image)
+            # HARD-ROUTE FALLBACK (v7.3.4): If AI API fails, prioritize the high-fidelity narrative builder 
+            # over the raw dossier text dump to prevent "Quote Graveyard" output.
+            if newsletter_sections and active_newsletter_version.lower().startswith('v7'):
+                clean_html = generate_premium_newsletter_v7_2(newsletter_sections, topic=topic)
+            else:
+                clean_html = sanitize_article_html(master_dossier_text, top_image=master_hero_image)
 
         title_text = f"Master Intelligence Briefing: {topic}".strip()
         # Display the active engine version (persisted setting) if set, otherwise fall back to compile-time CURRENT_ENGINE_VERSION
