@@ -37,6 +37,13 @@ Thumbs.db
 logs/
 *.log
 
+# Generated forensic / autopsy reports (local or external docs only; not source of truth)
+FULL_PROJECT_AUTOPSY_*.md
+FULL_DEEP_OPS_AUTOPSY_*.md
+NEWSLETTER_OPS_AUTOPSY_*.md
+COMPREHENSIVE_OPS_AUDIT_*.md
+*AUTOPSY*.txt
+
 # Backup and temp artifacts
 *.swp
 *.tmp
