@@ -127,7 +127,7 @@ def backfill_missing_legal_reviews(limit=200):
         html_blob = row['finished_newsletter'] if hasattr(row, 'keys') else row[2]
         display_title = _extract_title_from_html(html_blob)
         source_url = ''
-        match = re.search(r"href=['"]([^'"]+)['"]", str(html_blob or ''), flags=re.I)
+        match = re.search(r"href=['\"](.*?)['\"]", str(html_blob or ''), flags=re.I)
         if match:
             source_url = match.group(1).strip()
         compliance_result = evaluate_content_compliance(topic, source_url=source_url, html_content=html_blob)
