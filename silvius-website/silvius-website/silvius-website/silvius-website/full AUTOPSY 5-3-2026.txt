@@ -1,0 +1,429 @@
+Compacted conversation
+
+Created 7 todos
+
+Read [](vscode-vfs://github/jimgranitex-eng/silvius-website/app.py#1-1), lines 1 to 120
+
+Read [](vscode-vfs://github/jimgranitex-eng/silvius-website/app.py#120-120), lines 120 to 260
+
+Read [](vscode-vfs://github/jimgranitex-eng/silvius-website/app.py#260-260), lines 260 to 420
+
+Read [](vscode-vfs://github/jimgranitex-eng/silvius-website/app.py#420-420), lines 420 to 600
+
+Read [](vscode-vfs://github/jimgranitex-eng/silvius-website/app.py#600-600), lines 600 to 800
+
+Read [](vscode-vfs://github/jimgranitex-eng/silvius-website/app.py#800-800), lines 800 to 1000
+
+Read [](vscode-vfs://github/jimgranitex-eng/silvius-website/app.py#1000-1000), lines 1000 to 1200
+
+Read [](vscode-vfs://github/jimgranitex-eng/silvius-website/app.py#1200-1200), lines 1200 to 1283
+
+Read [](vscode-vfs://github/jimgranitex-eng/silvius-website/templates)
+
+Read [](vscode-vfs://github/jimgranitex-eng/silvius-website/assets/js)
+
+Read [](vscode-vfs://github/jimgranitex-eng/silvius-website/assets/js/ai-core.js#1-1), lines 1 to 120
+
+Read [](vscode-vfs://github/jimgranitex-eng/silvius-website/assets/js/dashboard.js)
+
+Read [](vscode-vfs://github/jimgranitex-eng/silvius-website/assets/js/marketing-agents.js)
+
+Read [](vscode-vfs://github/jimgranitex-eng/silvius-website/Procfile)
+
+Read [](vscode-vfs://github/jimgranitex-eng/silvius-website/runtime.txt)
+
+Read [](vscode-vfs://github/jimgranitex-eng/silvius-website/celery_app.py#1-1), lines 1 to 80
+
+Read [](vscode-vfs://github/jimgranitex-eng/silvius-website/celery_app.py#80-80), lines 80 to 200
+
+Read [](vscode-vfs://github/jimgranitex-eng/silvius-website/requirements.txt)
+
+Read [](vscode-vfs://github/jimgranitex-eng/silvius-website/tests)
+
+Read [](vscode-vfs://github/jimgranitex-eng/silvius-website/tests/test_app.py#1-1), lines 1 to 120
+
+Read [](vscode-vfs://github/jimgranitex-eng/silvius-website/templates/newsletter_premium.html)
+
+Read [](vscode-vfs://github/jimgranitex-eng/silvius-website/templates/vip_portal.html#1-1), lines 1 to 60
+
+Read [](vscode-vfs://github/jimgranitex-eng/silvius-website/templates/legal_gateway.html)
+
+Read [](vscode-vfs://github/jimgranitex-eng/silvius-website/assets/js/service-agents.js#1-1), lines 1 to 80
+
+Read [](vscode-vfs://github/jimgranitex-eng/silvius-website/assets/js/safe-dom.js)
+
+Read [](vscode-vfs://github/jimgranitex-eng/silvius-website/assets/js/toast.js)
+
+Read [](vscode-vfs://github/jimgranitex-eng/silvius-website/assets/js/mini-issue-loader.js#1-1), lines 1 to 60
+
+Read [](vscode-vfs://github/jimgranitex-eng/silvius-website/DEPLOY.md)
+
+Read [](vscode-vfs://github/jimgranitex-eng/silvius-website/pytest.ini)
+
+Read [](vscode-vfs://github/jimgranitex-eng/silvius-website/lead_discovery.py#1-1), lines 1 to 60
+
+Read [](vscode-vfs://github/jimgranitex-eng/silvius-website/scripts/show_routes.py)
+
+Read [](vscode-vfs://github/jimgranitex-eng/silvius-website/AUDIT_SUMMARY.md)
+
+Read [](vscode-vfs://github/jimgranitex-eng/silvius-website/index.html#1-1), lines 1 to 100
+
+Starting: *Compile full report* (7/7)
+
+Here is the full lay of the land — no edits, no changes, pure report.
+
+---
+
+# SILVIUS EMPIRE — FULL SYSTEM REPORT
+**Date: May 3, 2026 | Read-only Autopsy**
+
+---
+
+## 1. RUNTIME & DEPLOYMENT STACK
+
+| Layer | Component | Detail |
+|---|---|---|
+| Language | Python | 3.11.11 (pinned in runtime.txt) |
+| Framework | Flask 2.x | WSGI, single process |
+| Server (Prod) | Gunicorn | `--workers 3 --timeout 120 --log-level info` (Procfile) |
+| Server (Alt) | Waitress | Alternative in DEPLOY.md |
+| DB | SQLite | empire_customers.db via `sqlite3`, per-request connections |
+| Hosting | Render | Auto-deploy from GitHub `main` |
+| Domain | `silvius.world` | CNAME |
+| Background Workers | Celery + Redis | Scaffold only — NOT live in web path |
+
+---
+
+## 2. ENVIRONMENT VARIABLES (KEY MAP)
+
+| Variable | Used For | Source | Status |
+|---|---|---|---|
+| `ADMIN_API_KEY` | Admin route auth | app.py L.323 | Required |
+| `FLASK_SECRET_KEY` | Session cookie | app.py L.64 | Falls back to hardcoded dev string |
+| `RESEND_API_KEY` | Email delivery | app.py L.804 | Optional; falls back to simulation |
+| `SENDER_EMAIL` | From address | app.py L.803 | Defaults to `onboarding@resend.dev` |
+| `SENDER_DISPLAY_NAME` | Email display name | app.py L.804 | Defaults to `Silvius Empire` |
+| `GEMINI_API_KEY` \| `GENAI_API_KEY` \| `GOOGLE_API_KEY` | Gemini AI | app.py L.531 | App reads any of these |
+| `GEMINI_KEY` | ⚠️ WRONG NAME | .env.example | Does NOT match what app reads |
+| `REDIS_URL` | Celery broker | celery_app.py L.17 | Only for background workers |
+| `DB_PATH` or `SILVIUS_DB_PATH` | SQLite path | app.py L.55 | Falls back to `BASE_DIR/empire_customers.db` |
+| `SKIP_INIT_SEED` | Skip boot seeding | app.py | CI/dev use |
+| `CURRENT_ENGINE_VERSION` | Dashboard display | app.py L.66 | Defaults to `XNS_v1.0.3e` |
+| `DEBUG` | Logging level | app.py L.48 | `1/true/yes` enables DEBUG logs |
+
+---
+
+## 3. DATABASE SCHEMA (SQLite — empire_customers.db)
+
+All tables created/verified at import via `verify_global_schema()` then `ensure_basic_tables()`.
+
+### Tables
+
+| Table | Primary Key | Key Columns |
+|---|---|---|
+| `app_settings` | `key TEXT` | `value`, `updated_at` |
+| `subscribers` | `id AUTOINCREMENT` | `email UNIQUE`, `plan`, `status`, `topic_preference`, `join_date`, `last_engaged`, `verified_at` |
+| `delivery_logs` | `id AUTOINCREMENT` | `email`, `target_email`, `subject`, `topic`, `source`, `referrer`, `status`, `provider_response`, `timestamp` |
+| `delivery_log` | `id AUTOINCREMENT` | `email`, `provider_response`, `status`, `article_id` |
+| `content_reservoir` | `id AUTOINCREMENT` | `niche_topic`, `finished_newsletter`, `raw_source_data`, `is_used INT DEFAULT 0`, `created_at` |
+| `legal_reviews` | `id AUTOINCREMENT` | `article_id`, `topic`, `original_title`, `display_title`, `source_url`, `source_domain`, `image_mode`, `text_mode`, `status`, `auto_approved INT DEFAULT 0`, `checked_at`, `approved_at` |
+| `agent_audit` | `id AUTOINCREMENT` | `timestamp`, `agent`, `task`, `source`, `output`, `compliance`, `reason` |
+| `agent_shifts` | `id AUTOINCREMENT` | `agent_id`, `division`, `specialty`, `clock_in/out`, `tasks_count`, `conversions`, `performance_score`, `status` |
+| `system_logs` | `id AUTOINCREMENT` | `level`, `message`, `created_at` |
+
+**Note:** Two nearly-identical delivery tables exist (`delivery_logs` and `delivery_log`) — likely legacy duplication.
+
+---
+
+## 4. app.py — COMPLETE FUNCTION & ROUTE MAP
+
+### Helper Functions
+
+| Function | Lines | Purpose |
+|---|---|---|
+| `get_db()` | ~72 | Returns `sqlite3.connect()` with `Row` factory |
+| `execute_sql(query, params, commit, fetch_lastrowid)` | ~78 | Run any SQL; optionally commit or return last row ID |
+| `query_sql(query, params, one)` | ~95 | Wrapper → returns list of dicts or one dict |
+| `fetch_one(query, params)` | ~102 | Single-row shorthand |
+| `scalar(query, params)` | ~107 | Returns first column of first row |
+| `ensure_basic_tables()` | ~113 | Creates 4 core tables (legacy, now superseded) |
+| `verify_global_schema()` | ~189 | Creates all 9 tables; idempotent; called at import |
+| `current_admin_api_key()` | ~320 | Reads `ADMIN_API_KEY` or `ADMIN_KEY` env var |
+| `_admin_key_valid(req)` | ~325 | Checks `X-Admin-Key` header or `Bearer` token |
+| `require_admin_key(func)` | ~333 | Decorator: 401 if not authenticated |
+| `the_gold_sieve(raw_paragraphs)` | ~419 | Scores sentences and returns the best factual one |
+| `sanitize_article_html(article_text, top_image)` | ~433 | Bleach clean → BS4 anchor styling → img inject |
+| `run_ai_task(arg1, arg2, top_image, max_output_tokens, model_hint)` | ~485 | Gemini call (with multiple SDK entrypoint attempts) → local fallback |
+| `generate_article_batch(topic)` | ~594 | **Core scrape pipeline** — RSS → canonical resolve → newspaper3k → BS4 fallback → AI format → HTML build |
+| `seed_reservoir_if_empty(topic)` | ~763 | Calls `generate_article_batch`, inserts into `content_reservoir` |
+| `delivery_agent_send(target_email, subject, html_content)` | ~801 | Resend SDK → HTTP fallback → simulation |
+| `_enqueue_trial_activation(payload)` | ~895 | Full delivery sequence: reservoir read → seed → render → send |
+
+### Flask Routes
+
+| Route | Methods | Auth | Real / Mock | Purpose |
+|---|---|---|---|---|
+| `/` | GET | None | Real | Serves index.html |
+| `/admin`, `/command-center` | GET | Query key `empire_master_key_2026` | Real | Admin dashboard |
+| `/start-trial` | POST, OPTIONS | None | Real | Email signup → subscribe → background delivery thread |
+| `/api/stats` | GET | None | Real | Subscriber count |
+| `/api/agent-factory/status` | GET, OPTIONS | None | Mock stub | Returns idle scaffold JSON |
+| `/api/admin/system-status` | GET | Admin | Real | DB counts + HAS_GENAI flags |
+| `/api/admin/force-fill-reservoir` | POST, OPTIONS | Admin | Real | Triggers `seed_reservoir_if_empty` |
+| `/api/admin/purge-reservoir` | GET, POST | Query key | Real | DELETE all reservoir rows |
+| `/api/admin/run-diagnostics` | GET, POST, OPTIONS | Admin | Real | DB health + counts |
+| `/api/cron/trigger` | GET, POST, OPTIONS | None | Real | Seeds reservoir, returns count |
+| `/api/unlock-edition` | GET | None | Real | Decodes token → renders VIP portal |
+| `/api/<path:subpath>` | GET, POST, OPTIONS | None | **Catch-all mock** | Returns 200 for any unimplemented `/api/*` |
+| `404 handler` | — | — | — | Returns JSON mock |
+| `500 handler` | — | — | — | Returns safe JSON |
+
+**Dead-end catch-all risk:** Any admin button calling an unimplemented endpoint (e.g., `/api/health`, `/api/admin/delivery-status`, `/api/admin/executive-audit`, all fleet/agent/factory/division routes) gets a fake `200 ok` back — dashboard always appears green.
+
+---
+
+## 5. CONTENT PIPELINE — STEP BY STEP
+
+```
+index.html → POST /start-trial
+    └─ _enqueue_trial_activation() [background thread]
+          ├─ Query content_reservoir WHERE is_used=0
+          │     if empty → seed_reservoir_if_empty(topic)
+          └─ generate_article_batch(topic)
+                ├─ feedparser.parse(Google News RSS URL)
+                ├─ for entry in entries[:1]:
+                │     final_publisher_url = entry['link']
+                │     requests.get(final_publisher_url, allow_redirects=True)  ← CANONICAL RESOLVE
+                │     Article(final_publisher_url).download().parse()           ← newspaper3k
+                │     hero_image = art.top_image
+                │     Logo Assassin filter (news.google/googleusercontent/gstatic/favicon/logo)
+                │     Hero Hunt Fallback: requests.get → BS4 → og:image meta
+                │     if no raw_text → BS4 fallback scrape
+                │     run_ai_task(raw_text, prompt, top_image=hero_image)       ← Gemini or local
+                │     sanitize_article_html(ai_out, hero_image)                 ← bleach + BS4
+                │     Build HTML fragment with dark theme wrapper
+                │     INSERT INTO legal_reviews
+                └─ INSERT INTO content_reservoir (finished_newsletter)
+
+          → render_template('newsletter_premium.html', main_content=...)
+          → delivery_agent_send(email, subject, html_body)
+                ├─ Resend SDK (if initialized)
+                ├─ HTTP POST to api.resend.com
+                └─ Simulation fallback (logs to delivery_logs)
+```
+
+---
+
+## 6. FEATURE FLAGS (Runtime)
+
+| Flag | Default | Set When |
+|---|---|---|
+| `HAS_RESEND` | False | `import resend` succeeds |
+| `HAS_CELERY` | False | `from celery import Celery` succeeds |
+| `HAS_REDIS` | False | `import redis` succeeds |
+| `HAS_FEEDPARSER` | False | `import feedparser` succeeds |
+| `HAS_NEWSPAPER` | False | `import newspaper` succeeds |
+| `HAS_BS4` | False | `from bs4 import BeautifulSoup` succeeds |
+| `HAS_GENAI` | False | `import google.generativeai as genai` succeeds |
+
+On Render with all deps installed → all flags True except `HAS_GENAI` if the `GEMINI_API_KEY` env var is wrong.
+
+---
+
+## 7. TEMPLATES
+
+| Template | Purpose | Key Variables |
+|---|---|---|
+| templates/index.html | *(not present — index.html is in root)* | — |
+| newsletter_premium.html | Email body sent via Resend | `{{ topic }}`, `{{ user_email }}`, `{{ main_content \| safe }}`, `{{ token }}` |
+| vip_portal.html | VIP unlock page (web reader) | `{{ article_content \| safe }}`, `{{ archive }}`, `{{ user_name }}`, `{{ email }}`, `{{ article_id }}` |
+| admin.html | Command center dashboard | `{{ current_engine_version }}` |
+| base.html | Base layout | Extends by others |
+| landing-senior-onepage.html | Senior-targeted landing page | Standalone |
+| legal_gateway.html | Terms acceptance gate | Redirects with `?accepted_terms=true` on accept |
+
+---
+
+## 8. FRONTEND JS (assets/js/)
+
+| File | Role | Key Functions/Objects |
+|---|---|---|
+| ai-core.js | Central orchestrator (admin UI) | `AICore.init()`, `AICore.departments{}`, `AICore.initializeAgents()`, `AICore.executeCommand()`, `AICore.logToConsole()`, `AICore.renderAgentLists()` |
+| dashboard.js | Dashboard safety init wrapper | `safeInit()` — connects streams if AICore present |
+| marketing-agents.js | Endpoint config | Defines `window.REALTIME_ENDPOINTS` and `window.API_ENDPOINTS` pointing to `/api/marketing/*`, `/api/service/*` (all caught by catch-all) |
+| service-agents.js | Service dept UI | `ServiceDepartment.init()`, `ServiceDepartment.fetchAgents()`, `ServiceDepartment.fetchTickets()`, `initializeTier1Agents()`, `initializeTier2Agents()` |
+| safe-dom.js | DOM helpers | `appendSovereignLog(containerId, msg, type)`, `safeUpdateText(id, text)`, `renderTableMessage(tableBodyId, msg)` |
+| toast.js | Toast notification system | `window.showToast(message, type, duration)` |
+| dialog-overrides.js | Inline onclick sanitizer | Removes `onclick` attrs, replaces with delegated `data-call` dispatch |
+| mini-issue-loader.js | Sales page content injection | Hardcoded content DB for 5 topics (cooking/tech/finance/health/travel); auto-detect topic from URL params |
+
+---
+
+## 9. CELERY WORKER SCAFFOLD (celery_app.py)
+
+Not used in live web path. Requires Redis + `pip install celery[redis] redis`.
+
+| Task | Signature | Purpose |
+|---|---|---|
+| `scout_agent_task` | `(target_vertical, geo, limit=10)` | Calls `discover_leads()` → queues enrichment tasks |
+| `enrich_agent_task` | `(lead: dict)` | Scores lead → if score ≥ `LEAD_SCORE_THRESHOLD` → queues sales task |
+| `sales_agent_task` | `(lead: dict, score: float)` | Generates pitch HTML → sends via Resend |
+| `seed_content_task` | `(topic: str)` | Calls `seed_reservoir_if_empty(topic)` |
+| `deliver_issue_task` | `(target_email, topic)` | Seeds + fetches + sends via `delivery_agent_send` |
+
+**Safety controls:**
+- Redis key `circuit_breaker = 0` → halts all tasks
+- `daily_quota` key → daily send cap
+- `rate_per_min` key → per-agent rate limiter (sliding window, 60s TTL)
+- `task_prerun_handler` signal enforces gate before any task runs
+
+---
+
+## 10. LEAD DISCOVERY MODULE (lead_discovery.py)
+
+`OpenClawScout` class — full placeholder/stub. All discovery methods return empty lists. Email verification is regex + role-address filter only. No live scraping.
+
+---
+
+## 11. TESTS (tests/)
+
+| File | Coverage |
+|---|---|
+| test_app.py | Flask test client; mocks feedparser + newspaper3k; tests `generate_article_batch`, `sanitize_newsletter_html`, `unlock-edition` rendering |
+| smoke_import.py | Simple import smoke test |
+
+**Test gaps / mismatches found:**
+- Tests call `self.app_module.sanitize_newsletter_html()` — function in live app is named `sanitize_article_html()` → all sanitization tests will fail
+- Tests expect `generate_article_batch` to return 5 items and include `briefing-document` key — live function returns 1 item (only `[:1]` entries processed)
+- Tests reference `raw_newsletter` and `sanitized_at` columns in `content_reservoir` — not in live schema
+- pytest.ini points tests at tests folder
+
+---
+
+## 12. KNOWN ACTIVE BUGS & GAPS
+
+| # | Bug | Location | Severity |
+|---|---|---|---|
+| 1 | `GEMINI_KEY` in .env.example ≠ `GEMINI_API_KEY` read by app | .env.example vs app.py L.531 | High — AI silently disabled on Render |
+| 2 | `sanitize_newsletter_html` (tests) ≠ `sanitize_article_html` (app) | test_app.py L.64 | High — test suite broken |
+| 3 | `/api/health` catch-all → always 200 | app.py L.1248 | Medium — dashboard health always green |
+| 4 | `/api/admin/delivery-status` catch-all → always 200 | Same | Medium |
+| 5 | Reservoir short-circuit COMMENTED OUT → every request re-scrapes | app.py L.764-766 | Medium — slow cold paths |
+| 6 | `if True:` AI gate — Gemini call attempted even when key absent → noisy exception before fallback | app.py L.529 | Low — works but pollutes logs |
+| 7 | Two delivery tables: `delivery_logs` + `delivery_log` | app.py schema | Low — data split across two tables |
+| 8 | `generate_article_batch` only processes `entries[:1]` — single article per batch | app.py L.596 | Medium — thin content |
+| 9 | Test expects 5 articles from batch; live returns 1 | test_app.py L.57 | High — test failure |
+| 10 | Admin buttons for fleet/agents/division/office all hit catch-all | admin.html | Medium — all look green but do nothing |
+| 11 | `real_url` variable initialized at L.600 but superseded by `final_publisher_url` — dead variable | app.py L.600 | Low — dead code |
+
+---
+
+## 13. SALES / LANDING PAGES (Root HTML files)
+
+| File | Purpose |
+|---|---|
+| index.html | Main trial signup (topics: Lifestyle, Home Renovation, Kitchen, Fashion, Travel, Food, Productivity) |
+| sales.html, `sales-v1` through `sales-v6` | A/B variant sales pages (urgency, social, minimal, video, story, FAQ) |
+| `sample-v1` through `sample-v5` | Sample newsletter variants (quiz, instant, referral, exit, squeeze) |
+| admin.html (root) | Old admin page redirect |
+| `Admin007X$.html` | Alternate admin entry point |
+| debug-network.html | Dev diagnostic tool |
+
+---
+
+## 14. SCRIPTS DIRECTORY (scripts/)
+
+Utility and diagnostic scripts (run manually):
+
+| Script | Purpose |
+|---|---|
+| show_routes.py | Prints all registered Flask routes |
+| `inspect_db.py` | DB table inspector |
+| `check_reservoir.py` | Reservoir row inspector |
+| `check_subscribers.py` | Subscriber list dump |
+| `dump_delivery_log.py` | Delivery log dump |
+| `live_fire_test.py` | End-to-end live test |
+| `purge_and_fill.py` | Purge + re-seed reservoir |
+| `force_fill.py` | Force fill reservoir |
+| `deep_manifest.py` | Full project manifest generator |
+| `_scan_dashboard_endpoints.py` | Endpoint scanner (hardcoded wrong path) |
+| `compile_app.py`, `compile_debug.py` | Syntax check tools |
+| `git_push_helper.py` | Git push utility |
+| `mock_resend_server.py` | Local Resend mock server |
+| `run_full_autopsy.ps1`, `run_full_autopsy.sh` | Full diagnostic runs |
+
+---
+
+## 15. COMMIT HISTORY (This Session)
+
+| Commit | Change |
+|---|---|
+| `c4cc6b4` | Paragraph threshold >10, AI gate force-disabled, RSS sieve fallback |
+| `4c9a1c6` | Real admin routes: cron/trigger, system-status, run-diagnostics |
+| `209fde8` | `config.request_timeout = 15` added |
+| `892df08` | Canonical resolve via `requests.head` |
+| `dfbf9c6` | Switched to `requests.get`, AI gate `if True:` |
+| `5e0eaab` | Pipeline weld: `final_publisher_url` unified, reservoir short-circuit commented out |
+
+---
+
+## 16. ARCHITECTURE DIAGRAM (TEXT)
+
+```
+Public User
+    │
+    ▼
+index.html (trial signup)
+    │ POST /start-trial
+    ▼
+app.py Flask
+    ├─ saves subscriber to DB
+    └─ spawns background thread
+           │
+           ▼
+   _enqueue_trial_activation()
+           │
+           ├─ query content_reservoir (is_used=0)
+           │    └─ empty? → generate_article_batch(topic)
+           │                    │
+           │                    ├─ feedparser → Google News RSS
+           │                    ├─ requests.get (canonical resolve)
+           │                    ├─ newspaper3k Article.download/parse
+           │                    ├─ BS4 fallback scraper
+           │                    ├─ run_ai_task() → Gemini / local sanitizer
+           │                    └─ INSERT content_reservoir
+           │
+           ├─ render newsletter_premium.html
+           └─ delivery_agent_send()
+                    ├─ Resend SDK
+                    ├─ HTTP POST to resend.com
+                    └─ Simulation (if no key)
+
+Admin User
+    │ GET /admin?key=empire_master_key_2026
+    ▼
+templates/admin.html
+    │ JS calls:
+    ├─ /api/admin/system-status       → real DB counts
+    ├─ /api/admin/run-diagnostics     → real DB health
+    ├─ /api/cron/trigger              → seeds reservoir
+    ├─ /api/admin/force-fill-reservoir → force seed
+    ├─ /api/admin/purge-reservoir     → wipe reservoir
+    └─ ALL other /api/* buttons       → catch-all mock 200
+
+VIP Reader
+    │ GET /api/unlock-edition?token=...
+    ▼
+templates/vip_portal.html
+    └─ {{ article_content | safe }} from content_reservoir
+```
+
+---
+
+That is the complete lay of the land — framework, pipeline, every function, every route, every table, every JS module, every known bug, all 6 session commits, and the full architecture in one document. No changes made. 
+
+Completed: *Compile full report* (7/7)
+
+
+
+You've used 55% of your session rate limit. Your session rate limit will reset on May 3 at 11:45 PM. [Learn More](https://aka.ms/github-copilot-rate-limit-error)

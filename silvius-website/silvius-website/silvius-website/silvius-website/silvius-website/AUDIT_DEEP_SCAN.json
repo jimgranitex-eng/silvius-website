@@ -1,0 +1,987 @@
+{
+  "root": "C:\\Users\\ssjin\\silvius-website",
+  "file_count": 137,
+  "ext_breakdown": {
+    ".py": 62,
+    ".html": 22,
+    ".js": 9,
+    ".md": 8,
+    ".txt": 8,
+    ".ps1": 7,
+    "<noext>": 4,
+    ".db": 4,
+    ".json": 3,
+    ".log": 2,
+    ".example": 1,
+    ".bat": 1,
+    ".sql": 1,
+    ".svg": 1,
+    ".bak": 1,
+    ".sh": 1,
+    ".css": 1,
+    ".yml": 1
+  },
+  "duplicate_names": {
+    "admin.html": [
+      "admin.html",
+      "templates/admin.html"
+    ],
+    "admin007x$.html": [
+      "Admin007X$.html",
+      ".git_untracked_backup_20260314/Admin007X$.html"
+    ],
+    "compile_check.py": [
+      "compile_check.py",
+      "tools/compile_check.py"
+    ],
+    "safe-dom.js": [
+      ".git_untracked_backup_20260314/safe-dom.js",
+      "assets/js/safe-dom.js"
+    ],
+    "start-dev-server.ps1": [
+      ".git_untracked_backup_20260314/start-dev-server.ps1",
+      "scripts/start-dev-server.ps1"
+    ]
+  },
+  "duplicate_content_groups": [
+    [
+      "Admin007X$.html",
+      ".git_untracked_backup_20260314/Admin007X$.html"
+    ]
+  ],
+  "route_count": 165,
+  "routes": [
+    {
+      "file": "app.py",
+      "route": "/api/verify/send-code"
+    },
+    {
+      "file": "app.py",
+      "route": "/api/verify/confirm-code"
+    },
+    {
+      "file": "app.py",
+      "route": "/api/analytics/track"
+    },
+    {
+      "file": "app.py",
+      "route": "/api/analytics/report"
+    },
+    {
+      "file": "app.py",
+      "route": "/agent-roster"
+    },
+    {
+      "file": "app.py",
+      "route": "/"
+    },
+    {
+      "file": "app.py",
+      "route": "/command-center"
+    },
+    {
+      "file": "app.py",
+      "route": "/admin"
+    },
+    {
+      "file": "app.py",
+      "route": "/admin.html"
+    },
+    {
+      "file": "app.py",
+      "route": "/admin.hmtl"
+    },
+    {
+      "file": "app.py",
+      "route": "/assets/<path:path>"
+    },
+    {
+      "file": "app.py",
+      "route": "/__silvius_debug.js"
+    },
+    {
+      "file": "app.py",
+      "route": "/api/stats"
+    },
+    {
+      "file": "app.py",
+      "route": "/api/health"
+    },
+    {
+      "file": "app.py",
+      "route": "/api/admin/purge-tank"
+    },
+    {
+      "file": "app.py",
+      "route": "/api/system-status"
+    },
+    {
+      "file": "app.py",
+      "route": "/api/admin/debug-config"
+    },
+    {
+      "file": "app.py",
+      "route": "/api/admin/run-diagnostics"
+    },
+    {
+      "file": "app.py",
+      "route": "/api/admin/executive-audit"
+    },
+    {
+      "file": "app.py",
+      "route": "/api/admin/stats"
+    },
+    {
+      "file": "app.py",
+      "route": "/api/admin/delivery-status"
+    },
+    {
+      "file": "app.py",
+      "route": "/api/admin/engine/status"
+    },
+    {
+      "file": "app.py",
+      "route": "/api/admin/engine/toggle"
+    },
+    {
+      "file": "app.py",
+      "route": "/api/cron/trigger"
+    },
+    {
+      "file": "app.py",
+      "route": "/api/admin/force-fill-reservoir"
+    },
+    {
+      "file": "app.py",
+      "route": "/api/admin/tank-telemetry"
+    },
+    {
+      "file": "app.py",
+      "route": "/api/admin/last-update"
+    },
+    {
+      "file": "app.py",
+      "route": "/api/admin/live-stats"
+    },
+    {
+      "file": "app.py",
+      "route": "/api/admin/system-status"
+    },
+    {
+      "file": "app.py",
+      "route": "/api/admin/last-emails"
+    },
+    {
+      "file": "app.py",
+      "route": "/api/admin/live-feed"
+    },
+    {
+      "file": "app.py",
+      "route": "/api/admin/subscribers"
+    },
+    {
+      "file": "app.py",
+      "route": "/api/admin/subscribers/today"
+    },
+    {
+      "file": "app.py",
+      "route": "/api/subscribers/<int:subscriber_id>"
+    },
+    {
+      "file": "app.py",
+      "route": "/api/admin/subscriber/delete"
+    },
+    {
+      "file": "app.py",
+      "route": "/api/office/test-fire"
+    },
+    {
+      "file": "app.py",
+      "route": "/api/admin/kill-switch"
+    },
+    {
+      "file": "app.py",
+      "route": "/api/admin/resume"
+    },
+    {
+      "file": "app.py",
+      "route": "/api/admin/division/<division>/start"
+    },
+    {
+      "file": "app.py",
+      "route": "/api/admin/division/<division>/stop"
+    },
+    {
+      "file": "app.py",
+      "route": "/api/admin/factory/toggle"
+    },
+    {
+      "file": "app.py",
+      "route": "/api/fleet/deploy"
+    },
+    {
+      "file": "app.py",
+      "route": "/api/fleet/roster"
+    },
+    {
+      "file": "app.py",
+      "route": "/api/audit/log"
+    },
+    {
+      "file": "app.py",
+      "route": "/api/coo/command"
+    },
+    {
+      "file": "app.py",
+      "route": "/api/live-activity"
+    },
+    {
+      "file": "app.py",
+      "route": "/api/agents/stats"
+    },
+    {
+      "file": "app.py",
+      "route": "/api/pipeline/stats"
+    },
+    {
+      "file": "app.py",
+      "route": "/api/agents/hire"
+    },
+    {
+      "file": "app.py",
+      "route": "/api/customer-service/payments"
+    },
+    {
+      "file": "app.py",
+      "route": "/api/admin/schedule-board"
+    },
+    {
+      "file": "app.py",
+      "route": "/api/admin/customer/<path:email>"
+    },
+    {
+      "file": "app.py",
+      "route": "/api/admin/optimize-customer"
+    },
+    {
+      "file": "app.py",
+      "route": "/api/admin/delivery-batches"
+    },
+    {
+      "file": "app.py",
+      "route": "/api/admin/analytics"
+    },
+    {
+      "file": "app.py",
+      "route": "/api/admin/seed-status"
+    },
+    {
+      "file": "app.py",
+      "route": "/api/office/theme"
+    },
+    {
+      "file": "app.py",
+      "route": "/api/marketing/metrics"
+    },
+    {
+      "file": "app.py",
+      "route": "/api/agent-factory/create"
+    },
+    {
+      "file": "app.py",
+      "route": "/api/agent-factory/status"
+    },
+    {
+      "file": "app.py",
+      "route": "/api/agent/detail/<path:agent_id>"
+    },
+    {
+      "file": "app.py",
+      "route": "/api/agent/kill/<path:agent_id>"
+    },
+    {
+      "file": "app.py",
+      "route": "/api/admin/agents"
+    },
+    {
+      "file": "app.py",
+      "route": "/api/admin/simulate-signup"
+    },
+    {
+      "file": "app.py",
+      "route": "/api/admin/self-repair"
+    },
+    {
+      "file": "app.py",
+      "route": "/start-trial"
+    },
+    {
+      "file": "app.py",
+      "route": "/api/start-trial"
+    },
+    {
+      "file": "app.py",
+      "route": "/api/unlock-edition"
+    },
+    {
+      "file": "origin_app.py",
+      "route": "/api/admin/backfill-revenue"
+    },
+    {
+      "file": "origin_app.py",
+      "route": "/square-webhook"
+    },
+    {
+      "file": "origin_app.py",
+      "route": "/start-trial"
+    },
+    {
+      "file": "origin_app.py",
+      "route": "/api/stats"
+    },
+    {
+      "file": "origin_app.py",
+      "route": "/print-view/<article_id>"
+    },
+    {
+      "file": "origin_app.py",
+      "route": "/preferences"
+    },
+    {
+      "file": "origin_app.py",
+      "route": "/unsubscribe"
+    },
+    {
+      "file": "origin_app.py",
+      "route": "/privacy-policy"
+    },
+    {
+      "file": "origin_app.py",
+      "route": "/api/admin/force-trial-dump"
+    },
+    {
+      "file": "origin_app.py",
+      "route": "/api/admin/analytics"
+    },
+    {
+      "file": "origin_app.py",
+      "route": "/api/admin/morning-prep"
+    },
+    {
+      "file": "origin_app.py",
+      "route": "/api/admin/force-fill-reservoir"
+    },
+    {
+      "file": "origin_app.py",
+      "route": "/api/admin/pump-water-tower"
+    },
+    {
+      "file": "origin_app.py",
+      "route": "/debug-tank"
+    },
+    {
+      "file": "origin_app.py",
+      "route": "/api/admin/subscribers"
+    },
+    {
+      "file": "origin_app.py",
+      "route": "/api/admin/subscriber/delete"
+    },
+    {
+      "file": "origin_app.py",
+      "route": "/api/admin/subscribers/today"
+    },
+    {
+      "file": "origin_app.py",
+      "route": "/api/admin/schedule-board"
+    },
+    {
+      "file": "origin_app.py",
+      "route": "/api/rate/<int:log_id>/<int:score>"
+    },
+    {
+      "file": "origin_app.py",
+      "route": "/api/admin/customer/<path:email>"
+    },
+    {
+      "file": "origin_app.py",
+      "route": "/api/admin/delivery-audit"
+    },
+    {
+      "file": "origin_app.py",
+      "route": "/api/admin/optimize-customer"
+    },
+    {
+      "file": "origin_app.py",
+      "route": "/api/system-status"
+    },
+    {
+      "file": "origin_app.py",
+      "route": "/api/admin/resend-welcome"
+    },
+    {
+      "file": "origin_app.py",
+      "route": "/api/admin/morning-prep"
+    },
+    {
+      "file": "origin_app.py",
+      "route": "/api/admin/ai-diagnostics"
+    },
+    {
+      "file": "origin_app.py",
+      "route": "/api/admin/delivery-batches"
+    },
+    {
+      "file": "origin_app.py",
+      "route": "/api/admin/self-repair"
+    },
+    {
+      "file": "origin_app.py",
+      "route": "/api/storefront-preview"
+    },
+    {
+      "file": "origin_app.py",
+      "route": "/api/office/test-fire"
+    },
+    {
+      "file": "origin_app.py",
+      "route": "/api/service/deploy"
+    },
+    {
+      "file": "origin_app.py",
+      "route": "/api/scout/reddit"
+    },
+    {
+      "file": "origin_app.py",
+      "route": "/api/internal/send-mail"
+    },
+    {
+      "file": "origin_app.py",
+      "route": "/api/office/collaborate"
+    },
+    {
+      "file": "origin_app.py",
+      "route": "/api/office/issue-order"
+    },
+    {
+      "file": "origin_app.py",
+      "route": "/api/office/issue-order-test"
+    },
+    {
+      "file": "origin_app.py",
+      "route": "/api/office/comms"
+    },
+    {
+      "file": "origin_app.py",
+      "route": "/api/office/theme"
+    },
+    {
+      "file": "origin_app.py",
+      "route": "/api/office/autopilot"
+    },
+    {
+      "file": "origin_app.py",
+      "route": "/api/cron/trigger"
+    },
+    {
+      "file": "origin_app.py",
+      "route": "/api/admin/force-delivery"
+    },
+    {
+      "file": "origin_app.py",
+      "route": "/api/admin/trigger-delivery"
+    },
+    {
+      "file": "origin_app.py",
+      "route": "/api/admin/override-grade"
+    },
+    {
+      "file": "origin_app.py",
+      "route": "/api/admin/system-mode"
+    },
+    {
+      "file": "origin_app.py",
+      "route": "/api/admin/system-mode"
+    },
+    {
+      "file": "origin_app.py",
+      "route": "/api/admin/generate-daily-review"
+    },
+    {
+      "file": "origin_app.py",
+      "route": "/api/admin/daily-review"
+    },
+    {
+      "file": "origin_app.py",
+      "route": "/api/admin/manager-status"
+    },
+    {
+      "file": "origin_app.py",
+      "route": "/api/admin/delivery-status"
+    },
+    {
+      "file": "origin_app.py",
+      "route": "/api/admin/debug-config"
+    },
+    {
+      "file": "origin_app.py",
+      "route": "/api/admin/stats"
+    },
+    {
+      "file": "origin_app.py",
+      "route": "/api/admin/engine/status"
+    },
+    {
+      "file": "origin_app.py",
+      "route": "/api/admin/engine/toggle"
+    },
+    {
+      "file": "origin_app.py",
+      "route": "/api/admin/live-feed"
+    },
+    {
+      "file": "origin_app.py",
+      "route": "/api/admin/last-emails"
+    },
+    {
+      "file": "origin_app.py",
+      "route": "/api/admin/run-diagnostics"
+    },
+    {
+      "file": "origin_app.py",
+      "route": "/api/audit/log"
+    },
+    {
+      "file": "origin_app.py",
+      "route": "/api/coo/command"
+    },
+    {
+      "file": "origin_app.py",
+      "route": "/api/customer-service/payments"
+    },
+    {
+      "file": "origin_app.py",
+      "route": "/api/admin/agents"
+    },
+    {
+      "file": "origin_app.py",
+      "route": "/api/admin/executive-audit"
+    },
+    {
+      "file": "origin_app.py",
+      "route": "/api/agent-factory/create"
+    },
+    {
+      "file": "origin_app.py",
+      "route": "/api/agent-factory/status"
+    },
+    {
+      "file": "origin_app.py",
+      "route": "/api/health"
+    },
+    {
+      "file": "origin_app.py",
+      "route": "/api/admin/login"
+    },
+    {
+      "file": "origin_app.py",
+      "route": "/api/admin/logout"
+    },
+    {
+      "file": "origin_app.py",
+      "route": "/api/admin/manual-test"
+    },
+    {
+      "file": "origin_app.py",
+      "route": "/api/admin/fix-day1-welcome"
+    },
+    {
+      "file": "origin_app.py",
+      "route": "/api/marketing/metrics"
+    },
+    {
+      "file": "origin_app.py",
+      "route": "/api/marketing/stream"
+    },
+    {
+      "file": "origin_app.py",
+      "route": "/api/service/stream"
+    },
+    {
+      "file": "origin_app.py",
+      "route": "/"
+    },
+    {
+      "file": "origin_app.py",
+      "route": "/admin.html"
+    },
+    {
+      "file": "origin_app.py",
+      "route": "/admin"
+    },
+    {
+      "file": "origin_app.py",
+      "route": "/preferences"
+    },
+    {
+      "file": "origin_app.py",
+      "route": "/<path:filename>"
+    },
+    {
+      "file": "origin_app.py",
+      "route": "/api/admin/kill-switch"
+    },
+    {
+      "file": "origin_app.py",
+      "route": "/api/admin/resume"
+    },
+    {
+      "file": "origin_app.py",
+      "route": "/api/admin/division/<div>/stop"
+    },
+    {
+      "file": "origin_app.py",
+      "route": "/api/admin/division/<div>/start"
+    },
+    {
+      "file": "origin_app.py",
+      "route": "/api/admin/factory/toggle"
+    },
+    {
+      "file": "origin_app.py",
+      "route": "/api/admin/system-status"
+    },
+    {
+      "file": "origin_app.py",
+      "route": "/api/admin/emergency-stop"
+    },
+    {
+      "file": "origin_app.py",
+      "route": "/api/system/status"
+    },
+    {
+      "file": "origin_app.py",
+      "route": "/webhook/resend-event"
+    },
+    {
+      "file": "origin_app.py",
+      "route": "/api/request"
+    },
+    {
+      "file": "origin_app.py",
+      "route": "/api/admin/reset-tickets"
+    },
+    {
+      "file": "origin_app.py",
+      "route": "/api/pipeline/stats"
+    },
+    {
+      "file": "origin_app.py",
+      "route": "/api/fleet/deploy"
+    },
+    {
+      "file": "origin_app.py",
+      "route": "/api/fleet/roster"
+    },
+    {
+      "file": "origin_app.py",
+      "route": "/api/system/execution-check"
+    },
+    {
+      "file": "origin_app.py",
+      "route": "/api/live-activity"
+    },
+    {
+      "file": "origin_app.py",
+      "route": "/api/agents/hire"
+    },
+    {
+      "file": "origin_app.py",
+      "route": "/api/agents/stats"
+    },
+    {
+      "file": "origin_app.py",
+      "route": "/agent-roster"
+    },
+    {
+      "file": "origin_app.py",
+      "route": "/agent-profile"
+    },
+    {
+      "file": "origin_app.py",
+      "route": "/api/subscribers/<int:sub_id>"
+    }
+  ],
+  "render_templates": [
+    {
+      "file": "app.py",
+      "template": "legal_gateway.html"
+    },
+    {
+      "file": "app.py",
+      "template": "vip_portal.html"
+    }
+  ],
+  "send_from_directory_refs": [
+    {
+      "file": "app.py",
+      "path": ")\n\n@app.route("
+    },
+    {
+      "file": "app.py",
+      "path": ")\n\n\n# Public admin UI route for legacy links and redirects (serves the SPA which then performs auth)\n@app.route("
+    },
+    {
+      "file": "app.py",
+      "path": ")\n\n\n# Support common typos and legacy /admin.html or misspelled /admin.hmtl links by redirecting to /admin\n@app.route("
+    },
+    {
+      "file": "app.py",
+      "path": ", path)\n\n\n# Serve a small debug guard JS that sets window.SILVIUS_DEBUG and silences console when not in debug\n@app.route("
+    },
+    {
+      "file": "origin_app.py",
+      "path": ")\n\n\n@app.route("
+    },
+    {
+      "file": "origin_app.py",
+      "path": ")\n    if os.path.exists(admin_path):\n        return send_from_directory("
+    },
+    {
+      "file": "origin_app.py",
+      "path": ", alt)\n    return jsonify({"
+    },
+    {
+      "file": "origin_app.py",
+      "path": ", filename)\n\n\n# Ensure the database tables exist when the module is imported by a WSGI server\n# (waitress/gunicorn import the module instead of running __main__). This is\n# idempotent because `CREATE TABLE IF NOT EXISTS` is used in `init_db()`.\ntry:\n    init_db()\nexcept Exception:\n    try:\n        log_internal_comms("
+    }
+  ],
+  "missing_templates": [],
+  "html_local_links": [
+    {
+      "file": "admin.html",
+      "target": "/admin"
+    },
+    {
+      "file": "Admin007X$.html",
+      "target": "/admin.html"
+    },
+    {
+      "file": "index.html",
+      "target": "/assets/js/dialog-overrides.js"
+    },
+    {
+      "file": "index.html",
+      "target": "/assets/js/toast.js"
+    },
+    {
+      "file": "index.html",
+      "target": "/assets/css/dashboard.css"
+    },
+    {
+      "file": "index.html",
+      "target": "/assets/favicon.svg"
+    },
+    {
+      "file": "sales-v1-urgency.html",
+      "target": "/assets/css/dashboard.css"
+    },
+    {
+      "file": "sales-v1-urgency.html",
+      "target": "/assets/favicon.svg"
+    },
+    {
+      "file": "sales-v1-urgency.html",
+      "target": "/assets/js/dialog-overrides.js"
+    },
+    {
+      "file": "sales-v1-urgency.html",
+      "target": "/assets/js/toast.js"
+    },
+    {
+      "file": "sales-v2-social.html",
+      "target": "/assets/css/dashboard.css"
+    },
+    {
+      "file": "sales-v2-social.html",
+      "target": "/assets/favicon.svg"
+    },
+    {
+      "file": "sales-v2-social.html",
+      "target": "index.html"
+    },
+    {
+      "file": "sales-v3-minimal.html",
+      "target": "/assets/css/dashboard.css"
+    },
+    {
+      "file": "sales-v3-minimal.html",
+      "target": "/assets/favicon.svg"
+    },
+    {
+      "file": "sales-v3-minimal.html",
+      "target": "index.html"
+    },
+    {
+      "file": "sales-v4-video.html",
+      "target": "/assets/css/dashboard.css"
+    },
+    {
+      "file": "sales-v4-video.html",
+      "target": "/assets/favicon.svg"
+    },
+    {
+      "file": "sales-v4-video.html",
+      "target": "/assets/js/dialog-overrides.js"
+    },
+    {
+      "file": "sales-v4-video.html",
+      "target": "/assets/js/toast.js"
+    },
+    {
+      "file": "sales-v5-story.html",
+      "target": "/assets/css/dashboard.css"
+    },
+    {
+      "file": "sales-v5-story.html",
+      "target": "/assets/favicon.svg"
+    },
+    {
+      "file": "sales-v5-story.html",
+      "target": "index.html"
+    },
+    {
+      "file": "sales-v6-faq.html",
+      "target": "/assets/css/dashboard.css"
+    },
+    {
+      "file": "sales-v6-faq.html",
+      "target": "/assets/favicon.svg"
+    },
+    {
+      "file": "sales-v6-faq.html",
+      "target": "index.html"
+    },
+    {
+      "file": "sales.html",
+      "target": "/assets/css/dashboard.css"
+    },
+    {
+      "file": "sales.html",
+      "target": "/assets/favicon.svg"
+    },
+    {
+      "file": "sales.html",
+      "target": "/assets/js/dialog-overrides.js"
+    },
+    {
+      "file": "sales.html",
+      "target": "/assets/js/toast.js"
+    },
+    {
+      "file": "sample-v1-quiz.html",
+      "target": "/assets/js/dialog-overrides.js"
+    },
+    {
+      "file": "sample-v1-quiz.html",
+      "target": "/assets/js/toast.js"
+    },
+    {
+      "file": "sample-v2-instant.html",
+      "target": "/assets/js/dialog-overrides.js"
+    },
+    {
+      "file": "sample-v3-referral.html",
+      "target": "/assets/js/dialog-overrides.js"
+    },
+    {
+      "file": "sample-v4-exit.html",
+      "target": "/assets/js/dialog-overrides.js"
+    },
+    {
+      "file": "sample-v4-exit.html",
+      "target": "sample-v2-instant.html"
+    },
+    {
+      "file": "sample-v4-exit.html",
+      "target": "index.html"
+    },
+    {
+      "file": "sample-v5-squeeze.html",
+      "target": "/assets/css/dashboard.css"
+    },
+    {
+      "file": "sample-v5-squeeze.html",
+      "target": "/assets/favicon.svg"
+    },
+    {
+      "file": "sample-v5-squeeze.html",
+      "target": "/assets/js/dialog-overrides.js"
+    },
+    {
+      "file": ".git_untracked_backup_20260314/Admin007X$.html",
+      "target": "/admin.html"
+    },
+    {
+      "file": "templates/admin.html",
+      "target": "/agent-roster"
+    },
+    {
+      "file": "templates/base.html",
+      "target": "/__silvius_debug.js"
+    },
+    {
+      "file": "templates/base.html",
+      "target": "/assets/js/dialog-overrides.js"
+    },
+    {
+      "file": "templates/base.html",
+      "target": "/"
+    },
+    {
+      "file": "templates/base.html",
+      "target": "/landing-international.html"
+    },
+    {
+      "file": "templates/base.html",
+      "target": "/admin"
+    },
+    {
+      "file": "templates/landing-senior-onepage.html",
+      "target": "/assets/css/dashboard.css"
+    },
+    {
+      "file": "templates/vip_portal.html",
+      "target": "/api/unlock-edition?token={{ issue.token if issue.token else token }}&article={{ issue.id }}&accepted_terms=true"
+    }
+  ],
+  "secret_hits": [
+    {
+      "file": "DEPLOY.md",
+      "pattern": "(?i)api[_-]?key\\s*[=:]\\s*[\\\"\\'][^\\\"\\']{12,}[\\\"\\']"
+    },
+    {
+      "file": "README-DEV.md",
+      "pattern": "(?i)api[_-]?key\\s*[=:]\\s*[\\\"\\'][^\\\"\\']{12,}[\\\"\\']"
+    },
+    {
+      "file": "scripts/send_direct_resend.py",
+      "pattern": "(?i)api[_-]?key\\s*[=:]\\s*[\\\"\\'][^\\\"\\']{12,}[\\\"\\']"
+    },
+    {
+      "file": "scripts/test_resend.py",
+      "pattern": "(?i)api[_-]?key\\s*[=:]\\s*[\\\"\\'][^\\\"\\']{12,}[\\\"\\']"
+    }
+  ],
+  "conflict_markers": [
+    "origin_compile_err.txt",
+    "resolve_merge.py",
+    "scripts/clean_markers.py",
+    "scripts/clean_merge_markers.py",
+    "scripts/count_markers.py",
+    "scripts/find_markers.py",
+    "scripts/resolve_all_conflicts.py",
+    "scripts/strip_conflict_markers.py",
+    "scripts/_tmp_deep_audit.py"
+  ]
+}

@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Which Empire Briefing Fits You?</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="/assets/js/dialog-overrides.js"></script>
+    <script src="/assets/js/toast.js"></script>
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" rel="stylesheet">
+    <style>
+        .quiz-step { display: none; }
+        .quiz-step.active { display: block; animation: slideIn 0.3s ease; }
+        @keyframes slideIn { from { opacity: 0; transform: translateX(20px); } to { opacity: 1; transform: translateX(0); } }
+        .option-card { cursor: pointer; transition: all 0.2s; }
+        .option-card:hover { border-color: #3b82f6; background: rgba(59, 130, 246, 0.1); }
+        .option-card.selected { border-color: #10b981; background: rgba(16, 185, 129, 0.1); }
+    </style>
+</head>
+<body class="bg-gray-950 text-gray-100">
+
+<div class="max-w-2xl mx-auto px-4 py-16">
+    <div class="text-center mb-12">
+        <h1 class="text-3xl font-bold mb-4">Find Your Perfect Briefing</h1>
+        <p class="text-gray-400">3 questions. 1 perfect sample issue.</p>
+    </div>
+
+    <div id="quiz-container" class="bg-gray-900 rounded-2xl p-8 border border-gray-800">
+        <!-- Step 1 -->
+        <div class="quiz-step active" data-step="1">
+            <p class="text-sm text-blue-400 font-bold mb-4">Question 1 of 3</p>
+            <h2 class="text-xl font-bold mb-6">What's your biggest daily frustration?</h2>
+            <div class="space-y-3">
+                <div class="option-card p-4 rounded-lg border border-gray-700" data-call="selectOption" data-call-arg='[1,"time"]'>
+                    <div class="flex items-center gap-3">
+                        <i class="fas fa-clock text-blue-400"></i>
+                        <span>Too much to read, not enough time</span>
+                    </div>
+                </div>
+                <div class="option-card p-4 rounded-lg border border-gray-700" data-call="selectOption" data-call-arg='[1,"noise"]'>
+                    <div class="flex items-center gap-3">
+                        <i class="fas fa-bullhorn text-orange-400"></i>
+                        <span>Can't tell hype from real signal</span>
+                    </div>
+                </div>
+                <div class="option-card p-4 rounded-lg border border-gray-700" data-call="selectOption" data-call-arg='[1,"miss"]'>
+                    <div class="flex items-center gap-3">
+                        <i class="fas fa-eye-slash text-red-400"></i>
+                        <span>Missing opportunities until it's too late</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Step 2 -->
+        <div class="quiz-step" data-step="2">
+            <p class="text-sm text-blue-400 font-bold mb-4">Question 2 of 3</p>
+            <h2 class="text-xl font-bold mb-6">Pick your primary interest:</h2>
+            <div class="grid grid-cols-2 gap-3">
+                <div class="option-card p-4 rounded-lg border border-gray-700 text-center" data-call="selectOption" data-call-arg='[2,"tech"]'>
+                    <i class="fas fa-microchip text-2xl mb-2 text-blue-400"></i>
+                    <div class="font-semibold">AI & Tech</div>
+                </div>
+                <div class="option-card p-4 rounded-lg border border-gray-700 text-center" data-call="selectOption" data-call-arg='[2,"cooking"]'>
+                    <i class="fas fa-utensils text-2xl mb-2 text-orange-400"></i>
+                    <div class="font-semibold">Cooking</div>
+                </div>
+                <div class="option-card p-4 rounded-lg border border-gray-700 text-center" data-call="selectOption" data-call-arg='[2,"travel"]'>
+                    <i class="fas fa-plane text-2xl mb-2 text-sky-400"></i>
+                    <div class="font-semibold">Travel</div>
+                </div>
+                <div class="option-card p-4 rounded-lg border border-gray-700 text-center" data-call="selectOption" data-call-arg='[2,"business"]'>
+                    <i class="fas fa-chart-line text-2xl mb-2 text-emerald-400"></i>
+                    <div class="font-semibold">Business</div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Step 3 -->
+        <div class="quiz-step" data-step="3">
+            <p class="text-sm text-blue-400 font-bold mb-4">Question 3 of 3</p>
+            <h2 class="text-xl font-bold mb-6">When do you want your briefing?</h2>
+            <div class="space-y-3">
+                <div class="option-card p-4 rounded-lg border border-gray-700" data-call="selectOption" data-call-arg='[3,"morning"]'>
+                    <div class="flex items-center gap-3">
+                        <i class="fas fa-sun text-yellow-400"></i>
+                        <span>7 AM - Before work</span>
+                    </div>
+                </div>
+                <div class="option-card p-4 rounded-lg border border-gray-700" data-call="selectOption" data-call-arg='[3,"midday"]'>
+                    <div class="flex items-center gap-3">
+                        <i class="fas fa-coffee text-orange-400"></i>
+                        <span>12 PM - Lunch break</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Email Capture -->
+        <div class="quiz-step" data-step="4">
+            <div class="text-center">
+                <div class="w-16 h-16 bg-emerald-500/20 rounded-full flex items-center justify-center mx-auto mb-4">
+                    <i class="fas fa-gift text-3xl text-emerald-400"></i>
+                </div>
+                <h2 class="text-2xl font-bold mb-2">Your Sample is Ready!</h2>
+                <p class="text-gray-400 mb-6">Based on your answers: <span id="result-topic" class="text-white font-semibold"></span></p>
+                
+                <form onsubmit="handleTrialSubmit(event)" class="space-y-3" novalidate>
+                    <input name="email" type="email" id="quiz-email" placeholder="Where should we send it?" required class="w-full bg-gray-950 border border-gray-700 rounded-lg px-4 py-3 focus:border-emerald-500 focus:outline-none">
+                    <button type="submit" class="w-full bg-emerald-600 hover:bg-emerald-500 text-white font-bold py-3 rounded-lg transition-all">
+                        Send My Sample Issue →
+                    </button>
+                </form>
+                <p class="text-xs text-gray-500 mt-4">Delivered instantly. No spam, ever.</p>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+    var answers = {};
+    var currentStep = 1;
+
+    function selectOption(step, value, e) {
+        answers[step] = value;
+
+        // Visual feedback
+        var currentDiv = document.querySelector('[data-step="' + step + '"]');
+        currentDiv.querySelectorAll('.option-card').forEach(function(card) {
+            card.classList.remove('selected');
+        });
+        e.currentTarget.classList.add('selected');
+
+        // Next step after short delay
+        setTimeout(function() {
+            currentDiv.classList.remove('active');
+            currentStep++;
+            var nextDiv = document.querySelector('[data-step="' + currentStep + '"]');
+            if (nextDiv) {
+                nextDiv.classList.add('active');
+                if (currentStep === 4) {
+                    var topics = { 'tech': 'AI & Tech Brief', 'cooking': 'Cooking Brief', 'travel': 'Travel Brief', 'business': 'Business Brief' };
+                    document.getElementById('result-topic').textContent = topics[answers[2]] || 'Standard Brief';
+                }
+            }
+        }, 400);
+    }
+
+    async function handleTrialSubmit(e) {
+        e.preventDefault();
+        const form = e.target;
+        const email = (form.querySelector('[type=email]')||{}).value||'';
+        if(!email||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)){ if (typeof showToast === 'function') showToast('Please enter a valid email.', 'error'); else console.warn('Please enter a valid email.'); return; }
+        const fd = new FormData(); fd.append('email', email);
+        const btn = form.querySelector('[type=submit]'); if(btn)btn.disabled=true;
+        try{ const res = await fetch('/start-trial',{ method:'POST', body: fd }); if(!res.ok) throw new Error('Activation failed'); form.innerHTML = '<div class="p-6 text-center"><h4 class="font-bold">Thanks — check your inbox</h4><p class="text-sm text-gray-400">We sent a confirmation to '+email+'.</p></div>'; }catch(err){ if (typeof showToast === 'function') showToast('Activation failed. Please try again.', 'error'); else console.error('Activation failed.', err); if(btn)btn.disabled=false; }
+    }
+</script>
+</body>
+</html>

@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Network Debug — Silvius</title>
+  <style>body{font-family:system-ui,Segoe UI,Roboto,Helvetica,Arial;color:#e6eef8;background:#0b1020;padding:24px}button{padding:10px 14px;margin:6px;border-radius:8px;background:#0f172a;color:#e6eef8;border:1px solid #24303f}pre{white-space:pre-wrap;background:#071018;color:#cfe9ff;padding:12px;border-radius:8px;border:1px solid #233444}</style>
+</head>
+<body>
+  <h2>Silvius Network Debug</h2>
+  <p>Use these controls to reproduce the failing POST and gather details for the backend/CORS/network error.</p>
+  <div style="margin:12px 0">
+    <label>Test email: <input id="dbg-email" value="debug@example.com" style="padding:6px;margin-left:8px;border-radius:6px;border:1px solid #2b3a46;background:#071018;color:#e6eef8"></label>
+  </div>
+  <div>
+    <button id="btn-health">Check /api/health (GET)</button>
+    <button id="btn-trial">POST /start-trial (JSON)</button>
+    <button id="btn-trial-form">POST /start-trial (FormData)</button>
+    <button id="btn-cors">OPTIONS preflight (start-trial)</button>
+  </div>
+  <h3>Output</h3>
+  <pre id="out">Ready.
+
+Open the browser console for full details (stack traces, network tab).</pre>
+
+<script>
+function log(msg){
+  const el = document.getElementById('out');
+  el.textContent = (new Date()).toISOString() + ' — ' + msg + '\n\n' + el.textContent;
+  console.log('[debug-network]', msg);
+}
+
+  function backendCandidates(){
+  const PRIMARY = (window.BACKEND_URL || '').replace(/\/$/,'');
+  const SAME = window.location.origin.replace(/\/$/,'');
+  const list = [PRIMARY];
+  const isLocal = ['localhost','127.0.0.1'].includes(window.location.hostname);
+  if(isLocal && SAME && SAME !== PRIMARY) list.push(SAME);
+  return list;
+}
+
+async function tryGet(path){
+  const cands = backendCandidates();
+  for(const b of cands){
+    const url = b + path;
+    try{
+      log('GET ' + url);
+      const r = await fetch(url, {method: 'GET', mode: 'cors'});
+      log('Response: ' + r.status + ' ' + r.statusText);
+      const t = await r.text().catch(()=>'<no-body>');
+      console.log('BODY:', t);
+      return {ok:r.ok,status:r.status,body:t,url};
+    }catch(e){
+      console.error('GET error', e);
+      log('GET error for ' + url + ' — ' + (e && e.message));
+    }
+  }
+  return null;
+}
+
+async function tryPostJson(path, payload){
+  const cands = backendCandidates();
+  for(const b of cands){
+    const url = b + path;
+    try{
+      log('POST JSON ' + url + ' payload=' + JSON.stringify(payload));
+      const r = await fetch(url, {method:'POST', mode:'cors', headers: {'Content-Type':'application/json'}, body: JSON.stringify(payload)});
+      log('Response: ' + r.status + ' ' + r.statusText);
+      const t = await r.text().catch(()=>'<no-body>');
+      console.log('BODY:', t);
+      return {ok:r.ok,status:r.status,body:t,url};
+    }catch(e){
+      console.error('POST JSON error', e);
+      log('POST JSON error for ' + url + ' — ' + (e && e.message));
+    }
+  }
+  return null;
+}
+
+async function tryPostForm(path, fd){
+  const cands = backendCandidates();
+  for(const b of cands){
+    const url = b + path;
+    try{
+      log('POST FormData ' + url);
+      const r = await fetch(url, {method:'POST', mode:'cors', body: fd});
+      log('Response: ' + r.status + ' ' + r.statusText);
+      const t = await r.text().catch(()=>'<no-body>');
+      console.log('BODY:', t);
+      return {ok:r.ok,status:r.status,body:t,url};
+    }catch(e){
+      console.error('POST Form error', e);
+      log('POST Form error for ' + url + ' — ' + (e && e.message));
+    }
+  }
+  return null;
+}
+
+async function tryOptions(path){
+  const cands = backendCandidates();
+  for(const b of cands){
+    const url = b + path;
+    try{
+      log('OPTIONS ' + url);
+      const r = await fetch(url, {method:'OPTIONS', mode:'cors', headers: { 'Access-Control-Request-Method':'POST' }});
+      log('OPTIONS response: ' + r.status + ' ' + r.statusText);
+      const t = await r.text().catch(()=>'<no-body>');
+      console.log('BODY:', t);
+      return {ok:r.ok,status:r.status,body:t,url};
+    }catch(e){
+      console.error('OPTIONS error', e);
+      log('OPTIONS error for ' + url + ' — ' + (e && e.message));
+    }
+  }
+  return null;
+}
+
+document.getElementById('btn-health').addEventListener('click', ()=>{ tryGet('/api/health').then(r=>{ if(!r) log('No reachable backend candidates.'); }); });
+
+document.getElementById('btn-trial').addEventListener('click', ()=>{
+  const email = document.getElementById('dbg-email').value || 'debug@example.com';
+  tryPostJson('/start-trial', { email }).then(r=>{ if(!r) log('POST JSON failed for all candidates.'); });
+});
+
+document.getElementById('btn-trial-form').addEventListener('click', ()=>{
+  const fd = new FormData(); fd.append('email', document.getElementById('dbg-email').value || 'debug@example.com');
+  tryPostForm('/start-trial', fd).then(r=>{ if(!r) log('POST Form failed for all candidates.'); });
+});
+
+document.getElementById('btn-cors').addEventListener('click', ()=>{ tryOptions('/start-trial').then(r=>{ if(!r) log('OPTIONS failed for all candidates.'); }); });
+
+</script>
+</body>
+</html>

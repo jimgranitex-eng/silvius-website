@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>See Inside the Empire</title>
+    <!-- Use local compiled CSS in production. Install Tailwind via PostCSS or the CLI for a proper build. -->
+    <link rel="stylesheet" href="/assets/css/dashboard.css">
+    <link rel="icon" href="/assets/favicon.svg">
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" rel="stylesheet">
+    <script src="/assets/js/dialog-overrides.js"></script>
+    <script src="/assets/js/toast.js"></script>
+    <style>
+        .video-placeholder { background: linear-gradient(135deg, #1f2937 0%, #111827 100%); }
+        .play-button { box-shadow: 0 0 0 0 rgba(59, 130, 246, 0.7); animation: pulse-blue 2s infinite; }
+        @keyframes pulse-blue { 0% { transform: scale(0.95); box-shadow: 0 0 0 0 rgba(59, 130, 246, 0.7); } 70% { transform: scale(1); box-shadow: 0 0 0 20px rgba(59, 130, 246, 0); } 100% { transform: scale(0.95); box-shadow: 0 0 0 0 rgba(59, 130, 246, 0); } }
+    </style>
+</head>
+<body class="bg-gray-950 text-gray-100">
+
+<div class="max-w-5xl mx-auto px-4 py-12">
+    <div class="text-center mb-8">
+        <h1 class="text-4xl font-bold mb-4">Watch How It Works (60s)</h1>
+        <p class="text-gray-400">See exactly what you get every morning at 7 AM.</p>
+    </div>
+
+    <div class="video-placeholder aspect-video rounded-2xl flex items-center justify-center mb-8 relative cursor-pointer group border border-gray-800" data-call="openVideoPlaceholder">
+        <div class="play-button w-20 h-20 bg-blue-600 rounded-full flex items-center justify-center text-white text-2xl group-hover:bg-blue-500 transition-all">
+            <i class="fas fa-play ml-1"></i>
+        </div>
+        <div class="absolute bottom-4 left-4 text-sm text-gray-400">
+            <i class="fas fa-lock-open mr-2"></i>Preview unlocked
+        </div>
+    </div>
+
+    <div class="max-w-2xl mx-auto">
+        <div class="bg-gray-900 rounded-2xl p-8 border border-gray-800">
+            <h3 class="text-2xl font-bold mb-4 text-center">Start Receiving Tomorrow</h3>
+            <form data-submit="handleTrialSubmit" class="space-y-4" novalidate>
+                <input type="email" name="email" placeholder="Enter your email" required class="w-full bg-gray-950 border border-gray-700 rounded-lg px-4 py-3 focus:border-blue-500 focus:outline-none text-white">
+                <button type="submit" class="w-full bg-blue-600 hover:bg-blue-500 text-white font-bold py-3 rounded-lg transition-all">
+                    Get My First Issue →
+                </button>
+            </form>
+            <p class="text-center text-xs text-gray-500 mt-4">Join 1,200+ receiving daily briefings</p>
+        </div>
+    </div>
+    <script>
+    function openVideoPlaceholder(ev){
+        if (typeof showToast === 'function') showToast('Video modal would open here', 'info'); else console.log('Video modal would open here');
+    }
+
+    async function handleTrialSubmit(e) {
+        e.preventDefault();
+        const form = e.target;
+        const email = (form.querySelector('[type=email]') || {}).value || '';
+        if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { if (typeof showToast === 'function') showToast('Please enter a valid email.', 'error'); else console.warn('Please enter a valid email.'); return; }
+        const fd = new FormData(); fd.append('email', email);
+        fd.append('preferred_topic', form.querySelector('[name=preferred_topic]') ? form.querySelector('[name=preferred_topic]').value : '');
+        fd.append('preferred_language', form.querySelector('[name=preferred_language]') ? form.querySelector('[name=preferred_language]').value : 'English');
+        const btn = form.querySelector('[type=submit]'); if (btn) btn.disabled = true;
+        try { const res = await fetch('/start-trial', { method: 'POST', body: fd }); if (!res.ok) throw new Error('Activation failed'); form.innerHTML = '<div class="text-center p-6"><h4 class="font-bold text-lg">Thanks — check your inbox</h4><p class="text-sm text-gray-400">We sent a confirmation to ' + email + '.</p></div>'; } catch (err) { if (typeof showToast === 'function') showToast('Activation failed. Please try again.', 'error'); else console.error('Activation failed.', err); if (btn) btn.disabled = false; }
+    }
+        // Light delegator for this page
+        document.addEventListener('click', function(ev){
+            var el = ev.target && ev.target.closest ? ev.target.closest('[data-call]') : null;
+            if (!el) return;
+            ev.preventDefault();
+            var fn = window[el.dataset.call];
+            if (typeof fn === 'function') try{ fn(ev); } catch(e){ console.error(e); }
+        });
+        document.addEventListener('submit', function(ev){ var f=ev.target; if(f && f.dataset && f.dataset.submit){ ev.preventDefault(); var fn=window[f.dataset.submit]; if(typeof fn==='function') try{ fn(ev); } catch(e){ console.error(e); } }});
+    </script>
+</div>
+</body>
+</html>

@@ -1,0 +1,52 @@
+*** Patch to apply to app.py
+
+1) Replace the Primary Signal blockquote in sanitize_article_html with a neutral paragraph:
+
+-    if rss_summary:
+-        clean_rss = BeautifulSoup(rss_summary, "html.parser").get_text(separator=" ", strip=True)
+-        if len(clean_rss) > 10:
+-            structured_html += f"<blockquote style='{quote_style}'><strong>Primary Signal:</strong> {clean_rss}</blockquote>"
++    if rss_summary:
++        clean_rss = BeautifulSoup(rss_summary, "html.parser").get_text(separator=" ", strip=True)
++        if len(clean_rss) > 10:
++            rss_style = "font-family: Georgia, 'Times New Roman', serif; font-size:16px; line-height:1.6; color:#e2e8f0; margin-bottom:20px;"
++            structured_html += f"<p style='{rss_style}'>{clean_rss}</p>"
+
+2) Restore smart_pipeline_router to respect engine toggle and fallback safely:
+
+-    # DEBUG MODE: Force all traffic to V2 Deep Synthesis to diagnose fallbacks
+-    try:
+-        logger.info(f"ROUTER: Forcing V2 Deep Synthesis Engine for topic '{topic}'")
+-
+-        # Bypass the AI Switch check temporarily and call V2 only
+-        articles = generate_article_batch_v2(topic)
+-
+-        if not articles:
+-            logger.error(f"ROUTER: V2 AI FAILED COMPLETELY for '{topic}'. Check Render logs for API errors.")
+-            # Do NOT fall back to V1 here; surface the failure for debugging
+-            return []
+-
+-        return articles
+-    except Exception as e:
+-        logger.exception("ROUTER (forced V2) encountered an exception: %s", e)
+-        return []
++    try:
++        try:
++            ai_active = is_ai_enabled()
++        except NameError:
++            ai_active = False
++
++        if ai_active:
++            logger.info(f"ROUTER: AI ON -> Routing to V2 Pipeline for topic '{topic}'")
++            return generate_article_batch_v2(topic)
++        else:
++            logger.info(f"ROUTER: AI OFF -> Routing to V1 Autonomous Pipeline for topic '{topic}'")
++            return generate_article_batch(topic)
++    except Exception as e:
++        logger.exception("ROUTER encountered an exception: %s", e)
++        try:
++            return generate_article_batch(topic)
++        except Exception:
++            return []
+
+Apply this patch to app.py, run python -m py_compile app.py, then run tests/smoke_check.py. If you want, I can create a PR; I need repo write access and the file SHA for direct update, or a local git repo to push from.

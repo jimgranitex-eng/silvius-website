@@ -1,0 +1,178 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Silvius Content Studio</title>
+  <style>
+    /* Studio Layout Engine */
+    body { background:#071026; margin:0; font-family: 'Helvetica Neue', Arial, sans-serif; color:#f8fafc; }
+    .studio-container { display: flex; height: 85vh; border: 1px solid #334155; border-radius: 8px; overflow: hidden; background: #0f172a; color: #f8fafc; font-family: 'Helvetica Neue', sans-serif; }
+    .studio-sidebar { width: 25%; background: #1e293b; border-right: 1px solid #334155; display: flex; flex-direction: column; }
+    .studio-sidebar-header { padding: 15px; border-bottom: 1px solid #334155; font-weight: bold; color: #2dd4bf; text-transform: uppercase; letter-spacing: 1px; display:flex; align-items:center; justify-content:space-between; }
+    .studio-list { flex-grow: 1; overflow-y: auto; }
+    .studio-item { padding: 15px; border-bottom: 1px solid #334155; cursor: pointer; transition: background 0.2s; }
+    .studio-item:hover, .studio-item.active { background: #334155; border-left: 3px solid #2dd4bf; }
+    .item-topic { font-weight: bold; font-size: 14px; margin-bottom: 5px; }
+    .item-meta { font-size: 11px; color: #94a3b8; }
+    .badge-fresh { background: #059669; color: white; padding: 2px 6px; border-radius: 4px; font-size: 10px; }
+    .badge-burned { background: #64748b; color: white; padding: 2px 6px; border-radius: 4px; font-size: 10px; }
+
+    .studio-main { flex-grow: 1; display: flex; flex-direction: column; position: relative; }
+    .studio-controls { padding: 15px 25px; border-bottom: 1px solid #334155; background: #1e293b; display: flex; justify-content: space-between; align-items: center; }
+    .control-metadata { font-size: 13px; color: #cbd5e1; }
+    .control-metadata span { display: block; font-weight: bold; font-size: 16px; color: #f8fafc; margin-bottom: 4px; }
+    .control-toggles button { background: #334155; border: 1px solid #475569; color: #cbd5e1; padding: 8px 15px; cursor: pointer; border-radius: 4px; margin-left: 5px; font-weight: bold; transition: all 0.2s; }
+    .control-toggles button:hover { background: #475569; }
+    .control-toggles button.active { background: #0f766e; color: white; border-color: #2dd4bf; }
+    .action-btn { background: #2dd4bf !important; color: #0f172a !important; }
+
+    .viewport-stage { flex-grow: 1; background: #0f172a; display: flex; justify-content: center; align-items: center; overflow: hidden; position: relative; }
+    .iframe-container { transition: all 0.3s ease; background: white; box-shadow: 0 10px 30px rgba(0,0,0,0.5); }
+    .mode-web { width: 100%; height: 100%; }
+    .mode-email { width: 600px; height: 90%; border-radius: 8px; margin-top: 20px; }
+    .mode-app { width: 390px; height: 844px; border-radius: 40px; border: 12px solid #1e293b; max-height: 90%; }
+
+    .editor-overlay { display: none; position: absolute; top: 0; left: 0; width: 100%; height: 100%; background: #1e293b; z-index: 10; flex-direction: column; }
+    .editor-overlay textarea { flex-grow: 1; width: 100%; background: #0f172a; color: #34d399; font-family: monospace; border: none; padding: 20px; resize: none; outline: none; }
+
+    .studio-topbar { display:flex; gap:8px; align-items:center; }
+    .admin-key { padding:6px 8px; border-radius:6px; border:1px solid #334155; background:#071026; color:#cbd5e1; }
+    .btn-load { background:#2dd4bf; border:none; padding:6px 10px; border-radius:6px; cursor:pointer; }
+  </style>
+</head>
+<body>
+  <div style="padding:12px 18px; display:flex; align-items:center; gap:14px;">
+    <div style="font-weight:bold; color:#2dd4bf;">Silvius Content Studio</div>
+    <div class="studio-topbar" style="margin-left:auto;">
+      <input id="admin-key-input" class="admin-key" placeholder="Admin Key (optional)" />
+      <button id="load-studio-btn" class="btn-load">Load Studio</button>
+    </div>
+  </div>
+
+  <div class="studio-container">
+    <div class="studio-sidebar">
+      <div class="studio-sidebar-header">Reservoir Tank (<span id="tank-count">0</span>)</div>
+      <div class="studio-list" id="studio-list-container"></div>
+    </div>
+
+    <div class="studio-main">
+      <div class="studio-controls">
+        <div class="control-metadata" id="current-meta">
+          <span id="meta-title">Select an issue</span>
+          ID: <span id="meta-id">--</span> | Generated: <span id="meta-date">--</span> | <span id="meta-status">--</span>
+        </div>
+        <div class="control-toggles">
+          <button onclick="setViewport('web')" id="btn-web" class="active">💻 Web View</button>
+          <button onclick="setViewport('email')" id="btn-email">✉️ Email (E)</button>
+          <button onclick="setViewport('app')" id="btn-app">📱 App</button>
+          |
+          <button onclick="toggleEditor()" id="btn-edit">✏️ Edit HTML</button>
+          <button onclick="sendTest()" class="action-btn">🚀 Send Test</button>
+        </div>
+      </div>
+
+      <div class="viewport-stage">
+        <iframe id="newsletter-frame" class="iframe-container mode-web" frameborder="0"></iframe>
+        <div class="editor-overlay" id="editor-container">
+          <div style="padding: 10px; background: #334155; text-align: right;">
+            <button onclick="saveEdits()" class="action-btn" style="padding: 5px 15px; border-radius:4px; font-weight:bold; cursor:pointer;">💾 Save Changes</button>
+            <button onclick="toggleEditor()" style="padding: 5px 15px; border-radius:4px; cursor:pointer;">Cancel</button>
+          </div>
+          <textarea id="html-editor-area" spellcheck="false"></textarea>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    let currentIssueId = null;
+
+    async function loadStudioList() {
+      const key = document.getElementById('admin-key-input').value;
+      const headers = key ? { 'X-Admin-Key': key } : {};
+      try {
+        const res = await fetch('/api/admin/studio/list', { headers });
+        if (!res.ok) throw new Error('Fetch failed: ' + res.status);
+        const items = await res.json();
+        document.getElementById('tank-count').innerText = items.length;
+        const container = document.getElementById('studio-list-container');
+        container.innerHTML = '';
+        items.forEach(item => {
+          const badge = item.is_used ? '<span class="badge-burned">DELIVERED</span>' : '<span class="badge-fresh">FRESH</span>';
+          const div = document.createElement('div');
+          div.className = 'studio-item';
+          div.innerHTML = `\n            <div class="item-topic">${item.topic}</div>\n            <div class="item-meta">${item.date} <br> ${badge}</div>\n          `;
+          div.onclick = () => loadIssue(item.id, div);
+          container.appendChild(div);
+        });
+      } catch (err) {
+        alert('Failed to load studio list. Ensure you supplied a valid admin key.');
+        console.error(err);
+      }
+    }
+
+    async function loadIssue(id, element) {
+      document.querySelectorAll('.studio-item').forEach(el => el.classList.remove('active'));
+      if (element) element.classList.add('active');
+      const key = document.getElementById('admin-key-input').value;
+      const headers = key ? { 'X-Admin-Key': key } : {};
+      const res = await fetch(`/api/admin/studio/item/${id}`, { headers });
+      if (!res.ok) { alert('Failed to load issue: ' + res.status); return; }
+      const data = await res.json();
+      currentIssueId = data.id;
+      document.getElementById('meta-title').innerText = data.topic;
+      document.getElementById('meta-id').innerText = data.id;
+      document.getElementById('meta-date').innerText = data.date;
+      document.getElementById('meta-status').innerText = data.is_used ? 'STATUS: BURNED / DELIVERED' : 'STATUS: FRESH IN TANK';
+      const frame = document.getElementById('newsletter-frame');
+      frame.srcdoc = data.html || '<div style="padding:20px">No content</div>';
+      document.getElementById('html-editor-area').value = data.html || '';
+    }
+
+    function setViewport(mode) {
+      const frame = document.getElementById('newsletter-frame');
+      frame.className = `iframe-container mode-${mode}`;
+      document.getElementById('btn-web').classList.remove('active');
+      document.getElementById('btn-email').classList.remove('active');
+      document.getElementById('btn-app').classList.remove('active');
+      document.getElementById(`btn-${mode}`).classList.add('active');
+    }
+
+    function toggleEditor() {
+      const editor = document.getElementById('editor-container');
+      if (editor.style.display === 'flex') {
+        editor.style.display = 'none';
+      } else {
+        if(!currentIssueId) return alert('Select an issue first.');
+        editor.style.display = 'flex';
+      }
+    }
+
+    async function saveEdits() {
+      const newHtml = document.getElementById('html-editor-area').value;
+      const key = document.getElementById('admin-key-input').value;
+      const headers = key ? { 'Content-Type':'application/json', 'X-Admin-Key': key } : { 'Content-Type':'application/json' };
+      const res = await fetch(`/api/admin/studio/item/${currentIssueId}/edit`, {
+        method: 'POST', headers, body: JSON.stringify({ html: newHtml })
+      });
+      if (!res.ok) { alert('Save failed: ' + res.status); return; }
+      document.getElementById('newsletter-frame').srcdoc = newHtml;
+      toggleEditor();
+      alert('Edits locked in.');
+    }
+
+    async function sendTest() {
+      if(!currentIssueId) return alert('Select an issue first.');
+      const testEmail = prompt('Enter email to receive test:');
+      if(!testEmail) return;
+      const key = document.getElementById('admin-key-input').value;
+      const headers = key ? { 'Content-Type':'application/json', 'X-Admin-Key': key } : { 'Content-Type':'application/json' };
+      await fetch(`/api/admin/studio/item/${currentIssueId}/test`, { method: 'POST', headers, body: JSON.stringify({ email: testEmail }) });
+      alert('Test transmission fired.');
+    }
+
+    document.getElementById('load-studio-btn').addEventListener('click', loadStudioList);
+  </script>
+</body>
+</html>

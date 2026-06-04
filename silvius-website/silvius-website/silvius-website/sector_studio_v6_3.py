@@ -1,0 +1,107 @@
+# ==========================================
+# ISOLATED SECTOR: CONTENT STUDIO v6.3
+# STATUS: ACTIVE (Smart Router Enabled)
+# ==========================================
+from flask import jsonify, request
+import logging
+
+logger = logging.getLogger('silvius')
+
+
+def _row_get(row, key, index, default=None):
+    try:
+        if hasattr(row, 'keys'):
+            return row[key]
+    except Exception:
+        pass
+    try:
+        return row[index]
+    except Exception:
+        return default
+
+
+def mount_studio_sector_v6_3(app, get_db_connection_func, require_admin_key_decorator, smart_router_func):
+
+    @app.route('/api/admin/studio/list/v6.3', methods=['GET'])
+    @require_admin_key_decorator
+    def studio_list_v6_3():
+        conn = get_db_connection_func()
+        try:
+            items = conn.execute(
+                'SELECT id, niche_topic, is_used, created_at FROM content_reservoir ORDER BY created_at DESC'
+            ).fetchall()
+            return jsonify([
+                {
+                    "id": _row_get(i, 'id', 0),
+                    "topic": _row_get(i, 'niche_topic', 1, ''),
+                    "is_used": int(_row_get(i, 'is_used', 2, 0) or 0),
+                    "date": _row_get(i, 'created_at', 3, ''),
+                }
+                for i in items
+            ])
+        finally:
+            conn.close()
+
+    @app.route('/api/admin/studio/item/v6.3/<int:item_id>', methods=['GET'])
+    @require_admin_key_decorator
+    def studio_get_item_v6_3(item_id):
+        conn = get_db_connection_func()
+        try:
+            item = conn.execute('SELECT * FROM content_reservoir WHERE id = ?', (item_id,)).fetchone()
+            if not item:
+                return jsonify({"error": "Not found"}), 404
+            return jsonify({
+                "id": int(_row_get(item, 'id', 0, 0) or 0),
+                "topic": _row_get(item, 'niche_topic', 1, ''),
+                "html": _row_get(item, 'finished_newsletter', 2, '') or '',
+                "is_used": int(_row_get(item, 'is_used', 3, 0) or 0),
+                "date": _row_get(item, 'created_at', 4, ''),
+            })
+        finally:
+            conn.close()
+
+    @app.route('/api/admin/studio/item/v6.3/<int:item_id>/edit', methods=['POST'])
+    @require_admin_key_decorator
+    def studio_edit_item_v6_3(item_id):
+        payload = request.get_json(silent=True) or {}
+        new_html = payload.get('html')
+        if new_html is None:
+            return jsonify({"error": "no_html_provided"}), 400
+        conn = get_db_connection_func()
+        try:
+            conn.execute('UPDATE content_reservoir SET finished_newsletter = ? WHERE id = ?', (new_html, item_id))
+            conn.commit()
+            return jsonify({"status": "success"})
+        finally:
+            conn.close()
+
+    @app.route('/api/admin/studio/v6.3/generate', methods=['POST'])
+    @require_admin_key_decorator
+    def studio_generate_v6_3():
+        data = request.get_json(silent=True) or {}
+        topic = (data.get('topic') or request.args.get('topic') or 'lifestyle').strip()
+
+        # Route through the Smart Router and persist into reservoir in this isolated sector.
+        articles = smart_router_func(topic) or []
+        if not articles:
+            return jsonify({"status": "error", "message": "no_articles_generated"}), 500
+
+        full_newsletter_html = "<h1 style='text-align:center; color:#38bdf8;'>Your VIP Briefing</h1>"
+        for art in articles:
+            try:
+                full_newsletter_html += art.get('html', '')
+            except Exception:
+                continue
+
+        conn = get_db_connection_func()
+        try:
+            conn.execute(
+                "INSERT INTO content_reservoir (niche_topic, finished_newsletter, is_used, created_at) VALUES (?, ?, 0, CURRENT_TIMESTAMP)",
+                (topic, full_newsletter_html),
+            )
+            conn.commit()
+        finally:
+            conn.close()
+
+        logger.info("v6.3 generate persisted newsletter for topic='%s'", topic)
+        return jsonify({"status": "success", "topic": topic})

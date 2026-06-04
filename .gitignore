@@ -1,0 +1,48 @@
+# Python
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.venv/
+venv/
+env/
+ENV/
+
+# Environment files
+.env
+/.env
+
+# Databases
+*.sqlite3
+*.db
+*.db.bak
+empire_customers.db
+
+# Ignore nested backup repository paths
+merge_baks/
+
+# Node
+node_modules/
+package-lock.json
+npm-debug.log
+
+# VSCode / IDE
+.vscode/
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Logs
+logs/
+*.log
+
+# Backup and temp artifacts
+*.swp
+*.tmp
+backups/
+.git_untracked_backup_20260314/
+silvius.db
+silvius_data.db
+ci_test_audit.db
+tmp_bootstrap_check.db

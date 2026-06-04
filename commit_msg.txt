@@ -1,0 +1,1 @@
+Align engine version to v7.2 and extend v7.2 newsletter output length  

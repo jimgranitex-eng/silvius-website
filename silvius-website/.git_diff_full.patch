@@ -1,0 +1,30 @@
+diff --git a/app.py b/app.py
+index 895ed9f..a487029 100644
+--- a/app.py
++++ b/app.py
+@@ -280,11 +280,23 @@ def generate_article_batch(topic):
+             if len(text) > 30 and not any(j in text.lower() for j in junk_words):
+                 source_candidates.append(text)
+ 
++        # 1. THE GOLD SIEVE (Executive Summary)
+         golden_nugget = the_gold_sieve(source_candidates)
++        clean_p = []
++
+         if golden_nugget:
+-            clean_p = [f"Intercepted Data Stream: '{html.escape(golden_nugget)}'"]
++            clean_p.append(f"Intercepted Data Stream: '{html.escape(golden_nugget)}'")
+         else:
+-            clean_p = [f"Initial telemetry suggests {topic_text} dynamics are shifting rapidly."]
++            clean_p.append(f"Initial telemetry suggests {topic_text} dynamics are shifting rapidly.")
++
++        # 2. RESTORE THE MEAT (Add the actual source article paragraphs back in)
++        for p in source_candidates:
++            # Stop when we have a solid, 4-to-5 paragraph newsletter
++            if len(clean_p) >= 5:
++                break
++            # Don't duplicate the golden nugget, and ignore tiny fragments
++            if p != golden_nugget and len(p.strip()) > 50:
++                clean_p.append(html.escape(p))
+ 
+         first_p = html.escape(clean_p[0])
+         bullets = [s.strip() for s in re.split(r'(?<=[.!?]) +', html.unescape(first_p)) if len(s.strip()) > 30][:4]

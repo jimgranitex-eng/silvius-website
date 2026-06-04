@@ -1,0 +1,5 @@
+# Optional full-text extraction stack (install only on compatible Python versions)
+# Core app runs without this file because app.py falls back to RSS summaries.
+newspaper3k
+lxml
+lxml_html_clean

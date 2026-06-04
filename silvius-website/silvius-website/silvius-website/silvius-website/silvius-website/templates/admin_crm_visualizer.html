@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Silvius Admin Dashboard CRM Visualizer</title>
+  <style>
+    :root{--bg:#0b1220;--panel:#071127;--muted:#94a3b8;--accent:#10b981;--card:#0f172a;--glass:rgba(255,255,255,0.03)}
+    body{font-family:Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial;color:#e6eef8;background:linear-gradient(180deg,#031025 0%,#071428 100%);margin:0;padding:20px}
+    .wrap{display:flex;gap:20px;max-width:1200px;margin:0 auto}
+    .panel{background:var(--panel);padding:18px;border-radius:10px;flex:0 0 320px;box-shadow:0 6px 18px rgba(2,6,23,0.6)}
+    .main{background:transparent;flex:1;padding:18px}
+    h1{margin:0 0 8px;font-size:16px}
+    .muted{color:var(--muted);font-size:13px}
+    label{display:block;margin-top:12px;font-size:13px;color:var(--muted)}
+    select{width:100%;padding:8px;border-radius:6px;border:1px solid rgba(255,255,255,0.04);background:#071427;color:#dbeafe}
+    .card{background:var(--card);border-radius:10px;padding:14px;margin-bottom:12px;box-shadow:inset 0 1px 0 rgba(255,255,255,0.02)}
+    .sql{font-family:Consolas,Menlo,monospace;background:linear-gradient(90deg,#071427, #041226);padding:12px;border-radius:8px;color:#9ae6b4}
+    table{width:100%;border-collapse:collapse}
+    th,td{padding:10px;border-bottom:1px solid rgba(255,255,255,0.03);font-size:13px}
+    th{color:#94a3b8;text-align:left}
+    .empty{color:#94a3b8;padding:18px;text-align:center}
+    .status-pill{display:inline-block;padding:6px 10px;border-radius:999px;font-weight:600;font-size:12px}
+    .status-trial{background:#fef3c7;color:#92400e}
+    .status-paid{background:#bbf7d0;color:#065f46}
+    .toolbar{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px}
+    .meta{font-size:12px;color:var(--muted)}
+    .pop{display:inline-block;padding:6px 10px;border-radius:6px;background:var(--glass);font-size:12px}
+    .hint{font-size:13px;color:#cbd5e1}
+    .animate-type{display:block;white-space:pre-wrap;min-height:48px}
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="panel">
+      <h1>Control Panel</h1>
+      <div class="muted">Database Query Mode & Subscriber Filters</div>
+
+      <label for="mode">Database Query Mode</label>
+      <select id="mode">
+        <option value="broken">Current Broken Flow</option>
+        <option value="join">Corrected Join Flow</option>
+      </select>
+
+      <label for="filter">Subscriber Status Filter</label>
+      <select id="filter">
+        <option value="all">All</option>
+        <option value="paid">Active Paid</option>
+        <option value="trial">Trial</option>
+      </select>
+
+      <div class="card">
+        <div class="toolbar"><div><strong>Visualizer</strong></div><div class="meta">Version 0.30 · <span id="now">—</span></div></div>
+        <div class="hint">Toggle the query mode to see how a naive query can produce an empty dashboard while a corrected JOIN returns rich CRM data.</div>
+      </div>
+
+      <div class="card">
+        <div style="font-weight:700;margin-bottom:6px">Quick Diagnosis</div>
+        <div class="muted">If the CRM table is empty after signups, either:</div>
+        <ol class="muted" style="padding-left:18px;margin-top:8px">
+          <li>New trial signups are recorded only into <code>subscriber_issues</code> and not into <code>subscribers</code>.</li>
+          <li>The admin API does not JOIN delivery logs or issues to surface recent activity.</li>
+        </ol>
+      </div>
+
+    </div>
+
+    <div class="main">
+      <div class="card">
+        <div class="toolbar"><div><h1>Silvius Admin CRM Visualizer</h1></div><div><span id="popstatus" class="pop">POP: idle</span></div></div>
+        <div style="display:flex;gap:18px">
+          <div style="flex:1">
+            <div style="margin-bottom:10px;font-size:13px;color:#cbd5e1">Admin CRM Table</div>
+            <div style="background:#020617;border-radius:8px;padding:8px;overflow:auto;max-height:320px">
+              <table id="crm">
+                <thead>
+                  <tr><th>Email</th><th>Topic Preference</th><th>Status</th><th>Join Date</th><th>Last Issue Delivered</th></tr>
+                </thead>
+                <tbody id="crm-body">
+                  <tr><td colspan="5" class="empty">No operators found.</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <div style="flex:0 0 420px">
+            <div style="margin-bottom:10px;font-size:13px;color:#cbd5e1">SQL Query Debugger</div>
+            <div class="sql card"><div id="sql" class="animate-type"></div></div>
+            <div style="margin-top:8px;color:#94a3b8;font-size:13px">Explanation:</div>
+            <div id="explain" class="muted" style="margin-top:6px">Select a mode to see the query and result mapping.</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div style="font-weight:700">Notes</div>
+        <p class="muted">The dashboard CRM is empty because the backend API (<code>/api/admin/subscribers</code>) is either failing to insert new trial users into the main <code>subscribers</code> table, or it is failing to join the delivery logs to show their actual status. Use the "Corrected Join Flow" to simulate a robust SQL that surfaces trial users registered via <code>subscriber_issues</code>.</p>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // Small helper utilities
+    function el(id){return document.getElementById(id)}
+    function nowIso(){return new Date().toISOString().replace('T',' ').slice(0,19)}
+    el('now').textContent = nowIso();
+
+    const sampleRows = [
+      {email:'meghan@example.com', topic:'Fashion', status:'trial', join_date:'2026-04-15', last_issue:'Issue #1 — Meghan Markle Joins AI Fashion Platform'},
+      {email:'alice@example.org', topic:'Lifestyle', status:'paid', join_date:'2026-03-22', last_issue:'Issue #10 — Weekend Renovations'},
+      {email:'bob@example.net', topic:'Food', status:'trial', join_date:'2026-04-16', last_issue:'Issue #2 — 5 Spring Recipes'},
+    ];
+
+    const modeSelect = el('mode');
+    const filterSelect = el('filter');
+    const sqlEl = el('sql');
+    const crmBody = el('crm-body');
+    const explain = el('explain');
+    const pop = el('popstatus');
+
+    function typeWriter(target, text, speed=10, cb){
+      let i=0; target.textContent='';
+      const id = setInterval(()=>{ target.textContent = text.slice(0, ++i); if(i>=text.length){ clearInterval(id); if(cb) cb(); } }, speed);
+    }
+
+    function renderTable(rows){
+      const filter = filterSelect.value;
+      let visible = rows.filter(r => filter==='all' ? true : (r.status||'').toLowerCase()===filter);
+      if(!visible || visible.length===0){ crmBody.innerHTML = '<tr><td colspan="5" class="empty">No operators found.</td></tr>'; return; }
+      crmBody.innerHTML = visible.map(r=>{
+        const statusClass = (r.status||'').toLowerCase()==='paid' ? 'status-paid' : 'status-trial';
+        return `<tr><td>${r.email}</td><td>${r.topic}</td><td><span class="status-pill ${statusClass}">${(r.status||'')}</span></td><td>${r.join_date}</td><td style="max-width:260px">${r.last_issue}</td></tr>`;
+      }).join('');
+    }
+
+    function simulateBrokenFlow(){
+      pop.textContent = 'POP: broken';
+      pop.style.background = 'rgba(255,200,200,0.03)';
+      const q = `-- Current Broken Flow (naive)\nSELECT * FROM subscribers ORDER BY id DESC LIMIT 200;\n-- Problem: Trial signups are only recorded in subscriber_issues OR INSERT into subscribers failed.`;
+      typeWriter(sqlEl, q, 6, ()=>{});
+      // Simulate that SELECT returns empty (dashboard blind)
+      setTimeout(()=>{ renderTable([]); explain.textContent = 'Result: No rows returned by the naive query. The UI shows an empty CRM even though signups happened (they were recorded elsewhere, e.g., subscriber_issues).'; }, 800);
+    }
+
+    function simulateJoinFlow(){
+      pop.textContent = 'POP: join';
+      pop.style.background = 'rgba(200,255,220,0.03)';
+      const q = `-- Corrected Join Flow\nSELECT s.email, COALESCE(s.topic_preference, i.topic) as topic, COALESCE(s.status, 'trial') as status, s.join_date, MAX(i.sent_at) as last_issue\nFROM subscribers s\nLEFT JOIN subscriber_issues i ON LOWER(s.email) = LOWER(i.email)\nGROUP BY s.email\nORDER BY s.join_date DESC\nLIMIT 200;`;
+      typeWriter(sqlEl, q, 6, ()=>{});
+      // Populate CRM table with enriched rows (mock data)
+      setTimeout(()=>{ renderTable(sampleRows); explain.textContent = 'Result: JOIN query surfaces trial users and recent delivery activity by joining subscribers to subscriber_issues (or delivery logs). Backend must perform this join or synthesize these fields when serving /api/admin/subscribers.'; }, 900);
+    }
+
+    function refresh(){
+      const mode = modeSelect.value;
+      if(mode==='broken') simulateBrokenFlow(); else simulateJoinFlow();
+    }
+
+    modeSelect.addEventListener('change', refresh);
+    filterSelect.addEventListener('change', ()=>{ /* re-render using current rows */ const current = modeSelect.value==='broken' ? [] : sampleRows; renderTable(current); });
+
+    // Initial render
+    refresh();
+
+    // Update clock every 10s for visual freshness
+    setInterval(()=>{ el('now').textContent = nowIso(); }, 10000);
+
+  </script>
+</body>
+</html>

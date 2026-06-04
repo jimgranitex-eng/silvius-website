@@ -1,0 +1,2 @@
+Admin dashboard URL: https://silvius.world/admin
+Set ADMIN_API_KEY as an environment variable in Render (or your deployment host) — never commit the key value here.
