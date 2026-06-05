@@ -438,7 +438,10 @@ def verify_global_schema():
                 status TEXT,
                 topic_preference TEXT,
                 verified_at TEXT,
-                created_at TEXT DEFAULT CURRENT_TIMESTAMP
+                created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+                timezone TEXT,
+                preferred_delivery_time TEXT,
+                ab_version TEXT DEFAULT 'v1'
             )
         ''',
         'delivery_logs': '''
@@ -1258,9 +1261,10 @@ def generate_article_batch(topic="General"):
             if is_ai_enabled():
                 logger_local.info("[ENGINE] AI Curation ON. Synthesizing Master Dossier.")
 
-                # The VIP Prompt (Instruction Only, NO RAW DATA)
+                # v7.3.3 - Magazine-style AI prompt: flowing narrative, no sections, no source names
                 ai_instruction = (
-                    f"You are an elite Editor-in-Chief for a premium newsletter in the '{topic}' niche. Your task is DEEP SYNTHESIS. You must read the provided raw source material, extract the core narrative, and write a completely original, cohesive, and engaging story. "
+                    f"You are a long-form magazine writer in the tradition of The New Yorker and The Atlantic. "
+                    f"Write a SINGLE, UNBROKEN narrative essay about developments in the '{topic}' space based on the source material.\n\n"
                     "🚨 STRICT NEGATIVE CONSTRAINTS (YOU WILL BE PENALIZED FOR VIOLATING THESE):\n"
                     "- NO BULLET POINTS. Do not use <ul> or <li> tags under any circumstances.\n"
                     "- NO LISTS.\n"
