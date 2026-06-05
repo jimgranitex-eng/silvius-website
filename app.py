@@ -779,7 +779,7 @@ def sanitize_article_html(article_text, top_image=None, rss_summary=""):
 
         # 2. Extract, Scrub, De-Dupe, and format LONG paragraphs
         if article_text:
-            raw_paras = [p.strip() for p in str(article_text).split('\n') if len(p.strip()) > 100]
+            raw_paras = [p.strip() for p in str(article_text).split('\n') if len(p.strip()) > 25]
             # The Magic Filter: Scrub references and kill duplicates
             raw_paras = dedupe_paragraphs(raw_paras)
 
@@ -1123,7 +1123,12 @@ def generate_article_batch(topic="General"):
                 source_title = (entry.get('title') or 'Unknown Source').strip()
 
                 # CONTENT BYPASS: Use scraped body if available, otherwise fallback to RSS summary
-                final_body = scraped_body if scraped_body and len(scraped_body) > 100 else rss_summary
+                if scraped_body and len(scraped_body) > 100:
+                    final_body = scraped_body
+                elif rss_summary and scraped_body:
+                    final_body = rss_summary + '\n\n' + scraped_body
+                else:
+                    final_body = rss_summary or scraped_body or ''
                 article_text_for_sanitize = f"{final_body}\n\n[FEED SUMMARY]: {rss_summary}"
 
                 # STRICT CONTENT GUARD: Ensure we scraped real article meat (Lowered for higher pass rate)
@@ -1363,10 +1368,9 @@ def generate_article_batch(topic="General"):
 
 
         except Exception as _e:
-            logger_local.debug('Master dossier curation failed: %s', _e)
-            # HARD-ROUTE FALLBACK (v7.3.4): If AI API fails, prioritize the high-fidelity narrative builder 
-            # over the raw dossier text dump to prevent "Quote Graveyard" output.
-            if newsletter_sections and active_newsletter_version.lower().startswith('v7'):
+            logger_local.warning('Master dossier curation failed: %s', _e)
+            # FALLBACK: Use v7 formatter if we have sections, otherwise use old formatter
+            if newsletter_sections:
                 clean_html = generate_premium_newsletter_v7_2(newsletter_sections, topic=topic)
             else:
                 clean_html = sanitize_article_html(master_dossier_text, top_image=master_hero_image)
@@ -2733,7 +2737,7 @@ def generate_premium_newsletter_v7_2(newsletter_sections, topic="General"):
     logger.info(f"[ENGINE] v7.2.2 Long-Form Narrative activated for {topic}")
 
     def extract_clean_paragraphs(raw_text):
-        if not raw_text or len(raw_text) < 150:
+        if not raw_text or len(raw_text.strip()) < 150:
             return ["Comprehensive daily intelligence briefing with major developments, risks, opportunities, and strategic context."]
         try:
             if _BeautifulSoup is not None:
@@ -2743,7 +2747,12 @@ def generate_premium_newsletter_v7_2(newsletter_sections, topic="General"):
                 text = str(raw_text)
         except Exception:
             text = str(raw_text)
-        lines = [line.strip() for line in text.split('\n') if len(line.strip()) > 60]
+        lines = [line.strip() for line in text.split('\n') if len(line.strip()) > 30]
+        if not lines:
+            import re as _re
+            sentences = [s.strip() for s in _re.split(r'(?<=[.!?])\s+', text) if len(s.strip()) > 20]
+            if sentences:
+                lines = sentences
         paragraphs = []
         current = []
         for line in lines:
