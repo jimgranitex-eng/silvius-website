@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 Helper for V7.2.2 smoke test workflow:
-- Optionally wait until /api/health reports version containing 'v7.2.2'
+- Optionally wait until /api/health reports version containing 'v7.3.1'
 - Purge reservoir (uses public convenience key)
 - Trigger generation via /api/cron/trigger for a given topic
 - Optionally call /api/admin/seed-status if ADMIN API key is supplied

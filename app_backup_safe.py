@@ -170,7 +170,7 @@ MIN_DOSSIER_WORDS = int(os.environ.get('SILVIUS_MIN_WORDS', '300'))
 MAX_FEED_ENTRIES = int(os.environ.get('SILVIUS_MAX_FEED_ENTRIES', '10'))
 MAX_SUCCESSFUL_SOURCES = int(os.environ.get('SILVIUS_MAX_SOURCES', '7'))
 
-# ====================== MISSING DB HELPERS (v5.7 fix) ======================
+# ====================== MISSING DB HELPERS (v7.3.1 consolidated) ======================
 def get_db():
 	"""Safe DB connection for legacy routes and schema setup."""
 	conn = sqlite3.connect(DB_PATH)
@@ -452,18 +452,9 @@ def verify_global_schema():
 				referrer TEXT,
 				status TEXT,
 				provider_response TEXT,
+				article_id INTEGER,
 				timestamp INTEGER,
 				created_at TEXT DEFAULT CURRENT_TIMESTAMP
-			)
-		''',
-		'delivery_log': '''
-			CREATE TABLE IF NOT EXISTS delivery_log (
-				id INTEGER PRIMARY KEY AUTOINCREMENT,
-				email TEXT,
-				provider_response TEXT,
-				status TEXT,
-				article_id INTEGER,
-				created_at DATETIME DEFAULT CURRENT_TIMESTAMP
 			)
 		''',
 		'content_reservoir': '''
@@ -766,7 +757,7 @@ def dedupe_paragraphs(paragraphs):
 
 def sanitize_article_html(article_text, top_image=None, rss_summary=""):
 	"""
-	Premium Editorial Formatter v7.1.0: Prioritizes flowing paragraphs, rejects short fragments.
+	Premium Editorial Formatter v7.3.1: Prioritizes flowing paragraphs, rejects short fragments.
 	Includes safety fallback, reference scrubbing, and de-duplication.
 	"""
 	structured_html = ""

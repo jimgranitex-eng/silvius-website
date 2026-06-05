@@ -160,9 +160,9 @@ app = Flask(__name__, template_folder=os.path.join(BASE_DIR, 'templates'), stati
 CORS(app, resources={r"/*": {"origins": "*"}}, supports_credentials=True)
 app.secret_key = os.environ.get('FLASK_SECRET_KEY') or os.environ.get('ADMIN_COOKIE_SECRET') or 'dev-silvius-secret'
 
-CURRENT_ENGINE_VERSION = "v7.3.1 | 2026-06-05 | stable"
+CURRENT_ENGINE_VERSION = "v7.3.2 | 2026-06-05 | stable"
 
-CURRENT_NEWSLETTER_VERSION = "v7.3.1 | 2026-06-05 | stable"
+CURRENT_NEWSLETTER_VERSION = "v7.3.2 | 2026-06-05 | stable"
 
 # Polite crawler identification and dossier targets (configurable via env)
 SILVIUS_USER_AGENT = os.environ.get('SILVIUS_USER_AGENT', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36')
@@ -170,7 +170,7 @@ MIN_DOSSIER_WORDS = int(os.environ.get('SILVIUS_MIN_WORDS', '300'))
 MAX_FEED_ENTRIES = int(os.environ.get('SILVIUS_MAX_FEED_ENTRIES', '10'))
 MAX_SUCCESSFUL_SOURCES = int(os.environ.get('SILVIUS_MAX_SOURCES', '7'))
 
-# ====================== MISSING DB HELPERS (v5.7 fix) ======================
+# ====================== MISSING DB HELPERS (v7.3.1 consolidated) ======================
 def get_db():
     """Safe DB connection for legacy routes and schema setup."""
     conn = sqlite3.connect(DB_PATH)
@@ -452,18 +452,9 @@ def verify_global_schema():
                 referrer TEXT,
                 status TEXT,
                 provider_response TEXT,
+                article_id INTEGER,
                 timestamp INTEGER,
                 created_at TEXT DEFAULT CURRENT_TIMESTAMP
-            )
-        ''',
-        'delivery_log': '''
-            CREATE TABLE IF NOT EXISTS delivery_log (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                email TEXT,
-                provider_response TEXT,
-                status TEXT,
-                article_id INTEGER,
-                created_at DATETIME DEFAULT CURRENT_TIMESTAMP
             )
         ''',
         'content_reservoir': '''
@@ -765,7 +756,7 @@ def dedupe_paragraphs(paragraphs):
 
 def sanitize_article_html(article_text, top_image=None, rss_summary=""):
     """
-    Premium Editorial Formatter v7.1.0: Prioritizes flowing paragraphs, rejects short fragments.
+    Premium Editorial Formatter v7.3.1: Prioritizes flowing paragraphs, rejects short fragments.
     Includes safety fallback, reference scrubbing, and de-duplication.
     """
     structured_html = ""
@@ -2432,6 +2423,71 @@ def api_system_status():
         return jsonify({'status': 'degraded', 'ok': True, 'version': active_newsletter_version, 'error': str(e)[:100]}), 200
 
 
+@app.route('/api/admin/db/health', methods=['GET'])
+@app.route('/api/admin/db/health/', methods=['GET'])
+@require_admin_key
+def admin_db_health():
+    """DB health endpoint: returns table counts, schema version, integrity check."""
+    try:
+        conn = sqlite3.connect(DB_PATH)
+        conn.row_factory = sqlite3.Row
+        cur = conn.cursor()
+        tables_info = {}
+        total_rows = 0
+        try:
+            cur.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name")
+            tables = [r[0] for r in cur.fetchall()]
+            for t in tables:
+                try:
+                    cnt = cur.execute('SELECT COUNT(1) FROM ' + t).fetchone()[0]
+                    total_rows += cnt
+                    tables_info[t] = cnt
+                except Exception:
+                    tables_info[t] = 'error'
+        except Exception:
+            tables_info = {'error': 'could not read tables'}
+        # Schema version
+        cur.execute('PRAGMA user_version')
+        schema_version = cur.fetchone()[0]
+        # Integrity check
+        integrity = 'unknown'
+        try:
+            cur.execute('PRAGMA integrity_check')
+            integrity = cur.fetchone()[0]
+        except Exception:
+            integrity = 'check_failed'
+        # App settings versions
+        engine_ver = get_app_setting('active_engine_version') or CURRENT_ENGINE_VERSION
+        newsletter_ver = get_app_setting('active_newsletter_version') or CURRENT_NEWSLETTER_VERSION
+        # Schema migrations
+        migrations = []
+        try:
+            cur.execute('SELECT version, applied_at, description FROM schema_migrations ORDER BY version')
+            migrations = [{'version': r[0], 'applied_at': r[1], 'description': r[2]} for r in cur.fetchall()]
+        except Exception:
+            migrations = []
+        try:
+            cur.close()
+            conn.close()
+        except Exception:
+            pass
+        return jsonify({
+            'status': 'healthy',
+            'ok': True,
+            'schema_version': schema_version,
+            'integrity': integrity,
+            'engine_version': engine_ver,
+            'newsletter_version': newsletter_ver,
+            'total_rows': total_rows,
+            'tables': tables_info,
+            'migrations': migrations,
+            'db_path': os.path.basename(DB_PATH),
+        }), 200
+    except Exception as e:
+        logger.exception('admin_db_health failed: %s', e)
+        return jsonify({'status': 'error', 'ok': False, 'error': str(e)[:200]}), 500
+
+
 @app.route('/api/admin/tank-telemetry', methods=['GET'])
 @app.route('/api/admin/tank-telemetry/', methods=['GET'])
 @require_admin_key
@@ -2671,7 +2727,7 @@ def create_checkout_session():
         return jsonify({'error': str(e)}), 400
 
 
-# ====================== ADMIN VERSION MANAGER v4.3 ======================
+# ====================== ADMIN VERSION MANAGER v7.3.1 ======================
 @app.route('/api/admin/version-manager', methods=['GET', 'POST'])
 @require_admin_key
 def version_manager():
@@ -2703,11 +2759,11 @@ def version_manager():
             return jsonify({"success": True, "content": content}), 200
 
         elif action == 'publish' and html is not None:
-            logger.info("Manual newsletter published to reservoir via v4.3 editor")
+            logger.info("Manual newsletter published to reservoir via v7.3.1 editor")
             # Future expansion: insert into content_reservoir here
             return jsonify({"success": True, "message": "Published to reservoir"}), 200
     backups = [f for f in os.listdir('.') if f.startswith('app.py.v')]
-    return jsonify({"versions": backups, "current_version": "v4.2a"}), 200
+    return jsonify({"versions": backups, "current_version": "v7.3.1"}), 200
 # =====================================================================
 
 @app.route('/api/<path:subpath>', methods=['GET', 'POST', 'OPTIONS'])
@@ -2797,8 +2853,8 @@ except Exception:
 
 
 def generate_premium_newsletter_v7_2(newsletter_sections, topic="General"):
-    """v7.3.1 - Long-form narrative paragraphs for premium briefing output"""
-    logger.info(f"[ENGINE] v7.3.1 Long-Form Narrative activated for {topic}")
+    """v7.3.2 - Clean flowing magazine narrative. Sources ONLY in bottom box. No repetitive lead-ins."""
+    logger.info(f"[ENGINE] v7.3.2 Clean Narrative activated for {topic}")
 
     def extract_clean_paragraphs(raw_text):
         if not raw_text or len(raw_text) < 150:
@@ -2823,52 +2879,100 @@ def generate_premium_newsletter_v7_2(newsletter_sections, topic="General"):
             paragraphs.append(' '.join(current))
         return paragraphs[:160]
 
-    primary = newsletter_sections[0] if newsletter_sections else {'title': f'{topic} Update', 'raw_text': '', 'image': ''}
-    primary_paras = extract_clean_paragraphs(primary.get('raw_text', ''))
-    executive_summary = '\n\n'.join(primary_paras[:120]) if primary_paras else "In-depth analysis of sector movements, risks, and opportunities."
+    all_paragraphs = []
+    hero_image = ""
+    main_title = f"{topic} Intelligence Dossier"
+    sources = set()
 
-    secondary_html = ""
-    for art in newsletter_sections[1:5]:
-        paras = extract_clean_paragraphs(art.get('raw_text', ''))
-        snippet = '\n\n'.join(paras[:68]) if paras else art.get('title', '')
-        img = art.get('image') or ''
-        secondary_html += f'''
-        <div style="background:#1e2937; border-radius:16px; padding:28px; margin-bottom:28px;">
-            {f'<img src="{img}" style="width:100%; border-radius:14px; margin-bottom:22px; height:260px; object-fit:cover;" alt="Sector">' if img else ''}
-            <h3 style="color:#00ffc3; margin:0 0 18px 0;">{art.get('title', 'Sector Signal')}</h3>
-            <p style="line-height:1.95; color:#e2e8f0; font-size:16.2px;">{snippet}</p>
-        </div>
-        '''
+    if newsletter_sections:
+        primary = newsletter_sections[0]
+        main_title = primary.get('title', main_title)
+        hero_image = primary.get('image') or ''
+        if hero_image and not is_valid_image(hero_image):
+            hero_image = ''
 
-    finished_newsletter = f"""
-    <div style="font-family:system-ui,-apple-system,sans-serif; max-width:700px; margin:0 auto; background:#0b1120; color:#ffffff; padding:20px; line-height:1.92;">
-        <h1 style="color:#00ffc3; text-align:center; font-size:29px;">Master Intelligence Briefing: {topic}</h1>
-        <p style="text-align:center; color:#94a3b8; font-size:14.5px; margin:10px 0 38px;">{datetime.datetime.now().strftime('%B %d, %Y')}</p>
-        
-        {f'<img src="{primary.get("image","" )}" style="width:100%; border-radius:22px; margin:25px 0 40px;" alt="Featured">' if primary.get('image') else ''}
-        
-        <div style="background:#1e2937; padding:34px; border-radius:18px; margin:30px 0;">
-            <h2 style="color:#00ffc3; margin-top:0;">Executive Dossier</h2>
-            <p style="font-size:17.2px; line-height:2.05;">{executive_summary}</p>
-        </div>
+        paras = extract_clean_paragraphs(primary.get('raw_text', ''))
+        all_paragraphs.extend(paras)
 
-        <h2 style="color:#00ffc3; margin:48px 0 24px 0;">Additional Sector Signals</h2>
-        {secondary_html}
+        link = primary.get('link')
+        if link:
+            domain = urlparse(link).netloc.replace('www.', '').upper()
+            if domain:
+                sources.add(domain)
 
-        <div style="background:#1e2937; padding:30px; border-radius:18px; margin:45px 0;">
-            <h3 style="color:#00ffc3;">Operator Intel Brief</h3>
-            <p style="line-height:1.95;">Key actionable takeaways and developments to monitor closely.</p>
-        </div>
+        for art in newsletter_sections[1:]:
+            paras = extract_clean_paragraphs(art.get('raw_text', ''))
+            all_paragraphs.extend(paras)
+            link = art.get('link')
+            if link:
+                domain = urlparse(link).netloc.replace('www.', '').upper()
+                if domain:
+                    sources.add(domain)
 
-        <p style="text-align:right; color:#64748b; font-size:13px; margin-top:65px; opacity:0.65;">
-            Silvius Empire • v7.3.1 • {datetime.datetime.now().strftime('%Y-%m-%d %H:%M')}
-        </p>
-    </div>
-    """
+    # Clean flowing paragraphs - book/magazine style, consistent spacing
+    if all_paragraphs:
+        full_narrative = "".join([
+            f"<p style='margin-bottom:22px; line-height:1.78; font-size:16.5px; color:#e2e8f0;'>{p}</p>"
+            for p in all_paragraphs
+        ])
+    else:
+        full_narrative = "<p style='color:#94a3b8;'>No content synthesized for this briefing.</p>"
+
+    # ONE single source box at the very bottom (nothing else in body)
+    source_box = ""
+    if sources:
+        source_list = " &nbsp;&bull;&nbsp; ".join(sorted(sources))
+        source_box = (
+            "<div style='margin-top:55px; padding:18px 22px; background:#0f172a;"
+            "border:1px solid #334155; border-radius:8px;'>"
+            "<div style='color:#64748b; font-size:10.5px; font-weight:600;"
+            "letter-spacing:1px; text-transform:uppercase; margin-bottom:8px;"
+            "font-family:system-ui,-apple-system,sans-serif;'>"
+            "Curated Intelligence Sources</div>"
+            "<div style='color:#94a3b8; font-size:13px; line-height:1.65;"
+            "font-family:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;'>"
+            + source_list +
+            "</div></div>"
+        )
+
+    # Clean final HTML - same dark theme, magazine flow
+    finished_newsletter = (
+        "<div style='font-family:Georgia,serif; max-width:720px; margin:0 auto;"
+        "background:#0b1120; color:#f1f5f9; padding:42px 38px; border-radius:10px; line-height:1.78;'>"
+
+        "<div style='display:flex; justify-content:space-between; align-items:flex-start;"
+        "border-bottom:1px solid #1e293b; padding-bottom:12px; margin-bottom:28px;"
+        "font-family:system-ui,-apple-system,sans-serif; font-size:10px; color:#64748b;"
+        "text-transform:uppercase; letter-spacing:1.2px;'>"
+        "<div>ISSUE #[[ARTICLE_ID]] | " + topic.upper() + "</div>"
+        "<div style='text-align:right;'>OPERATOR: [[USER_NAME]]<br>DATE: "
+        + datetime.datetime.now().strftime('%B %d, %Y') + "</div></div>"
+
+        "<h1 style='font-size:25px; color:#f8fafc; margin-bottom:24px;"
+        "line-height:1.22; font-weight:600;'>"
+        + _html.escape(main_title) + "</h1>"
+        + (f"<img src='{hero_image}' style='width:100%; border-radius:12px;'"
+           "margin:8px 0 32px;' alt='Featured'>" if hero_image else "")
+
+        + "<div style='font-size:16.5px; color:#e2e8f0; text-align:justify;'>"
+        + full_narrative
+        + "</div>"
+
+        + source_box
+
+        + "<div style='margin-top:55px; padding-top:18px; border-top:1px solid #334155;'"
+          "text-align:center; color:#64748b; font-size:11.5px;"
+          "font-family:system-ui,-apple-system,sans-serif;'>"
+          "Intelligence aggregated by Silvius Empire Agents.<br>"
+          "<span style='color:#475569;'>OFFLINE // MISSION COMPLETE</span></div>"
+
+        "</div>"
+    )
     return finished_newsletter
 # =====================================================================
 
 
+# ==========================================
 # ==========================================
 # Import and register dashboard helpers and routes
 # ==========================================
