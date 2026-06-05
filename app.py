@@ -1924,11 +1924,11 @@ def admin_newsletter_versions():
         current_newsletter = get_app_setting('active_newsletter_version') or CURRENT_NEWSLETTER_VERSION
         versions = [
             {'name': current_newsletter, 'label': f'CURRENT ({current_newsletter})'},
+            {'name': 'v7.3.3', 'label': 'v7.3.3'},
+            {'name': 'v7.3.2', 'label': 'v7.3.2'},
+            {'name': 'v7.3.1', 'label': 'v7.3.1'},
             {'name': 'v7.2.1', 'label': 'v7.2.1'},
             {'name': 'v7.2', 'label': 'v7.2'},
-            {'name': 'v7.1.0', 'label': 'v7.1.0'},
-            {'name': 'v7.0', 'label': 'v7.0'},
-            {'name': 'v6.5', 'label': 'v6.5'},
         ]
         return jsonify({'versions': versions}), 200
     except Exception as e:

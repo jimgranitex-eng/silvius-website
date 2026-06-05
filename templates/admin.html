@@ -442,11 +442,7 @@
       // Engine version controls: load available snapshots and enable activation
       async function loadEngineVersions(){
         try{
-          var key = getAdminKey();
-          var base = getBackendBase();
-          var url = base + '/api/admin/engine/versions' + (key? ('?key=' + encodeURIComponent(key)) : '');
-          var r = await fetch(url, { method: 'GET' });
-          var data = await r.json();
+          var data = await api('/api/admin/engine/versions', {method:'GET'}, true);
           var sel = document.getElementById('engine-version-select');
           sel.innerHTML = '';
           if(!data || !data.versions || data.versions.length===0){
@@ -469,11 +465,7 @@
 
       async function loadNewsletterVersions(){
         try{
-          var key = getAdminKey();
-          var base = getBackendBase();
-          var url = base + '/api/admin/newsletter/versions' + (key? ('?key=' + encodeURIComponent(key)) : '');
-          var r = await fetch(url, { method: 'GET' });
-          var data = await r.json();
+          var data = await api('/api/admin/newsletter/versions', {method:'GET'}, true);
           var sel = document.getElementById('newsletter-version-select');
           sel.innerHTML = '';
           if(!data || !data.versions || data.versions.length===0){
@@ -498,14 +490,10 @@
           var sel = document.getElementById('newsletter-version-select');
           var chosen = sel.value;
           if(!chosen){ showToast('Select a newsletter version first','warning'); return; }
-          requireConfirmation('Set Newsletter Version', 'Set active newsletter version to  + chosen + ?', async function(){
+          requireConfirmation('Set Newsletter Version', 'Set active newsletter version to ' + chosen + '?', async function(){
             try{
-              var key = getAdminKey();
-              var base = getBackendBase();
-              var url = base + '/api/admin/newsletter/set-version' + (key? ('?key=' + encodeURIComponent(key)) : '');
-              var r = await fetch(url, { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({version: chosen}) });
-              var data = await r.json();
-              if(r.ok && data && data.ok){
+              var data = await api('/api/admin/newsletter/set-version', {method:'POST', body:JSON.stringify({version: chosen})}, true);
+              if(data && data.ok){
                 showToast('Newsletter version set to '+chosen,'success');
                 window.CURRENT_NEWSLETTER_VERSION = chosen;
               } else {
@@ -523,12 +511,8 @@
           if(!chosen){ showToast('Select a version first','warning'); return; }
           requireConfirmation('Activate Engine Version', 'Activate "'+chosen+'" as active engine for display?', async function(){
             try{
-              var key = getAdminKey();
-              var base = getBackendBase();
-              var url = base + '/api/admin/engine/set-version' + (key? ('?key=' + encodeURIComponent(key)) : '');
-              var r = await fetch(url, { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({version: chosen}) });
-              var data = await r.json();
-              if(r.ok && data && data.ok){
+              var data = await api('/api/admin/engine/set-version', {method:'POST', body:JSON.stringify({version: chosen})}, true);
+              if(data && data.ok){
                 showToast('Active engine set to '+chosen,'success');
                 window.CURRENT_ENGINE_VERSION = chosen;
                 var lab = document.getElementById('engine-version-label'); if(lab) lab.textContent = 'Engine version: ' + chosen;
