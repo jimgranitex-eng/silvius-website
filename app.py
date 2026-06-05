@@ -1305,7 +1305,7 @@ def generate_article_batch(topic="General"):
                 clean_html = hero_html + bleach.clean(str(ai_out), tags=allowed_tags, attributes=allowed_attrs, strip=True)
 
             else:
-                logger_local.info("[ENGINE] AI OFF → Premium Raw Magazine Builder v5.8 (Long-Form Narrative)")
+                logger_local.info("[ENGINE] AI OFF → Premium Raw Magazine Builder v7.3.1 (Long-Form Narrative)")
 
                 if active_newsletter_version.lower().startswith('v7'):
                     clean_html = generate_premium_newsletter_v7_2(newsletter_sections, topic=topic)

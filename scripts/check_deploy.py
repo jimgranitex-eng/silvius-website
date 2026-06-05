@@ -15,7 +15,7 @@ for i in range(1, tries + 1):
             continue
         ver = j.get('version') if isinstance(j, dict) else None
         ok = j.get('ok') if isinstance(j, dict) else None
-        if ver and 'v7.2.2' in str(ver):
+        if ver and 'v7.3.1' in str(ver):
             print('LIVE_DETECTED::' + str(ver))
             raise SystemExit(0)
         print(f"ATTEMPT {i}: version={ver or 'not found'} | ok={ok}")

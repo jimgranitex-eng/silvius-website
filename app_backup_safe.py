@@ -160,9 +160,9 @@ app = Flask(__name__, template_folder=os.path.join(BASE_DIR, 'templates'), stati
 CORS(app, resources={r"/*": {"origins": "*"}}, supports_credentials=True)
 app.secret_key = os.environ.get('FLASK_SECRET_KEY') or os.environ.get('ADMIN_COOKIE_SECRET') or 'dev-silvius-secret'
 
-CURRENT_ENGINE_VERSION = "v7.2.3b | 2026-05-27T18:30:00Z"
+CURRENT_ENGINE_VERSION = "v7.3.1 | 2026-06-05 | stable"
 
-CURRENT_NEWSLETTER_VERSION = "v7.2.3b | 2026-05-27T18:30:00Z"
+CURRENT_NEWSLETTER_VERSION = "v7.3.1 | 2026-06-05 | stable"
 
 # Polite crawler identification and dossier targets (configurable via env)
 SILVIUS_USER_AGENT = os.environ.get('SILVIUS_USER_AGENT', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36')
@@ -1295,7 +1295,7 @@ def generate_article_batch(topic="General"):
 				clean_html = hero_html + bleach.clean(str(ai_out), tags=allowed_tags, attributes=allowed_attrs, strip=True)
 
 			else:
-				logger_local.info("[ENGINE] AI OFF → Premium Raw Magazine Builder v5.8 (Long-Form Narrative)")
+				logger_local.info("[ENGINE] AI OFF → Premium Raw Magazine Builder v7.3.1 (Long-Form Narrative)")
 
 				if active_newsletter_version.lower().startswith('v7'):
 					clean_html = generate_premium_newsletter_v7_2(newsletter_sections, topic=topic)

@@ -19,7 +19,7 @@ def main():
     else:
         ts = datetime.utcnow().strftime('%Y-%m-%dT%H:%M:%SZ')
 
-    new_version = f"v7.2.3a | {ts}"
+    new_version = f"v7.3.1 | {ts} | stable"
 
     try:
         with io.open(APP_PY, 'r', encoding='utf-8') as f:

@@ -22,7 +22,7 @@ from urllib.parse import urljoin
 
 DEFAULT_BASE = "https://silvius.world"
 DEFAULT_PURGE_KEY = "empire_master_key_2026"
-TARGET_VERSION = "v7.2.2"
+TARGET_VERSION = "v7.3.1"
 
 
 def join(base, path):
