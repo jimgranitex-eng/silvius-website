@@ -160,9 +160,9 @@ app = Flask(__name__, template_folder=os.path.join(BASE_DIR, 'templates'), stati
 CORS(app, resources={r"/*": {"origins": "*"}}, supports_credentials=True)
 app.secret_key = os.environ.get('FLASK_SECRET_KEY') or os.environ.get('ADMIN_COOKIE_SECRET') or 'dev-silvius-secret'
 
-CURRENT_ENGINE_VERSION = "v7.3.1 | 2026-05-28T14:30:00Z | 600 word count test 101 with systsis"
+CURRENT_ENGINE_VERSION = "v7.3.1 | 2026-06-05 | stable"
 
-CURRENT_NEWSLETTER_VERSION = "v7.3.1 | 2026-05-28T14:30:00Z | 600 word count test 101 with systsis"
+CURRENT_NEWSLETTER_VERSION = "v7.3.1 | 2026-06-05 | stable"
 
 # Polite crawler identification and dossier targets (configurable via env)
 SILVIUS_USER_AGENT = os.environ.get('SILVIUS_USER_AGENT', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36')
@@ -1403,7 +1403,7 @@ def generate_article_batch(topic="General"):
             </div>
 
             <p style="text-align:right; color:#475569; font-size:12px; margin-top:48px; opacity:0.6;">
-                Silvius Empire • v5.8 • {datetime.datetime.now().strftime('%Y-%m-%d %H:%M')}
+                Silvius Empire • v7.3.1 • {datetime.datetime.now().strftime('%Y-%m-%d %H:%M')}
             </p>
         </div>
         """
@@ -2797,8 +2797,8 @@ except Exception:
 
 
 def generate_premium_newsletter_v7_2(newsletter_sections, topic="General"):
-    """v7.2.3b - Forces long flowing narrative paragraphs for premium briefing output"""
-    logger.info(f"[ENGINE] v7.2.3b Long-Form Narrative activated for {topic}")
+    """v7.3.1 - Long-form narrative paragraphs for premium briefing output"""
+    logger.info(f"[ENGINE] v7.3.1 Long-Form Narrative activated for {topic}")
 
     def extract_clean_paragraphs(raw_text):
         if not raw_text or len(raw_text) < 150:
@@ -2861,7 +2861,7 @@ def generate_premium_newsletter_v7_2(newsletter_sections, topic="General"):
         </div>
 
         <p style="text-align:right; color:#64748b; font-size:13px; margin-top:65px; opacity:0.65;">
-            Silvius Empire • v7.2.3b Long-Form Narrative • {datetime.datetime.now().strftime('%Y-%m-%d %H:%M')}
+            Silvius Empire • v7.3.1 • {datetime.datetime.now().strftime('%Y-%m-%d %H:%M')}
         </p>
     </div>
     """
