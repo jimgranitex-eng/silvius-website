@@ -3818,34 +3818,10 @@ window.runRepairRobot = async function(){
 
   // --- VISUAL CONTENT STUDIO LOGIC ---
   function getStudioAdminKey() {
-    try {
-      const urlParams = new URLSearchParams(window.location.search);
-      if (urlParams.has('key')) {
-        const key = urlParams.get('key') || '';
-        if (key.trim()) return key.trim();
-      }
-    } catch (e) {
-      console.warn('Unable to parse URL admin key:', e);
-    }
-
-    try {
-      const inputField = document.getElementById('admin-key-input');
-      if (inputField && inputField.value && inputField.value.trim()) {
-        return inputField.value.trim();
-      }
-    } catch (e) {
-      console.warn('Unable to read admin key input field:', e);
-    }
-
-    try {
-      const stored = sessionStorage.getItem('silvius_admin_key');
-      if (stored && stored.trim()) {
-        return stored.trim();
-      }
-    } catch (e) {
-      console.warn('Unable to read sessionStorage admin key:', e);
-    }
-
+    // Delegate to the main getAdminKey() which checks all sources:
+    // memory (window.sessionAdminKey), sessionStorage, cookie, URL param
+    var key = (typeof getAdminKey === 'function') ? getAdminKey() : '';
+    if (key && key.trim()) return key.trim();
     return '';
   }
 

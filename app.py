@@ -2602,6 +2602,48 @@ def api_admin_run_diagnostics():
         return jsonify({'status': 'error', 'db_ok': False, 'error': str(e)}), 500
 
 
+@app.route('/api/admin/delivery-status', methods=['GET', 'OPTIONS'])
+@require_admin_key
+def api_admin_delivery_status():
+    """Check delivery system configuration and recent activity."""
+    if request.method == 'OPTIONS':
+        return jsonify({'ok': True}), 200
+    try:
+        configured = False
+        mode = 'simulated'
+        provider = 'none'
+        recent_24h = 0
+
+        # Check Resend SDK
+        if HAS_RESEND and _resend_pkg:
+            configured = True
+            mode = 'live'
+            provider = 'resend'
+        elif os.environ.get('RESEND_API_KEY', '').strip().lower() not in ('', 'change-me'):
+            configured = True
+            mode = 'live'
+            provider = 'resend-http'
+
+        # Count recent deliveries
+        try:
+            recent_24h = scalar(
+                "SELECT COUNT(*) FROM delivery_logs WHERE created_at >= datetime('now', '-1 day')"
+            ) or 0
+        except Exception:
+            recent_24h = 0
+
+        return jsonify({
+            'ok': configured,
+            'configured': configured,
+            'mode': mode,
+            'provider': provider,
+            'recent_24h': int(recent_24h),
+        }), 200
+    except Exception as e:
+        logger.exception('api_admin_delivery_status failed: %s', e)
+        return jsonify({'ok': False, 'configured': False, 'error': str(e)}), 500
+
+
 @app.route('/api/cron/trigger', methods=['GET', 'POST', 'OPTIONS'])
 def api_cron_trigger():
     try:
@@ -2759,7 +2801,7 @@ def api_catch_all(subpath):
 @app.errorhandler(404)
 def handle_404(err):
     logger.debug('404 handled: %s', err)
-    return jsonify({"status": "mock", "message": "Endpoint not yet implemented", "data": []}), 404
+    return jsonify({"status": "not_found", "message": "The requested endpoint does not exist.", "data": []}), 404
 
 
 @app.errorhandler(500)
