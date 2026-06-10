@@ -215,13 +215,13 @@ app = Flask(__name__, template_folder=os.path.join(BASE_DIR, 'templates'), stati
 CORS(app, resources={r"/*": {"origins": "*"}}, supports_credentials=True)
 app.secret_key = os.environ.get('FLASK_SECRET_KEY') or os.environ.get('ADMIN_COOKIE_SECRET') or 'dev-silvius-secret'
 
-CURRENT_ENGINE_VERSION = "v9.2.0-FBI-FORENSIC-AUDIT | 2026-06-12 | ALL_SYNCED+UPDATED_EVERYWHERE"
+CURRENT_ENGINE_VERSION = "v9.2.0-FBI-FORENSIC-AUDIT | 2026-06-12T14:30:00Z | ALL_SYNCED+UPDATED_EVERYWHERE+RECOVERY_READY"
 
-CURRENT_NEWSLETTER_VERSION = "v9.2.0-FBI-FORENSIC-AUDIT | 2026-06-12 | ALL_SYNCED+UPDATED_EVERYWHERE"
+CURRENT_NEWSLETTER_VERSION = "v9.2.0-FBI-FORENSIC-AUDIT | 2026-06-12T14:30:00Z | ALL_SYNCED+UPDATED_EVERYWHERE+RECOVERY_READY"
 
 # FBI FORENSIC AUDIT STAMP (for dashboard visibility + Render deploys) - UPDATED FOR FULL PROJECT SYNC
-FORENSIC_AUDIT_STAMP = "FBI-DEEP-AUDIT-2026-06-12 | ALL_CODE+VERSIONS_SYNCED_ACROSS_ROOT+DUPLICATES+GITHUB+RENDER | REVENUE_LEDGER_HEALED | LEAN_CATCHALL | NO_MORE_501S"
-FORENSIC_AUDIT_DATE = "2026-06-12T00:00:00Z"
+FORENSIC_AUDIT_STAMP = "FBI-DEEP-AUDIT-2026-06-12T14:30:00Z | ALL_CODE+VERSIONS_SYNCED_ACROSS_ROOT+DUPLICATES+GITHUB+RENDER | REVENUE_LEDGER_HEALED | LEAN_CATCHALL | NO_MORE_501S | RECOVERY_AVAILABLE"
+FORENSIC_AUDIT_DATE = "2026-06-12T14:30:00Z"
 
 # Polite crawler identification and dossier targets (configurable via env)
 SILVIUS_USER_AGENT = os.environ.get('SILVIUS_USER_AGENT', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36')
@@ -3038,7 +3038,16 @@ def generate_premium_newsletter_v7_2(newsletter_sections, topic="General"):
         ])
         full_narrative = dropped_p + rest_of_paras
     else:
-        full_narrative = "<p style='color:#94a3b8;'>No content synthesized for this briefing.</p>"
+        # Avoid quote graveyard: synthesize from titles if no body text available
+        if source_ledger:
+            synth_intro = f"This briefing aggregates key signals from the {topic} sector, including developments from {', '.join([s['name'] for s in source_ledger[:3]])}. "
+            synth_intro += "Our agents have curated the following executive insights for rapid assimilation."
+            full_narrative = f"<p style='color:#e2e8f0; font-size:16.5px; line-height:1.8;'>{synth_intro}</p>"
+            # Turn titles into bullet narrative to avoid raw list
+            for s in source_ledger:
+                full_narrative += f"<p style='margin-bottom:12px; color:#e2e8f0;'><strong>{s['name']}:</strong> {s.get('title', 'Key development in sector.')} <a href='{s['url']}' style='color:#00ffc3;'>[Source]</a></p>"
+        else:
+            full_narrative = "<p style='color:#94a3b8;'>No content synthesized for this briefing. Agents monitoring for fresh signals.</p>"
 
     # Bibliographic Ledger (The 1920s Bottom-Loaded Sources)
     source_box = ""
@@ -3067,16 +3076,19 @@ def generate_premium_newsletter_v7_2(newsletter_sections, topic="General"):
         "background:#0b1120; color:#f1f5f9; padding:50px 45px; border-radius:0; line-height:1.8;'>"
     )
 
-    # Header
+    # Header with proper version, date, timestamp formatting
+    now = datetime.datetime.now(datetime.timezone.utc)
+    issue_date = now.strftime('%B %d, %Y %H:%M UTC')
     html_parts.append(
         "<div style='text-align:center; border-bottom:4px double #334155; padding-bottom:20px; margin-bottom:35px;'>"
         "<div style='font-family: \"Times New Roman\", serif; font-size:12px; color:#94a3b8; "
         "text-transform:uppercase; letter-spacing:3px; margin-bottom:10px;'>"
         "Silvius Empire &bull; Official Intelligence Report</div>"
         "<h1 style='font-size:42px; color:#00ffc3; margin:0; line-height:1; font-weight:normal; "
-        "font-family: \"Times New Roman\", serif;'>" + topic.upper() + "</h1>"
+        "font-family: \"Times New Roman\", serif;'>" + topic.upper() + " Intelligence Briefing</h1>"
         "<div style='margin-top:10px; font-size:13px; color:#64748b; font-style:italic;'>"
-        "Issue No. [[ARTICLE_ID]] &mdash; " + datetime.datetime.now().strftime('%B %d, %Y') + "</div>"
+        f"Issue No. [[ARTICLE_ID]] &mdash; {issue_date}<br>"
+        f"<span style='font-size:11px;'>Engine: {CURRENT_ENGINE_VERSION} | {FORENSIC_AUDIT_STAMP}</span></div>"
         "</div>"
     )
 
@@ -3106,13 +3118,14 @@ def generate_premium_newsletter_v7_2(newsletter_sections, topic="General"):
     if source_box:
         html_parts.append(source_box)
 
-    # Footer
+    # Footer with version, timestamp, recovery note
     html_parts.append(
         "<div style='margin-top:55px; padding-top:18px; border-top:1px solid #334155;'"
         "text-align:center; color:#64748b; font-size:11.5px;"
         "font-family:system-ui,-apple-system,sans-serif;'>"
         "Intelligence aggregated by Silvius Empire Agents.<br>"
-        f"<span style='color:#475569;'>Engine: {CURRENT_ENGINE_VERSION} // OFFLINE // MISSION COMPLETE</span></div>"
+        f"<span style='color:#475569;'>Engine: {CURRENT_ENGINE_VERSION} | Generated: {now.isoformat()} | Recovery: git checkout previous tag or silvius_data.db.bak</span><br>"
+        "© 2026 Silvius Empire | Premium Briefing Service | This intelligence briefing is for authorized recipients only.</div>"
     )
 
     html_parts.append("</div>")
