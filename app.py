@@ -229,7 +229,7 @@ MIN_DOSSIER_WORDS = int(os.environ.get('SILVIUS_MIN_WORDS', '300'))
 MAX_FEED_ENTRIES = int(os.environ.get('SILVIUS_MAX_FEED_ENTRIES', '10'))
 MAX_SUCCESSFUL_SOURCES = int(os.environ.get('SILVIUS_MAX_SOURCES', '7'))
 
-# ====================== MISSING DB HELPERS (v7.3.3 consolidated) ======================
+# ====================== MISSING DB HELPERS (v9.2.0-FBI-FORENSIC-AUDIT (synced) consolidated) ======================
 def get_db():
     """Safe DB connection for legacy routes and schema setup."""
     conn = sqlite3.connect(DB_PATH)
@@ -793,7 +793,7 @@ def dedupe_paragraphs(paragraphs):
 
 def sanitize_article_html(article_text, top_image=None, rss_summary=""):
     """
-    Premium Editorial Formatter v7.3.3: Prioritizes flowing paragraphs, rejects short fragments.
+    Premium Editorial Formatter v9.2.0-FBI-FORENSIC-AUDIT (synced): Prioritizes flowing paragraphs, rejects short fragments.
     Includes safety fallback, reference scrubbing, and de-duplication.
     """
     structured_html = ""
@@ -1295,7 +1295,7 @@ def generate_article_batch(topic="General"):
             if is_ai_enabled():
                 logger_local.info("[ENGINE] AI Curation ON. Synthesizing Master Dossier.")
 
-                # v7.3.3 - Magazine-style AI prompt: flowing narrative, no sections, no source names
+                # v9.2.0-FBI-FORENSIC-AUDIT (synced) - Magazine-style AI prompt: flowing narrative, no sections, no source names
                 ai_instruction = (
                     f"You are a long-form magazine writer in the tradition of The New Yorker and The Atlantic. "
                     f"Write a SINGLE, UNBROKEN narrative essay about developments in the '{topic}' space based on the source material.\n\n"
@@ -1935,7 +1935,7 @@ def admin_newsletter_versions():
         versions = [
             {'name': current_newsletter, 'label': f'CURRENT ({current_newsletter})'},
             {'name': 'v9.2.0-FBI-FORENSIC-AUDIT', 'label': 'v9.2.0-FBI-FORENSIC-AUDIT'},
-            {'name': 'v7.3.3', 'label': 'v7.3.3'},
+            {'name': 'v9.2.0-FBI-FORENSIC-AUDIT (synced)', 'label': 'v9.2.0-FBI-FORENSIC-AUDIT (synced)'},
             {'name': 'v7.3.2', 'label': 'v7.3.2'},
             {'name': 'v7.3.1', 'label': 'v7.3.1'},
             {'name': 'v7.2.1', 'label': 'v7.2.1'},
@@ -2781,7 +2781,7 @@ def create_checkout_session():
         return jsonify({'error': str(e)}), 400
 
 
-# ====================== ADMIN VERSION MANAGER v7.3.3 ======================
+# ====================== ADMIN VERSION MANAGER v9.2.0-FBI-FORENSIC-AUDIT (synced) ======================
 @app.route('/api/admin/version-manager', methods=['GET', 'POST'])
 @require_admin_key
 def version_manager():
@@ -2962,7 +2962,7 @@ def generate_premium_newsletter_v7_2(newsletter_sections, topic="General"):
     # Target: at least 500 words of editorial content.
     MIN_NEWSLETTER_WORDS = 500
     total_words = sum(len(p.split()) for p in all_paragraphs)
-    logger.info(f"[ENGINE] v7.3.3 Narrative word count: {total_words} words from {len(all_paragraphs)} paragraphs")
+    logger.info(f"[ENGINE] v9.2.0-FBI-FORENSIC-AUDIT (synced) Narrative word count: {total_words} words from {len(all_paragraphs)} paragraphs")
 
     if total_words < MIN_NEWSLETTER_WORDS and all_paragraphs:
         # Flesh out thin content with editorial context paragraphs
