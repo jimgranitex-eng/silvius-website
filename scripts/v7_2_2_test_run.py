@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 Helper for V7.2.2 smoke test workflow:
-- Optionally wait until /api/health reports version containing 'v7.3.1'
+- Optionally wait until /api/health reports version containing 'v7.3.3'
 - Purge reservoir (uses public convenience key)
 - Trigger generation via /api/cron/trigger for a given topic
 - Optionally call /api/admin/seed-status if ADMIN API key is supplied
@@ -22,7 +22,7 @@ from urllib.parse import urljoin
 
 DEFAULT_BASE = "https://silvius.world"
 DEFAULT_PURGE_KEY = "empire_master_key_2026"
-TARGET_VERSION = "v7.3.1"
+TARGET_VERSION = "v7.3.3"
 
 
 def join(base, path):

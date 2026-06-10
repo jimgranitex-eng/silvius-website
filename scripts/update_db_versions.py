@@ -90,8 +90,8 @@ def update_db(path, newsletter_version, engine_version, old_version_replace=None
 
 def main():
     p = argparse.ArgumentParser()
-    p.add_argument('--newsletter-version', default='v7.3.1 | 2026-06-05 | stable', help='Target newsletter version')
-    p.add_argument('--engine-version', default='v7.3.1 | 2026-06-05 | stable', help='Target engine version')
+    p.add_argument('--newsletter-version', default='v7.3.3 | 2026-06-05 | stable', help='Target newsletter version')
+    p.add_argument('--engine-version', default='v7.3.3 | 2026-06-05 | stable', help='Target engine version')
     p.add_argument('--old-version', default='v7.2.2', help='Old version text to replace inside content')
     p.add_argument('--root', default='.', help='Repository root to scan for DB files')
     args = p.parse_args()
