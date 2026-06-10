@@ -3016,11 +3016,15 @@ def generate_premium_newsletter_v7_2(newsletter_sections, topic="General"):
         )
 
     # Clean final HTML - same dark theme, magazine flow
-    finished_newsletter = (
+    # FIXED: Use list + join to avoid fragile + / implicit concat / f-string mix that caused SyntaxError on import (Render exit 1)
+    html_parts = []
+    html_parts.append(
         "<div style='font-family: \"Georgia\", serif; max-width:750px; margin:0 auto;"
         "background:#0b1120; color:#f1f5f9; padding:50px 45px; border-radius:0; line-height:1.8;'>"
+    )
 
-        # Header
+    # Header
+    html_parts.append(
         "<div style='text-align:center; border-bottom:4px double #334155; padding-bottom:20px; margin-bottom:35px;'>"
         "<div style='font-family: \"Times New Roman\", serif; font-size:12px; color:#94a3b8; "
         "text-transform:uppercase; letter-spacing:3px; margin-bottom:10px;'>"
@@ -3030,33 +3034,46 @@ def generate_premium_newsletter_v7_2(newsletter_sections, topic="General"):
         "<div style='margin-top:10px; font-size:13px; color:#64748b; font-style:italic;'>"
         "Issue No. [[ARTICLE_ID]] &mdash; " + datetime.datetime.now().strftime('%B %d, %Y') + "</div>"
         "</div>"
+    )
 
-        # Top Masthead / Hero
-        + (f"<img src='{hero_image}' style='width:100%; border:1px solid #334155; padding:5px; margin-bottom:40px;' alt='Dossier Asset'>" if hero_image else "")
+    # Top Masthead / Hero
+    if hero_image:
+        html_parts.append(
+            f"<img src='{hero_image}' style='width:100%; border:1px solid #334155; padding:5px; margin-bottom:40px;' alt='Dossier Asset'>"
+        )
 
-        # Title
+    # Title
+    html_parts.append(
         "<div style='text-align:center; margin-bottom:45px;'>"
         "<h2 style='font-size:28px; color:#f8fafc; margin-bottom:10px; line-height:1.2; font-weight:normal; "
         "font-family: \"Georgia\", serif;'>" + _html.escape(main_title) + "</h2>"
         "<div style='width:60px; height:1px; background:#00ffc3; margin:0 auto;'></div>"
         "</div>"
+    )
 
-        # Body Content
-
-        + "<div style='font-size:16.5px; color:#e2e8f0; text-align:justify;'>"
+    # Body Content
+    html_parts.append(
+        "<div style='font-size:16.5px; color:#e2e8f0; text-align:justify;'>"
         + full_narrative
         + "</div>"
-
-        + source_box
-
-        + "<div style='margin-top:55px; padding-top:18px; border-top:1px solid #334155;'"
-          "text-align:center; color:#64748b; font-size:11.5px;"
-          "font-family:system-ui,-apple-system,sans-serif;'>"
-          "Intelligence aggregated by Silvius Empire Agents.<br>"
-          f"<span style='color:#475569;'>Engine: {CURRENT_ENGINE_VERSION} // OFFLINE // MISSION COMPLETE</span></div>"
-
-        "</div>"
     )
+
+    # Source box (bibliographic ledger)
+    if source_box:
+        html_parts.append(source_box)
+
+    # Footer
+    html_parts.append(
+        "<div style='margin-top:55px; padding-top:18px; border-top:1px solid #334155;'"
+        "text-align:center; color:#64748b; font-size:11.5px;"
+        "font-family:system-ui,-apple-system,sans-serif;'>"
+        "Intelligence aggregated by Silvius Empire Agents.<br>"
+        f"<span style='color:#475569;'>Engine: {CURRENT_ENGINE_VERSION} // OFFLINE // MISSION COMPLETE</span></div>"
+    )
+
+    html_parts.append("</div>")
+
+    finished_newsletter = ''.join(html_parts)
     return finished_newsletter
 # =====================================================================
 
