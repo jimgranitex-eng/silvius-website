@@ -1889,8 +1889,11 @@ def serve_admin_dashboard():
             forensic_audit_timestamp=forensic_ts,
         )
     except Exception as render_err:
-        logger.exception("CRITICAL: serve_admin_dashboard render_template failed: %s", render_err)
-        return "Dashboard layout failed to initialize. Check server logs for the exact exception (e.g. DB lock, missing template var, or import issue).", 500
+        import traceback
+        full_tb = traceback.format_exc()
+        logger.exception("CRITICAL: serve_admin_dashboard render_template failed: %s\n%s", render_err, full_tb)
+        # Temporarily return the full traceback for debugging (remove after root cause found)
+        return f"<pre>Dashboard layout failed to initialize.\n\n{full_tb}</pre>", 500
 
 
 
