@@ -1334,7 +1334,7 @@ def generate_article_batch(topic="General"):
                 clean_html = hero_html + bleach.clean(str(ai_out), tags=allowed_tags, attributes=allowed_attrs, strip=True)
 
             else:
-                logger_local.info("[ENGINE] AI OFF → Premium Raw Magazine Builder v7.3.3 (Long-Form Narrative)")
+                logger_local.info(f"[ENGINE] AI OFF → Premium Raw Magazine Builder {CURRENT_ENGINE_VERSION} (Long-Form Narrative)")
 
                 # Force the v9.0.0 classic editorial style when AI is OFF
                 clean_html = generate_premium_newsletter_v7_2(newsletter_sections, topic=topic)
@@ -1719,6 +1719,7 @@ def _enqueue_trial_activation(payload):
     tp = (payload.get('topic') or 'general')
     src = payload.get('source', 'legacy')
     rf = payload.get('referrer', '')
+    plan = payload.get('plan') or 'trial'  # FIXED: was undefined, causing NameError in trial activation flow (no emails)
 
     # Persist to delivery_logs for durable auditing
     try:
@@ -1792,7 +1793,7 @@ def _enqueue_trial_activation(payload):
             logger.warning('Template render failed, falling back to simple HTML: %s', e)
             html_body = content_html or "<p>Welcome to Silvius.</p>"
 
-        subject = f"Silvius Intel: {tp.capitalize()}"
+        # subject already set with plan-specific prefix above; do not override
         try:
             delivery_agent_send(em, subject, html_body)
         except Exception as e:
@@ -2236,7 +2237,6 @@ def start_trial():
             execute_sql('INSERT INTO subscribers (email, plan, join_date, last_engaged, status, topic_preference, trial_expires_at, timezone, preferred_delivery_time) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)', (email, plan, now, now, 'trial', preferred_topic, trial_expires_at, timezone, preferred_delivery_time), commit=True)
 
         # Durability: record delivery/log and enqueue background send
-        payload = {'email': email, 'topic': preferred_topic, 'source': data.get('source', 'legacy'), 'referrer': data.get('referrer', '')}
         payload = {
             'email': email,
             'topic': preferred_topic,
@@ -2812,11 +2812,11 @@ def version_manager():
             return jsonify({"success": True, "content": content}), 200
 
         elif action == 'publish' and html is not None:
-            logger.info("Manual newsletter published to reservoir via v7.3.3 editor")
+            logger.info(f"Manual newsletter published to reservoir via {CURRENT_ENGINE_VERSION} editor")
             # Future expansion: insert into content_reservoir here
             return jsonify({"success": True, "message": "Published to reservoir"}), 200
     backups = [f for f in os.listdir('.') if f.startswith('app.py.v')]
-    return jsonify({"versions": backups, "current_version": "v7.3.3"}), 200
+    return jsonify({"versions": backups, "current_version": CURRENT_ENGINE_VERSION}), 200
 # =====================================================================
 
 @app.route('/api/<path:subpath>', methods=['GET', 'POST', 'OPTIONS'])
@@ -2915,7 +2915,7 @@ except Exception:
 
 def generate_premium_newsletter_v7_2(newsletter_sections, topic="General"):
     """v9.0.0 - 1920s Classic Editorial Style. High word count, Drop Caps, Bottom-loaded sources."""
-    logger.info(f"[ENGINE] v7.3.3 Clean Narrative activated for {topic}")
+    logger.info(f"[ENGINE] {CURRENT_ENGINE_VERSION} Clean Narrative activated for {topic}")
 
     # Use the global extract_clean_paragraphs implementation (v8.6.2) for consistent link handling and grouping
 
@@ -2996,7 +2996,7 @@ def generate_premium_newsletter_v7_2(newsletter_sections, topic="General"):
             )
         clean_paras.extend(filler_paragraphs)
         total_words = sum(len(p.split()) for p in clean_paras)
-        logger.info(f"[ENGINE] v7.3.3 After enrichment: {total_words} words from {len(all_paragraphs)} paragraphs")
+        logger.info(f"[ENGINE] {CURRENT_ENGINE_VERSION} After enrichment: {total_words} words from {len(all_paragraphs)} paragraphs")
 
     # Clean flowing paragraphs - book/magazine style, consistent spacing
     if clean_paras:
