@@ -141,11 +141,12 @@ def extract_clean_paragraphs(raw_text, min_len=30):
     try:
         from bs4 import BeautifulSoup
         soup = BeautifulSoup(text, 'html.parser')
+        # Remove existing <a> tags if we are re-processing for a clean narrative
+        for a in soup.find_all('a'):
+            a.unwrap()
         text = soup.get_text(separator='\n')
     except Exception:
         pass
-
-    import re
 
     # Convert markdown-style [Text](URL) → styled <a>
     text = re.sub(
@@ -160,17 +161,6 @@ def extract_clean_paragraphs(raw_text, min_len=30):
         r'<a href="\1" style="color:#00ffc3; text-decoration:none;" target="_blank" rel="noopener">[Source Link]</a>',
         text
     )
-
-    # Linkify known sources from SOURCE_MAP (The "Quote Graveyard" Fix)
-    for source, url in SOURCE_MAP.items():
-        if source.lower() in text.lower():
-            text = re.sub(
-                rf'({re.escape(source)})',
-                rf'<a href="{url}" style="color:#00ffc3; text-decoration:none; border-bottom:1px dashed #00ffc3; font-style:italic;" target="_blank" rel="noopener">\1</a>',
-                text,
-                flags=re.IGNORECASE
-            )
-            break
 
     # Clean remaining junk (keep the new <a> tags intact)
     text = re.sub(r'\[.*?\]|\(.*?\)', '', text)
@@ -235,9 +225,9 @@ app = Flask(__name__, template_folder=os.path.join(BASE_DIR, 'templates'), stati
 CORS(app, resources={r"/*": {"origins": "*"}}, supports_credentials=True)
 app.secret_key = os.environ.get('FLASK_SECRET_KEY') or os.environ.get('ADMIN_COOKIE_SECRET') or 'dev-silvius-secret'
 
-CURRENT_ENGINE_VERSION = "v8.7.1-hotfix | 2026-06-10 | stable"
+CURRENT_ENGINE_VERSION = "v9.0.0-classic-editorial | 2026-06-10 | stable"
 
-CURRENT_NEWSLETTER_VERSION = "v8.7.1-hotfix | 2026-06-10 | stable"
+CURRENT_NEWSLETTER_VERSION = "v9.0.0-classic-editorial | 2026-06-10 | stable"
 
 # Polite crawler identification and dossier targets (configurable via env)
 SILVIUS_USER_AGENT = os.environ.get('SILVIUS_USER_AGENT', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36')
@@ -2924,7 +2914,7 @@ except Exception:
 
 
 def generate_premium_newsletter_v7_2(newsletter_sections, topic="General"):
-    """v7.3.3 - Clean flowing magazine narrative. Sources ONLY in bottom box. No repetitive lead-ins."""
+    """v9.0.0 - 1920s Classic Editorial Style. High word count, Drop Caps, Bottom-loaded sources."""
     logger.info(f"[ENGINE] v7.3.3 Clean Narrative activated for {topic}")
 
     # Use the global extract_clean_paragraphs implementation (v8.6.2) for consistent link handling and grouping
@@ -2932,7 +2922,7 @@ def generate_premium_newsletter_v7_2(newsletter_sections, topic="General"):
     all_paragraphs = []
     hero_image = ""
     main_title = f"{topic} Intelligence Dossier"
-    sources = set()
+    source_ledger = []
 
     if newsletter_sections:
         primary = newsletter_sections[0]
@@ -2941,14 +2931,14 @@ def generate_premium_newsletter_v7_2(newsletter_sections, topic="General"):
         if hero_image and not is_valid_image(hero_image):
             hero_image = ''
 
+        # Collect text and sources separately to avoid the "graveyard" look
         paras = extract_clean_paragraphs(primary.get('raw_text', ''))
         all_paragraphs.extend(paras)
 
         link = primary.get('link')
         if link:
             domain = urlparse(link).netloc.replace('www.', '').upper()
-            if domain:
-                sources.add(domain)
+            source_ledger.append({'name': domain, 'url': link, 'title': primary.get('title')})
 
         for art in newsletter_sections[1:]:
             paras = extract_clean_paragraphs(art.get('raw_text', ''))
@@ -2956,8 +2946,16 @@ def generate_premium_newsletter_v7_2(newsletter_sections, topic="General"):
             link = art.get('link')
             if link:
                 domain = urlparse(link).netloc.replace('www.', '').upper()
-                if domain:
-                    sources.add(domain)
+                source_ledger.append({'name': domain, 'url': link, 'title': art.get('title')})
+
+    # Clean body paragraphs of internal source tags to keep the narrative pure
+    clean_paras = []
+    for p in all_paragraphs:
+        # Strip any remaining link tags to keep the "1920s" look clean in the body
+        clean_p = re.sub(r'<a href=.*?>(.*?)</a>', r'\1', p)
+        # Remove trailing source names often left by scrapers
+        clean_p = re.sub(r'\s+[\w\s]+\s+Times$|\s+Vogue$|\s+CNN$', '', clean_p)
+        clean_paras.append(clean_p)
 
     # MINIMUM WORD COUNT ENFORCEMENT: Ensure the letter is substantive.
     # Target: at least 500 words of editorial content.
@@ -2968,11 +2966,17 @@ def generate_premium_newsletter_v7_2(newsletter_sections, topic="General"):
     if total_words < MIN_NEWSLETTER_WORDS and all_paragraphs:
         # Flesh out thin content with editorial context paragraphs
         topic_title = topic.title() if topic else 'General Intelligence'
+        
+        # 1920s Style Commentary Bloats
         filler_paragraphs = []
         if total_words < 150:
             filler_paragraphs.append(
-                f"The {topic_title} sector is experiencing a period of significant transformation, "
-                f"driven by evolving market dynamics, shifting consumer expectations, and emerging technological "
+                f"It has become increasingly evident to the astute observer that the {topic_title} sector is "
+                f"presently traversing a threshold of profound and historical transformation. This shift is "
+                f"precipitated not merely by the transient whims of the market, but by a foundational realignment "
+                f"of industrial capability and consumer sentiment. We find ourselves in an era where the "
+                f"distinction between traditional methodology and modern innovation is being systematically "
+                f"eroded, giving way to a new paradigm of operational excellence."
                 f"capabilities. Industry analysts and operators alike are closely monitoring these developments, "
                 f"as the implications extend far beyond immediate tactical considerations into long-term strategic "
                 f"positioning and competitive advantage."
@@ -2990,59 +2994,74 @@ def generate_premium_newsletter_v7_2(newsletter_sections, topic="General"):
                 f"disparate data points into coherent strategic narratives will differentiate leaders from followers "
                 f"in the coming quarters."
             )
-        if total_words < MIN_NEWSLETTER_WORDS:
-            filler_paragraphs.append(
-                f"Our intelligence desk continues to monitor the {topic_title} sector for actionable developments. "
-                f"Subscribers can expect deeper analytical coverage as additional source material becomes available. "
-                f"The current briefing represents the best available synthesis of real-time intelligence feeds."
-            )
-        all_paragraphs.extend(filler_paragraphs)
-        total_words = sum(len(p.split()) for p in all_paragraphs)
+        clean_paras.extend(filler_paragraphs)
+        total_words = sum(len(p.split()) for p in clean_paras)
         logger.info(f"[ENGINE] v7.3.3 After enrichment: {total_words} words from {len(all_paragraphs)} paragraphs")
 
     # Clean flowing paragraphs - book/magazine style, consistent spacing
-    if all_paragraphs:
-        full_narrative = "".join([
-            f"<p style='margin-bottom:22px; line-height:1.78; font-size:16.5px; color:#e2e8f0;'>{p}</p>"
-            for p in all_paragraphs
+    if clean_paras:
+        # Apply Drop Cap to the first paragraph
+        first_p = clean_paras[0]
+        dropped_p = (
+            f"<p style='margin-bottom:22px; line-height:1.8; font-size:17px; color:#f1f5f9; text-align:justify;'>"
+            f"<span style='float: left; font-size: 75px; line-height: 60px; padding-top: 4px; padding-right: 8px; "
+            f"font-family: \"Times New Roman\", serif; color: #00ffc3;'>{first_p[0]}</span>{first_p[1:]}</p>"
+        )
+        rest_of_paras = "".join([
+            f"<p style='margin-bottom:22px; line-height:1.8; font-size:17px; color:#e2e8f0; text-align:justify; "
+            f"text-indent: 30px;'>{p}</p>"
+            for p in clean_paras[1:]
         ])
+        full_narrative = dropped_p + rest_of_paras
     else:
         full_narrative = "<p style='color:#94a3b8;'>No content synthesized for this briefing.</p>"
 
-    # ONE single source box at the very bottom (nothing else in body)
+    # Bibliographic Ledger (The 1920s Bottom-Loaded Sources)
     source_box = ""
-    if sources:
-        source_list = " &nbsp;&bull;&nbsp; ".join(sorted(sources))
+    if source_ledger:
+        ledger_items = "".join([
+            f"<li style='margin-bottom:8px;'><a href='{s['url']}' style='color:#00ffc3; text-decoration:none;'>{s['name']}</a>: "
+            f"<span style='font-style:italic;'>\"{s['title']}\"</span></li>"
+            for s in source_ledger
+        ])
         source_box = (
-            "<div style='margin-top:55px; padding:18px 22px; background:#0f172a;"
-            "border:1px solid #334155; border-radius:8px;'>"
-            "<div style='color:#64748b; font-size:10.5px; font-weight:600;"
+            "<div style='margin-top:60px; padding:25px; background:#111827; "
+            "border-top:3px double #334155; border-bottom:3px double #334155;'>"
+            "<div style='color:#94a3b8; font-size:12px; font-weight:bold;"
             "letter-spacing:1px; text-transform:uppercase; margin-bottom:8px;"
-            "font-family:system-ui,-apple-system,sans-serif;'>"
-            "Curated Intelligence Sources</div>"
-            "<div style='color:#94a3b8; font-size:13px; line-height:1.65;"
-            "font-family:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;'>"
-            + source_list +
-            "</div></div>"
+            "font-family:serif; border-bottom:1px solid #334155; display:inline-block;'>Bibliographic Ledger</div>"
+            "<ul style='color:#64748b; font-size:13px; line-height:1.6; list-style-type: none; padding: 10px 0 0 0;'>"
+            + ledger_items +
+            "</ul></div>"
         )
 
     # Clean final HTML - same dark theme, magazine flow
     finished_newsletter = (
-        "<div style='font-family:Georgia,serif; max-width:720px; margin:0 auto;"
-        "background:#0b1120; color:#f1f5f9; padding:42px 38px; border-radius:10px; line-height:1.78;'>"
+        "<div style='font-family: \"Georgia\", serif; max-width:750px; margin:0 auto;"
+        "background:#0b1120; color:#f1f5f9; padding:50px 45px; border-radius:0; line-height:1.8;'>"
 
-        "<div style='display:flex; justify-content:space-between; align-items:flex-start;"
-        "border-bottom:1px solid #1e293b; padding-bottom:12px; margin-bottom:28px;"
-        "font-family:system-ui,-apple-system,sans-serif; font-size:10px; color:#64748b;"
-        "text-transform:uppercase; letter-spacing:1.2px;'>"
-        "<div>ISSUE #[[ARTICLE_ID]] | " + topic.upper() + "</div>"
-        "<div style='text-align:right;'>OPERATOR: [[USER_NAME]]<br>DATE: "
-        + datetime.datetime.now().strftime('%B %d, %Y') + "</div></div>"
+        # Header
+        "<div style='text-align:center; border-bottom:4px double #334155; padding-bottom:20px; margin-bottom:35px;'>"
+        "<div style='font-family: \"Times New Roman\", serif; font-size:12px; color:#94a3b8; "
+        "text-transform:uppercase; letter-spacing:3px; margin-bottom:10px;'>"
+        "Silvius Empire &bull; Official Intelligence Report</div>"
+        "<h1 style='font-size:42px; color:#00ffc3; margin:0; line-height:1; font-weight:normal; "
+        "font-family: \"Times New Roman\", serif;'>" + topic.upper() + "</h1>"
+        "<div style='margin-top:10px; font-size:13px; color:#64748b; font-style:italic;'>"
+        "Issue No. [[ARTICLE_ID]] &mdash; " + datetime.datetime.now().strftime('%B %d, %Y') + "</div>"
+        "</div>"
 
-        "<h1 style='font-size:25px; color:#f8fafc; margin-bottom:24px;"
-        "line-height:1.22; font-weight:600;'>"
-        + _html.escape(main_title) + "</h1>"
-        + (f"<img src='{hero_image}' style='width:100%; border-radius:12px; margin:8px 0 32px;' alt='Featured'>" if hero_image else "")
+        # Top Masthead / Hero
+        + (f"<img src='{hero_image}' style='width:100%; border:1px solid #334155; padding:5px; margin-bottom:40px;' alt='Dossier Asset'>" if hero_image else "")
+
+        # Title
+        "<div style='text-align:center; margin-bottom:45px;'>"
+        "<h2 style='font-size:28px; color:#f8fafc; margin-bottom:10px; line-height:1.2; font-weight:normal; "
+        "font-family: \"Georgia\", serif;'>" + _html.escape(main_title) + "</h2>"
+        "<div style='width:60px; height:1px; background:#00ffc3; margin:0 auto;'></div>"
+        "</div>"
+
+        # Body Content
 
         + "<div style='font-size:16.5px; color:#e2e8f0; text-align:justify;'>"
         + full_narrative
