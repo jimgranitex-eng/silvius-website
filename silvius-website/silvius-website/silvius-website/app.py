@@ -1869,21 +1869,28 @@ def serve_admin_dashboard():
     deploy_timestamp = datetime.datetime.utcnow().isoformat() + 'Z'
 
     # FBI FORENSIC: always pass stamp + timestamp so the admin.html banner + report card render correctly.
-    # Direct reference (constants are defined at module level in this file). Removed sys.modules hack
-    # that caused NameError on Render (no `import sys` at top of app.py).
-    forensic_stamp = FORENSIC_AUDIT_STAMP if 'FORENSIC_AUDIT_STAMP' in globals() else 'FBI-AUDIT-APPLIED'
-    forensic_ts = FORENSIC_AUDIT_DATE if 'FORENSIC_AUDIT_DATE' in globals() else deploy_timestamp
+    # Direct reference (constants are defined at module level in this file).
+    try:
+        forensic_stamp = FORENSIC_AUDIT_STAMP
+        forensic_ts = FORENSIC_AUDIT_DATE
+    except NameError:
+        forensic_stamp = 'FBI-AUDIT-APPLIED'
+        forensic_ts = deploy_timestamp
 
     # Expose current engine version, newsletter version, and delivery info to the admin template
-    return render_template(
-        'admin.html',
-        current_engine_version=get_effective_engine_version(),
-        current_newsletter_version=get_app_setting('active_newsletter_version') or CURRENT_NEWSLETTER_VERSION,
-        delivery_system_version=delivery_system_version,
-        deploy_timestamp=deploy_timestamp,
-        forensic_audit_stamp=forensic_stamp,
-        forensic_audit_timestamp=forensic_ts,
-    )
+    try:
+        return render_template(
+            'admin.html',
+            current_engine_version=get_effective_engine_version(),
+            current_newsletter_version=get_app_setting('active_newsletter_version') or CURRENT_NEWSLETTER_VERSION,
+            delivery_system_version=delivery_system_version,
+            deploy_timestamp=deploy_timestamp,
+            forensic_audit_stamp=forensic_stamp,
+            forensic_audit_timestamp=forensic_ts,
+        )
+    except Exception as render_err:
+        logger.exception("CRITICAL: serve_admin_dashboard render_template failed: %s", render_err)
+        return "Dashboard layout failed to initialize. Check server logs for the exact exception (e.g. DB lock, missing template var, or import issue).", 500
 
 
 
