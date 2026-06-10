@@ -1868,10 +1868,11 @@ def serve_admin_dashboard():
 
     deploy_timestamp = datetime.datetime.utcnow().isoformat() + 'Z'
 
-    # FBI FORENSIC: always pass stamp + timestamp so the admin.html banner + report card render correctly
-    # (even if template was ported from another tree)
-    forensic_stamp = getattr(sys.modules[__name__], 'FORENSIC_AUDIT_STAMP', 'FBI-AUDIT-APPLIED')
-    forensic_ts = getattr(sys.modules[__name__], 'FORENSIC_AUDIT_DATE', deploy_timestamp)
+    # FBI FORENSIC: always pass stamp + timestamp so the admin.html banner + report card render correctly.
+    # Direct reference (constants are defined at module level in this file). Removed sys.modules hack
+    # that caused NameError on Render (no `import sys` at top of app.py).
+    forensic_stamp = FORENSIC_AUDIT_STAMP if 'FORENSIC_AUDIT_STAMP' in globals() else 'FBI-AUDIT-APPLIED'
+    forensic_ts = FORENSIC_AUDIT_DATE if 'FORENSIC_AUDIT_DATE' in globals() else deploy_timestamp
 
     # Expose current engine version, newsletter version, and delivery info to the admin template
     return render_template(
