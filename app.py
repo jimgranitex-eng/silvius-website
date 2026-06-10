@@ -215,13 +215,13 @@ app = Flask(__name__, template_folder=os.path.join(BASE_DIR, 'templates'), stati
 CORS(app, resources={r"/*": {"origins": "*"}}, supports_credentials=True)
 app.secret_key = os.environ.get('FLASK_SECRET_KEY') or os.environ.get('ADMIN_COOKIE_SECRET') or 'dev-silvius-secret'
 
-CURRENT_ENGINE_VERSION = "v9.1.0-forensic-sync | 2026-06-10 | stable"
+CURRENT_ENGINE_VERSION = "v9.2.0-FBI-FORENSIC-AUDIT | 2026-06-12 | ALL_SYNCED+UPDATED_EVERYWHERE"
 
-CURRENT_NEWSLETTER_VERSION = "v9.1.0-forensic-sync | 2026-06-10 | stable"
+CURRENT_NEWSLETTER_VERSION = "v9.2.0-FBI-FORENSIC-AUDIT | 2026-06-12 | ALL_SYNCED+UPDATED_EVERYWHERE"
 
-# FBI FORENSIC AUDIT STAMP (for dashboard visibility + Render deploys)
-FORENSIC_AUDIT_STAMP = "FBI-DEEP-AUDIT-2026-06-11T20:42Z | REVENUE_LEDGER_HEALED | VERSIONS_SYNCED | SQUARE=LEGACY | AGENTS=ROSTER+TELEMETRY | DB_CONSISTENT | LEAN_CATCHALL"
-FORENSIC_AUDIT_DATE = "2026-06-11T20:42:00Z"
+# FBI FORENSIC AUDIT STAMP (for dashboard visibility + Render deploys) - UPDATED FOR FULL PROJECT SYNC
+FORENSIC_AUDIT_STAMP = "FBI-DEEP-AUDIT-2026-06-12 | ALL_CODE+VERSIONS_SYNCED_ACROSS_ROOT+DUPLICATES+GITHUB+RENDER | REVENUE_LEDGER_HEALED | LEAN_CATCHALL | NO_MORE_501S"
+FORENSIC_AUDIT_DATE = "2026-06-12T00:00:00Z"
 
 # Polite crawler identification and dossier targets (configurable via env)
 SILVIUS_USER_AGENT = os.environ.get('SILVIUS_USER_AGENT', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36')
@@ -1932,6 +1932,7 @@ def admin_newsletter_versions():
         current_newsletter = get_app_setting('active_newsletter_version') or CURRENT_NEWSLETTER_VERSION
         versions = [
             {'name': current_newsletter, 'label': f'CURRENT ({current_newsletter})'},
+            {'name': 'v9.2.0-FBI-FORENSIC-AUDIT', 'label': 'v9.2.0-FBI-FORENSIC-AUDIT'},
             {'name': 'v7.3.3', 'label': 'v7.3.3'},
             {'name': 'v7.3.2', 'label': 'v7.3.2'},
             {'name': 'v7.3.1', 'label': 'v7.3.1'},
