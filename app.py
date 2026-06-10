@@ -161,6 +161,17 @@ def extract_clean_paragraphs(raw_text, min_len=30):
         text
     )
 
+    # Linkify known sources from SOURCE_MAP (The "Quote Graveyard" Fix)
+    for source, url in SOURCE_MAP.items():
+        if source.lower() in text.lower():
+            text = re.sub(
+                rf'({re.escape(source)})',
+                rf'<a href="{url}" style="color:#00ffc3; text-decoration:none; border-bottom:1px dashed #00ffc3; font-style:italic;" target="_blank" rel="noopener">\1</a>',
+                text,
+                flags=re.IGNORECASE
+            )
+            break
+
     # Clean remaining junk (keep the new <a> tags intact)
     text = re.sub(r'\[.*?\]|\(.*?\)', '', text)
 
@@ -224,9 +235,9 @@ app = Flask(__name__, template_folder=os.path.join(BASE_DIR, 'templates'), stati
 CORS(app, resources={r"/*": {"origins": "*"}}, supports_credentials=True)
 app.secret_key = os.environ.get('FLASK_SECRET_KEY') or os.environ.get('ADMIN_COOKIE_SECRET') or 'dev-silvius-secret'
 
-CURRENT_ENGINE_VERSION = "v7.3.3 | 2026-06-05 | stable"
+CURRENT_ENGINE_VERSION = "v8.7.1-hotfix | 2026-06-10 | stable"
 
-CURRENT_NEWSLETTER_VERSION = "v7.3.3 | 2026-06-05 | stable"
+CURRENT_NEWSLETTER_VERSION = "v8.7.1-hotfix | 2026-06-10 | stable"
 
 # Polite crawler identification and dossier targets (configurable via env)
 SILVIUS_USER_AGENT = os.environ.get('SILVIUS_USER_AGENT', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36')
@@ -3072,5 +3083,3 @@ except Exception as _dr_err:
 if __name__ == '__main__':
     port = int(os.environ.get('PORT', '5000'))
     app.run(host='0.0.0.0', port=port, debug=os.environ.get('DEBUG', 'false').lower() in ('1', 'true', 'yes'))
-
-
