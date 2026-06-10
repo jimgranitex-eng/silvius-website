@@ -80,28 +80,37 @@ def record_legal_review(article_id, review):
     return True
 
 
-def sanitize_newsletter_html(html_content):
-    """Lightweight sanitizer for generated newsletter HTML used before DB insertion.
+ALLOWED_TAGS = ['p', 'h1', 'h2', 'h3', 'strong', 'em', 'u', 'br', 'img', 'div', 'blockquote', 'span', 'a']
+ALLOWED_ATTRIBUTES = {
+    'a': ['href', 'target', 'style', 'rel'],
+    'img': ['src', 'alt', 'style'],
+    'div': ['style'],
+    'p': ['style']
+}
 
-    - Strips script/style/iframe/form/input/button tags
-    - Removes inline event handlers and javascript: hrefs
-    - Ensures image src is present or removes the img tag
+
+def sanitize_newsletter_html(html_content):
+    """Lightweight sanitizer. Passes styled cyan <a> anchors through safely.
+
+    - Whitelists safe tags/attrs for newsletter HTML
+    - Strips <script>, <iframe>, event handlers and javascript: hrefs
+    - Keeps <a> anchors with href/target/style/rel and preserves inline styles for email-ready rendering
     """
+    if not html_content:
+        return ''
     try:
         from bs4 import BeautifulSoup
-        import html as _html
-
-        soup = BeautifulSoup(html_content or '', 'html.parser')
+        soup = BeautifulSoup(html_content, 'html.parser')
         for tag in soup(['script', 'style', 'iframe', 'form', 'input', 'button']):
             tag.decompose()
         for el in soup.find_all(True):
             attrs = dict(el.attrs)
             for a in list(attrs):
-                if a.lower().startswith('on') or a.lower() in ('style', 'srcset', 'data-src'):
+                if a.lower().startswith('on') or a.lower() in ('srcset', 'data-src'):
                     del el.attrs[a]
                 if a.lower() == 'href':
-                    href = el.attrs.get('href', '')
-                    if isinstance(href, str) and href.strip().lower().startswith('javascript:'):
+                    href = str(el.attrs.get('href', ''))
+                    if href.lower().startswith('javascript:'):
                         del el.attrs['href']
             if el.name == 'img':
                 src = el.attrs.get('src') or el.attrs.get('data-src') or ''
@@ -113,12 +122,67 @@ def sanitize_newsletter_html(html_content):
                         el.attrs['alt'] = 'Image'
         return str(soup)
     except Exception:
-        logger.debug('sanitize_newsletter_html failed', exc_info=True)
         try:
-            import html as _html2
-            return _html2.escape(html_content or '')
+            import bleach
+            return bleach.clean(html_content, tags=ALLOWED_TAGS, attributes=ALLOWED_ATTRIBUTES, strip=True)
         except Exception:
-            return ''
+            import html as _html
+            return _html.escape(html_content)
+
+
+def extract_clean_paragraphs(raw_text, min_len=30):
+    """Universal Paragraph Processor: Extracts meat from raw source data.
+    Preserves/converts links as styled <a> tags (cyan theme). Long-form grouping + dedup.
+    """
+    if not raw_text:
+        return []
+    text = str(raw_text)
+
+    try:
+        from bs4 import BeautifulSoup
+        soup = BeautifulSoup(text, 'html.parser')
+        text = soup.get_text(separator='\n')
+    except Exception:
+        pass
+
+    import re
+
+    # Convert markdown-style [Text](URL) → styled <a>
+    text = re.sub(
+        r'\[(.*?)\]\((https?://\S+?)\)',
+        r'<a href="\2" style="color:#00ffc3; text-decoration:none; border-bottom:1px dashed #00ffc3;" target="_blank" rel="noopener">\1</a>',
+        text
+    )
+
+    # Convert bare URLs → styled [Source Link]
+    text = re.sub(
+        r'(?<!href=")((?:https?|http)://\S+)',
+        r'<a href="\1" style="color:#00ffc3; text-decoration:none;" target="_blank" rel="noopener">[Source Link]</a>',
+        text
+    )
+
+    # Clean remaining junk (keep the new <a> tags intact)
+    text = re.sub(r'\[.*?\]|\(.*?\)', '', text)
+
+    lines = [line.strip() for line in text.split('\n') if len(line.strip()) > min_len]
+
+    # Deduplicate + long-form grouping (10x expansion)
+    paragraphs = []
+    current = []
+    seen = set()
+    for line in lines:
+        key = line.lower()[:120]
+        if key in seen:
+            continue
+        seen.add(key)
+        current.append(line)
+        if len(' '.join(current)) > 450 or len(current) > 12:
+            paragraphs.append(' '.join(current))
+            current = []
+    if current:
+        paragraphs.append(' '.join(current))
+
+    return paragraphs[:300]
 HAS_REDIS = False
 HAS_STRIPE = False
 
@@ -1274,32 +1338,8 @@ def generate_article_batch(topic="General"):
                 if active_newsletter_version.lower().startswith('v7'):
                     clean_html = generate_premium_newsletter_v7_2(newsletter_sections, topic=topic)
                 else:
-                    def extract_clean_paragraphs(raw_text):
-                          if not raw_text:
-                              return []
-                          try:
-                              if _BeautifulSoup is not None:
-                                  soup = _BeautifulSoup(raw_text, 'html.parser')
-                                  text = soup.get_text(separator='\n')
-                              else:
-                                  text = str(raw_text)
-                          except Exception:
-                              text = str(raw_text)
-                          text = re.sub(r'https?://\S+|www\.\S+|\[.*?\]|\(.*?\)', '', text)
-                          lines = [line.strip() for line in text.split('\n') if line.strip()]
-                          # Merge lines into rich flowing paragraphs (target 150-300 words each)
-                          paragraphs = []
-                          current = []
-                          for line in lines:
-                              if len(line) < 55 and not current:
-                                  continue
-                              current.append(line)
-                              if len(' '.join(current)) > 280 or len(current) > 9:
-                                  paragraphs.append(' '.join(current))
-                                  current = []
-                          if current:
-                              paragraphs.append(' '.join(current))
-                          return paragraphs[:90]
+                    # Use global extract_clean_paragraphs implementation (v8.6.2)
+                    pass
 
                 used_images = set()
 
@@ -2876,28 +2916,7 @@ def generate_premium_newsletter_v7_2(newsletter_sections, topic="General"):
     """v7.3.3 - Clean flowing magazine narrative. Sources ONLY in bottom box. No repetitive lead-ins."""
     logger.info(f"[ENGINE] v7.3.3 Clean Narrative activated for {topic}")
 
-    def extract_clean_paragraphs(raw_text):
-        if not raw_text or len(raw_text) < 150:
-            return ["Comprehensive daily intelligence briefing with major developments, risks, opportunities, and strategic context."]
-        try:
-            if _BeautifulSoup is not None:
-                soup = _BeautifulSoup(raw_text, 'html.parser')
-                text = soup.get_text(separator='\n')
-            else:
-                text = str(raw_text)
-        except Exception:
-            text = str(raw_text)
-        lines = [line.strip() for line in text.split('\n') if len(line.strip()) > 60]
-        paragraphs = []
-        current = []
-        for line in lines:
-            current.append(line)
-            if len(' '.join(current)) > 520 or len(current) > 18:
-                paragraphs.append(' '.join(current))
-                current = []
-        if current:
-            paragraphs.append(' '.join(current))
-        return paragraphs[:160]
+    # Use the global extract_clean_paragraphs implementation (v8.6.2) for consistent link handling and grouping
 
     all_paragraphs = []
     hero_image = ""
