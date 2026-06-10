@@ -1877,12 +1877,25 @@ def serve_admin_dashboard():
         forensic_stamp = 'FBI-AUDIT-APPLIED'
         forensic_ts = deploy_timestamp
 
+    # Safe data gathering with per-step fallbacks to prevent total 500 on partial failures (e.g. DB lock during seed)
+    try:
+        engine_ver = get_effective_engine_version()
+    except Exception as e:
+        logger.warning("get_effective_engine_version failed in admin: %s", e)
+        engine_ver = CURRENT_ENGINE_VERSION
+
+    try:
+        nl_ver = get_app_setting('active_newsletter_version') or CURRENT_NEWSLETTER_VERSION
+    except Exception as e:
+        logger.warning("get_app_setting newsletter_version failed in admin: %s", e)
+        nl_ver = CURRENT_NEWSLETTER_VERSION
+
     # Expose current engine version, newsletter version, and delivery info to the admin template
     try:
         return render_template(
             'admin.html',
-            current_engine_version=get_effective_engine_version(),
-            current_newsletter_version=get_app_setting('active_newsletter_version') or CURRENT_NEWSLETTER_VERSION,
+            current_engine_version=engine_ver,
+            current_newsletter_version=nl_ver,
             delivery_system_version=delivery_system_version,
             deploy_timestamp=deploy_timestamp,
             forensic_audit_stamp=forensic_stamp,
@@ -1892,7 +1905,7 @@ def serve_admin_dashboard():
         import traceback
         full_tb = traceback.format_exc()
         logger.exception("CRITICAL: serve_admin_dashboard render_template failed: %s\n%s", render_err, full_tb)
-        # Temporarily return the full traceback for debugging (remove after root cause found)
+        # Return full traceback in browser for immediate debugging (will cause Quirks mode - remove the <pre> return after root cause is fixed)
         return f"<pre>Dashboard layout failed to initialize.\n\n{full_tb}</pre>", 500
 
 
