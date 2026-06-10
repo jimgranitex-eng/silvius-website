@@ -215,13 +215,9 @@ app = Flask(__name__, template_folder=os.path.join(BASE_DIR, 'templates'), stati
 CORS(app, resources={r"/*": {"origins": "*"}}, supports_credentials=True)
 app.secret_key = os.environ.get('FLASK_SECRET_KEY') or os.environ.get('ADMIN_COOKIE_SECRET') or 'dev-silvius-secret'
 
-CURRENT_ENGINE_VERSION = "v9.2.0-FBI-FORENSIC-AUDIT | 2026-06-11T20:42Z | AUDITED+SYNCED+HEALED"
+CURRENT_ENGINE_VERSION = "v9.1.0-forensic-sync | 2026-06-10 | stable"
 
-CURRENT_NEWSLETTER_VERSION = "v9.2.0-FBI-FORENSIC-AUDIT | 2026-06-11T20:42Z | AUDITED+SYNCED+HEALED"
-
-# FBI FORENSIC AUDIT STAMP - injected into dashboard for traceability
-FORENSIC_AUDIT_STAMP = "FBI-DEEP-AUDIT-2026-06-11T20:42Z | REVENUE_LEDGER_HEALED | VERSIONS_SYNCED | SQUARE=LEGACY | AGENTS=ROSTER+TELEMETRY | NO_FAKE_PRES_LEGAL | DB_CONSISTENT | GRADE_PENDING"
-FORENSIC_AUDIT_DATE = "2026-06-11T20:42:00Z"
+CURRENT_NEWSLETTER_VERSION = "v9.1.0-forensic-sync | 2026-06-10 | stable"
 
 # Polite crawler identification and dossier targets (configurable via env)
 SILVIUS_USER_AGENT = os.environ.get('SILVIUS_USER_AGENT', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36')
@@ -446,19 +442,6 @@ def ensure_basic_tables():
             )
         ''', commit=True)
 
-        # Forensic heal: revenue ledger for Finance tab / stats (was missing in primary source despite doc claims)
-        execute_sql('''
-            CREATE TABLE IF NOT EXISTS revenue_ledger (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                timestamp TEXT,
-                source TEXT,
-                amount REAL DEFAULT 0,
-                subscriber_email TEXT,
-                plan TEXT,
-                created_at TEXT DEFAULT CURRENT_TIMESTAMP
-            )
-        ''', commit=True)
-
     except Exception as e:
         logger.error('Failed to ensure basic tables: %s', e)
 
@@ -571,17 +554,6 @@ def verify_global_schema():
                 created_at TEXT DEFAULT CURRENT_TIMESTAMP
             )
         ''',
-        'revenue_ledger': '''
-            CREATE TABLE IF NOT EXISTS revenue_ledger (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                timestamp TEXT,
-                source TEXT,
-                amount REAL DEFAULT 0,
-                subscriber_email TEXT,
-                plan TEXT,
-                created_at TEXT DEFAULT CURRENT_TIMESTAMP
-            )
-        ''',
     }
 
     for name, ddl in master_tables.items():
@@ -634,20 +606,14 @@ def get_effective_engine_version():
 
 # Ensure required app setting keys exist at startup.
 # Always sync DB version to current code version so they stay aligned.
-# FBI FORENSIC: aggressively force the audited version on every import/start so old v8.7.1 etc. cannot stick in DB.
 try:
     try:
         set_app_setting('active_engine_version', CURRENT_ENGINE_VERSION)
     except Exception:
+        # No-op if DB not yet writable or running in thin env
         pass
     try:
         set_app_setting('active_newsletter_version', CURRENT_NEWSLETTER_VERSION)
-    except Exception:
-        pass
-    # Also store the forensic stamp for any health/version endpoints that read settings
-    try:
-        set_app_setting('forensic_audit_stamp', FORENSIC_AUDIT_STAMP)
-        set_app_setting('forensic_audit_timestamp', FORENSIC_AUDIT_DATE)
     except Exception:
         pass
 except Exception:
@@ -1897,10 +1863,6 @@ def serve_admin_dashboard():
 
     deploy_timestamp = datetime.datetime.utcnow().isoformat() + 'Z'
 
-    # FBI FORENSIC AUDIT: persistent stamp + fresh render-time audit timestamp for dashboard visibility
-    forensic_stamp = FORENSIC_AUDIT_STAMP
-    forensic_audit_timestamp = FORENSIC_AUDIT_DATE or deploy_timestamp
-
     # Expose current engine version, newsletter version, and delivery info to the admin template
     return render_template(
         'admin.html',
@@ -1908,8 +1870,6 @@ def serve_admin_dashboard():
         current_newsletter_version=get_app_setting('active_newsletter_version') or CURRENT_NEWSLETTER_VERSION,
         delivery_system_version=delivery_system_version,
         deploy_timestamp=deploy_timestamp,
-        forensic_audit_stamp=forensic_stamp,
-        forensic_audit_timestamp=forensic_audit_timestamp,
     )
 
 
@@ -2413,7 +2373,7 @@ def api_admin_system_status():
             'summary': {'reservoir': int(reservoir_count), 'subscribers': int(subscriber_count)},
             'checks': [
                 {'name': 'AI Engine', 'ok': HAS_GENAI, 'value': 'gemini' if HAS_GENAI else 'scraper-only'},
-                {'name': 'Stripe Sync', 'ok': HAS_STRIPE, 'value': 'Stripe Active (Square=legacy/placeholders only; not synced to revenue_ledger or dashboard)' if HAS_STRIPE else 'Disconnected (Square never wired; legacy checkout links in old backups only)'},
+                {'name': 'Stripe Sync', 'ok': HAS_STRIPE, 'value': 'Square/Stripe Ready' if HAS_STRIPE else 'Disconnected'},
                 {'name': 'Reservoir', 'ok': reservoir_count > 0, 'value': int(reservoir_count)},
                 {'name': 'Subscribers', 'ok': True, 'value': int(subscriber_count)},
             ]
@@ -2850,20 +2810,9 @@ def version_manager():
 @app.route('/api/<path:subpath>', methods=['GET', 'POST', 'OPTIONS'])
 def api_catch_all(subpath):
     # Generic fallback to ensure frontend never receives a 404 for /api/*
-    # FBI note: many aspirational dashboard buttons (fleet roster, some audit flows, advanced tests) call paths
-    # that were never fully implemented. We return a friendly 200 "lean/not_implemented" instead of scary 501
-    # so the UI stays usable and doesn't spam console with "Audit failed: HTTP 501".
     try:
-        logger.info('Unimplemented/lean API route requested: /api/%s (returning graceful lean response)', subpath)
-        is_adminish = str(subpath or '').startswith('admin/') or 'audit' in str(subpath).lower() or 'test' in str(subpath).lower()
-        return jsonify({
-            "ok": True,
-            "status": "lean",
-            "endpoint": f"/api/{subpath}",
-            "message": "Feature not fully wired in this build (lean / aspirational UI button). System core is healthy.",
-            "forensic_note": "See FBI FORENSIC AUDIT stamp in header. Some advanced tabs are roster/telemetry only.",
-            "hint": "Enter valid admin key for more endpoints. Many buttons are visual placeholders until full agent runtime is added."
-        }), 200
+        logger.warning('Unimplemented API route requested: /api/%s', subpath)
+        return jsonify({'status': 'not_implemented', 'endpoint': f'/api/{subpath}', 'message': 'Endpoint not implemented', 'note': 'Catch-all returns 501 for missing API implementations.'}), 501
     except Exception as e:
         logger.exception('api_catch_all failed for %s: %s', subpath, e)
         return jsonify({'status': 'error', 'error': str(e)}), 500
