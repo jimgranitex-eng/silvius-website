@@ -37,14 +37,14 @@ def _extract_title_from_html(fragment):
 
 def _get_setting(key, default=''):
     try:
-        value = scalar('SELECT value FROM app_settings WHERE key = ?', (str(key),))
+        value = _g().scalar('SELECT value FROM app_settings WHERE key = ?', (str(key),))
         return str(value if value is not None else default)
     except Exception:
         return str(default)
 
 
 def save_setting(key, value):
-    execute_sql(
+    _g().execute_sql(
         'INSERT OR REPLACE INTO app_settings (key, value, updated_at) VALUES (?, ?, ?)',
         (str(key), str(value), _utc_now_iso()),
         commit=True,
@@ -113,7 +113,7 @@ def _resolve_compliance_result(compliance_result):
 def backfill_missing_legal_reviews(limit=200):
     """Create legal review rows for reservoir items created before the legal gate existed."""
     try:
-        rows = execute_sql(
+        rows = _g().execute_sql(
             "SELECT cr.id, COALESCE(cr.niche_topic, 'General Intelligence') AS topic, cr.finished_newsletter FROM content_reservoir cr LEFT JOIN legal_reviews lr ON lr.article_id = cr.id WHERE lr.article_id IS NULL ORDER BY cr.id DESC LIMIT ?",
             (max(1, min(int(limit or 200), 500)),),
         ) or []
@@ -130,7 +130,7 @@ def backfill_missing_legal_reviews(limit=200):
         match = re.search(r"href=['\"](.*?)['\"]", str(html_blob or ''), flags=re.I)
         if match:
             source_url = match.group(1).strip()
-        compliance_result = evaluate_content_compliance(topic, source_url=source_url, html_content=html_blob)
+        compliance_result = _g().evaluate_content_compliance(topic, source_url=source_url, html_content=html_blob)
         is_compliant, compliance_reason = _resolve_compliance_result(compliance_result)
         review = {
             'topic': str(topic or ''),
@@ -147,6 +147,6 @@ def backfill_missing_legal_reviews(limit=200):
         }
         if is_compliant:
             review['approved_at'] = review['checked_at']
-        record_legal_review(article_id, review)
+        _g().record_legal_review(article_id, review)
         created += 1
     return created

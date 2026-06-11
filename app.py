@@ -153,75 +153,12 @@ def extract_clean_paragraphs(raw_text, min_len=30):
     text = re.sub(r'(https?://\S+)', r'', text) # Remove bare URLs
 
     # Clean remaining junk (now without concern for preserving inline <a> tags)
-    text = re.sub(r'\[.*?\]|\(.*?\)', '', text)
+    return extract_clean_paragraphs(raw_text, min_len)
 
-    lines = [line.strip() for line in text.split('\n') if len(line.strip()) > min_len]
-
-    # Deduplicate + long-form grouping (10x expansion)
-    paragraphs = []
-    current = []
-    seen = set()
-    for line in lines:
-        key = line.lower()[:120]
-        if key in seen:
-            continue
-        seen.add(key)
-        current.append(line)
-        if len(' '.join(current)) > 450 or len(current) > 12:
-            paragraphs.append(' '.join(current))
-            current = []
-    if current:
-        paragraphs.append(' '.join(current))
-
-    return paragraphs[:300]
-HAS_REDIS = False
-HAS_STRIPE = False
-
-try:
-    import resend as _resend_pkg
-    HAS_RESEND = True
-except Exception:
-    _resend_pkg = None
-
-try:
-    from celery import Celery
-    HAS_CELERY = True
-except Exception:
-    Celery = None
-
-try:
-    import redis as _redis_pkg
-    HAS_REDIS = True
-except Exception:
-    _redis_pkg = None
-
-try:
-    import stripe
-    HAS_STRIPE = True
-    stripe.api_key = os.environ.get('STRIPE_SECRET_KEY', '')
-except ImportError:
-    HAS_STRIPE = False
-
-# --- App & Logging -------------------------------------------------
-LOG_LEVEL = logging.DEBUG if os.environ.get('DEBUG', 'false').lower() in ('1', 'true', 'yes') else logging.INFO
-logging.basicConfig(format='%(asctime)s %(levelname)s %(name)s: %(message)s')
-logger = logging.getLogger('silvius')
-logger.setLevel(LOG_LEVEL)
-
-BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-DB_PATH = os.environ.get('SILVIUS_DB_PATH') or os.environ.get('DB_PATH') or os.path.join(BASE_DIR, 'empire_customers.db')
-
-app = Flask(__name__, template_folder=os.path.join(BASE_DIR, 'templates'), static_folder=os.path.join(BASE_DIR, 'assets'))
-CORS(app, resources={r"/*": {"origins": "*"}}, supports_credentials=True)
-app.secret_key = os.environ.get('FLASK_SECRET_KEY') or os.environ.get('ADMIN_COOKIE_SECRET') or 'dev-silvius-secret'
-
-CURRENT_ENGINE_VERSION = "v9.2.0-FBI-FORENSIC-AUDIT | 2026-06-12T14:30:00Z | ALL_SYNCED+UPDATED_EVERYWHERE+RECOVERY_READY"
-
-CURRENT_NEWSLETTER_VERSION = "v9.2.0-FBI-FORENSIC-AUDIT | 2026-06-12T14:30:00Z | ALL_SYNCED+UPDATED_EVERYWHERE+RECOVERY_READY"
-
-# FBI FORENSIC AUDIT STAMP (for dashboard visibility + Render deploys) - UPDATED FOR FULL PROJECT SYNC
-FORENSIC_AUDIT_STAMP = "FBI-DEEP-AUDIT-2026-06-12T14:30:00Z | ALL_CODE+VERSIONS_SYNCED_ACROSS_ROOT+DUPLICATES+GITHUB+RENDER | REVENUE_LEDGER_HEALED | LEAN_CATCHALL | NO_MORE_501S | RECOVERY_AVAILABLE"
-FORENSIC_AUDIT_DATE = "2026-06-12T14:30:00Z"
+CURRENT_ENGINE_VERSION = "v9.2.1 | 2026-06-12 | SOUND_OPERATIONS"
+CURRENT_NEWSLETTER_VERSION = "v9.2.1 | 2026-06-12 | SOUND_OPERATIONS"
+FORENSIC_AUDIT_STAMP = "FBI-DEEP-AUDIT-v9.2.1 | 2026-06-12 | ALL_SYNCED"
+FORENSIC_AUDIT_DATE = "2026-06-12T15:00:00Z"
 
 # Polite crawler identification and dossier targets (configurable via env)
 SILVIUS_USER_AGENT = os.environ.get('SILVIUS_USER_AGENT', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36')
@@ -261,6 +198,10 @@ def execute_sql(query, params=(), commit=False, fetch_lastrowid=False):
         except Exception:
             pass
 
+def get_safe_db_cursor(conn):
+    """Ensures row_factory is always set even for transient connections."""
+    conn.row_factory = sqlite3.Row
+    return conn.cursor()
 
 def query_sql(query, params=(), one=False):
     rows = execute_sql(query, params)
@@ -558,6 +499,17 @@ def verify_global_schema():
                 created_at TEXT DEFAULT CURRENT_TIMESTAMP
             )
         ''',
+        'revenue_ledger': '''
+            CREATE TABLE IF NOT EXISTS revenue_ledger (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                subscriber_id INTEGER,
+                amount REAL,
+                currency TEXT DEFAULT 'USD',
+                transaction_id TEXT,
+                source TEXT,
+                created_at TEXT DEFAULT CURRENT_TIMESTAMP
+            )
+        '''
     }
 
     for name, ddl in master_tables.items():
@@ -1794,8 +1746,6 @@ def _enqueue_trial_activation(payload):
                 token = base64.urlsafe_b64encode(f"{em}|{article_id}".encode('utf-8')).decode('utf-8') if em and article_id else ''
             except Exception:
                 token = ''
-            # Generate a URL-safe Base64 token for edition unlock links (existing logic)
-            token = base64.urlsafe_b64encode(f"{em}|{article_id}".encode('utf-8')).decode('utf-8') if em and article_id else ''
             with app.app_context():
                 html_body = render_template('newsletter_premium.html', topic=tp, user_email=em, main_content=(content_html or "<p>Welcome to Silvius.</p>"), token=token, plan=plan, trial_expires_at=payload.get('trial_expires_at'))
         except Exception as e:
@@ -1913,9 +1863,6 @@ def serve_admin_dashboard():
     except Exception as render_err:
         import traceback
         full_tb = traceback.format_exc()
-        logger.exception("CRITICAL: serve_admin_dashboard render_template failed: %s\n%s", render_err, full_tb)
-        # Return full traceback in browser for immediate debugging (will cause Quirks mode - remove the <pre> return after root cause is fixed)
-        return f"<pre>Dashboard layout failed to initialize.\n\n{full_tb}</pre>", 500
         logger.critical("Dashboard render failed: %s", full_tb)
         # Return a clean HTML error page instead of raw text to avoid Quirks mode
         return render_template_string("""
@@ -1925,7 +1872,6 @@ def serve_admin_dashboard():
                 <code style="color:#fb7185;">{{ err }}</code>
             </body>
         """, err=str(render_err)), 500
-
 
 
 @app.route('/api/admin/engine/versions')
