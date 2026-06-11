@@ -2,10 +2,21 @@
 # ==========================================
 # DASHBOARD HELPER FUNCTIONS (restored from backup)
 # ==========================================
+import datetime
+import os
+import re
+
 ENGINE_STATE = 'ONLINE'
 DIVISION_STATUS = {'6': 'active', '2': 'active', '9': 'active'}
 FACTORY_ENABLED = True
 
+def _g():
+    """Safe lazy loader for the app module to prevent circular dependency."""
+    try:
+        import app
+        return app
+    except ImportError:
+        return None
 
 def _utc_now_iso():
     return datetime.datetime.now(datetime.timezone.utc).replace(microsecond=0).isoformat().replace('+00:00', 'Z')

@@ -148,17 +148,25 @@ def extract_clean_paragraphs(raw_text, min_len=30):
     except Exception:
         pass
 
-    # Remove any remaining markdown-style links or bare URLs, as v9.0.0 moves all sources to a ledger.
-    text = re.sub(r'\[.*?\]\((.*?)\)', r'\1', text) # Convert [Text](URL) to just URL
-    text = re.sub(r'(https?://\S+)', r'', text) # Remove bare URLs
+    # Clean remaining junk
+    lines = [line.strip() for line in text.split('\n') if len(line.strip()) > min_len]
+    return lines
 
-    # Clean remaining junk (now without concern for preserving inline <a> tags)
-    return extract_clean_paragraphs(raw_text, min_len)
+# --- App & Global Config (HEALED) ----------------------------------
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+DB_PATH = os.environ.get('SILVIUS_DB_PATH') or os.path.join(BASE_DIR, 'empire_customers.db')
 
-CURRENT_ENGINE_VERSION = "v9.2.1 | 2026-06-12 | SOUND_OPERATIONS"
-CURRENT_NEWSLETTER_VERSION = "v9.2.1 | 2026-06-12 | SOUND_OPERATIONS"
-FORENSIC_AUDIT_STAMP = "FBI-DEEP-AUDIT-v9.2.1 | 2026-06-12 | ALL_SYNCED"
-FORENSIC_AUDIT_DATE = "2026-06-12T15:00:00Z"
+app = Flask(__name__, template_folder=os.path.join(BASE_DIR, 'templates'), static_folder=os.path.join(BASE_DIR, 'assets'))
+CORS(app, resources={r"/*": {"origins": "*"}}, supports_credentials=True)
+app.secret_key = os.environ.get('FLASK_SECRET_KEY', 'dev-silvius-secret')
+
+CURRENT_ENGINE_VERSION = "v9.2.3 | 2026-06-11 | A++_STABILITY"
+CURRENT_NEWSLETTER_VERSION = "v9.2.3 | 2026-06-11 | A++_STABILITY"
+FORENSIC_AUDIT_STAMP = "FBI-DEEP-AUDIT-v9.2.3 | 2026-06-11 | OPERATIONS_SOUND"
+FORENSIC_AUDIT_DATE = "2026-06-11T06:00:00Z"
+
+logger = logging.getLogger('silvius')
+logger.setLevel(logging.INFO)
 
 # Polite crawler identification and dossier targets (configurable via env)
 SILVIUS_USER_AGENT = os.environ.get('SILVIUS_USER_AGENT', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36')
@@ -1677,7 +1685,13 @@ def _enqueue_trial_activation(payload):
     tp = (payload.get('topic') or 'general')
     src = payload.get('source', 'legacy')
     rf = payload.get('referrer', '')
-    plan = payload.get('plan') or 'trial'  # FIXED: was undefined, causing NameError in trial activation flow (no emails)
+    
+    # Resolve plan type for email targeting
+    raw_plan = payload.get('plan') or 'trial'
+    if 'trial' in str(raw_plan).lower():
+        plan_type = 'trial'
+    else:
+        plan_type = 'premium'
 
     # Persist to delivery_logs for durable auditing
     try:
@@ -1723,20 +1737,22 @@ def _enqueue_trial_activation(payload):
         if article_id and content_html:
             try:
                 execute_sql("UPDATE content_reservoir SET is_used = 1 WHERE id = ?", (article_id,), commit=True)
+                
                 # CRITICAL: Replace Issue Number placeholder with real DB ID
-                content_html = content_html.replace('[[ARTICLE_ID]]', str(article_id))
+                final_body_content = content_html.replace('[[ARTICLE_ID]]', str(article_id))
 
                 # [FORENSIC SYNC]: Update the delivery anchor for scheduling
                 execute_sql(
                     "UPDATE subscribers SET last_newsletter_sent_at = CURRENT_TIMESTAMP WHERE email = ?",
                     (em,), commit=True
                 )
+                content_html = final_body_content
             except Exception:
                 logger.debug('Failed to mark reservoir item as used')
 
         # Customize subject based on plan
         subject_prefix = "Silvius Intel:"
-        if plan == 'trial':
+        if plan_type == 'trial':
             subject_prefix = f"Your 3-Day Silvius Trial ({tp.capitalize()}):"
         subject = f"{subject_prefix} {tp.capitalize()}"
 
@@ -1747,7 +1763,7 @@ def _enqueue_trial_activation(payload):
             except Exception:
                 token = ''
             with app.app_context():
-                html_body = render_template('newsletter_premium.html', topic=tp, user_email=em, main_content=(content_html or "<p>Welcome to Silvius.</p>"), token=token, plan=plan, trial_expires_at=payload.get('trial_expires_at'))
+                html_body = render_template('newsletter_premium.html', topic=tp, user_email=em, main_content=(content_html or "<p>Welcome to Silvius.</p>"), token=token, plan=plan_type, trial_expires_at=payload.get('trial_expires_at'))
         except Exception as e:
             logger.warning('Template render failed, falling back to simple HTML: %s', e)
             html_body = content_html or "<p>Welcome to Silvius.</p>"
