@@ -2998,7 +2998,7 @@ def generate_premium_newsletter_v7_2(newsletter_sections, topic="General", body_
     # Target: at least 500 words of editorial content.
     MIN_NEWSLETTER_WORDS = 500
     total_words = sum(len(p.split()) for p in all_paragraphs)
-    logger.info(f"[ENGINE] v9.2.0-FBI-FORENSIC-AUDIT (synced) Narrative word count: {total_words} words from {len(all_paragraphs)} paragraphs")
+    logger.info(f"[ENGINE] {CURRENT_ENGINE_VERSION} Narrative word count: {total_words} words from {len(all_paragraphs)} paragraphs")
 
     if total_words < MIN_NEWSLETTER_WORDS and all_paragraphs:
         # Flesh out thin content with editorial context paragraphs
