@@ -2254,15 +2254,6 @@ def start_trial():
     preferred_delivery_time = _safe_strip(data.get('preferred_delivery_time') or '09:00')
     now = datetime.datetime.utcnow().isoformat() + 'Z'
     try:
-        try:
-            existing = fetch_one('SELECT id FROM subscribers WHERE email = ?', (email,))
-            if existing:
-                execute_sql('UPDATE subscribers SET plan = ?, last_engaged = ?, topic_preference = ? WHERE email = ?', (plan, now, preferred_topic, email), commit=True)
-            else:
-                execute_sql('INSERT INTO subscribers (email, plan, join_date, last_engaged, status, topic_preference) VALUES (?, ?, ?, ?, ?, ?)', (email, plan, now, now, 'trial', preferred_topic), commit=True)
-        except sqlite3.Error as db_err:
-            logger.error('Database error during start_trial: %s', db_err)
-            return jsonify({'ok': False, 'error': 'database_error', 'detail': str(db_err)}), 500
         existing = fetch_one('SELECT id FROM subscribers WHERE email = ?', (email,))
         if existing:
             execute_sql('UPDATE subscribers SET plan = ?, last_engaged = ?, topic_preference = ?, trial_expires_at = ?, timezone = ?, preferred_delivery_time = ? WHERE email = ?', (plan, now, preferred_topic, trial_expires_at, timezone, preferred_delivery_time, email), commit=True)

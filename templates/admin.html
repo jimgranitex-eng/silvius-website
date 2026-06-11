@@ -320,7 +320,7 @@
   window.FORENSIC_AUDIT_STAMP = "{{ forensic_audit_stamp | default('') }}" || FBI_STAMP;
   window.FORENSIC_AUDIT_TIMESTAMP = "{{ forensic_audit_timestamp | default('') }}" || FBI_TS;
 
-  // Force the FBI identity immediately (in case the rendered {{ }} was from a stale template copy)
+  // Force the FBI identity immediately (in case the rendered placeholders were from a stale template copy)
   if (!window.CURRENT_ENGINE_VERSION || window.CURRENT_ENGINE_VERSION.indexOf('FBI') === -1) {
     window.CURRENT_ENGINE_VERSION = FBI_VERSION;
   }
@@ -608,11 +608,11 @@
         // FBI stamp visibility + header update (defensive for template render)
         try {
           var stampEl = document.getElementById('forensic-audit-stamp');
-          if (stampEl && (!stampEl.textContent || stampEl.textContent.indexOf('PENDING')>-1 || stampEl.textContent.indexOf('{{')>-1)) {
+          if (stampEl && (!stampEl.textContent || stampEl.textContent.indexOf('PENDING')>-1 || stampEl.textContent.indexOf('{' + '{')>-1)) {
             stampEl.textContent = (window.FORENSIC_AUDIT_STAMP || 'FBI-DEEP-AUDIT-2026-06-11T20:42Z | REVENUE_LEDGER_HEALED | VERSIONS_SYNCED');
           }
           var tsEl = document.getElementById('forensic-audit-ts');
-          if (tsEl && (!tsEl.textContent || tsEl.textContent.indexOf('{{')>-1)) {
+          if (tsEl && (!tsEl.textContent || tsEl.textContent.indexOf('{' + '{')>-1)) {
             tsEl.textContent = (window.FORENSIC_AUDIT_TIMESTAMP || new Date().toISOString());
           }
           var lab = document.getElementById('engine-version-label');
