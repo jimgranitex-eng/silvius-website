@@ -160,10 +160,10 @@ app = Flask(__name__, template_folder=os.path.join(BASE_DIR, 'templates'), stati
 CORS(app, resources={r"/*": {"origins": "*"}}, supports_credentials=True)
 app.secret_key = os.environ.get('FLASK_SECRET_KEY', 'dev-silvius-secret')
 
-CURRENT_ENGINE_VERSION = "v9.2.3 | 2026-06-11 | A++_STABILITY"
-CURRENT_NEWSLETTER_VERSION = "v9.2.3 | 2026-06-11 | A++_STABILITY"
-FORENSIC_AUDIT_STAMP = "FBI-DEEP-AUDIT-v9.2.3 | 2026-06-11 | OPERATIONS_SOUND"
-FORENSIC_AUDIT_DATE = "2026-06-11T06:00:00Z"
+CURRENT_ENGINE_VERSION = "v9.2.4 | 2026-06-11 | NARRATIVE_HEALED"
+CURRENT_NEWSLETTER_VERSION = "v9.2.4 | 2026-06-11 | NARRATIVE_HEALED"
+FORENSIC_AUDIT_STAMP = "FBI-DEEP-AUDIT-v9.2.4 | 2026-06-11 | SOUND_OPERATIONS"
+FORENSIC_AUDIT_DATE = "2026-06-11T14:00:00Z"
 
 logger = logging.getLogger('silvius')
 logger.setLevel(logging.INFO)
@@ -2127,6 +2127,8 @@ def studio_test_send(item_id):
             return jsonify({'error': 'not_found'}), 404
 
         html_body = row['finished_newsletter'] or ''
+        # CRITICAL: Replace Issue Number placeholder for test sends
+        html_body = html_body.replace('[[ARTICLE_ID]]', str(row['id']))
         subject = f"TEST: {row['niche_topic']}"
 
         # If delivery_agent_send exists, try to deliver; else simulate
@@ -2909,8 +2911,8 @@ except Exception:
 
 
 def generate_premium_newsletter_v7_2(newsletter_sections, topic="General", body_override=None, hero_image_override=None, source_ledger_override=None):
-    """v9.2.0-FBI-FORENSIC-AUDIT - 1920s Classic Editorial Style. High word count, Drop Caps, Bottom-loaded sources."""
-    logger.info(f"[ENGINE] {CURRENT_ENGINE_VERSION} Clean Narrative activated for {topic}")
+    """v9.2.4 - 1920s Classic Editorial Style. High word count, Drop Caps, Bottom-loaded sources."""
+    logger.info(f"[ENGINE] {CURRENT_ENGINE_VERSION} Narrative Synthesis engaged for {topic}")
 
     # Use the global extract_clean_paragraphs implementation (v8.6.2) for consistent link handling and grouping
 
@@ -2946,7 +2948,8 @@ def generate_premium_newsletter_v7_2(newsletter_sections, topic="General", body_
     # Clean body paragraphs of internal source tags to keep the narrative pure
     if body_override:
         full_narrative = body_override
-        clean_paras = []
+        # We still need clean_paras for the enrichment logic below
+        clean_paras = [p for p in extract_clean_paragraphs(body_override) if len(p) > 20]
     else:
         clean_paras = []
         for p in all_paragraphs:
@@ -2998,7 +3001,7 @@ def generate_premium_newsletter_v7_2(newsletter_sections, topic="General", body_
         logger.info(f"[ENGINE] {CURRENT_ENGINE_VERSION} After enrichment: {total_words} words from {len(all_paragraphs)} paragraphs")
 
     # Clean flowing paragraphs - book/magazine style, consistent spacing
-    if clean_paras:
+    if clean_paras and not body_override:
         # Apply Drop Cap to the first paragraph
         first_p = clean_paras[0]
         dropped_p = (
@@ -3012,7 +3015,7 @@ def generate_premium_newsletter_v7_2(newsletter_sections, topic="General", body_
             for p in clean_paras[1:]
         ])
         full_narrative = dropped_p + rest_of_paras
-    else:
+    elif not full_narrative:
         # Avoid quote graveyard: synthesize from titles if no body text available
         if source_ledger:
             synth_intro = f"This briefing aggregates key signals from the {topic} sector, including developments from {', '.join([s['name'] for s in source_ledger[:3]])}. "
