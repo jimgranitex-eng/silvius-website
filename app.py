@@ -164,6 +164,10 @@ CURRENT_ENGINE_VERSION = "v9.2.6 | 2026-06-11 | OPERATIONAL_EXCELLENCE"
 CURRENT_NEWSLETTER_VERSION = "v9.2.6 | 2026-06-11 | OPERATIONAL_EXCELLENCE"
 FORENSIC_AUDIT_STAMP = "FBI-DEEP-AUDIT-v9.2.6 | 2026-06-11 | SYNC_COMPLETE"
 FORENSIC_AUDIT_DATE = "2026-06-11T17:00:00Z"
+CURRENT_ENGINE_VERSION = "v9.2.8 | 2026-06-11 | PROXY_INTEGRATED"
+CURRENT_NEWSLETTER_VERSION = "v9.2.8 | 2026-06-11 | PROXY_INTEGRATED"
+FORENSIC_AUDIT_STAMP = "FBI-DEEP-AUDIT-v9.2.8 | 2026-06-11 | METERING_EXPANDED"
+FORENSIC_AUDIT_DATE = "2026-06-11T22:00:00Z"
 
 logger = logging.getLogger('silvius')
 logger.setLevel(logging.INFO)
@@ -846,6 +850,13 @@ def run_ai_task(arg1, arg2=None, top_image=None, max_output_tokens=3000, model_h
         if raw_text:
             final_prompt += 'RAW_CONTENT_START\n' + str(raw_text).strip() + '\nRAW_CONTENT_END\n\n'
 
+        # Apply Caveman Efficiency System
+        if is_caveman_enabled():
+            final_prompt = CAVEMAN_INSTRUCTION + "\n\n" + final_prompt
+
+        proxy_url = get_app_setting('ai_proxy_url') # e.g. http://127.0.0.1:8082
+        provider_label = "FCC Proxy" if proxy_url else "Gemini Direct"
+
         if top_image:
             final_prompt = (
                 f"You are a VIP Intelligence Analyst. Format the output as clean HTML using ONLY <h2> and <p> tags. "
@@ -874,6 +885,11 @@ def run_ai_task(arg1, arg2=None, top_image=None, max_output_tokens=3000, model_h
                 if hasattr(genai, 'generate'):
                     resp = genai.generate(model=model_to_use, prompt=final_prompt, **genai_kwargs)
                     out = getattr(resp, 'text', None) or (resp.get('output') if isinstance(resp, dict) else None)
+                    
+                    # METERING
+                    in_t, out_t = get_token_counts(resp)
+                    log_metered_chat("Gemini", final_prompt, out, in_t, out_t)
+                    log_metered_chat("Analyst", final_prompt, out, in_t, out_t, provider_label)
                 elif hasattr(genai, 'text') and hasattr(genai.text, 'generate'):
                     resp = genai.text.generate(model=model_to_use, input=final_prompt, **genai_kwargs)
                     # Some SDKs return a nested structure
