@@ -160,10 +160,10 @@ app = Flask(__name__, template_folder=os.path.join(BASE_DIR, 'templates'), stati
 CORS(app, resources={r"/*": {"origins": "*"}}, supports_credentials=True)
 app.secret_key = os.environ.get('FLASK_SECRET_KEY', 'dev-silvius-secret')
 
-CURRENT_ENGINE_VERSION = "v9.2.4 | 2026-06-11 | NARRATIVE_HEALED"
-CURRENT_NEWSLETTER_VERSION = "v9.2.4 | 2026-06-11 | NARRATIVE_HEALED"
-FORENSIC_AUDIT_STAMP = "FBI-DEEP-AUDIT-v9.2.4 | 2026-06-11 | SOUND_OPERATIONS"
-FORENSIC_AUDIT_DATE = "2026-06-11T14:00:00Z"
+CURRENT_ENGINE_VERSION = "v9.2.5 | 2026-06-11 | ENGINE_PURIFIED"
+CURRENT_NEWSLETTER_VERSION = "v9.2.5 | 2026-06-11 | ENGINE_PURIFIED"
+FORENSIC_AUDIT_STAMP = "FBI-DEEP-AUDIT-v9.2.5 | 2026-06-11 | FULL_RECONSTRUCTION"
+FORENSIC_AUDIT_DATE = "2026-06-11T16:00:00Z"
 
 logger = logging.getLogger('silvius')
 logger.setLevel(logging.INFO)
@@ -1778,20 +1778,13 @@ def _enqueue_trial_activation(payload):
 
 
 def is_ai_enabled():
-    """Feature flag for AI curation. Defaults to OFF (raw extract mode)."""
-    try:
-        config_path = os.path.join(BASE_DIR, 'engine_config.json')
-        with open(config_path, 'r', encoding='utf-8') as f:
-            return bool(json.load(f).get('ai_enabled', False))
-    except Exception:
-        return False
+    """Check AI state via persistent DB setting."""
+    return get_app_setting('ai_enabled', '0') == '1'
 
 
 def set_ai_state(state):
-    """Persist AI curation feature flag."""
-    config_path = os.path.join(BASE_DIR, 'engine_config.json')
-    with open(config_path, 'w', encoding='utf-8') as f:
-        json.dump({'ai_enabled': bool(state)}, f)
+    """Store AI state in persistent DB setting."""
+    set_app_setting('ai_enabled', '1' if state else '0')
 
 
 # --- Routes (subset pulled from the full backup to restore Admin UI) ---
