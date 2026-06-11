@@ -1916,6 +1916,15 @@ def serve_admin_dashboard():
         logger.exception("CRITICAL: serve_admin_dashboard render_template failed: %s\n%s", render_err, full_tb)
         # Return full traceback in browser for immediate debugging (will cause Quirks mode - remove the <pre> return after root cause is fixed)
         return f"<pre>Dashboard layout failed to initialize.\n\n{full_tb}</pre>", 500
+        logger.critical("Dashboard render failed: %s", full_tb)
+        # Return a clean HTML error page instead of raw text to avoid Quirks mode
+        return render_template_string("""
+            <body style="background:#0a0f1e;color:#e2e8f0;font-family:sans-serif;padding:50px;">
+                <h2>Command Center Initialization Failure</h2>
+                <p>The reactor encountered a template error. System logs have captured the traceback.</p>
+                <code style="color:#fb7185;">{{ err }}</code>
+            </body>
+        """, err=str(render_err)), 500
 
 
 
