@@ -130,6 +130,25 @@ def sanitize_newsletter_html(html_content):
             return _html.escape(html_content)
 
 
+def normalize_newsletter_anchors(html_content):
+    """Ensure newsletter anchor tags are styled and email-safe."""
+    if not html_content:
+        return ''
+    try:
+        from bs4 import BeautifulSoup
+        soup = BeautifulSoup(html_content, 'html.parser')
+        for a in soup.find_all('a'):
+            style_value = a.get('style', '') or ''
+            if 'color:#00ffc3' not in style_value.replace(' ', ''):
+                style_value = (style_value.rstrip(';') + '; ' if style_value else '') + 'color:#00ffc3; text-decoration:underline;'
+            a['style'] = style_value.strip()
+            a['target'] = a.get('target', '_blank')
+            a['rel'] = a.get('rel', 'noopener noreferrer')
+        return str(soup)
+    except Exception:
+        return html_content
+
+
 def extract_clean_paragraphs(raw_text, min_len=30):
     """Universal Paragraph Processor: Extracts meat from raw source data.
     Preserves/converts links as styled <a> tags (cyan theme). Long-form grouping + dedup.
@@ -143,12 +162,34 @@ def extract_clean_paragraphs(raw_text, min_len=30):
         soup = BeautifulSoup(text, 'html.parser')
         # Remove existing <a> tags if we are re-processing for a clean narrative
         for a in soup.find_all('a'):
-            a.unwrap()
-        text = soup.get_text(separator='\n')
+            href = str(a.get('href') or '').strip()
+            if href:
+                a['href'] = href
+                a['target'] = '_blank'
+                a['rel'] = 'noopener noreferrer'
+                style_value = a.get('style', '') or ''
+                if 'color:#00ffc3' not in style_value.replace(' ', ''):
+                    style_value = (style_value.rstrip(';') + '; ' if style_value else '') + 'color:#00ffc3; text-decoration:underline;'
+                a['style'] = style_value.strip()
+            else:
+                a.unwrap()
+        text = str(soup)
     except Exception:
         pass
 
+<<<<<<< HEAD
+    # Convert markdown links to styled anchor tags and preserve inline anchors.
+    def _md_to_anchor(match):
+        text_label = match.group(1).strip()
+        url = match.group(2).strip()
+        return f"<a href='{url}' style='color:#00ffc3; text-decoration:underline;' target='_blank' rel='noopener noreferrer'>{text_label}</a>"
+
+    text = re.sub(r'\[([^\]]+)\]\((https?://[^\s)]+)\)', _md_to_anchor, text)
+    text = re.sub(r'\[([^\]]*?)\]', r'\1', text)
+
+=======
     # Clean remaining junk
+>>>>>>> adc4d34c5f0f7ce97f9e9b00e0b5684b84b02c13
     lines = [line.strip() for line in text.split('\n') if len(line.strip()) > min_len]
     return lines
 
@@ -1302,14 +1343,19 @@ def generate_article_batch(topic="General"):
 
                 import bleach
                 # Disallow list tags to enforce narrative paragraphs; strip <ul>/<ol>/<li> if present
-                allowed_tags = ['p', 'h1', 'h2', 'h3', 'strong', 'em', 'u', 'br', 'img', 'div', 'blockquote', 'span']
-                allowed_attrs = {'*': ['style'], 'img': ['src', 'alt']}
+                allowed_tags = ['p', 'h1', 'h2', 'h3', 'strong', 'em', 'u', 'br', 'img', 'div', 'blockquote', 'span', 'a']
+                allowed_attrs = {
+                    '*': ['style'],
+                    'img': ['src', 'alt'],
+                    'a': ['href', 'target', 'rel', 'style'],
+                }
 
                 # Wrap AI output in the premium template with consistent versioning
+                cleaned_ai_out = bleach.clean(str(ai_out), tags=allowed_tags, attributes=allowed_attrs, strip=True)
                 clean_html = generate_premium_newsletter_v7_2(
-                    newsletter_sections, 
-                    topic=topic, 
-                    body_override=bleach.clean(str(ai_out), tags=allowed_tags, attributes=allowed_attrs, strip=True)
+                    newsletter_sections,
+                    topic=topic,
+                    body_override=cleaned_ai_out,
                 )
 
             else:
@@ -1317,50 +1363,6 @@ def generate_article_batch(topic="General"):
 
                 # Force the v9.0.0 classic editorial style when AI is OFF
                 clean_html = generate_premium_newsletter_v7_2(newsletter_sections, topic=topic)
-
-
-                used_images = set()
-
-                # PRIMARY DOSSIER
-                primary = newsletter_sections[0] if newsletter_sections else {
-                    'title': f'{topic} Intelligence Update',
-                    'raw_text': '',
-                    'image': None,
-                }
-                primary_paras = extract_clean_paragraphs(primary.get('raw_text', ''))
-                display_image, _ = validate_and_select_image(primary.get('image'), topic=topic)
-                if display_image:
-                    used_images.add(display_image)
-                # Safe Key Signal Extraction (Replaces the_gold_sieve)
-                raw_text_for_signal = primary.get('raw_text', '') or ''
-                paras_for_signal = [p.strip() for p in raw_text_for_signal.split('\n') if len(p.strip()) > 80]
-
-                if paras_for_signal:
-                    key_signal = (paras_for_signal[0][:80].rstrip() + '...')
-                elif master_source_titles:
-                    key_signal = " | ".join(master_source_titles[:3])
-                else:
-                    key_signal = "Significant strategic developments reported."
-
-                executive_summary = ' '.join(primary_paras[:65]) if primary_paras else f"Comprehensive daily intelligence briefing on global {topic} trends, opportunities, and strategic signals."
-
-                # SECONDARY DOSSIER
-                secondary_html = ""
-                for art in newsletter_sections[1:4]:
-                    paras = extract_clean_paragraphs(art.get('raw_text', ''))
-                    snippet = (' '.join(paras[:42])[:2400] + '...') if paras else art.get('title', '')
-                    img, _ = validate_and_select_image(art.get('image'), topic=topic)
-                    if img and img in used_images:
-                        img = None
-                    if img:
-                        used_images.add(img)
-                    secondary_html += f"""
-                <div style="background:#1e2937; border-radius:16px; padding:28px; margin-bottom:24px;">
-                    {f'<img src="{img}" style="width:100%; border-radius:12px; margin-bottom:18px; object-fit:cover; max-height:260px;" alt="">' if img else ''}
-                    <h3 style="color:#00ffc3; margin:0 0 14px 0; font-size:20px; line-height:1.35;">{art.get('title', 'Additional Signal')}</h3>
-                    <p style="line-height:1.9; color:#e2e8f0; font-size:16.5px;">{snippet}</p>
-                </div>
-                """
 
         except Exception as _e:
             logger_local.debug('Master dossier curation failed: %s', _e)
@@ -2961,15 +2963,19 @@ def generate_premium_newsletter_v7_2(newsletter_sections, topic="General", body_
 
     # Clean body paragraphs of internal source tags to keep the narrative pure
     if body_override:
+<<<<<<< HEAD
+        full_narrative = normalize_newsletter_anchors(body_override)
+        clean_paras = []
+=======
         # If AI provided an override, it likely includes its own title/hero. 
         # We still extract paras to check length.
         clean_paras = [p for p in extract_clean_paragraphs(body_override) if len(p) > 15]
         suppress_internal_masthead = True # AI usually includes <h1>/<img>
+>>>>>>> adc4d34c5f0f7ce97f9e9b00e0b5684b84b02c13
     else:
         clean_paras = []
         for p in all_paragraphs:
-            # Strip any remaining link tags to keep the "1920s" look clean in the body
-            clean_p = re.sub(r'<a href=.*?>(.*?)</a>', r'\1', p)
+            clean_p = normalize_newsletter_anchors(p)
             # Remove trailing source names often left by scrapers
             clean_p = re.sub(r'\s+[\w\s]+\s+Times$|\s+Vogue$|\s+CNN$', '', clean_p)
             clean_paras.append(clean_p)
@@ -3133,6 +3139,7 @@ def generate_premium_newsletter_v7_2(newsletter_sections, topic="General", body_
     html_parts.append("</div>")
 
     finished_newsletter = ''.join(html_parts)
+    finished_newsletter = normalize_newsletter_anchors(finished_newsletter)
     return finished_newsletter
 # =====================================================================
 
