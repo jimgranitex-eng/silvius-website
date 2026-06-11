@@ -37,6 +37,6 @@ def generate_newsletter(md_path, template_path):
     return template.render(
         content=processed_content,
         title="The Weekly Tech Sync",
-        engine_version="v9.2.0-FBI-FORENSIC-AUDIT (synced) | 2026-06-12 | ALL_SYNCED+UPDATED_EVERYWHERE",
-        date="2026-06-12"
+        engine_version="v9.2.0-FBI-FORENSIC-AUDIT | 2026-06-12T14:30:00Z | ALL_SYNCED+UPDATED_EVERYWHERE+RECOVERY_READY",
+        date="2026-06-12T14:30:00Z"
     )

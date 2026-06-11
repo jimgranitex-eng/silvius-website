@@ -1326,12 +1326,15 @@ def generate_article_batch(topic="General"):
 
                 import bleach
                 # Disallow list tags to enforce narrative paragraphs; strip <ul>/<ol>/<li> if present
-                allowed_tags = ['p', 'h2', 'h3', 'strong', 'em', 'u', 'br', 'img', 'div', 'blockquote', 'span']
+                allowed_tags = ['p', 'h1', 'h2', 'h3', 'strong', 'em', 'u', 'br', 'img', 'div', 'blockquote', 'span']
                 allowed_attrs = {'*': ['style'], 'img': ['src', 'alt']}
 
-                hero_html = f'<img src="{_html.escape(str(master_hero_image))}" style="width:100%; max-width:100%; height:auto; border-radius:4px; margin-bottom:40px; border: 1px solid #334155;" alt="Briefing Asset" />\n'
-
-                clean_html = hero_html + bleach.clean(str(ai_out), tags=allowed_tags, attributes=allowed_attrs, strip=True)
+                # Wrap AI output in the premium template with consistent versioning
+                clean_html = generate_premium_newsletter_v7_2(
+                    newsletter_sections, 
+                    topic=topic, 
+                    body_override=bleach.clean(str(ai_out), tags=allowed_tags, attributes=allowed_attrs, strip=True)
+                )
 
             else:
                 logger_local.info(f"[ENGINE] AI OFF → Premium Raw Magazine Builder {CURRENT_ENGINE_VERSION} (Long-Form Narrative)")
@@ -1454,7 +1457,10 @@ def generate_article_batch_v2(topic="General"):
         if not final_html:
             return []
 
-        return [{'title': f'V2 Synthesis: {topic}', 'html': final_html}]
+        # Ensure V2 synthesis also uses the official premium wrapper
+        wrapped_html = generate_premium_newsletter_v7_2(None, topic=topic, body_override=final_html, hero_image_override=hero_image)
+
+        return [{'title': f'V2 Synthesis: {topic}', 'html': wrapped_html}]
     except Exception as e:
         logger.error('generate_article_batch_v2 failed: %s', e)
         return []
@@ -1765,6 +1771,9 @@ def _enqueue_trial_activation(payload):
         if article_id and content_html:
             try:
                 execute_sql("UPDATE content_reservoir SET is_used = 1 WHERE id = ?", (article_id,), commit=True)
+                # CRITICAL: Replace Issue Number placeholder with real DB ID
+                content_html = content_html.replace('[[ARTICLE_ID]]', str(article_id))
+
                 # [FORENSIC SYNC]: Update the delivery anchor for scheduling
                 execute_sql(
                     "UPDATE subscribers SET last_newsletter_sent_at = CURRENT_TIMESTAMP WHERE email = ?",
@@ -2937,16 +2946,16 @@ except Exception:
 
 
 
-def generate_premium_newsletter_v7_2(newsletter_sections, topic="General"):
-    """v9.0.0 - 1920s Classic Editorial Style. High word count, Drop Caps, Bottom-loaded sources."""
+def generate_premium_newsletter_v7_2(newsletter_sections, topic="General", body_override=None, hero_image_override=None, source_ledger_override=None):
+    """v9.2.0-FBI-FORENSIC-AUDIT - 1920s Classic Editorial Style. High word count, Drop Caps, Bottom-loaded sources."""
     logger.info(f"[ENGINE] {CURRENT_ENGINE_VERSION} Clean Narrative activated for {topic}")
 
     # Use the global extract_clean_paragraphs implementation (v8.6.2) for consistent link handling and grouping
 
     all_paragraphs = []
-    hero_image = ""
+    hero_image = hero_image_override or ""
     main_title = f"{topic} Intelligence Dossier"
-    source_ledger = []
+    source_ledger = source_ledger_override or []
 
     if newsletter_sections:
         primary = newsletter_sections[0]
@@ -2973,13 +2982,17 @@ def generate_premium_newsletter_v7_2(newsletter_sections, topic="General"):
                 source_ledger.append({'name': domain, 'url': link, 'title': art.get('title')})
 
     # Clean body paragraphs of internal source tags to keep the narrative pure
-    clean_paras = []
-    for p in all_paragraphs:
-        # Strip any remaining link tags to keep the "1920s" look clean in the body
-        clean_p = re.sub(r'<a href=.*?>(.*?)</a>', r'\1', p)
-        # Remove trailing source names often left by scrapers
-        clean_p = re.sub(r'\s+[\w\s]+\s+Times$|\s+Vogue$|\s+CNN$', '', clean_p)
-        clean_paras.append(clean_p)
+    if body_override:
+        full_narrative = body_override
+        clean_paras = []
+    else:
+        clean_paras = []
+        for p in all_paragraphs:
+            # Strip any remaining link tags to keep the "1920s" look clean in the body
+            clean_p = re.sub(r'<a href=.*?>(.*?)</a>', r'\1', p)
+            # Remove trailing source names often left by scrapers
+            clean_p = re.sub(r'\s+[\w\s]+\s+Times$|\s+Vogue$|\s+CNN$', '', clean_p)
+            clean_paras.append(clean_p)
 
     # MINIMUM WORD COUNT ENFORCEMENT: Ensure the letter is substantive.
     # Target: at least 500 words of editorial content.
