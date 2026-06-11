@@ -160,10 +160,10 @@ app = Flask(__name__, template_folder=os.path.join(BASE_DIR, 'templates'), stati
 CORS(app, resources={r"/*": {"origins": "*"}}, supports_credentials=True)
 app.secret_key = os.environ.get('FLASK_SECRET_KEY', 'dev-silvius-secret')
 
-CURRENT_ENGINE_VERSION = "v9.2.5 | 2026-06-11 | ENGINE_PURIFIED"
-CURRENT_NEWSLETTER_VERSION = "v9.2.5 | 2026-06-11 | ENGINE_PURIFIED"
-FORENSIC_AUDIT_STAMP = "FBI-DEEP-AUDIT-v9.2.5 | 2026-06-11 | FULL_RECONSTRUCTION"
-FORENSIC_AUDIT_DATE = "2026-06-11T16:00:00Z"
+CURRENT_ENGINE_VERSION = "v9.2.6 | 2026-06-11 | OPERATIONAL_EXCELLENCE"
+CURRENT_NEWSLETTER_VERSION = "v9.2.6 | 2026-06-11 | OPERATIONAL_EXCELLENCE"
+FORENSIC_AUDIT_STAMP = "FBI-DEEP-AUDIT-v9.2.6 | 2026-06-11 | SYNC_COMPLETE"
+FORENSIC_AUDIT_DATE = "2026-06-11T17:00:00Z"
 
 logger = logging.getLogger('silvius')
 logger.setLevel(logging.INFO)
@@ -2710,7 +2710,9 @@ def api_unlock_edition():
         if article_id:
             row = db.execute("SELECT finished_newsletter, niche_topic, created_at FROM content_reservoir WHERE id = ?", (article_id,)).fetchone()
         else:
-            row = db.execute("SELECT id, finished_newsletter, niche_topic, created_at FROM content_reservoir ORDER BY id DESC LIMIT 1").fetchone()
+            row = db.execute("SELECT id, finished_newsletter, niche_topic, created_at FROM content_reservoir WHERE is_used = 0 ORDER BY id ASC LIMIT 1").fetchone()
+            if not row:
+                row = db.execute("SELECT id, finished_newsletter, niche_topic, created_at FROM content_reservoir ORDER BY id DESC LIMIT 1").fetchone()
             article_id = row['id'] if row else "N/A"
 
         if not row:
@@ -2719,6 +2721,9 @@ def api_unlock_edition():
         content = row['finished_newsletter']
         topic = row['niche_topic']
         created_at = row['created_at']
+        
+        # HEALER: Replace Issue Number placeholder for browser view
+        content = content.replace('[[ARTICLE_ID]]', str(article_id))
 
         archive_rows = db.execute("SELECT id, niche_topic, created_at FROM content_reservoir ORDER BY id DESC LIMIT 5").fetchall()
         archive_list = [{"id": r["id"], "title": f"Intelligence: {r['niche_topic']}", "created_at": r["created_at"]} for r in archive_rows]
@@ -2940,9 +2945,10 @@ def generate_premium_newsletter_v7_2(newsletter_sections, topic="General", body_
 
     # Clean body paragraphs of internal source tags to keep the narrative pure
     if body_override:
-        full_narrative = body_override
-        # We still need clean_paras for the enrichment logic below
-        clean_paras = [p for p in extract_clean_paragraphs(body_override) if len(p) > 20]
+        # If AI provided an override, it likely includes its own title/hero. 
+        # We still extract paras to check length.
+        clean_paras = [p for p in extract_clean_paragraphs(body_override) if len(p) > 15]
+        suppress_internal_masthead = True # AI usually includes <h1>/<img>
     else:
         clean_paras = []
         for p in all_paragraphs:
@@ -2991,10 +2997,10 @@ def generate_premium_newsletter_v7_2(newsletter_sections, topic="General", body_
             )
         clean_paras.extend(filler_paragraphs)
         total_words = sum(len(p.split()) for p in clean_paras)
-        logger.info(f"[ENGINE] {CURRENT_ENGINE_VERSION} After enrichment: {total_words} words from {len(all_paragraphs)} paragraphs")
+        logger.info(f"[ENGINE] {CURRENT_ENGINE_VERSION} After enrichment: {total_words} words from {len(clean_paras)} paragraphs")
 
     # Clean flowing paragraphs - book/magazine style, consistent spacing
-    if clean_paras and not body_override:
+    if clean_paras:
         # Apply Drop Cap to the first paragraph
         first_p = clean_paras[0]
         dropped_p = (
@@ -3007,8 +3013,16 @@ def generate_premium_newsletter_v7_2(newsletter_sections, topic="General", body_
             f"text-indent: 30px;'>{p}</p>"
             for p in clean_paras[1:]
         ])
-        full_narrative = dropped_p + rest_of_paras
-    elif not full_narrative:
+        
+        if body_override and total_words < (MIN_NEWSLETTER_WORDS + 100):
+             # If AI gave us content but it was short, we append the filler
+             full_narrative = body_override + "".join([f"<p style='margin-bottom:22px; color:#94a3b8; font-style:italic;'>{p}</p>" for p in clean_paras[len(extract_clean_paragraphs(body_override)):]])
+        else:
+             full_narrative = dropped_p + rest_of_paras
+    else:
+        full_narrative = body_override or ""
+
+    if not full_narrative:
         # Avoid quote graveyard: synthesize from titles if no body text available
         if source_ledger:
             synth_intro = f"This briefing aggregates key signals from the {topic} sector, including developments from {', '.join([s['name'] for s in source_ledger[:3]])}. "
@@ -3064,13 +3078,14 @@ def generate_premium_newsletter_v7_2(newsletter_sections, topic="General", body_
     )
 
     # Top Masthead / Hero
-    if hero_image:
+    if hero_image and not suppress_internal_masthead:
         html_parts.append(
             f"<img src='{hero_image}' style='width:100%; border:1px solid #334155; padding:5px; margin-bottom:40px;' alt='Dossier Asset'>"
         )
 
     # Title
-    html_parts.append(
+    if not suppress_internal_masthead:
+        html_parts.append(
         "<div style='text-align:center; margin-bottom:45px;'>"
         "<h2 style='font-size:28px; color:#f8fafc; margin-bottom:10px; line-height:1.2; font-weight:normal; "
         "font-family: \"Georgia\", serif;'>" + _html.escape(main_title) + "</h2>"
