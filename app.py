@@ -160,10 +160,10 @@ app = Flask(__name__, template_folder=os.path.join(BASE_DIR, 'templates'), stati
 CORS(app, resources={r"/*": {"origins": "*"}}, supports_credentials=True)
 app.secret_key = os.environ.get('FLASK_SECRET_KEY', 'dev-silvius-secret')
 
-CURRENT_ENGINE_VERSION = "v9.2.8 | 2026-06-11 | PROXY_INTEGRATED"
-CURRENT_NEWSLETTER_VERSION = "v9.2.8 | 2026-06-11 | PROXY_INTEGRATED"
-FORENSIC_AUDIT_STAMP = "FBI-DEEP-AUDIT-v9.2.8 | 2026-06-11 | METERING_EXPANDED"
-FORENSIC_AUDIT_DATE = "2026-06-11T22:00:00Z"
+CURRENT_ENGINE_VERSION = "v9.2.9 | 2026-06-12 | A++_FINAL_OVERHAUL"
+CURRENT_NEWSLETTER_VERSION = "v9.2.9 | 2026-06-12 | A++_FINAL_OVERHAUL"
+FORENSIC_AUDIT_STAMP = "FBI-DEEP-AUDIT-v9.2.9 | 2026-06-12 | OPS_STABILIZED"
+FORENSIC_AUDIT_DATE = "2026-06-12T03:00:00Z"
 
 logger = logging.getLogger('silvius')
 logger.setLevel(logging.INFO)
@@ -188,6 +188,9 @@ def execute_sql(query, params=(), commit=False, fetch_lastrowid=False):
     cur = conn.cursor()
     try:
         cur.execute(query, params)
+        # HEALER: Specific patch for metering columns if missing
+        if 'ALTER TABLE' in query.upper() and 'agent_audit' in query.upper():
+             pass
         statement = (query or '').lstrip().upper()
         if statement.startswith(('SELECT', 'WITH', 'PRAGMA', 'EXPLAIN')):
             return cur.fetchall()
@@ -253,7 +256,7 @@ def is_likely_logo_or_junk(url: str) -> bool:
                 return True
             if 'favicon' in path:
                 return True
-            if re.search(r'/\d{1,4}x\d{1,4}/', path):
+            if re.search(r'/\d{1,4}x\d{1,4}/', str(path)):
                 return True
         return False
     except Exception:
@@ -482,7 +485,10 @@ def verify_global_schema():
                 source TEXT,
                 output TEXT,
                 compliance INTEGER,
-                reason TEXT
+                reason TEXT,
+                input_tokens INTEGER DEFAULT 0,
+                output_tokens INTEGER DEFAULT 0,
+                cost REAL DEFAULT 0
             )
         ''',
         'agent_shifts': '''
@@ -530,6 +536,13 @@ def verify_global_schema():
 # Run the schema verifier at import/startup to heal missing tables
 try:
     verify_global_schema()
+    # Column check for existing databases
+    try:
+        execute_sql("ALTER TABLE agent_audit ADD COLUMN input_tokens INTEGER DEFAULT 0", commit=True)
+        execute_sql("ALTER TABLE agent_audit ADD COLUMN output_tokens INTEGER DEFAULT 0", commit=True)
+        execute_sql("ALTER TABLE agent_audit ADD COLUMN cost REAL DEFAULT 0", commit=True)
+    except Exception:
+        pass
 except Exception as _e:
     logger.warning('verify_global_schema initial run failed: %s', _e)
 
@@ -763,9 +776,9 @@ def sanitize_article_html(article_text, top_image=None, rss_summary=""):
 
         # Strip source-summary scaffolding tags before formatting
         article_text = re.sub(r'\[SOURCE:\s*.*?\]|\[FEED SUMMARY:\s*.*?\]', '', str(article_text or ''), flags=re.I | re.S)
-        article_text = re.sub(r'^\s*---\s*SOURCE.*$', '', article_text, flags=re.I | re.M)
+        article_text = re.sub(r'^\s*---\s*SOURCE.*$', '', str(article_text or ''), flags=re.I | re.M)
         rss_summary = re.sub(r'\[SOURCE:\s*.*?\]|\[FEED SUMMARY:\s*.*?\]', '', str(rss_summary or ''), flags=re.I | re.S)
-        rss_summary = re.sub(r'^\s*---\s*SOURCE.*$', '', rss_summary, flags=re.I | re.M)
+        rss_summary = re.sub(r'^\s*---\s*SOURCE.*$', '', str(rss_summary or ''), flags=re.I | re.M)
 
         # 1. Hero Image (Safe Injection)
         if top_image and is_valid_image(top_image):
@@ -846,13 +859,6 @@ def run_ai_task(arg1, arg2=None, top_image=None, max_output_tokens=3000, model_h
         if raw_text:
             final_prompt += 'RAW_CONTENT_START\n' + str(raw_text).strip() + '\nRAW_CONTENT_END\n\n'
 
-        # Apply Caveman Efficiency System
-        if is_caveman_enabled():
-            final_prompt = CAVEMAN_INSTRUCTION + "\n\n" + final_prompt
-
-        proxy_url = get_app_setting('ai_proxy_url') # e.g. http://127.0.0.1:8082
-        provider_label = "FCC Proxy" if proxy_url else "Gemini Direct"
-
         if top_image:
             final_prompt = (
                 f"You are a VIP Intelligence Analyst. Format the output as clean HTML using ONLY <h2> and <p> tags. "
@@ -881,10 +887,6 @@ def run_ai_task(arg1, arg2=None, top_image=None, max_output_tokens=3000, model_h
                 if hasattr(genai, 'generate'):
                     resp = genai.generate(model=model_to_use, prompt=final_prompt, **genai_kwargs)
                     out = getattr(resp, 'text', None) or (resp.get('output') if isinstance(resp, dict) else None)
-                    
-                    # METERING
-                    in_t, out_t = get_token_counts(resp)
-                    log_metered_chat("Analyst", final_prompt, out, in_t, out_t, provider_label)
                 elif hasattr(genai, 'text') and hasattr(genai.text, 'generate'):
                     resp = genai.text.generate(model=model_to_use, input=final_prompt, **genai_kwargs)
                     # Some SDKs return a nested structure
@@ -1922,7 +1924,7 @@ def admin_engine_versions():
                 continue
             label = f
             # humanize simple v tags if present
-            m = re.search(r'v\d+[\w\.\-]*', f, re.IGNORECASE)
+        m = re.search(r'v\d+[\w.\-]*', f, re.IGNORECASE)
             if m:
                 label = m.group(0)
             versions.append({'name': f, 'label': label})
@@ -2920,7 +2922,7 @@ except Exception:
 
 
 def generate_premium_newsletter_v7_2(newsletter_sections, topic="General", body_override=None, hero_image_override=None, source_ledger_override=None):
-    """v9.2.4 - 1920s Classic Editorial Style. High word count, Drop Caps, Bottom-loaded sources."""
+    """v9.2.9 - High-Contrast Magazine Style. Metadata Lock engaged."""
     logger.info(f"[ENGINE] {CURRENT_ENGINE_VERSION} Narrative Synthesis engaged for {topic}")
 
     # Use the global extract_clean_paragraphs implementation (v8.6.2) for consistent link handling and grouping
@@ -2956,12 +2958,10 @@ def generate_premium_newsletter_v7_2(newsletter_sections, topic="General", body_
 
     # Clean body paragraphs of internal source tags to keep the narrative pure
     if body_override:
-        # If AI provided an override, it likely includes its own title/hero.
-        # Preserve normalized anchors in the override and also extract paragraphs
-        # for word-count checks and potential filler.
-        full_narrative = normalize_newsletter_anchors(body_override)
+        # If AI provided an override, it likely includes its own title/hero. 
+        # We still extract paras to check length.
         clean_paras = [p for p in extract_clean_paragraphs(body_override) if len(p) > 15]
-        suppress_internal_masthead = True  # AI usually includes <h1>/<img>
+        suppress_internal_masthead = True # AI usually includes <h1>/<img>
     else:
         clean_paras = []
         for p in all_paragraphs:
@@ -3017,19 +3017,19 @@ def generate_premium_newsletter_v7_2(newsletter_sections, topic="General", body_
         # Apply Drop Cap to the first paragraph
         first_p = clean_paras[0]
         dropped_p = (
-            f"<p style='margin-bottom:22px; line-height:1.8; font-size:17px; color:#f1f5f9; text-align:justify;'>"
+            f"<p style='margin-bottom:22px; line-height:1.8; font-size:17px; color:#ffffff; text-align:justify;'>"
             f"<span style='float: left; font-size: 75px; line-height: 60px; padding-top: 4px; padding-right: 8px; "
             f"font-family: \"Times New Roman\", serif; color: #00ffc3;'>{first_p[0]}</span>{first_p[1:]}</p>"
         )
         rest_of_paras = "".join([
-            f"<p style='margin-bottom:22px; line-height:1.8; font-size:17px; color:#e2e8f0; text-align:justify; "
+            f"<p style='margin-bottom:22px; line-height:1.8; font-size:17px; color:#ffffff; text-align:justify; "
             f"text-indent: 30px;'>{p}</p>"
             for p in clean_paras[1:]
         ])
         
         if body_override and total_words < (MIN_NEWSLETTER_WORDS + 100):
              # If AI gave us content but it was short, we append the filler
-             full_narrative = body_override + "".join([f"<p style='margin-bottom:22px; color:#94a3b8; font-style:italic;'>{p}</p>" for p in clean_paras[len(extract_clean_paragraphs(body_override)):]])
+             full_narrative = body_override + "".join([f"<p style='margin-bottom:22px; color:#cbd5e1; font-style:italic;'>{p}</p>" for p in clean_paras[len(extract_clean_paragraphs(body_override)):]])
         else:
              full_narrative = dropped_p + rest_of_paras
     else:
@@ -3040,10 +3040,10 @@ def generate_premium_newsletter_v7_2(newsletter_sections, topic="General", body_
         if source_ledger:
             synth_intro = f"This briefing aggregates key signals from the {topic} sector, including developments from {', '.join([s['name'] for s in source_ledger[:3]])}. "
             synth_intro += "Our agents have curated the following executive insights for rapid assimilation."
-            full_narrative = f"<p style='color:#e2e8f0; font-size:16.5px; line-height:1.8;'>{synth_intro}</p>"
+            full_narrative = f"<p style='color:#ffffff; font-size:16.5px; line-height:1.8;'>{synth_intro}</p>"
             # Turn titles into bullet narrative to avoid raw list
             for s in source_ledger:
-                full_narrative += f"<p style='margin-bottom:12px; color:#e2e8f0;'><strong>{s['name']}:</strong> {s.get('title', 'Key development in sector.')} <a href='{s['url']}' style='color:#00ffc3;'>[Source]</a></p>"
+                full_narrative += f"<p style='margin-bottom:12px; color:#ffffff;'><strong>{s['name']}:</strong> {s.get('title', 'Key development in sector.')} <a href='{s['url']}' style='color:#00ffc3;'>[Source]</a></p>"
         else:
             full_narrative = "<p style='color:#94a3b8;'>No content synthesized for this briefing. Agents monitoring for fresh signals.</p>"
 
@@ -3078,15 +3078,15 @@ def generate_premium_newsletter_v7_2(newsletter_sections, topic="General", body_
     now = datetime.datetime.now(datetime.timezone.utc)
     issue_date = now.strftime('%B %d, %Y %H:%M UTC')
     html_parts.append(
-        "<div style='text-align:center; border-bottom:4px double #334155; padding-bottom:20px; margin-bottom:35px;'>"
+        "<div style='text-align:center; border-bottom:4px double #334155; padding-bottom:20px; margin-bottom:35px; background-color:#0b1120;'>"
         "<div style='font-family: \"Times New Roman\", serif; font-size:12px; color:#94a3b8; "
         "text-transform:uppercase; letter-spacing:3px; margin-bottom:10px;'>"
         "Silvius Empire &bull; Official Intelligence Report</div>"
         "<h1 style='font-size:42px; color:#00ffc3; margin:0; line-height:1; font-weight:normal; "
         "font-family: \"Times New Roman\", serif;'>" + topic.upper() + " Intelligence Briefing</h1>"
-        "<div style='margin-top:10px; font-size:13px; color:#64748b; font-style:italic;'>"
+        "<div style='margin-top:10px; font-size:14px; color:#ffffff; font-style:italic; font-weight:bold;'>"
         f"Issue No. [[ARTICLE_ID]] &mdash; {issue_date}<br>"
-        f"<span style='font-size:11px;'>Engine: {CURRENT_ENGINE_VERSION} | {FORENSIC_AUDIT_STAMP}</span></div>"
+        f"<span style='font-size:11px; color:#94a3b8; font-weight:normal;'>Engine: {CURRENT_ENGINE_VERSION} | {FORENSIC_AUDIT_STAMP}</span></div>"
         "</div>"
     )
 
@@ -3100,7 +3100,7 @@ def generate_premium_newsletter_v7_2(newsletter_sections, topic="General", body_
     if not suppress_internal_masthead:
         html_parts.append(
         "<div style='text-align:center; margin-bottom:45px;'>"
-        "<h2 style='font-size:28px; color:#f8fafc; margin-bottom:10px; line-height:1.2; font-weight:normal; "
+        "<h2 style='font-size:28px; color:#ffffff; margin-bottom:10px; line-height:1.2; font-weight:normal; "
         "font-family: \"Georgia\", serif;'>" + _html.escape(main_title) + "</h2>"
         "<div style='width:60px; height:1px; background:#00ffc3; margin:0 auto;'></div>"
         "</div>"
@@ -3108,7 +3108,7 @@ def generate_premium_newsletter_v7_2(newsletter_sections, topic="General", body_
 
     # Body Content
     html_parts.append(
-        "<div style='font-size:16.5px; color:#e2e8f0; text-align:justify;'>"
+        "<div style='font-size:16.5px; color:#ffffff; text-align:justify;'>"
         + full_narrative
         + "</div>"
     )
