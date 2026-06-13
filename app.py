@@ -865,6 +865,27 @@ def run_ai_task(arg1, arg2=None, top_image=None, max_output_tokens=3000, model_h
                 f"You MUST include the following hero image at the very top of the article: <img src='{top_image}'>.\n\n"
             ) + final_prompt
 
+        # --- CLAUDE PROXY ROUTING (free-claude-code) ---
+        proxy_url = os.environ.get('AI_PROXY_URL')
+        if proxy_url:
+            try:
+                logger.info(f"Attempting Claude synthesis via proxy: {proxy_url}")
+                payload = {
+                    "model": model_hint or "claude-3-5-sonnet-20241022",
+                    "messages": [{"role": "user", "content": final_prompt}],
+                    "max_tokens": max_output_tokens,
+                    "temperature": 0.7
+                }
+                r = requests.post(f"{proxy_url.rstrip('/')}/v1/chat/completions", json=payload, timeout=90)
+                if r.ok:
+                    res = r.json()
+                    out = res.get('choices', [{}])[0].get('message', {}).get('content')
+                    if out:
+                        return str(out).strip()
+                logger.warning(f"Claude Proxy failed (Status {r.status_code}): {r.text}")
+            except Exception as pe:
+                logger.warning(f"Claude Proxy connection error: {pe}")
+
         # Attempt to call Gemini via google.generativeai if configured
         api_key = os.environ.get('GEMINI_API_KEY') or os.environ.get('GENAI_API_KEY') or os.environ.get('GOOGLE_API_KEY')
         if True:
@@ -1924,7 +1945,7 @@ def admin_engine_versions():
                 continue
             label = f
             # humanize simple v tags if present
-        m = re.search(r'v\d+[\w.\-]*', f, re.IGNORECASE)
+            m = re.search(r'v\d+[\w.\-]*', f, re.IGNORECASE)
             if m:
                 label = m.group(0)
             versions.append({'name': f, 'label': label})
@@ -2396,6 +2417,78 @@ def api_admin_system_status():
     except Exception as e:
         logger.exception('api_admin_system_status failed: %s', e)
         return jsonify({'status': 'degraded', 'ok': True, 'version': active_newsletter_version, 'error': str(e)[:100]}), 200
+
+
+@app.route('/api/admin/engine/status', methods=['GET'])
+@require_admin_key
+def api_admin_engine_status():
+    active_engine_version = get_app_setting('active_engine_version') or CURRENT_ENGINE_VERSION
+    active_newsletter_version = get_app_setting('active_newsletter_version') or CURRENT_NEWSLETTER_VERSION
+    return jsonify({
+        'ok': True,
+        'engine_version': active_engine_version,
+        'newsletter_version': active_newsletter_version,
+        'ai_enabled': is_ai_enabled(),
+        'ai_engine': 'gemini' if HAS_GENAI else 'scraper-only',
+        'status': 'online'
+    }), 200
+
+
+@app.route('/api/admin/stats', methods=['GET'])
+@require_admin_key
+def api_admin_stats():
+    active_engine_version = get_app_setting('active_engine_version') or CURRENT_ENGINE_VERSION
+    active_newsletter_version = get_app_setting('active_newsletter_version') or CURRENT_NEWSLETTER_VERSION
+    try:
+        reservoir_count = scalar('SELECT COUNT(1) FROM content_reservoir') or 0
+        subscriber_count = scalar('SELECT COUNT(1) FROM subscribers') or 0
+    except Exception:
+        reservoir_count = 0
+        subscriber_count = 0
+    return jsonify({
+        'ok': True,
+        'status': 'online',
+        'reservoir_count': int(reservoir_count),
+        'subscriber_count': int(subscriber_count),
+        'newsletter_version': active_newsletter_version,
+        'engine_version': active_engine_version
+    }), 200
+
+
+@app.route('/api/admin/live-feed', methods=['GET'])
+@require_admin_key
+def api_admin_live_feed():
+    return jsonify({
+        'ok': True,
+        'events': [],
+        'message': 'Live feed not available in lightweight mode.'
+    }), 200
+
+
+@app.route('/api/admin/live-stats', methods=['GET'])
+@require_admin_key
+def api_admin_live_stats():
+    return jsonify({
+        'ok': True,
+        'live': True,
+        'stats': {
+            'reservoir': scalar('SELECT COUNT(1) FROM content_reservoir') or 0,
+            'subscribers': scalar('SELECT COUNT(1) FROM subscribers') or 0,
+        },
+        'note': 'Live stats are limited in lean mode.'
+    }), 200
+
+
+@app.route('/api/admin/executive-audit', methods=['GET'])
+@require_admin_key
+def api_admin_executive_audit():
+    return jsonify({
+        'ok': True,
+        'audit': {
+            'note': 'Executive audit data is not available in lean mode.',
+            'time': datetime.datetime.utcnow().replace(microsecond=0).isoformat() + 'Z'
+        }
+    }), 200
 
 
 @app.route('/api/system-status', methods=['GET'])
