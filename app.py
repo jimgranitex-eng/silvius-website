@@ -1663,12 +1663,13 @@ def smart_pipeline_router_v6_4(topic, structured=True):
 def seed_reservoir_if_empty(topic):
     logger.info(f"Checking reservoir for topic: {topic}")
     try:
-        # [FORENSIC HEAL] Disabled "cup-is-full" check to ensure code changes reflect immediately.
-        # If we always seed, the newest version of the newsletter is always at the front of the line.
-        try:
-            logger.info("Forcing fresh seed to sync code changes...")
-        except Exception:
-            pass
+        # A++ ARCHITECTURE: We now PURGE old unused content for this topic BEFORE seeding.
+        # This ensures the "water" in the cup is always the freshest code.
+        execute_sql(
+            "DELETE FROM content_reservoir WHERE niche_topic = ? AND is_used = 0",
+            (topic,), commit=True
+        )
+        logger.info(f"Purged stale reservoir entries for {topic}. Commencing fresh A++ synthesis.")
 
         logger.info("Reservoir is empty for topic. Triggering generation via Smart Pipeline Router...")
         articles = smart_pipeline_router(topic)
@@ -3422,6 +3423,10 @@ try:
 except Exception as _dr_err:
     logger.warning('dashboard_routes registration failed: %s', _dr_err)
 
+
+def generate_premium_newsletter_v7_2(newsletter_sections, topic="General", body_override=None, hero_image_override=None, source_ledger_override=None):
+    # Legacy pointer to v9.2.9 to ensure stability across sectors
+    return generate_premium_newsletter_v9_2_9(newsletter_sections, topic, body_override, hero_image_override, source_ledger_override)
 
 if __name__ == '__main__':
     port = int(os.environ.get('PORT', '5000'))
