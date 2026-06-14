@@ -3193,7 +3193,7 @@ def generate_premium_newsletter_v9_2_9(newsletter_sections, topic="General", bod
     # Use the global extract_clean_paragraphs implementation (v8.6.2) for consistent link handling and grouping
 
     all_paragraphs = []
-    hero_image = hero_image_override or ""
+    hero_image = hero_image_override or None
     main_title = f"{topic} Intelligence Briefing"
     source_ledger = source_ledger_override or []
 
@@ -3225,11 +3225,12 @@ def generate_premium_newsletter_v9_2_9(newsletter_sections, topic="General", bod
                 source_ledger.append({'name': domain, 'url': link, 'title': art.get('title')})
 
     # Clean body paragraphs of internal source tags to keep the narrative pure
+    suppress_internal_masthead = False
     if body_override:
         # If AI provided an override, it likely includes its own title/hero. 
         # We still extract paras to check length.
         clean_paras = [p for p in extract_clean_paragraphs(body_override) if len(p) > 15]
-        suppress_internal_masthead = True # AI usually includes <h1>/<img>
+        suppress_internal_masthead = bool('<h1' in body_override.lower() or '<img' in body_override.lower())
     else:
         clean_paras = []
         for p in all_paragraphs:
@@ -3240,7 +3241,7 @@ def generate_premium_newsletter_v9_2_9(newsletter_sections, topic="General", bod
             clean_paras.append(clean_p)
 
     MIN_NEWSLETTER_WORDS = 400  # ← single definition, remove any duplicate
-    total_words = sum(len(p.split()) for p in all_paragraphs)
+    total_words = sum(len(p.split()) for p in clean_paras)
     
     if total_words < 100 and source_ledger:
         # Anti-Graveyard: synthesize editorial copy from source titles
@@ -3429,7 +3430,7 @@ except Exception as _dr_err:
 
 
 def generate_premium_newsletter_v7_2(newsletter_sections, topic="General", body_override=None, hero_image_override=None, source_ledger_override=None):
-    # Legacy pointer to v9.2.9 to ensure stability across sectors
+    """Legacy pointer to v9.2.9."""
     return generate_premium_newsletter_v9_2_9(newsletter_sections, topic, body_override, hero_image_override, source_ledger_override)
 
 if __name__ == '__main__':
