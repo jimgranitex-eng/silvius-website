@@ -279,13 +279,15 @@ def generate_premium_newsletter_v7_2(newsletter_sections, topic="General", body_
     return generate_premium_newsletter_v9_2_9(newsletter_sections, topic, body_override, hero_image_override, source_ledger_override)
 
 def query_sql(query, params=(), one=False):
+    """Safe SQL wrapper returning dicts or None."""
+    rows = execute_sql(query, params)
+    if not rows:
+        return None if one else []
     try:
-        rows = execute_sql(query, params)
         if one:
-            return dict(rows[0]) if rows else None
-        return [dict(r) for r in (rows or [])]
-    except Exception as e:
-        logger.error(f"query_sql failed: {e}")
+            return dict(rows[0])
+        return [dict(r) for r in rows]
+    except (IndexError, TypeError):
         return None if one else []
 
 
@@ -1826,36 +1828,38 @@ def _enqueue_trial_activation(payload):
     except Exception as e:
         print(f"DB Error: {e}")
 
-    # Attempt live send (best-effort) — fetch or seed content_reservoir and render
+    # A++ HEAL: Force-refresh the reservoir to ensure code changes reflect immediately.
     try:
         content_html = None
         article_id = None
+        
+        # Always attempt to generate FRESH content during this overhaul phase
         try:
-            row = fetch_one(
-                "SELECT id, finished_newsletter FROM content_reservoir WHERE niche_topic = ? AND is_used = 0 ORDER BY id ASC LIMIT 1",
-                (tp,),
-            )
-            # A++ Indexing: fetch_one returns a dict or None.
-            row_dict = row if row else {}
-            article_id = row_dict.get('id')
-            content_html = row_dict.get('finished_newsletter')
+            seeded = seed_reservoir_if_empty(tp)
+            if seeded:
+                row = fetch_one(
+                    "SELECT id, finished_newsletter FROM content_reservoir WHERE niche_topic = ? AND is_used = 0 ORDER BY id DESC LIMIT 1",
+                    (tp,),
+                )
+                row_dict = row if row else {}
+                article_id = row_dict.get('id')
+                content_html = row_dict.get('finished_newsletter')
         except Exception as e:
-            logger.debug('Reservoir read failed: %s', e)
+            logger.warning('Forced seed failed: %s', e)
 
-        # If no unused article, attempt to seed (scrape) then re-query
+        # Fallback to existing unused content ONLY if fresh seed failed
         if not content_html:
             try:
-                seeded = seed_reservoir_if_empty(tp)
-                if seeded:
-                    row = fetch_one(
-                        "SELECT id, finished_newsletter FROM content_reservoir WHERE niche_topic = ? AND is_used = 0 ORDER BY id ASC LIMIT 1",
-                        (tp,),
-                    )
-                    row_dict = row if row else {}
-                    article_id = row_dict.get('id')
-                    content_html = row_dict.get('finished_newsletter')
-            except Exception as e:
-                logger.warning('Seeding reservoir failed: %s', e)
+                row = fetch_one(
+                    "SELECT id, finished_newsletter FROM content_reservoir WHERE niche_topic = ? AND is_used = 0 ORDER BY id ASC LIMIT 1",
+                    (tp,),
+                )
+                row_dict = row if row else {}
+                article_id = row_dict.get('id')
+                content_html = row_dict.get('finished_newsletter')
+            except Exception:
+                pass
+
 
         # Mark as used and prepare HTML body
         if article_id and content_html:
