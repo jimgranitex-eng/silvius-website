@@ -279,10 +279,6 @@ def generate_premium_newsletter_v7_2(newsletter_sections, topic="General", body_
     return generate_premium_newsletter_v9_2_9(newsletter_sections, topic, body_override, hero_image_override, source_ledger_override)
 
 def query_sql(query, params=(), one=False):
-    rows = execute_sql(query, params)
-    if one:
-        return dict(rows[0]) if rows else None
-    return [dict(r) for r in rows]
     try:
         rows = execute_sql(query, params)
         if one:
@@ -1134,7 +1130,6 @@ def generate_article_batch(topic="General"):
         # hero after the feed loop so we can prefer non-proxied, full-size assets.
         hero_candidates = []
         collected_texts = []
-        for entry in getattr(parsed_feed, 'entries', [])[:MAX_FEED_ENTRIES]:
         for index, entry in enumerate(getattr(parsed_feed, 'entries', [])[:MAX_FEED_ENTRIES]):
             try:
                 hero_image = ''
@@ -1839,11 +1834,8 @@ def _enqueue_trial_activation(payload):
                 "SELECT id, finished_newsletter FROM content_reservoir WHERE niche_topic = ? AND is_used = 0 ORDER BY id ASC LIMIT 1",
                 (tp,),
             )
-            # A++ Indexing: Safe assignment using dict.get() on the row
-            article_id = row.get('id') if row else None
-            content_html = row.get('finished_newsletter') if row else None
-            # A++ standard: Use direct key access on Row objects via dict conversion
-            row_dict = dict(row) if row else {}
+            # A++ Indexing: fetch_one returns a dict or None.
+            row_dict = row if row else {}
             article_id = row_dict.get('id')
             content_html = row_dict.get('finished_newsletter')
         except Exception as e:
@@ -1858,9 +1850,7 @@ def _enqueue_trial_activation(payload):
                         "SELECT id, finished_newsletter FROM content_reservoir WHERE niche_topic = ? AND is_used = 0 ORDER BY id ASC LIMIT 1",
                         (tp,),
                     )
-                    article_id = row.get('id') if row else None
-                    content_html = row.get('finished_newsletter') if row else None
-                    row_dict = dict(row) if row else {}
+                    row_dict = row if row else {}
                     article_id = row_dict.get('id')
                     content_html = row_dict.get('finished_newsletter')
             except Exception as e:
