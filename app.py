@@ -274,11 +274,23 @@ def get_safe_db_cursor(conn):
     conn.row_factory = sqlite3.Row
     return conn.cursor()
 
+def generate_premium_newsletter_v7_2(newsletter_sections, topic="General", body_override=None, hero_image_override=None, source_ledger_override=None):
+    # Legacy pointer to v9.2.9 to ensure stability
+    return generate_premium_newsletter_v9_2_9(newsletter_sections, topic, body_override, hero_image_override, source_ledger_override)
+
 def query_sql(query, params=(), one=False):
     rows = execute_sql(query, params)
     if one:
         return dict(rows[0]) if rows else None
     return [dict(r) for r in rows]
+    try:
+        rows = execute_sql(query, params)
+        if one:
+            return dict(rows[0]) if rows else None
+        return [dict(r) for r in (rows or [])]
+    except Exception as e:
+        logger.error(f"query_sql failed: {e}")
+        return None if one else []
 
 
 def fetch_one(query, params=()):
@@ -1123,6 +1135,7 @@ def generate_article_batch(topic="General"):
         hero_candidates = []
         collected_texts = []
         for entry in getattr(parsed_feed, 'entries', [])[:MAX_FEED_ENTRIES]:
+        for index, entry in enumerate(getattr(parsed_feed, 'entries', [])[:MAX_FEED_ENTRIES]):
             try:
                 hero_image = ''
                 domain = urlparse(entry.get('link', '#')).netloc.replace('www.', '').upper() if entry.get('link') else 'MARKET SOURCE'
@@ -1635,16 +1648,12 @@ def smart_pipeline_router_v6_4(topic, structured=True):
         return smart_pipeline_router(topic)
 
     try:
+        # [A++ UPGRADE] Use the v9.2.9 Synthesis route for all curated requests
         if is_ai_enabled():
-            logger.info("ROUTER v6.4: AI ON + structured -> Curated synthesis pipeline")
-            recon = get_raw_dossier_for_recon(topic)
-            master_dossier = "\n\n".join(
-                [f"TITLE: {r.get('title','')}\nLINK: {r.get('link','')}\nBODY: {r.get('body_excerpt','')}" for r in recon]
-            )
-            prompt = curate_content_structure(topic, master_dossier)
-            ai_html = run_ai_task(master_dossier, prompt, top_image=None, max_output_tokens=1400)
-            if ai_html:
-                return [{'title': f'V6.4 Curated: {topic}', 'html': ai_html}]
+            logger.info("ROUTER v9.2.9: AI ON -> Curated synthesis pipeline")
+            articles = generate_article_batch_v2(topic)
+            if articles:
+                return articles
 
             logger.warning("ROUTER v6.4: structured AI output empty; falling back to smart pipeline default")
             return smart_pipeline_router(topic)
@@ -1659,13 +1668,11 @@ def smart_pipeline_router_v6_4(topic, structured=True):
 def seed_reservoir_if_empty(topic):
     logger.info(f"Checking reservoir for topic: {topic}")
     try:
-        # Re-enable reservoir check: if unused content exists we skip seeding
+        # [FORENSIC HEAL] Disabled "cup-is-full" check to ensure code changes reflect immediately.
+        # If we always seed, the newest version of the newsletter is always at the front of the line.
         try:
-            if scalar("SELECT COUNT(*) FROM content_reservoir WHERE niche_topic = ? AND is_used = 0", (topic,)) > 0:
-                logger.info("Reservoir already has unused content. Skipping seed.")
-                return True
+            logger.info("Forcing fresh seed to sync code changes...")
         except Exception:
-            # If table/schema missing or query fails, fall through to seeding
             pass
 
         logger.info("Reservoir is empty for topic. Triggering generation via Smart Pipeline Router...")
@@ -1832,9 +1839,13 @@ def _enqueue_trial_activation(payload):
                 "SELECT id, finished_newsletter FROM content_reservoir WHERE niche_topic = ? AND is_used = 0 ORDER BY id ASC LIMIT 1",
                 (tp,),
             )
-            if row:
-                article_id = row.get('id') if isinstance(row, dict) else (row[0] if len(row) > 0 else None)
-                content_html = row.get('finished_newsletter') if isinstance(row, dict) else (row[1] if len(row) > 1 else None)
+            # A++ Indexing: Safe assignment using dict.get() on the row
+            article_id = row.get('id') if row else None
+            content_html = row.get('finished_newsletter') if row else None
+            # A++ standard: Use direct key access on Row objects via dict conversion
+            row_dict = dict(row) if row else {}
+            article_id = row_dict.get('id')
+            content_html = row_dict.get('finished_newsletter')
         except Exception as e:
             logger.debug('Reservoir read failed: %s', e)
 
@@ -1847,9 +1858,11 @@ def _enqueue_trial_activation(payload):
                         "SELECT id, finished_newsletter FROM content_reservoir WHERE niche_topic = ? AND is_used = 0 ORDER BY id ASC LIMIT 1",
                         (tp,),
                     )
-                    if row:
-                        article_id = row.get('id') if isinstance(row, dict) else (row[0] if len(row) > 0 else None)
-                        content_html = row.get('finished_newsletter') if isinstance(row, dict) else (row[1] if len(row) > 1 else None)
+                    article_id = row.get('id') if row else None
+                    content_html = row.get('finished_newsletter') if row else None
+                    row_dict = dict(row) if row else {}
+                    article_id = row_dict.get('id')
+                    content_html = row_dict.get('finished_newsletter')
             except Exception as e:
                 logger.warning('Seeding reservoir failed: %s', e)
 
@@ -3175,27 +3188,33 @@ except Exception:
 
 
 
-def generate_premium_newsletter_v7_2(newsletter_sections, topic="General", body_override=None, hero_image_override=None, source_ledger_override=None):
-    """v9.2.9 - High-Contrast Magazine Style. Metadata Lock engaged."""
-    logger.info(f"[ENGINE] {CURRENT_ENGINE_VERSION} Narrative Synthesis engaged for {topic}")
+def generate_premium_newsletter_v9_2_9(newsletter_sections, topic="General", body_override=None, hero_image_override=None, source_ledger_override=None):
+    """v9.2.9 - A++ High-Contrast Magazine Style. Metadata Lock engaged."""
+    logger.info(f"[ENGINE] {CURRENT_ENGINE_VERSION} A++ Synthesis engaged for {topic}")
+
+    # [RECOVERY POINT] Keeping v7.2 signature but upgrading internal logic
+    # This prevents the 'leak' where old rendering styles were used.
 
     # Use the global extract_clean_paragraphs implementation (v8.6.2) for consistent link handling and grouping
 
     all_paragraphs = []
     hero_image = hero_image_override or ""
-    main_title = f"{topic} Intelligence Dossier"
+    main_title = f"{topic} Intelligence Briefing"
     source_ledger = source_ledger_override or []
 
     if newsletter_sections:
         primary = newsletter_sections[0]
-        main_title = primary.get('title', main_title)
+        # Sound indexing: Ensure title exists
+        main_title = primary.get('title') if primary.get('title') else main_title
         hero_image = primary.get('image') or ''
         if hero_image and not is_valid_image(hero_image):
             hero_image = ''
 
-        # Collect text and sources separately to avoid the "graveyard" look
-        paras = extract_clean_paragraphs(primary.get('raw_text', ''))
-        all_paragraphs.extend(paras)
+        # Head/Tail extraction for narrative flow
+        primary_raw = primary.get('raw_text', '')
+        if primary_raw:
+            paras = extract_clean_paragraphs(primary_raw)
+            all_paragraphs.extend(paras)
 
         link = primary.get('link')
         if link:
@@ -3281,24 +3300,19 @@ def generate_premium_newsletter_v7_2(newsletter_sections, topic="General", body_
 
     # Clean flowing paragraphs - book/magazine style, consistent spacing
     if clean_paras:
-        # Apply Drop Cap to the first paragraph
+        # Sound Indexing: Safe separation of first paragraph for Drop Cap
         first_p = clean_paras[0]
+        rest_paras = clean_paras[1:] if len(clean_paras) > 1 else []
+
         dropped_p = (
             f"<p style='margin-bottom:22px; line-height:1.8; font-size:17px; color:#ffffff; text-align:justify;'>"
             f"<span style='float: left; font-size: 75px; line-height: 60px; padding-top: 4px; padding-right: 8px; "
-            f"font-family: \"Times New Roman\", serif; color: #00ffc3;'>{first_p[0]}</span>{first_p[1:]}</p>"
+            f"font-family: \"Times New Roman\", serif; color: #00ffc3;'>{first_p[:1] if first_p else ''}</span>{first_p[1:] if first_p else ''}</p>"
         )
-        rest_of_paras = "".join([
-            f"<p style='margin-bottom:22px; line-height:1.8; font-size:17px; color:#ffffff; text-align:justify; "
-            f"text-indent: 30px;'>{p}</p>"
-            for p in clean_paras[1:]
-        ])
+        # List comprehension for smooth assembly
+        rest_of_paras = "".join([f"<p style='margin-bottom:22px; line-height:1.8; font-size:17px; color:#ffffff; text-align:justify; text-indent: 30px;'>{p}</p>" for p in rest_paras])
         
-        if body_override and total_words < (MIN_NEWSLETTER_WORDS + 100):
-             # If AI gave us content but it was short, we append the filler
-             full_narrative = body_override + "".join([f"<p style='margin-bottom:22px; color:#cbd5e1; font-style:italic;'>{p}</p>" for p in clean_paras[len(extract_clean_paragraphs(body_override)):]])
-        else:
-             full_narrative = dropped_p + rest_of_paras
+        full_narrative = dropped_p + rest_of_paras
     else:
         full_narrative = body_override or ""
 
