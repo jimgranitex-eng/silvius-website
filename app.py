@@ -392,6 +392,25 @@ def is_valid_image(url: str, timeout: int = 3) -> bool:
     except Exception:
         return False
 
+def validate_and_select_image(url, topic='default'):
+    """
+    Validates an image URL using Logo Assassin and size checks.
+    Falls back to the Vault Matrix if the image is unsuitable.
+    Returns (selected_url, source_type).
+    """
+    if url and not is_likely_logo_or_junk(url) and is_valid_image(url):
+        return url, 'scraped'
+    
+    # Vault Fallback
+    safe_topic = str(topic).lower()
+    vault_key = "default"
+    for key in VAULT_MATRIX:
+        if key in safe_topic:
+            vault_key = key
+            break
+            
+    return random.choice(VAULT_MATRIX[vault_key]), 'vault'
+
 
 def ensure_basic_tables():
     # Create conservative, compatible schemas used by admin UI and delivery helpers
@@ -3240,7 +3259,7 @@ def generate_premium_newsletter_v9_2_9(newsletter_sections, topic="General", bod
             clean_p = re.sub(r'\s+[\w\s]+\s+Times$|\s+Vogue$|\s+CNN$', '', clean_p)
             clean_paras.append(clean_p)
 
-    MIN_NEWSLETTER_WORDS = 400  # ← single definition, remove any duplicate
+    MIN_NEWSLETTER_WORDS = 400
     total_words = sum(len(p.split()) for p in clean_paras)
     
     if total_words < 100 and source_ledger:
@@ -3428,10 +3447,6 @@ try:
 except Exception as _dr_err:
     logger.warning('dashboard_routes registration failed: %s', _dr_err)
 
-
-def generate_premium_newsletter_v7_2(newsletter_sections, topic="General", body_override=None, hero_image_override=None, source_ledger_override=None):
-    """Legacy pointer to v9.2.9."""
-    return generate_premium_newsletter_v9_2_9(newsletter_sections, topic, body_override, hero_image_override, source_ledger_override)
 
 if __name__ == '__main__':
     port = int(os.environ.get('PORT', '5000'))
