@@ -23,6 +23,9 @@ interface DeliveryTask {
   merchantId: string;
   pickupLocation: Location;
   dropoffLocation: Location;
+  mediaUrl?: string; // Added for Intelligence Imaging
+  mediaUrl?: string; 
+  contentBatch?: string[]; // Collection of unique signals
   status: DeliveryStatus;
   estimatedArrivalTime?: Date;
 }
@@ -50,9 +53,16 @@ class DispatchService {
 
   async assignDriverToDelivery(deliveryId: string) {
     try {
+      // PRE-DISPATCH AUDIT: Check for content duplicates before firing
       console.log(`[${this.VERSION}] Initiating dispatch for: ${deliveryId}`);
       const delivery = await this.db.deliveries.findById(deliveryId);
+      let delivery = await this.db.deliveries.findById(deliveryId);
       if (!delivery) throw new Error(`Delivery ${deliveryId} not found`);
+
+      // A++ HEAL: Deduplicate content batch before sync
+      if (delivery.contentBatch) {
+        delivery.contentBatch = [...new Set(delivery.contentBatch)];
+      }
 
       // 1. Find nearby available drivers using Geo-spatial queries
       // Strategy: Filter for 'isOnline' at the database/geo level for performance
@@ -69,7 +79,7 @@ class DispatchService {
       // 2. Notify drivers (Batching algorithm)
       // This handles both driver dispatch and newsletter distribution
       const notifications = nearbyDrivers.map(driver => 
-        this.notificationService.sendPickupRequest(driver.id, deliveryId)
+        this.notificationService.sendNewsletterBriefing(driver.id, delivery)
       );
       
       const results = await Promise.allSettled(notifications);
