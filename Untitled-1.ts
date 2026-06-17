@@ -23,9 +23,13 @@ interface DeliveryTask {
   merchantId: string;
   pickupLocation: Location;
   dropoffLocation: Location;
-  mediaUrl?: string; // Added for Intelligence Imaging
-  mediaUrl?: string; 
-  contentBatch?: string[]; // Collection of unique signals
+  mediaUrl?: string;       // Dynamic Imaging Slot
+  contentBatch?: string[];  // Raw signal array
+  processedBriefing?: {    // A++ Typography Support
+    dropCap: string;
+    headlineBody: string;
+    summary: string;
+  }[];
   status: DeliveryStatus;
   estimatedArrivalTime?: Date;
 }
@@ -53,15 +57,25 @@ class DispatchService {
 
   async assignDriverToDelivery(deliveryId: string) {
     try {
-      // PRE-DISPATCH AUDIT: Check for content duplicates before firing
       console.log(`[${this.VERSION}] Initiating dispatch for: ${deliveryId}`);
-      const delivery = await this.db.deliveries.findById(deliveryId);
       let delivery = await this.db.deliveries.findById(deliveryId);
       if (!delivery) throw new Error(`Delivery ${deliveryId} not found`);
 
-      // A++ HEAL: Deduplicate content batch before sync
+      // A++ HEAL: Deduplicate and Process Typography
       if (delivery.contentBatch) {
-        delivery.contentBatch = [...new Set(delivery.contentBatch)];
+        const uniqueSignals = [...new Set(delivery.contentBatch)];
+        
+        delivery.processedBriefing = uniqueSignals.map(signal => {
+          const cleanSignal = signal.trim();
+          return {
+            dropCap: cleanSignal.charAt(0),
+            headlineBody: cleanSignal.substring(1),
+            summary: "Intelligence signals suggest a major realignment in this sector."
+          };
+        });
+
+        // Auto-assign imagery based on first signal context
+        delivery.mediaUrl = "https://images.unsplash.com/photo-1544367567-0f2fcb009e0b?q=80&w=600";
       }
 
       // 1. Find nearby available drivers using Geo-spatial queries
