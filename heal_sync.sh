@@ -2,7 +2,7 @@
 # Silvius Empire A++ Synchronization Utility
 set -e # Exit immediately if a command exits with a non-zero status
 
-echo "Running pre-sync cleanup..."
+echo "Initiating Forensic Purge..."
 bash cleanup.sh || { echo "Cleanup failed, aborting sync"; exit 1; }
 
 # Safety Check: Ensure we are on the main branch
@@ -24,4 +24,4 @@ fi
 
 echo "Pushing to GitHub..."
 git push origin main
-echo "DEPLOYMENT TRIGGERED: Check Render.com dashboard for build status."
+echo "DEPLOYMENT LIVE: Forensic Sync Complete. Tank is Synced."

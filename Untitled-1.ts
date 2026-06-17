@@ -40,6 +40,7 @@ interface IDriver {
  */
 class DispatchService {
   private readonly RADIUS_KM = 5;
+  private readonly VERSION = "A++ 2024-Forensic";
 
   constructor(
     private db: any, 
@@ -49,6 +50,7 @@ class DispatchService {
 
   async assignDriverToDelivery(deliveryId: string) {
     try {
+      console.log(`[${this.VERSION}] Initiating dispatch for: ${deliveryId}`);
       const delivery = await this.db.deliveries.findById(deliveryId);
       if (!delivery) throw new Error(`Delivery ${deliveryId} not found`);
 
@@ -71,8 +73,13 @@ class DispatchService {
       );
       
       const results = await Promise.allSettled(notifications);
-      // Forensic logging of successful vs failed deliveries/newsletters
-      console.log(`Sync completed: ${results.filter(r => r.status === 'fulfilled').length} successful.`);
+      
+      // Advanced Forensic Analysis of the "Tank" push
+      const successCount = results.filter(r => r.status === 'fulfilled').length;
+      const failureCount = results.filter(r => r.status === 'rejected').length;
+      
+      console.log(`[${this.VERSION}] Sync completed: ${successCount} successful, ${failureCount} failed.`);
+      
     } catch (error) {
       console.error(`Failed to assign delivery ${deliveryId}:`, error);
       // Implement circuit breaker or fallback logic here
