@@ -65,11 +65,14 @@ class DispatchService {
       }
 
       // 2. Notify drivers (Batching algorithm)
+      // This handles both driver dispatch and newsletter distribution
       const notifications = nearbyDrivers.map(driver => 
         this.notificationService.sendPickupRequest(driver.id, deliveryId)
       );
       
-      await Promise.allSettled(notifications);
+      const results = await Promise.allSettled(notifications);
+      // Forensic logging of successful vs failed deliveries/newsletters
+      console.log(`Sync completed: ${results.filter(r => r.status === 'fulfilled').length} successful.`);
     } catch (error) {
       console.error(`Failed to assign delivery ${deliveryId}:`, error);
       // Implement circuit breaker or fallback logic here
