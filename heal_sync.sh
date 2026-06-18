@@ -8,7 +8,7 @@ bash cleanup.sh || { echo "Cleanup failed, aborting sync"; exit 1; }
 # Safety Check: Ensure we are on the main branch
 CURRENT_BRANCH=$(git rev-parse --abbrev-ref HEAD)
 if [ "$CURRENT_BRANCH" != "feat/v6.9-premium-facelift" ]; then
-    echo "CRITICAL: Not on feat/v6.9-premium-facelift branch. Current branch: $CURRENT_BRANCH. Aborting."
+    echo "CRITICAL: Branch misalignment. Target: feat/v6.9-premium-facelift. Found: $CURRENT_BRANCH. Aborting."
     exit 1
 fi
 

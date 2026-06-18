@@ -48,7 +48,7 @@ interface IDriver {
  */
 class DispatchService {
   private readonly RADIUS_KM = 5;
-  private readonly VERSION = "v9.2.9 | A++ Forensic Sync | 2026-06-17";
+  private readonly VERSION = "v9.2.9 | 2026-06-17 | A++_FINAL_OVERHAUL";
 
   // Mapping keywords to high-fidelity intelligence assets
   private readonly IMAGE_MAP: Record<string, string> = {

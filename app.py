@@ -220,10 +220,10 @@ app = Flask(__name__, template_folder=os.path.join(BASE_DIR, 'templates'), stati
 CORS(app, resources={r"/*": {"origins": "*"}}, supports_credentials=True)
 app.secret_key = os.environ.get('FLASK_SECRET_KEY', 'dev-silvius-secret')
 
-CURRENT_ENGINE_VERSION = "v9.2.9 | 2026-06-17 | A++_STABILITY_SYNC"
-CURRENT_NEWSLETTER_VERSION = "v9.2.9 | 2026-06-17 | A++_STABILITY_SYNC"
-FORENSIC_AUDIT_STAMP = "FBI-DEEP-AUDIT-v9.2.9 | 2026-06-12 | OPS_STABILIZED"
-FORENSIC_AUDIT_DATE = "2026-06-17T04:30:00Z"
+CURRENT_ENGINE_VERSION = "v9.2.9 | 2026-06-17 | A++_FINAL_OVERHAUL"
+CURRENT_NEWSLETTER_VERSION = "v9.2.9 | 2026-06-17 | A++_FINAL_OVERHAUL"
+FORENSIC_AUDIT_STAMP = "FBI-DEEP-AUDIT-v9.2.9 | 2026-06-17 | ALL_SYNCED_A++"
+FORENSIC_AUDIT_DATE = "2026-06-17T05:00:00Z"
 
 logger = logging.getLogger('silvius')
 logger.setLevel(logging.INFO)
@@ -1140,15 +1140,6 @@ def generate_article_batch(topic="General"):
         articles = []
         master_dossier_text = ""
         
-        # A++ HEAL: Slug-based deduplication to kill the 'Duplicate Graveyard'
-        seen_slugs = set()
-        IMAGE_MAP = {
-            'luxury': 'https://images.unsplash.com/photo-1613490493576-7fde63acd811?q=80&w=600',
-            'health': 'https://images.unsplash.com/photo-1505751172107-573220a7f12e?q=80&w=600',
-            'golf': 'https://images.unsplash.com/photo-1587174486073-ae5e5cff23aa?q=80&w=600',
-            'default': 'https://images.unsplash.com/photo-1451187580459-43490279c0fa?q=80&w=600'
-        }
-
         master_hero_image = None
         master_source_titles = []
         master_sieve_paragraphs = []
@@ -1358,10 +1349,13 @@ def generate_article_batch(topic="General"):
 
         # SMART HERO SELECTION: prefer vetted hero candidates discovered above,
         # falling back to the Vault Matrix when no suitable candidate exists.
+        # Smart Hero Selection for A++ Quality
+        if not master_hero_image and newsletter_sections:
+            first_title = newsletter_sections[0].get('title', '').lower()
+            keyword = next((k for k in IMAGE_MAP if k in first_title), 'default')
+            master_hero_image = IMAGE_MAP[keyword]
+            
         if not master_hero_image:
-                    # Auto-map image based on keywords in title
-                    keyword = next((k for k in IMAGE_MAP if k in title.lower()), 'default')
-                    master_hero_image = IMAGE_MAP[keyword]
             selected = None
             try:
                 # Try to pick a non-junk, validated candidate first
