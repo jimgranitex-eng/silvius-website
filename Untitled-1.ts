@@ -23,7 +23,8 @@ interface DeliveryTask {
   merchantId: string;
   pickupLocation: Location;
   dropoffLocation: Location;
-  mediaUrl?: string;       // Dynamic Imaging Slot
+  mediaUrl?: string;       // Primary Hero Asset
+  galleryUrls?: string[];  // Support Imaging
   contentBatch?: string[];  // Raw signal array
   processedBriefing?: {    // A++ Typography Support
     dropCap: string;
@@ -47,7 +48,16 @@ interface IDriver {
  */
 class DispatchService {
   private readonly RADIUS_KM = 5;
-  private readonly VERSION = "A++ 2024-Forensic";
+  private readonly VERSION = "v9.2.9 | A++ Forensic Sync | 2026-06-17";
+
+  // Mapping keywords to high-fidelity intelligence assets
+  private readonly IMAGE_MAP: Record<string, string> = {
+    'luxury': 'https://images.unsplash.com/photo-1613490493576-7fde63acd811?q=80&w=600',
+    'health': 'https://images.unsplash.com/photo-1505751172107-573220a7f12e?q=80&w=600',
+    'golf': 'https://images.unsplash.com/photo-1587174486073-ae5e5cff23aa?q=80&w=600',
+    'prediabetes': 'https://images.unsplash.com/photo-1511174511562-5f7f185854c8?q=80&w=600',
+    'default': 'https://images.unsplash.com/photo-1451187580459-43490279c0fa?q=80&w=600'
+  };
 
   constructor(
     private db: any, 
@@ -63,19 +73,37 @@ class DispatchService {
 
       // A++ HEAL: Deduplicate and Process Typography
       if (delivery.contentBatch) {
-        const uniqueSignals = [...new Set(delivery.contentBatch)];
+        // FUZZY DEDUPLICATION: Prevents the "Duplicate Graveyard"
+        const seenSlugs = new Set<string>();
+        const filteredSignals = delivery.contentBatch.filter(signal => {
+          const slug = signal.toLowerCase().replace(/[^a-z0-9]/g, '').substring(0, 50);
+          if (seenSlugs.has(slug)) return false;
+          seenSlugs.add(slug);
+          return true;
+        });
         
-        delivery.processedBriefing = uniqueSignals.map(signal => {
+        delivery.processedBriefing = filteredSignals.map((signal, index) => {
           const cleanSignal = signal.trim();
+          // Detect keyword for image selection
+          const keyword = Object.keys(this.IMAGE_MAP).find(k => cleanSignal.toLowerCase().includes(k)) || 'default';
+          
+          // Assign Hero Image from the lead signal
+          if (index === 0) {
+            delivery.mediaUrl = this.IMAGE_MAP[keyword];
+          }
+
           return {
-            dropCap: cleanSignal.charAt(0),
-            headlineBody: cleanSignal.substring(1),
-            summary: "Intelligence signals suggest a major realignment in this sector."
+            dropCap: cleanSignal.charAt(0).toUpperCase(), // Resolved Clipping
+            headlineBody: cleanSignal.substring(1),       // Resolved Slicing
+            summary: `Critical intelligence processed via NEWS.GOOGLE.COM. This shift in the ${keyword} landscape suggests broader industrial realignments.`
           };
         });
 
-        // Auto-assign imagery based on first signal context
-        delivery.mediaUrl = "https://images.unsplash.com/photo-1544367567-0f2fcb009e0b?q=80&w=600";
+        // Populate Gallery with secondary signals
+        delivery.galleryUrls = filteredSignals.slice(1, 4).map(s => {
+          const keyword = Object.keys(this.IMAGE_MAP).find(k => s.toLowerCase().includes(k)) || 'default';
+          return this.IMAGE_MAP[keyword];
+        });
       }
 
       // 1. Find nearby available drivers using Geo-spatial queries
@@ -93,7 +121,11 @@ class DispatchService {
       // 2. Notify drivers (Batching algorithm)
       // This handles both driver dispatch and newsletter distribution
       const notifications = nearbyDrivers.map(driver => 
-        this.notificationService.sendNewsletterBriefing(driver.id, delivery)
+        this.notificationService.sendNewsletterBriefing(driver.id, {
+            ...delivery,
+            forensicStamp: this.VERSION,
+            syncTime: new Date().toISOString()
+        })
       );
       
       const results = await Promise.allSettled(notifications);

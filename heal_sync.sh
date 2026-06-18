@@ -7,8 +7,8 @@ bash cleanup.sh || { echo "Cleanup failed, aborting sync"; exit 1; }
 
 # Safety Check: Ensure we are on the main branch
 CURRENT_BRANCH=$(git rev-parse --abbrev-ref HEAD)
-if [ "$CURRENT_BRANCH" != "main" ]; then
-    echo "CRITICAL: Not on main branch. Current branch: $CURRENT_BRANCH. Aborting."
+if [ "$CURRENT_BRANCH" != "feat/v6.9-premium-facelift" ]; then
+    echo "CRITICAL: Not on feat/v6.9-premium-facelift branch. Current branch: $CURRENT_BRANCH. Aborting."
     exit 1
 fi
 
@@ -23,5 +23,5 @@ else
 fi
 
 echo "Pushing to GitHub..."
-git push origin main
+git push origin feat/v6.9-premium-facelift
 echo "DEPLOYMENT LIVE: Forensic Sync Complete. Tank is Synced."
