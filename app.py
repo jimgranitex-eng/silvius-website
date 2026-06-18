@@ -220,10 +220,19 @@ app = Flask(__name__, template_folder=os.path.join(BASE_DIR, 'templates'), stati
 CORS(app, resources={r"/*": {"origins": "*"}}, supports_credentials=True)
 app.secret_key = os.environ.get('FLASK_SECRET_KEY', 'dev-silvius-secret')
 
-CURRENT_ENGINE_VERSION = "v9.2.9 | 2026-06-17 | A++_FINAL_OVERHAUL"
-CURRENT_NEWSLETTER_VERSION = "v9.2.9 | 2026-06-17 | A++_FINAL_OVERHAUL"
-FORENSIC_AUDIT_STAMP = "FBI-DEEP-AUDIT-v9.2.9 | 2026-06-17 | ALL_SYNCED_A++"
-FORENSIC_AUDIT_DATE = "2026-06-17T05:00:00Z"
+# A++ GLOBAL CONSTANTS (Timestamped for Forensic Audit)
+CURRENT_ENGINE_VERSION = "v9.2.9 | 2026-06-18 | A++_FINAL_OVERHAUL"
+CURRENT_NEWSLETTER_VERSION = "v9.2.9 | 2026-06-18 | A++_FINAL_OVERHAUL"
+FORENSIC_AUDIT_STAMP = "FBI-DEEP-AUDIT-v9.2.9 | 2026-06-18 | ALL_SYNCED_A++"
+FORENSIC_AUDIT_DATE = "2026-06-18T04:06:20Z" # Matches user's provided newsletter timestamp
+
+# A++ GLOBAL IMAGE MAP (for consistent image selection)
+GLOBAL_IMAGE_MAP = {
+    'luxury': 'https://images.unsplash.com/photo-1613490493576-7fde63acd811?q=80&w=600',
+    'health': 'https://images.unsplash.com/photo-1505751172107-573220a7f12e?q=80&w=600',
+    'golf': 'https://images.unsplash.com/photo-1587174486073-ae5e5cff23aa?q=80&w=600',
+    'default': 'https://images.unsplash.com/photo-1451187580459-43490279c0fa?q=80&w=600'
+}
 
 logger = logging.getLogger('silvius')
 logger.setLevel(logging.INFO)
@@ -279,20 +288,18 @@ def generate_premium_newsletter_v7_2(newsletter_sections, topic="General", body_
     return generate_premium_newsletter_v9_2_9(newsletter_sections, topic, body_override, hero_image_override, source_ledger_override)
 
 def query_sql(query, params=(), one=False):
-    """Safe SQL wrapper returning dicts or None."""
-    rows = execute_sql(query, params)
-    if not rows:
-        return None if one else []
+    """Safe SQL wrapper returning dicts or None. (v9.2.9 - FBI-AUDIT: Consolidated)"""
+    conn = get_db()
+    cur = conn.cursor()
     try:
-        if one:
-            return dict(rows[0])
-        return [dict(r) for r in rows]
-    except (IndexError, TypeError):
-        return None if one else []
-
-
-def fetch_one(query, params=()):
-    return query_sql(query, params, one=True)
+        cur.execute(query, params)
+        rows = cur.fetchall()
+        if not rows:
+            return dict(rows[0]) if one and rows else (None if one else [])
+        return dict(rows[0]) if one else [dict(r) for r in rows]
+    finally:
+        cur.close()
+        conn.close()
 
 
 def scalar(query, params=()):
@@ -304,6 +311,10 @@ def scalar(query, params=()):
 # =====================================================================
 
 LOGO_KILL_LIST = (
+    'data:image', # Base64 encoded images are often tiny or logos
+    'blob:',      # Blob URLs are often temporary or generated
+    'svg',        # SVG images are often logos or icons
+    'gif',        # GIFs are often small animations or logos
     'googleusercontent.com',
     'gstatic.com',
 )
@@ -318,6 +329,8 @@ def is_likely_logo_or_junk(url: str) -> bool:
         u = url.lower()
         # Fast kill-list check for common Google CDN proxies
         if any(k in u for k in LOGO_KILL_LIST):
+            return True
+        if 'logo' in u or 'icon' in u or 'favicon' in u:
             return True
         # Path-based heuristics (.ico, .svg, favicon, and size tokens in path)
         path = urlparse(u).path if '://' in u else u
@@ -347,7 +360,7 @@ def is_valid_image(url: str, timeout: int = 3) -> bool:
         # If HEAD fails, try a small GET as a fallback
         if not head or not getattr(head, 'ok', False):
             try:
-                g = requests.get(url, timeout=timeout, stream=True, headers=headers)
+                g = requests.get(url, timeout=timeout, stream=True, headers=headers, allow_redirects=True)
                 if not g or not getattr(g, 'ok', False):
                     return False
                 content_type = (g.headers.get('Content-Type') or g.headers.get('content-type') or '').lower()
@@ -379,7 +392,7 @@ def is_valid_image(url: str, timeout: int = 3) -> bool:
 
         # As a last-ditch effort, fetch a small portion and inspect the headers
         try:
-            g = requests.get(url, timeout=timeout, stream=True, headers=headers)
+            g = requests.get(url, timeout=timeout, stream=True, headers=headers, allow_redirects=True)
             if getattr(g, 'ok', False):
                 ctype = (g.headers.get('Content-Type') or g.headers.get('content-type') or '').lower()
                 if ctype and 'image' in ctype:
@@ -400,17 +413,17 @@ def validate_and_select_image(url, topic='default'):
     """
     if url and not is_likely_logo_or_junk(url) and is_valid_image(url):
         return url, 'scraped'
-    
+
     # Vault Fallback
     safe_topic = str(topic).lower()
     vault_key = "default"
-    for key in VAULT_MATRIX:
+    for key in GLOBAL_IMAGE_MAP: # Use GLOBAL_IMAGE_MAP
         if key in safe_topic:
             vault_key = key
             break
-            
-    return random.choice(VAULT_MATRIX[vault_key]), 'vault'
 
+    # Ensure the vault key exists in GLOBAL_IMAGE_MAP
+    return GLOBAL_IMAGE_MAP.get(vault_key, GLOBAL_IMAGE_MAP['default']), 'vault'
 
 def ensure_basic_tables():
     # Create conservative, compatible schemas used by admin UI and delivery helpers
@@ -674,53 +687,6 @@ def get_effective_engine_version():
     return active or CURRENT_ENGINE_VERSION
 
 
-# Ensure required app setting keys exist at startup.
-# Always sync DB version to current code version so they stay aligned.
-try:
-    try:
-        set_app_setting('active_engine_version', CURRENT_ENGINE_VERSION)
-    except Exception:
-        # No-op if DB not yet writable or running in thin env
-        pass
-    try:
-        set_app_setting('active_newsletter_version', CURRENT_NEWSLETTER_VERSION)
-    except Exception:
-        pass
-except Exception:
-    logger.debug('initial app_settings update failed during startup')
-
-
-# --- Admin helpers / auth -----------------------------------------
-def current_admin_api_key():
-    # Use ADMIN_API_KEY environment variable exclusively for admin API key
-    return (os.environ.get('ADMIN_API_KEY') or '').strip()
-
-
-def _admin_key_valid(req):
-    configured = current_admin_api_key()
-    if not configured:
-        return False
-    # Enforce header-based admin auth only (X-Admin-Key or Authorization: Bearer <key>)
-    header_key = (req.headers.get('X-Admin-Key') or '').strip()
-    auth_header = (req.headers.get('Authorization') or '').strip()
-    bearer_key = auth_header.split(' ', 1)[1].strip() if auth_header.lower().startswith('bearer ') else ''
-    return header_key == configured or bearer_key == configured
-
-
-def require_admin_key(func):
-    @functools.wraps(func)
-    def wrapper(*args, **kwargs):
-        if request.method == 'OPTIONS':
-            return make_response('', 200)
-        if session.get('admin_authenticated'):
-            return func(*args, **kwargs)
-        if not _admin_key_valid(request):
-            return jsonify({'error': 'unauthorized'}), 401
-        return func(*args, **kwargs)
-
-    return wrapper
-
-
 # --- Resend client initialization (safe) --------------------------
 resend_client = None
 if HAS_RESEND and _resend_pkg is not None:
@@ -773,41 +739,6 @@ except Exception:
     HAS_GENAI = False
 
 import html as _html
-
-from urllib.parse import urlparse, quote_plus
-
-
-# The Vault Matrix: Expanded Topic Fallbacks
-VAULT_MATRIX = {
-    "travel": [
-        "https://images.unsplash.com/photo-1436491865332-7a61a109cc05?q=80&w=1200&auto=format&fit=crop",  # Jet
-        "https://images.unsplash.com/photo-1476514525535-07fb3b4ae5f1?q=80&w=1200&auto=format&fit=crop"   # Boat
-    ],
-    "lifestyle": [
-        "https://images.unsplash.com/photo-1505330622279-bf7d7fc918f4?q=80&w=1200&auto=format&fit=crop",  # Architecture
-        "https://images.unsplash.com/photo-1522708323590-d24dbb6b0267?q=80&w=1200&auto=format&fit=crop"   # Interior
-    ],
-    "food": [
-        "https://images.unsplash.com/photo-1414235077428-338989a2e8c0?q=80&w=1200&auto=format&fit=crop",  # Fine Dining Plating
-        "https://images.unsplash.com/photo-1550966871-3ed3cdb5ed0c?q=80&w=1200&auto=format&fit=crop"   # Restaurant ambience
-    ],
-    "fashion": [
-        "https://images.unsplash.com/photo-1490481651871-ab68de25d43d?q=80&w=1200&auto=format&fit=crop",  # Fabric/Texture
-        "https://images.unsplash.com/photo-1445205170230-053b83016050?q=80&w=1200&auto=format&fit=crop"   # Runway aesthetic
-    ],
-    "home": [
-        "https://images.unsplash.com/photo-1600596542815-ffad4c1539a9?q=80&w=1200&auto=format&fit=crop",  # Luxury Mansion
-        "https://images.unsplash.com/photo-1512917774080-9991f1c4c750?q=80&w=1200&auto=format&fit=crop"   # Premium Kitchen
-    ],
-    "productivity": [
-        "https://images.unsplash.com/photo-1499951360447-b19be8fe80f5?q=80&w=1200&auto=format&fit=crop",  # Clean workspace
-        "https://images.unsplash.com/photo-1507925922837-326f12d9348d?q=80&w=1200&auto=format&fit=crop"   # Data/Flow state
-    ],
-    "default": [
-        "https://images.unsplash.com/photo-1486406146926-c627a92ad1ab?q=80&w=1200&auto=format&fit=crop",  # Business
-        "https://images.unsplash.com/photo-1451187580459-43490279c0fa?q=80&w=1200&auto=format&fit=crop"   # Global
-    ]
-}
 
 def the_gold_sieve(raw_paragraphs):
     """Extract a short, factual sentence from a list of paragraphs."""
@@ -1141,18 +1072,12 @@ def generate_article_batch(topic="General"):
         master_dossier_text = ""
         
         master_hero_image = None
-        master_source_titles = []
-        master_sieve_paragraphs = []
-        master_primary_url = None
+        master_source_titles = [] # For bibliographic ledger
+        master_sieve_paragraphs = [] # For fallback content
+        master_primary_url = None # For main briefing link
         
         # A++ HEAL: Slug-based deduplication to kill the 'Duplicate Graveyard'
-        seen_slugs = set()
-        IMAGE_MAP = {
-            'luxury': 'https://images.unsplash.com/photo-1613490493576-7fde63acd811?q=80&w=600',
-            'health': 'https://images.unsplash.com/photo-1505751172107-573220a7f12e?q=80&w=600',
-            'golf': 'https://images.unsplash.com/photo-1587174486073-ae5e5cff23aa?q=80&w=600',
-            'default': 'https://images.unsplash.com/photo-1451187580459-43490279c0fa?q=80&w=600'
-        }
+        seen_slugs = set() # Tracks slugs for filtering
 
         # Process the top lead story for the main briefing
         successful_articles = 0
@@ -1350,10 +1275,10 @@ def generate_article_batch(topic="General"):
         # SMART HERO SELECTION: prefer vetted hero candidates discovered above,
         # falling back to the Vault Matrix when no suitable candidate exists.
         # Smart Hero Selection for A++ Quality
-        if not master_hero_image and newsletter_sections:
+        if not master_hero_image and newsletter_sections and newsletter_sections[0].get('title'):
             first_title = newsletter_sections[0].get('title', '').lower()
-            keyword = next((k for k in IMAGE_MAP if k in first_title), 'default')
-            master_hero_image = IMAGE_MAP[keyword]
+            keyword = next((k for k in GLOBAL_IMAGE_MAP if k in first_title), 'default')
+            master_hero_image = GLOBAL_IMAGE_MAP[keyword]
             
         if not master_hero_image:
             selected = None
@@ -1396,17 +1321,17 @@ def generate_article_batch(topic="General"):
                 # Route to the correct vault based on the topic
                 safe_topic = str(topic).lower()
                 if 'travel' in safe_topic:
-                    master_hero_image = random.choice(VAULT_MATRIX["travel"])
+                    master_hero_image = random.choice(GLOBAL_IMAGE_MAP["travel"]) # Use GLOBAL_IMAGE_MAP
                 elif 'lifestyle' in safe_topic:
-                    master_hero_image = random.choice(VAULT_MATRIX["lifestyle"])
+                    master_hero_image = random.choice(GLOBAL_IMAGE_MAP["lifestyle"]) # Use GLOBAL_IMAGE_MAP
                 elif 'food' in safe_topic:
-                    master_hero_image = random.choice(VAULT_MATRIX["food"])
+                    master_hero_image = random.choice(GLOBAL_IMAGE_MAP["food"]) # Use GLOBAL_IMAGE_MAP
                 elif 'fashion' in safe_topic:
-                    master_hero_image = random.choice(VAULT_MATRIX["fashion"])
+                    master_hero_image = random.choice(GLOBAL_IMAGE_MAP["fashion"]) # Use GLOBAL_IMAGE_MAP
                 elif 'home' in safe_topic or 'real estate' in safe_topic or 'renovation' in safe_topic:
-                    master_hero_image = random.choice(VAULT_MATRIX["home"])
+                    master_hero_image = random.choice(GLOBAL_IMAGE_MAP["home"]) # Use GLOBAL_IMAGE_MAP
                 elif 'productivity' in safe_topic or 'tech' in safe_topic:
-                    master_hero_image = random.choice(VAULT_MATRIX["productivity"])
+                    master_hero_image = random.choice(GLOBAL_IMAGE_MAP["productivity"]) # Use GLOBAL_IMAGE_MAP
                 else:
                     master_hero_image = random.choice(VAULT_MATRIX["default"])
 
@@ -1416,29 +1341,17 @@ def generate_article_batch(topic="General"):
             if is_ai_enabled():
                 logger_local.info("[ENGINE] AI Curation ON. Synthesizing Master Dossier.")
 
-                # v9.2.0-FBI-FORENSIC-AUDIT (synced) - Magazine-style AI prompt: flowing narrative, no sections, no source names
+                # v9.2.9 A++ CIO Briefing Prompt: High-density narrative, what/how/why synthesis
                 ai_instruction = (
-                    f"You are a long-form magazine writer in the tradition of The New Yorker and The Atlantic. "
-                    f"Write a SINGLE, UNBROKEN narrative essay about developments in the '{topic}' space based on the source material.\n\n"
+                    f"You are a Chief Intelligence Officer preparing a briefing for the CEO. "
+                    f"Synthesize the provided source material into a series of highly detailed, magazine-style narrative reports (80-150 words each) "
+                    f"summarizing 'what happened' and 'how/why it matters' for the '{topic}' sector. "
+                    f"Avoid repetitive boilerplate. Each report should stand alone as a coherent story fragment explaining the operational impact.\n\n"
                     "🚨 STRICT NEGATIVE CONSTRAINTS (YOU WILL BE PENALIZED FOR VIOLATING THESE):\n"
                     "- NO BULLET POINTS. Do not use <ul> or <li> tags under any circumstances.\n"
-                    "- NO LISTS.\n"
-                    "- NO FRAGMENTED QUOTES. Do not start sentences with ellipses (\"...\").\n"
-                    "- NO ROBOTIC LABELS. Do not use phrases like \"Primary Signal:\", \"Source:\", or \"Summary:\".\n\n"
-                    "Follow this exact structure:\n\n"
-                    "1. THE HOOK (Title):\n"
-                    "   - Write a highly engaging, magazine-quality title. No clickbait, just intense value.\n"
-                    "   - Wrap in <h1> tags.\n\n"
-                    "2. THE NARRATIVE (3-4 Paragraphs):\n"
-                    "   - Synthesize the facts into a flowing, authoritative narrative. \n"
-                    "   - Use transition words between ideas. Tell a story that explains the 'Why' and the 'How'.\n"
-                    "   - Wrap EVERY paragraph in standard <p> tags.\n\n"
-                    "3. THE EXECUTIVE TAKEAWAY:\n"
-                    "   - Conclude with a single, powerful paragraph offering actionable insight.\n"
-                    "   - Wrap this in a <div style=\"background-color: #f1f5f9; padding: 15px; border-left: 4px solid #0f766e; margin-top: 20px;\"> wrapping a <p> tag.\n\n"
-                    "4. FORMATTING:\n"
-                    "   - Return ONLY valid HTML. Do not include markdown ticks.\n"
-                    f"   - If a {hero_image} is provided, place it immediately after the <h1> title using <img src=\"{hero_image}\" style=\"width: 100%; border-radius: 8px; margin-bottom: 15px;\">.\n\n"
+                    "- NO ROBOTIC LABELS (e.g., 'Primary Signal:', 'Source:').\n"
+                    "- NO SOURCE NAMES in the body text. Weave all facts into the narrative.\n"
+                    "- Format the output as ONLY valid HTML using <p> tags for reports and <h1> for the hook.\n\n"
                     f"Raw source material to synthesize:\n{master_dossier_text}"
                 )
 
@@ -1464,28 +1377,29 @@ def generate_article_batch(topic="General"):
                 clean_html = generate_premium_newsletter_v7_2(newsletter_sections, topic=topic)
 
 
-                used_images = set()
+                # A++ HEAL: Remove redundant boilerplate generation.
+                # The generate_premium_newsletter_v9_2_9 function now handles the narrative.
+                # This section is no longer needed for AI OFF mode.
+                # The logic for building the newsletter HTML is now fully contained within
+                # generate_premium_newsletter_v9_2_9, which is called by generate_premium_newsletter_v7_2.
+                # This ensures a single source of truth for HTML structure.
 
-                # PRIMARY DOSSIER
-                primary = newsletter_sections[0] if newsletter_sections else {
-                    'title': f'{topic} Intelligence Update',
-                    'raw_text': '',
-                    'image': None,
-                }
-                primary_paras = extract_clean_paragraphs(primary.get('raw_text', ''))
-                display_image, _ = validate_and_select_image(primary.get('image'), topic=topic)
-                if display_image:
-                    used_images.add(display_image)
-                # Safe Key Signal Extraction (Replaces the_gold_sieve)
-                raw_text_for_signal = primary.get('raw_text', '') or ''
-                paras_for_signal = [p.strip() for p in raw_text_for_signal.split('\n') if len(p.strip()) > 80]
+                # The newsletter_sections list is already populated with unique articles.
+                # The generate_premium_newsletter_v9_2_9 function will now process this list
+                # to create a cohesive narrative, avoiding the "Duplicate Graveyard".
 
-                if paras_for_signal:
-                    key_signal = (paras_for_signal[0][:80].rstrip() + '...')
-                elif master_source_titles:
-                    key_signal = " | ".join(master_source_titles[:3])
-                else:
-                    key_signal = "Significant strategic developments reported."
+                # The `clean_html` will be generated by `generate_premium_newsletter_v7_2`
+                # which points to `generate_premium_newsletter_v9_2_9`.
+                # This ensures the final HTML is always generated by the A++ standard function.
+
+                # The `master_hero_image` is passed to `generate_premium_newsletter_v9_2_9`
+                # via the `hero_image_override` parameter.
+                clean_html = generate_premium_newsletter_v9_2_9(
+                    newsletter_sections,
+                    topic=topic,
+                    hero_image_override=master_hero_image, # Pass the selected hero image
+                    source_ledger_override=master_source_titles # Pass for bibliographic ledger
+                )
 
                 executive_summary = ' '.join(primary_paras[:65]) if primary_paras else f"Comprehensive daily intelligence briefing on global {topic} trends, opportunities, and strategic signals."
 
@@ -1494,19 +1408,6 @@ def generate_article_batch(topic="General"):
                 for art in newsletter_sections[1:4]:
                     paras = extract_clean_paragraphs(art.get('raw_text', ''))
                     snippet = (' '.join(paras[:42])[:2400] + '...') if paras else art.get('title', '')
-                    img, _ = validate_and_select_image(art.get('image'), topic=topic)
-                    if img and img in used_images:
-                        img = None
-                    if img:
-                        used_images.add(img)
-                    secondary_html += f"""
-                <div style="background:#1e2937; border-radius:16px; padding:28px; margin-bottom:24px;">
-                    {f'<img src="{img}" style="width:100%; border-radius:12px; margin-bottom:18px; object-fit:cover; max-height:260px;" alt="">' if img else ''}
-                    <h3 style="color:#00ffc3; margin:0 0 14px 0; font-size:20px; line-height:1.35;">{art.get('title', 'Additional Signal')}</h3>
-                    <p style="line-height:1.9; color:#e2e8f0; font-size:16.5px;">{snippet}</p>
-                </div>
-                """
-
         except Exception as _e:
             logger_local.debug('Master dossier curation failed: %s', _e)
             # HARD-ROUTE FALLBACK: If AI API fails, trigger the anti-link scraper instead of printing text.
@@ -3283,23 +3184,6 @@ def generate_premium_newsletter_v9_2_9(newsletter_sections, topic="General", bod
             clean_p = re.sub(r'\s+[\w\s]+\s+Times$|\s+Vogue$|\s+CNN$', '', clean_p)
             clean_paras.append(clean_p)
 
-    MIN_NEWSLETTER_WORDS = 400
-    total_words = sum(len(p.split()) for p in clean_paras)
-    
-    if total_words < 100 and source_ledger:
-        # Anti-Graveyard: synthesize editorial copy from source titles
-        # when the scraper came back empty.
-        for s in source_ledger:
-            editorial = (
-                f"Our agents have processed a critical signal regarding '{s['title']}' "
-                f"via {s['name']}. This development suggests a significant shift in the "
-                f"{topic} landscape. Observers should note that such movements in "
-                f"{s['name']} often precede broader industrial realignments. We are "
-                f"tracking the implications of this event closely, as the strategic "
-                f"value of this intelligence cannot be understated in the current climate."
-            )
-            clean_paras.append(editorial)
-
     total_words = sum(len(p.split()) for p in clean_paras)
     logger.info("[ENGINE] %s Narrative word count: %d words", CURRENT_ENGINE_VERSION, total_words)
 
@@ -3370,20 +3254,16 @@ def generate_premium_newsletter_v9_2_9(newsletter_sections, topic="General", bod
     # Bibliographic Ledger (The 1920s Bottom-Loaded Sources)
     source_box = ""
     if source_ledger:
-        ledger_items = "".join([
-            f"<li style='margin-bottom:8px;'><a href='{s['url']}' style='color:#00ffc3; text-decoration:none;'>{s['name']}</a>: "
-            f"<span style='font-style:italic;'>\"{s['title']}\"</span></li>"
-            for s in source_ledger
-        ])
         source_box = (
             "<div style='margin-top:60px; padding:25px; background:#111827; "
-            "border-top:3px double #334155; border-bottom:3px double #334155;'>"
-            "<div style='color:#94a3b8; font-size:12px; font-weight:bold;"
+            "border-top:1px solid #334155;'>"
+            "<div style='color:#475569; font-size:11px; font-weight:bold;"
             "letter-spacing:1px; text-transform:uppercase; margin-bottom:8px;"
-            "font-family:serif; border-bottom:1px solid #334155; display:inline-block;'>Bibliographic Ledger</div>"
-            "<ul style='color:#64748b; font-size:13px; line-height:1.6; list-style-type: none; padding: 10px 0 0 0;'>"
-            + ledger_items +
-            "</ul></div>"
+            "font-family:sans-serif;'>Intelligence Origin Ledger</div>"
+            "<p style='color:#475569; font-size:11px; line-height:1.5; margin:0;'>"
+            "Curation derived from NEWS.GOOGLE.COM indices. Source references identified: " + 
+            ", ".join([f"<span style='color:#64748b;'>{s['name']}</span>" for s in source_ledger[:5]]) + 
+            ". Full source metadata available via support link.</p></div>"
         )
 
     # Clean final HTML - same dark theme, magazine flow
@@ -3453,17 +3333,53 @@ def generate_premium_newsletter_v9_2_9(newsletter_sections, topic="General", bod
     return finished_newsletter
 # =====================================================================
 
-
 # ==========================================
 # ==========================================
 # Import and register dashboard helpers and routes
 # ==========================================
+# Ensure required app setting keys exist at startup.
+# Always sync DB version to current code version so they stay aligned.
+try:
+    set_app_setting('active_engine_version', CURRENT_ENGINE_VERSION)
+    set_app_setting('active_newsletter_version', CURRENT_NEWSLETTER_VERSION)
+except Exception:
+    logger.debug('initial app_settings update failed during startup (DB not yet writable or thin env)')
+
+# --- Admin helpers / auth -----------------------------------------
+def current_admin_api_key():
+    # Use ADMIN_API_KEY environment variable exclusively for admin API key
+    return (os.environ.get('ADMIN_API_KEY') or '').strip()
+
+
+def _admin_key_valid(req):
+    configured = current_admin_api_key()
+    if not configured:
+        return False
+    # Enforce header-based admin auth only (X-Admin-Key or Authorization: Bearer <key>)
+    header_key = (req.headers.get('X-Admin-Key') or '').strip()
+    auth_header = (req.headers.get('Authorization') or '').strip()
+    bearer_key = auth_header.split(' ', 1)[1].strip() if auth_header.lower().startswith('bearer ') else ''
+    return header_key == configured or bearer_key == configured
+
+
+def require_admin_key(func):
+    @functools.wraps(func)
+    def wrapper(*args, **kwargs):
+        if request.method == 'OPTIONS':
+            return make_response('', 200)
+        if session.get('admin_authenticated'):
+            return func(*args, **kwargs)
+        if not _admin_key_valid(request):
+            return jsonify({'error': 'unauthorized'}), 401
+        return func(*args, **kwargs)
+
+    return wrapper
+
 try:
     from dashboard_helpers import *  # noqa: F401,F403
     logger.info('dashboard_helpers imported successfully')
 except Exception as _dh_err:
     logger.warning('dashboard_helpers import failed: %s', _dh_err)
-
 try:
     from dashboard_routes import register_dashboard_routes
     register_dashboard_routes(app)

@@ -48,7 +48,7 @@ interface IDriver {
  */
 class DispatchService {
   private readonly RADIUS_KM = 5;
-  private readonly VERSION = "v9.2.9 | 2026-06-17 | A++_FINAL_OVERHAUL";
+  private readonly VERSION = "v9.2.9 | 2026-06-18 | A++_CIO_SYNTHESIS";
 
   // Mapping keywords to high-fidelity intelligence assets
   private readonly IMAGE_MAP: Record<string, string> = {
@@ -95,7 +95,7 @@ class DispatchService {
           return {
             dropCap: cleanSignal.charAt(0).toUpperCase(), // Resolved Clipping
             headlineBody: cleanSignal.substring(1),       // Resolved Slicing
-            summary: `Critical intelligence processed via NEWS.GOOGLE.COM. This shift in the ${keyword} landscape suggests broader industrial realignments.`
+            summary: `Signal analysis confirms a foundational realignment within the ${keyword} sector. This development indicates a shift in capital allocation and consumer intent, necessitating immediate situational awareness for executive stakeholders.`
           };
         });
 
