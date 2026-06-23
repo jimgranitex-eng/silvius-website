@@ -227,11 +227,19 @@ FORENSIC_AUDIT_STAMP = "FBI-DEEP-AUDIT-v9.2.9 | 2026-06-18 | ALL_SYNCED_A++"
 FORENSIC_AUDIT_DATE = "2026-06-18T04:06:20Z" # Matches user's provided newsletter timestamp
 
 # A++ GLOBAL IMAGE MAP (for consistent image selection)
+# v9.2.10 FIX: Values are lists so random.choice() works correctly
 GLOBAL_IMAGE_MAP = {
-    'luxury': 'https://images.unsplash.com/photo-1613490493576-7fde63acd811?q=80&w=600',
-    'health': 'https://images.unsplash.com/photo-1505751172107-573220a7f12e?q=80&w=600',
-    'golf': 'https://images.unsplash.com/photo-1587174486073-ae5e5cff23aa?q=80&w=600',
-    'default': 'https://images.unsplash.com/photo-1451187580459-43490279c0fa?q=80&w=600'
+    'luxury': ['https://images.unsplash.com/photo-1613490493576-7fde63acd811?q=80&w=600'],
+    'health': ['https://images.unsplash.com/photo-1505751172107-573220a7f12e?q=80&w=600'],
+    'golf': ['https://images.unsplash.com/photo-1587174486073-ae5e5cff23aa?q=80&w=600'],
+    'default': ['https://images.unsplash.com/photo-1451187580459-43490279c0fa?q=80&w=600'],
+    'travel': ['https://images.unsplash.com/photo-1488646953014-85cb44e25828?q=80&w=600'],
+    'lifestyle': ['https://images.unsplash.com/photo-1511988617509-a57c8a288659?q=80&w=600'],
+    'food': ['https://images.unsplash.com/photo-1504674900247-0877df9cc836?q=80&w=600'],
+    'fashion': ['https://images.unsplash.com/photo-1445205170230-053b83016050?q=80&w=600'],
+    'home': ['https://images.unsplash.com/photo-1560448204-e02f11c3d0e2?q=80&w=600'],
+    'productivity': ['https://images.unsplash.com/photo-1499750310107-5fef28a66643?q=80&w=600'],
+    'tech': ['https://images.unsplash.com/photo-1518770660439-4636190af475?q=80&w=600'],
 }
 
 logger = logging.getLogger('silvius')
@@ -1333,7 +1341,7 @@ def generate_article_batch(topic="General"):
                 elif 'productivity' in safe_topic or 'tech' in safe_topic:
                     master_hero_image = random.choice(GLOBAL_IMAGE_MAP["productivity"]) # Use GLOBAL_IMAGE_MAP
                 else:
-                    master_hero_image = random.choice(VAULT_MATRIX["default"])
+                    master_hero_image = random.choice(GLOBAL_IMAGE_MAP["default"])
 
         # --- AI VS RAW EXTRACT ROUTING ---
         clean_html = None
