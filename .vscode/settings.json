@@ -1,0 +1,4 @@
+{
+    "chat.agent.sandbox.enabledWindows": "allowNetwork",
+    "CodeGPT.apiKey": "Ollama"
+}
