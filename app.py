@@ -1742,18 +1742,21 @@ def delivery_agent_send(target_email, subject, html_content):
                 pass
             return False
 
-    # Simulation / no key
-    try:
-        sim_resp = f"SIMULATED - {datetime.datetime.utcnow().isoformat()}"
-        execute_sql(
-            "UPDATE delivery_logs SET status = ?, provider_response = ? WHERE id = ?",
-            ('simulated', sim_resp[:400], log_id),
-            commit=True,
-        )
-    except Exception:
-        pass
-    logger.info('[SIMULATION] Would have sent email to %s', target_email)
-    return True
+    # Simulation / no key — v9.2.11 FIX: Only simulate if ALLOW_SIMULATE_DELIVERY is explicitly set
+    if os.environ.get('ALLOW_SIMULATE_DELIVERY', '0') == '1':
+        try:
+            sim_resp = f"SIMULATED - {datetime.datetime.utcnow().isoformat()}"
+            execute_sql(
+                "UPDATE delivery_logs SET status = ?, provider_response = ? WHERE id = ?",
+                ('simulated', sim_resp[:400], log_id),
+                commit=True,
+            )
+        except Exception:
+            pass
+        logger.info('[SIMULATION] Would have sent email to %s', target_email)
+        return True
+    logger.warning('[BLOCKED] Delivery to %s blocked: No RESEND_API_KEY configured and ALLOW_SIMULATE_DELIVERY not set.', target_email)
+    return False
 
 
 # --- Trial activation (durable fallback) -------------------------
@@ -1887,6 +1890,36 @@ def set_ai_state(state):
 
 
 # --- Routes (subset pulled from the full backup to restore Admin UI) ---
+# --- Admin helpers / auth -----------------------------------------
+def current_admin_api_key():
+    # Use ADMIN_API_KEY environment variable exclusively for admin API key
+    return (os.environ.get('ADMIN_API_KEY') or '').strip()
+
+
+def _admin_key_valid(req):
+    configured = current_admin_api_key()
+    if not configured:
+        return False
+    # Enforce header-based admin auth only (X-Admin-Key or Authorization: Bearer <key>)
+    header_key = (req.headers.get('X-Admin-Key') or '').strip()
+    auth_header = (req.headers.get('Authorization') or '').strip()
+    bearer_key = auth_header.split(' ', 1)[1].strip() if auth_header.lower().startswith('bearer ') else ''
+    return header_key == configured or bearer_key == configured
+
+
+def require_admin_key(func):
+    @functools.wraps(func)
+    def wrapper(*args, **kwargs):
+        if request.method == 'OPTIONS':
+            return make_response('', 200)
+        if session.get('admin_authenticated'):
+            return func(*args, **kwargs)
+        if not _admin_key_valid(request):
+            return jsonify({'error': 'unauthorized'}), 401
+        return func(*args, **kwargs)
+
+    return wrapper
+
 @app.route('/legal')
 def route_legal():
     return "<div style='font-family: sans-serif; max-width: 800px; margin: 40px auto; padding: 20px; color: #333;'><h1>Legal Overview</h1><p>Silvius Empire operates as a curated intelligence aggregator under Fair Use guidelines. We do not claim ownership of linked publisher content.</p></div>"
