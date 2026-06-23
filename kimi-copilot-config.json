@@ -1,0 +1,18 @@
+{
+  "name": "Kimi-K2.6",
+  "vendor": "nvidia",
+  "apiKey": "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",
+  "apiType": "chat-completions",
+  "apiBase": "https://integrate.api.nvidia.com/v1",
+  "models": [
+    {
+      "id": "moonshotai/kimi-k2.6",
+      "name": "Kimi-K2.6",
+      "url": "https://integrate.api.nvidia.com/v1/chat/completions",
+      "toolCalling": true,
+      "vision": true,
+      "maxInputTokens": 128000,
+      "maxOutputTokens": 16000
+    }
+  ]
+}
