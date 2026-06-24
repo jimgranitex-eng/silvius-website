@@ -1286,7 +1286,7 @@ def generate_article_batch(topic="General"):
         if not master_hero_image and newsletter_sections and newsletter_sections[0].get('title'):
             first_title = newsletter_sections[0].get('title', '').lower()
             keyword = next((k for k in GLOBAL_IMAGE_MAP if k in first_title), 'default')
-            master_hero_image = GLOBAL_IMAGE_MAP[keyword]
+            master_hero_image = random.choice(GLOBAL_IMAGE_MAP[keyword])
             
         if not master_hero_image:
             selected = None
