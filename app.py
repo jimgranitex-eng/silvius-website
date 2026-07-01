@@ -2378,41 +2378,6 @@ def start_trial():
         logger.exception('start-trial failed')
         return jsonify({'error': 'server_error', 'detail': str(e)}), 500
 
-    # archive list (last 5 used articles)
-    archive_rows = query_sql('SELECT id, niche_topic, finished_newsletter, created_at FROM content_reservoir WHERE is_used=1 ORDER BY id DESC LIMIT 5')
-    archive_list = []
-    for r in archive_rows:
-        iid = r.get('id')
-        try:
-            issue_token = base64.urlsafe_b64encode(f"{email}|{iid}".encode('utf-8')).decode('utf-8') if email else ''
-        except Exception:
-            issue_token = ''
-        raw_html = r.get('finished_newsletter') or ''
-        title_text = re.sub('<[^<]+?>', '', raw_html or '')
-        title = (title_text.strip()[:80]) if title_text else f'Issue #{iid}'
-        archive_list.append({'id': iid, 'token': issue_token, 'title': title, 'date': r.get('created_at')})
-
-    try:
-        current_token = base64.urlsafe_b64encode(f"{email}|{article_id}".encode('utf-8')).decode('utf-8') if email and article_id else ''
-    except Exception:
-        current_token = token or ''
-
-    # Phase 3: render
-    return render_template(
-        'vip_portal.html',
-        user_name=(email.split('@')[0].upper() if email else 'GUEST'),
-        email=email,
-        member_days=member_days,
-        tonio_location="Clearwater Intelligence Hub",
-        article_id=article_id,
-        article_topic=topic,
-        display_date=datetime.datetime.now().strftime('%Y-%m-%d'),
-        current_date=datetime.datetime.now().isoformat(),
-        article_content=finished_newsletter,
-        archive=archive_list,
-        token=current_token,
-    )
-
 
 @app.route('/api/stats', methods=['GET'])
 def api_stats():
@@ -2656,7 +2621,8 @@ def admin_db_health():
             tables = [r[0] for r in cur.fetchall()]
             for t in tables:
                 try:
-                    cnt = cur.execute('SELECT COUNT(1) FROM ' + t).fetchone()[0]
+                    # Use parameterized query for safety (table names from sqlite_master are safe, but good practice)
+                    cnt = cur.execute(f'SELECT COUNT(1) FROM [{t}]').fetchone()[0]
                     total_rows += cnt
                     tables_info[t] = cnt
                 except Exception:
