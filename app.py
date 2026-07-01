@@ -4,6 +4,8 @@
 # ==========================================
 import os
 import sqlite3
+import hashlib
+import hmac
 
 import threading
 import time
@@ -221,10 +223,58 @@ CORS(app, resources={r"/*": {"origins": "*"}}, supports_credentials=True)
 app.secret_key = os.environ.get('FLASK_SECRET_KEY', 'dev-silvius-secret')
 
 # A++ GLOBAL CONSTANTS (Timestamped for Forensic Audit)
-CURRENT_ENGINE_VERSION = "v9.2.9 | 2026-06-18 | A++_FINAL_OVERHAUL"
-CURRENT_NEWSLETTER_VERSION = "v9.2.9 | 2026-06-18 | A++_FINAL_OVERHAUL"
-FORENSIC_AUDIT_STAMP = "FBI-DEEP-AUDIT-v9.2.9 | 2026-06-18 | ALL_SYNCED_A++"
-FORENSIC_AUDIT_DATE = "2026-06-18T04:06:20Z" # Matches user's provided newsletter timestamp
+CURRENT_ENGINE_VERSION = "v10.0.0-A++ | 2026-07-01 | A++_DEEP_AUDIT_OVERHAUL"
+CURRENT_NEWSLETTER_VERSION = "v10.0.0-A++ | 2026-07-01 | A++_DEEP_AUDIT_OVERHAUL"
+FORENSIC_AUDIT_STAMP = "A++-DEEP-AUDIT-v10.0.0 | 2026-07-01 | ALL_SYNCED_A++"
+FORENSIC_AUDIT_DATE = "2026-07-01T17:11:00Z"
+
+# A++ TOKEN SECRET: Used for HMAC-signed unlock tokens (tamper-proof)
+TOKEN_SECRET = os.environ.get('TOKEN_SECRET', app.secret_key or 'silvius-token-secret-v10')
+
+# A++ RATE LIMIT: Simple in-memory token bucket for /start-trial
+_rate_limit_bucket = {}
+RATE_LIMIT_MAX = int(os.environ.get('RATE_LIMIT_PER_MIN', '10'))
+RATE_LIMIT_WINDOW = 60  # seconds
+
+def _check_rate_limit(key):
+    """Simple in-memory rate limiter. Returns True if allowed, False if rate-limited."""
+    now = time.time()
+    bucket = _rate_limit_bucket.get(key, [])
+    # Purge old entries
+    bucket = [t for t in bucket if now - t < RATE_LIMIT_WINDOW]
+    if len(bucket) >= RATE_LIMIT_MAX:
+        _rate_limit_bucket[key] = bucket
+        return False
+    bucket.append(now)
+    _rate_limit_bucket[key] = bucket
+    return True
+
+def _sign_token(email, article_id):
+    """Create an HMAC-SHA256 signed token: base64(email|article_id|expiry|signature)."""
+    expiry = int(time.time()) + 86400  # 24 hours
+    payload = f"{email}|{article_id}|{expiry}"
+    sig = hmac.new(TOKEN_SECRET.encode('utf-8'), payload.encode('utf-8'), hashlib.sha256).hexdigest()[:16]
+    return base64.urlsafe_b64encode(f"{payload}|{sig}".encode('utf-8')).decode('utf-8')
+
+def _verify_token(token):
+    """Verify an HMAC-signed token. Returns (email, article_id) or (None, None) if invalid."""
+    try:
+        decoded = base64.urlsafe_b64decode(token).decode('utf-8')
+        parts = decoded.split('|')
+        if len(parts) != 4:
+            return None, None
+        email, article_id, expiry, sig = parts
+        # Check expiry
+        if int(expiry) < time.time():
+            return None, None
+        # Verify signature
+        payload = f"{email}|{article_id}|{expiry}"
+        expected_sig = hmac.new(TOKEN_SECRET.encode('utf-8'), payload.encode('utf-8'), hashlib.sha256).hexdigest()[:16]
+        if not hmac.compare_digest(sig, expected_sig):
+            return None, None
+        return email, article_id
+    except Exception:
+        return None, None
 
 # A++ GLOBAL IMAGE MAP (for consistent image selection)
 # v9.2.10 FIX: Values are lists so random.choice() works correctly
@@ -1838,9 +1888,9 @@ def _enqueue_trial_activation(payload):
         subject = f"{subject_prefix} {tp.capitalize()}"
 
         try:
-            # Generate a URL-safe Base64 token for edition unlock links
+            # A++ v10.0.0: Generate HMAC-signed token (tamper-proof, 24h expiry)
             try:
-                token = base64.urlsafe_b64encode(f"{em}|{article_id}".encode('utf-8')).decode('utf-8') if em and article_id else ''
+                token = _sign_token(em, str(article_id)) if em and article_id else ''
             except Exception:
                 token = ''
             
@@ -2322,6 +2372,11 @@ def studio_test_send_v6_1(item_id):
 def start_trial():
     if request.method == 'OPTIONS':
         return jsonify({'ok': True}), 200
+    # A++ RATE LIMIT: Check rate limit by IP
+    client_ip = request.remote_addr or 'unknown'
+    if not _check_rate_limit(f"signup:{client_ip}"):
+        logger.warning(f"[RATE_LIMIT] Signup blocked for {client_ip}")
+        return jsonify({"error": "Too many requests. Please wait before trying again."}), 429
     data = request.get_json(silent=True) or (request.form.to_dict() if request.form else {}) or {}
     def _safe_strip(v):
         try:
