@@ -360,6 +360,21 @@ def query_sql(query, params=(), one=False):
         conn.close()
 
 
+def fetch_one(query, params=()):
+    """Fetch a single row as a dict. Returns None if no rows."""
+    conn = get_db()
+    cur = conn.cursor()
+    try:
+        cur.execute(query, params)
+        row = cur.fetchone()
+        if row:
+            return dict(row)
+        return None
+    finally:
+        cur.close()
+        conn.close()
+
+
 def scalar(query, params=()):
     row = fetch_one(query, params)
     if row:
