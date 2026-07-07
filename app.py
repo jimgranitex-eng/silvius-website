@@ -1957,7 +1957,11 @@ def _admin_key_valid(req):
     configured = current_admin_api_key()
     if not configured:
         return False
-    # Enforce header-based admin auth only (X-Admin-Key or Authorization: Bearer <key>)
+    # Check query parameter first (for URL-based access like /command-center?key=...)
+    query_key = (req.args.get('key') or '').strip()
+    if query_key and query_key == configured:
+        return True
+    # Enforce header-based admin auth (X-Admin-Key or Authorization: Bearer <key>)
     header_key = (req.headers.get('X-Admin-Key') or '').strip()
     auth_header = (req.headers.get('Authorization') or '').strip()
     bearer_key = auth_header.split(' ', 1)[1].strip() if auth_header.lower().startswith('bearer ') else ''
@@ -3494,6 +3498,27 @@ try:
 except Exception as _dr_err:
     logger.warning('dashboard_routes registration failed: %s', _dr_err)
 
+
+# ==========================================
+# STARTUP SEED: Auto-populate reservoir on cold start
+# ==========================================
+def _startup_seed():
+    """Seed the reservoir on cold start so /api/unlock-edition has content."""
+    try:
+        for topic in ['General', 'Tech', 'Health', 'Finance']:
+            count = scalar("SELECT COUNT(1) FROM content_reservoir WHERE niche_topic = ?", (topic,)) or 0
+            if count == 0:
+                logger.info(f"[STARTUP] Reservoir empty for '{topic}' — auto-seeding...")
+                seed_reservoir_if_empty(topic)
+    except Exception as e:
+        logger.warning(f"[STARTUP] Auto-seed failed (non-fatal): {e}")
+
+# Run startup seed in a background thread so the app boots fast
+try:
+    t = threading.Thread(target=_startup_seed, daemon=True)
+    t.start()
+except Exception:
+    pass
 
 if __name__ == '__main__':
     port = int(os.environ.get('PORT', '5000'))

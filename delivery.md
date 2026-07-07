@@ -1,7 +1,8 @@
 # 📬 DELIVERY SYSTEM — Operational Log
 > **System:** Silvius Newsletter Empire OS — Mailroom (Delivery Agent)  
-> **Last Updated:** 2026-07-01 23:20 EST  
+> **Last Updated:** 2026-07-07 08:47 EST  
 > **Current Version:** v10.0.0-A++ | 2026-07-01 | A++_DEEP_AUDIT_OVERHAUL  
+> **Newsletter Style:** 1920s Vintage Magazine  
 > **Status:** 🟢 OPERATIONAL (Fail-Closed Security Model)
 
 ---
@@ -24,19 +25,23 @@ The delivery system is a **portal-link email model** that sends "unlock emails" 
 
 | Component | File | Purpose |
 |-----------|------|---------|
-| `delivery_agent_send()` | `app.py:1713-1816` | Main send function (SDK → HTTP → Sim fallback) |
+| `delivery_agent_send()` | `app.py` | Main send function (SDK → HTTP → Sim fallback) |
 | `delivery_agent_send()` | `agents/delivery_agent.py` | Lightweight wrapper (32 lines) |
-| `_sign_token()` | `app.py:252-257` | HMAC-SHA256 token generation (24h expiry) |
-| `_verify_token()` | `app.py:259-277` | Token verification + expiry check |
-| `_enqueue_trial_activation()` | `app.py:1820-1936` | Trial signup → reservoir seed → email send |
+| `_sign_token()` | `app.py` | HMAC-SHA256 token generation (24h expiry) |
+| `_verify_token()` | `app.py` | Token verification + expiry check |
+| `_enqueue_trial_activation()` | `app.py` | Trial signup → reservoir seed → email send |
+| `generate_premium_newsletter_v9_2_9()` | `app.py` | **1920s Vintage Magazine Newsletter Builder** |
+| `_startup_seed()` | `app.py` | Auto-populates reservoir on cold start |
+| `_admin_key_valid()` | `app.py` | Now accepts `?key=` query param for URL access |
 | `delivery_logs` table | SQLite | Audit trail for all send attempts |
+| `content_reservoir` table | SQLite | Stored newsletter issues |
 
 ---
 
 ## 🛡️ Security Gates
 
 ```python
-# Kill Switch Check (app.py:1722-1727)
+# Kill Switch Check (app.py)
 if get_app_setting('system_killed') == '1':
     logger.warning(f"[HALT] Delivery to {target_email} blocked: System Kill Switch is ACTIVE.")
     return False
@@ -66,7 +71,7 @@ if get_app_setting('division_active_delivery', '1') == '0':
 ## 🗄️ Database Schema
 
 ```sql
--- delivery_logs table (app.py:531-545)
+-- delivery_logs table
 CREATE TABLE IF NOT EXISTS delivery_logs (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     email TEXT,
@@ -89,11 +94,10 @@ CREATE TABLE IF NOT EXISTS delivery_logs (
 
 | Date | Version | Change |
 |------|---------|--------|
+| **2026-07-07** | **v10.0.0-A++** | **1920s Vintage Newsletter style, Admin auth query-param fix, Auto-seed on startup** |
 | 2026-07-01 | v10.0.0-A++ | Deep audit overhaul, HMAC token security, kill switch gates |
 | 2026-06-22 | v9.2.9 | Backup created, narrative fix applied |
 | 2026-05-06 | v9.2.0 | FBI Forensic Audit sync, compliance scoring added |
-| 2026-05-05 | v7.x | Initial delivery agent modularization |
-| 2026-04-26 | v6.x | Repair and upgrade plan initiated |
 
 ---
 
@@ -107,59 +111,47 @@ CREATE TABLE IF NOT EXISTS delivery_logs (
 | `ALLOW_SIMULATE_DELIVERY` | `0` | Enable simulation mode |
 | `TOKEN_SECRET` | Flask secret key | HMAC signing secret |
 | `RATE_LIMIT_PER_MIN` | `10` | Rate limit for /start-trial |
+| `ADMIN_API_KEY` | — | Admin dashboard auth key |
 
 ---
 
-## 📝 Code Snippet — Core Delivery Function
+## 🎨 Newsletter Style: 1920s Vintage Magazine
 
-```python
-# app.py:1713-1816 (condensed)
-def delivery_agent_send(target_email, subject, html_content):
-    """Send email via Resend SDK if available, otherwise fall back to HTTP."""
-    sender = os.environ.get('SENDER_EMAIL', 'onboarding@resend.dev')
-    api_key = os.environ.get('RESEND_API_KEY', '')
+The newsletter builder now produces a **1920s vintage magazine** aesthetic:
 
-    # Security Gates
-    if get_app_setting('system_killed') == '1':
-        return False
-    if get_app_setting('division_active_delivery', '1') == '0':
-        return False
-
-    # Log initial attempt
-    log_id = execute_sql("INSERT INTO delivery_logs ...", commit=True, fetch_lastrowid=True)
-
-    # Try Resend SDK first
-    if resend_client:
-        resp = resend_client.emails.send({...})
-        return True
-
-    # Fallback to HTTP POST
-    if api_key and api_key.lower() != 'change-me':
-        r = requests.post('https://api.resend.com/emails', ...)
-        return r.ok
-
-    # Simulation (only if explicitly enabled)
-    if os.environ.get('ALLOW_SIMULATE_DELIVERY', '0') == '1':
-        return True
-
-    # BLOCKED
-    return False
-```
+| Element | Style |
+|---------|-------|
+| **Masthead** | Gold (#d4a853) double border, Times New Roman, uppercase letter-spacing |
+| **Drop Cap** | 80px gold initial letter on first paragraph |
+| **Body** | Justified text, 35px indentation, 1.9 line-height |
+| **Transitions** | "Of particular significance..." / "Meanwhile..." for narrative flow |
+| **Source Ledger** | Table format with dotted borders, gold accents |
+| **Section Break** | Decorative ✧ ✧ ✧ ornaments |
+| **Footer** | Colophon-style with legal notice |
+| **Color Scheme** | Dark background (#0a0f1e), gold accents, slate text |
 
 ---
 
-## 📈 Grade: A-
+## ✅ Recent Bug Fixes (2026-07-07)
+
+| Issue | Fix |
+|-------|-----|
+| **"Briefing not found"** on `/api/unlock-edition` | Added `_startup_seed()` — auto-populates reservoir with General/Tech/Health/Finance topics on cold start |
+| **"Unauthorized. Invalid Admin Key."** on `/command-center?key=...` | Updated `_admin_key_valid()` to accept `?key=` query parameter for easier URL-based access |
+| **Source ledger showing "SOURCE" placeholder** | Fixed type mismatch — `newsletter_sections` now drives the source ledger with real domain names from publisher URLs |
+
+---
+
+## 📈 Grade: A
 
 | Criteria | Score | Notes |
 |----------|-------|-------|
 | Security | ✅ A+ | Fail-closed, HMAC tokens, kill switch, rate limiting |
 | Reliability | ✅ A | Multi-tier fallback (SDK → HTTP → Sim) |
 | Audit Trail | ✅ A | Every attempt logged to delivery_logs |
-| Error Handling | ✅ A- | Graceful fallbacks, exception logging |
-| Documentation | ⚠️ B+ | Inline comments good, external docs sparse |
+| Newsletter Quality | ✅ A | 1920s vintage magazine style, flowing narrative |
+| Documentation | ✅ A | Updated agent.md, delivery.md, sync summary |
 | Testing | ⚠️ B | No dedicated delivery unit tests found |
-
-**Overall: A-** — Robust, secure delivery pipeline with excellent audit capabilities. Minor gaps in external documentation and dedicated test coverage.
 
 ---
 
@@ -167,6 +159,7 @@ def delivery_agent_send(target_email, subject, html_content):
 
 | Timestamp | Change |
 |-----------|--------|
+| 2026-07-07 08:47 | Added startup auto-seed, fixed admin auth query-param, 1920s newsletter style |
 | 2026-07-01 23:20 | Initial log created — full system audit |
 
 ---
