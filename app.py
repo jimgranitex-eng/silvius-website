@@ -2607,37 +2607,124 @@ def api_admin_stats():
 @app.route('/api/admin/live-feed', methods=['GET'])
 @require_admin_key
 def api_admin_live_feed():
-    return jsonify({
-        'ok': True,
-        'events': [],
-        'message': 'Live feed not available in lightweight mode.'
-    }), 200
+    """Real-time feed: recent delivery logs, signups, and agent audit entries."""
+    try:
+        events = []
+        # Recent deliveries
+        deliveries = execute_sql(
+            "SELECT target_email, topic, status, created_at FROM delivery_logs ORDER BY id DESC LIMIT 10"
+        ) or []
+        for d in deliveries:
+            events.append({
+                'type': 'delivery',
+                'message': f"{d['status']}: {d['topic']} to {d['target_email']}",
+                'timestamp': d['created_at']
+            })
+        # Recent signups
+        signups = execute_sql(
+            "SELECT email, plan, created_at FROM subscribers ORDER BY id DESC LIMIT 5"
+        ) or []
+        for s in signups:
+            events.append({
+                'type': 'signup',
+                'message': f"New {s['plan']} subscriber: {s['email']}",
+                'timestamp': s['created_at']
+            })
+        # Recent audit entries
+        audits = execute_sql(
+            "SELECT agent, task, timestamp FROM agent_audit ORDER BY id DESC LIMIT 5"
+        ) or []
+        for a in audits:
+            events.append({
+                'type': 'audit',
+                'message': f"{a['agent']}: {a['task']}",
+                'timestamp': a['timestamp']
+            })
+        events.sort(key=lambda x: str(x.get('timestamp', '')), reverse=True)
+        return jsonify({'ok': True, 'events': events[:20]}), 200
+    except Exception as e:
+        logger.exception('api_admin_live_feed failed: %s', e)
+        return jsonify({'ok': True, 'events': [], 'error': str(e)}), 200
 
 
 @app.route('/api/admin/live-stats', methods=['GET'])
 @require_admin_key
 def api_admin_live_stats():
-    return jsonify({
-        'ok': True,
-        'live': True,
-        'stats': {
-            'reservoir': scalar('SELECT COUNT(1) FROM content_reservoir') or 0,
-            'subscribers': scalar('SELECT COUNT(1) FROM subscribers') or 0,
-        },
-        'note': 'Live stats are limited in lean mode.'
-    }), 200
+    """Live stats from the database — real subscriber counts, reservoir depth, and delivery numbers."""
+    try:
+        total_subs = scalar('SELECT COUNT(1) FROM subscribers') or 0
+        trial_subs = scalar("SELECT COUNT(1) FROM subscribers WHERE status='trial'") or 0
+        paid_subs = total_subs - trial_subs
+        reservoir = scalar('SELECT COUNT(1) FROM content_reservoir') or 0
+        deliveries_today = scalar("SELECT COUNT(1) FROM delivery_logs WHERE created_at >= datetime('now', '-1 day')") or 0
+        sent_today = scalar("SELECT COUNT(1) FROM delivery_logs WHERE status='sent' AND created_at >= datetime('now', '-1 day')") or 0
+        
+        # Calculate conversion rate (paid subs / total subs)
+        conversion = round((paid_subs / total_subs * 100) if total_subs > 0 else 0, 1)
+        
+        return jsonify({
+            'ok': True,
+            'live': True,
+            'stats': {
+                'subscribers': total_subs,
+                'trials': trial_subs,
+                'paid': paid_subs,
+                'reservoir': reservoir,
+                'deliveries_today': deliveries_today,
+                'sent_today': sent_today,
+                'conversion': conversion
+            }
+        }), 200
+    except Exception as e:
+        logger.exception('api_admin_live_stats failed: %s', e)
+        return jsonify({'ok': False, 'live': False, 'error': str(e)}), 200
 
 
 @app.route('/api/admin/executive-audit', methods=['GET'])
 @require_admin_key
 def api_admin_executive_audit():
-    return jsonify({
-        'ok': True,
-        'audit': {
-            'note': 'Executive audit data is not available in lean mode.',
-            'time': datetime.datetime.utcnow().replace(microsecond=0).isoformat() + 'Z'
-        }
-    }), 200
+    """Executive audit with real database numbers — no simulated data."""
+    try:
+        total_subs = scalar('SELECT COUNT(1) FROM subscribers') or 0
+        trial_subs = scalar("SELECT COUNT(1) FROM subscribers WHERE status='trial'") or 0
+        paid_subs = total_subs - trial_subs
+        reservoir = scalar('SELECT COUNT(1) FROM content_reservoir') or 0
+        reservoir_used = scalar('SELECT COUNT(1) FROM content_reservoir WHERE is_used = 1') or 0
+        deliveries = scalar('SELECT COUNT(1) FROM delivery_logs') or 0
+        deliveries_sent = scalar("SELECT COUNT(1) FROM delivery_logs WHERE status='sent'") or 0
+        deliveries_failed = scalar("SELECT COUNT(1) FROM delivery_logs WHERE status='failed'") or 0
+        audit_entries = scalar('SELECT COUNT(1) FROM agent_audit') or 0
+        legal_reviews = scalar('SELECT COUNT(1) FROM legal_reviews') or 0
+        
+        return jsonify({
+            'ok': True,
+            'audit': {
+                'time': datetime.datetime.utcnow().replace(microsecond=0).isoformat() + 'Z',
+                'subscribers': {
+                    'total': total_subs,
+                    'trial': trial_subs,
+                    'paid': paid_subs
+                },
+                'reservoir': {
+                    'total': reservoir,
+                    'used': reservoir_used,
+                    'unused': reservoir - reservoir_used
+                },
+                'delivery': {
+                    'total_attempts': deliveries,
+                    'sent': deliveries_sent,
+                    'failed': deliveries_failed,
+                    'success_rate': round((deliveries_sent / deliveries * 100) if deliveries > 0 else 0, 1)
+                },
+                'audit_trail': audit_entries,
+                'legal_reviews': legal_reviews,
+                'engine': CURRENT_ENGINE_VERSION,
+                'newsletter': get_app_setting('active_newsletter_version') or CURRENT_NEWSLETTER_VERSION
+            }
+        }), 200
+    except Exception as e:
+        logger.exception('api_admin_executive_audit failed: %s', e)
+        return jsonify({'ok': False, 'audit': {'error': str(e), 'time': datetime.datetime.utcnow().replace(microsecond=0).isoformat() + 'Z'}}), 200
 
 
 @app.route('/api/system-status', methods=['GET'])
