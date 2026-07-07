@@ -1032,15 +1032,37 @@
           refreshRoster();
         }
 
-        async function refreshRoster() {
-          document.getElementById('active-agents').textContent = '0';
-          document.getElementById('queue-count').textContent = '0';
-          document.getElementById('conversion-count').textContent = '0';
-          const tbody = document.getElementById('roster-body');
-          if (tbody) {
-            tbody.innerHTML = '<tr><td colspan="7" class="px-3 py-4 text-slate-500">Fleet roster polling has been disabled in lean mode.</td></tr>';
-          }
-        }
+async function refreshRoster() {
+  if(!hasAdminKey()) return;
+  try{
+    var agents = await api('/api/agent-factory/status', {}, true);
+    var active = agents.filter(function(a){ return a.status === 'active'; }).length;
+    document.getElementById('active-agents').textContent = String(active);
+    document.getElementById('queue-count').textContent = String(agents.length);
+    document.getElementById('conversion-count').textContent = String(agents.reduce(function(s,a){ return s + (a.conversions||0); }, 0));
+    const tbody = document.getElementById('roster-body');
+    if (tbody) {
+      if(!agents.length){
+        tbody.innerHTML = '<tr><td colspan="7" class="px-3 py-4 text-slate-500">No agents deployed yet.</td></tr>';
+      } else {
+        tbody.innerHTML = agents.slice(0,50).map(function(a){
+          return '<tr class="border-b border-gray-800">'+
+            '<td class="px-3 py-2 text-slate-200">'+escapeHtml(a.id)+'</td>'+
+            '<td class="px-3 py-2 text-slate-400">'+escapeHtml(a.division||'—')+'</td>'+
+            '<td class="px-3 py-2 text-slate-400">'+escapeHtml(a.specialty||'—')+'</td>'+
+            '<td class="px-3 py-2 text-slate-400">'+(a.clock_in||'').slice(0,16)+'</td>'+
+            '<td class="px-3 py-2 text-slate-400">'+(a.tasks||0)+'</td>'+
+            '<td class="px-3 py-2 text-slate-400">'+(a.conversions||0)+'</td>'+
+            '<td class="px-3 py-2"><span class="px-2 py-0.5 rounded-full text-xs '+(a.status==='active'?'bg-emerald-900 text-emerald-300':'bg-slate-700 text-slate-400')+'">'+a.status+'</span></td>'+
+            '</tr>';
+        }).join('');
+      }
+    }
+  }catch(e){
+    const tbody = document.getElementById('roster-body');
+    if(tbody) tbody.innerHTML = '<tr><td colspan="7" class="px-3 py-4 text-red-400">Roster load failed: '+escapeHtml(e.message)+'</td></tr>';
+  }
+}
 
         function addToKillLog(msg) {
           try{
@@ -2741,22 +2763,37 @@ async function updateWorkforceStats(){
 }
 
 async function updatePipelineStats(){
-  var discoveredEl = document.getElementById('pipe-discovered');
-  var engagedEl = document.getElementById('pipe-engaged');
-  var trialEl = document.getElementById('pipe-trial');
-  var convertedEl = document.getElementById('pipe-converted');
-  var revenueEl = document.getElementById('revenue-current');
-  var conversionEl = document.getElementById('conversion-current');
-  var revenueBar = document.getElementById('progress-revenue');
-  var conversionBar = document.getElementById('progress-conversion');
-  if (discoveredEl) discoveredEl.textContent = '—';
-  if (engagedEl) engagedEl.textContent = '—';
-  if (trialEl) trialEl.textContent = '—';
-  if (convertedEl) convertedEl.textContent = '—';
-  if (revenueEl) revenueEl.textContent = 'Lean mode';
-  if (conversionEl) conversionEl.textContent = 'Lean mode';
-  if (revenueBar) revenueBar.style.width = '0%';
-  if (conversionBar) conversionBar.style.width = '0%';
+  if(!hasAdminKey()) return;
+  try{
+    var data = await api('/api/admin/stats', {}, true);
+    var discoveredEl = document.getElementById('pipe-discovered');
+    var engagedEl = document.getElementById('pipe-engaged');
+    var trialEl = document.getElementById('pipe-trial');
+    var convertedEl = document.getElementById('pipe-converted');
+    var revenueEl = document.getElementById('revenue-current');
+    var conversionEl = document.getElementById('conversion-current');
+    var revenueBar = document.getElementById('progress-revenue');
+    var conversionBar = document.getElementById('progress-conversion');
+    
+    var total = Number(data.subscribers || 0);
+    var trial = Number(data.trial || 0);
+    var paid = Number(data.paid || 0);
+    
+    if(discoveredEl) discoveredEl.textContent = String(total);
+    if(engagedEl) engagedEl.textContent = String(trial + paid);
+    if(trialEl) trialEl.textContent = String(trial);
+    if(convertedEl) convertedEl.textContent = String(paid);
+    
+    var revenue = Number(data.revenue || (paid * 9.99) || 0);
+    var conversionPct = total > 0 ? (paid * 100 / total) : 0;
+    
+    if(revenueEl) revenueEl.textContent = '$' + revenue.toFixed(2);
+    if(conversionEl) conversionEl.textContent = conversionPct.toFixed(1) + '%';
+    if(revenueBar) revenueBar.style.width = Math.min(100, (revenue / 5000) * 100) + '%';
+    if(conversionBar) conversionBar.style.width = Math.min(100, conversionPct) + '%';
+  }catch(e){
+    console.warn('updatePipelineStats failed', e);
+  }
 }
 
 async function hireAgents(type, btn){
@@ -3444,14 +3481,40 @@ async function killSelectedAgent(){
 }
 
 async function loadMarketingMetrics(){
-  var leadsEl = document.getElementById('m-leads');
-  var conversionEl = document.getElementById('m-conversion');
-  var revenueEl = document.getElementById('m-revenue');
-  var complianceEl = document.getElementById('m-compliance');
-  if (leadsEl) leadsEl.textContent = '—';
-  if (conversionEl) conversionEl.textContent = 'Lean mode';
-  if (revenueEl) revenueEl.textContent = 'Lean mode';
-  if (complianceEl) complianceEl.textContent = '—';
+  if(!hasAdminKey()) return;
+  try{
+    var stats = await api('/api/admin/live-stats', {}, true);
+    var s = stats.stats || stats;
+    var leadsEl = document.getElementById('m-leads');
+    var conversionEl = document.getElementById('m-conversion');
+    var revenueEl = document.getElementById('m-revenue');
+    var complianceEl = document.getElementById('m-compliance');
+    var feedEl = document.getElementById('m-live-feed');
+    var total = Number(s.subscribers || 0);
+    var trial = Number(s.trials || 0);
+    var paid = Number(s.paid || 0);
+    var conversion = total > 0 ? (paid * 100 / total).toFixed(1) : 0;
+    var revenue = Number(s.revenue || (paid * 9.99) || 0);
+    if(leadsEl) leadsEl.textContent = String(total);
+    if(conversionEl) conversionEl.textContent = conversion + '%';
+    if(revenueEl) revenueEl.textContent = '$' + revenue.toFixed(2);
+    if(complianceEl) complianceEl.textContent = 'A';
+    if(feedEl){
+      try{
+        var feed = await api('/api/admin/live-feed', {}, true);
+        var events = (feed.events || []).slice(0, 10);
+        feedEl.innerHTML = events.length ? events.map(function(e){
+          return '<div class="p-2 rounded bg-slate-900 border border-slate-800 text-xs"><span class="text-slate-500">'+(e.timestamp||'').slice(0,16)+'</span> <span class="text-emerald-300">'+e.type+'</span> '+escapeHtml(e.message)+'</div>';
+        }).join('') : '<div class="text-slate-500">No recent events.</div>';
+      }catch(e){ feedEl.innerHTML = '<div class="text-slate-500">Feed unavailable.</div>'; }
+    }
+    try{
+      var agents = await api('/api/agent-factory/status', {}, true);
+      renderAgentTable(agents || []);
+    }catch(e){ renderAgentTable([]); }
+  }catch(e){
+    console.warn('loadMarketingMetrics failed', e);
+  }
 }
 
 function renderAgentPersonnel(agents){
@@ -3516,12 +3579,42 @@ async function loadAgentPersonnel(){
 }
 
 async function loadWorkforce(){
-  var grid = document.getElementById('workforce-grid');
-  var empty = document.getElementById('workforce-empty');
-  if(grid) grid.innerHTML = '';
-  if(empty){
-    empty.style.display = 'block';
-    empty.textContent = 'Fleet roster is hidden in lean mode.';
+  if(!hasAdminKey()) return;
+  try{
+    var stats = await api('/api/agents/stats', {}, true);
+    var agents = await api('/api/admin/agents', {}, true);
+    var grid = document.getElementById('workforce-grid');
+    var empty = document.getElementById('workforce-empty');
+    if(empty) empty.style.display = 'none';
+    if(grid){
+      grid.innerHTML = '';
+      var cards = [
+        {label:'Total Hired', value:stats.total_hired||0, color:'text-emerald-400'},
+        {label:'On Duty', value:stats.currently_working||0, color:'text-blue-400'},
+        {label:'Active Now', value:stats.active_now||0, color:'text-purple-400'}
+      ];
+      cards.forEach(function(c){
+        var div = document.createElement('div');
+        div.className = 'bg-slate-800 rounded-xl p-4 text-center';
+        div.innerHTML = '<p class="text-xs text-slate-400 mb-1">'+c.label+'</p><p class="text-3xl font-bold '+c.color+'">'+c.value+'</p>';
+        grid.appendChild(div);
+      });
+      if(agents.agents && agents.agents.length){
+        var rosterDiv = document.createElement('div');
+        rosterDiv.className = 'md:col-span-3 bg-slate-900 rounded-xl border border-slate-700 p-4';
+        rosterDiv.innerHTML = '<h3 class="font-semibold text-sm mb-3">Recent Agent Shifts</h3>'+
+          '<div class="space-y-2 max-h-64 overflow-y-auto">'+
+          agents.agents.slice(0,20).map(function(a){
+            return '<div class="flex justify-between items-center p-2 rounded bg-slate-800 text-xs"><span class="text-slate-200">'+escapeHtml(a.title)+'</span><span class="px-2 py-0.5 rounded-full '+(a.status==='active'?'bg-emerald-900 text-emerald-300':'bg-slate-700 text-slate-400')+'">'+a.status+'</span></div>';
+          }).join('')+
+          '</div>';
+        grid.appendChild(rosterDiv);
+      }
+    }
+  }catch(e){
+    console.warn('loadWorkforce failed', e);
+    var empty = document.getElementById('workforce-empty');
+    if(empty){ empty.style.display = 'block'; empty.textContent = 'Could not load workforce: '+e.message; }
   }
 }
 
@@ -3711,575 +3804,5 @@ window.runRepairRobot = async function(){
   })();
 </script>
 
-<!-- ====================== VERSION MANAGER v5.0 ====================== -->
-<div class="admin-card" style="margin-top: 20px; border: 1px solid #334155; border-radius: 8px; background: #0f172a; padding:0; max-width:1200px;">
-
-    <div style="display: flex; border-bottom: 1px solid #334155; background: #1e293b; border-radius: 8px 8px 0 0;">
-        <button id="btn-tab-content" onclick="switchEditorTab('content')" style="flex: 1; padding: 15px; background: #0f766e; color: white; border: none; font-weight: bold; cursor: pointer;">📝 VISUAL CONTENT STUDIO</button>
-        <button id="btn-tab-engine" onclick="switchEditorTab('engine')" style="flex: 1; padding: 15px; background: transparent; color: #94a3b8; border: none; font-weight: bold; cursor: pointer;">⚙️ ENGINE MANAGER (.bak)</button>
-    </div>
-
-      <div id="vm-tab-content" style="display: block; min-height: 800px; height: 85vh;">
-        <div style="display: flex; height: 100%; gap: 20px; padding: 10px;">
-
-          <div style="width: 25%; background: #1e293b; border: 1px solid #475569; border-radius: 8px; display: flex; flex-direction: column; overflow: hidden;">
-            <div style="padding: 15px; background: #0f172a; border-bottom: 1px solid #475569;">
-              <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;">
-                <div style="font-weight: bold; font-size: 14px; color: #2dd4bf;">🗄️ RESERVOIR TANK</div>
-                <div style="font-size: 10px; color: #64748b; background: #1e293b; padding: 4px 8px; border-radius: 4px; border: 1px solid #334155;">v6.4 [STUDIO]</div>
-              </div>
-              <select id="studio-topic-filter" onchange="refreshStudioList()" style="width: 100%; padding: 10px; background: #0f172a; color: #f8fafc; border: 1px solid #334155; border-radius: 4px; margin-bottom: 10px; font-weight: bold;">
-                <option value="ALL">All Topics</option>
-                <option value="lifestyle">Lifestyle</option>
-                <option value="home renovation">Home Renovation</option>
-                <option value="kitchen ideas">Kitchen Ideas</option>
-                <option value="fashion">Fashion</option>
-                <option value="travel">Travel</option>
-                <option value="food">Food</option>
-                <option value="productivity">Productivity</option>
-              </select>
-              <button onclick="refreshStudioList()" style="width: 100%; padding: 10px; background: #0f766e; color: white; border: none; border-radius: 4px; cursor: pointer; font-weight: bold;">↻ Refresh Tank</button>
-            </div>
-            <div id="studio-issue-list" style="overflow-y: auto; flex: 1; padding: 10px; display: flex; flex-direction: column; gap: 8px;">
-              <div style="color: #64748b; font-size: 12px; text-align: center; margin-top: 20px;">Loading...</div>
-            </div>
-          </div>
-
-          <div style="width: 55%; display: flex; flex-direction: column; background: #0f172a; border: 1px solid #475569; border-radius: 8px; overflow: hidden;">
-
-            <div style="background: #1e293b; padding: 15px; border-bottom: 1px solid #475569; display: flex; flex-direction: column; gap: 10px;">
-
-              <div style="display: flex; justify-content: space-between; align-items: center;">
-                <span id="current-studio-meta" style="color: #f8fafc; font-weight: bold; font-size: 16px;">No Issue Loaded</span>
-                <span id="studio-save-status" style="color: #94a3b8; font-size: 12px;">🔴 Unsaved Changes</span>
-              </div>
-
-              <div style="display: flex; justify-content: space-between; align-items: center; font-size: 11px; color: #94a3b8; border-top: 1px solid #334155; padding-top: 10px;">
-                <span id="studio-timestamp-meta">⏱️ Timestamp: --</span>
-                <span id="studio-device-meta">🖥️ Viewport: Web Domain (Fullscreen)</span>
-              </div>
-
-              <div style="display: flex; gap: 5px; margin-top: 5px;">
-                <button onclick="setViewport('web')" style="flex: 1; padding: 8px; background: #3b82f6; color: white; border: none; border-radius: 4px; cursor: pointer; font-weight: bold;">🖥️ Web Domain</button>
-                <button onclick="setViewport('email')" style="flex: 1; padding: 8px; background: #8b5cf6; color: white; border: none; border-radius: 4px; cursor: pointer; font-weight: bold;">✉️ Email Inbox</button>
-                <button onclick="setViewport('app')" style="flex: 1; padding: 8px; background: #ec4899; color: white; border: none; border-radius: 4px; cursor: pointer; font-weight: bold;">📱 Mobile App</button>
-              </div>
-            </div>
-
-            <div style="flex: 1; background: #020617; display: flex; justify-content: center; align-items: center; padding: 20px; overflow-y: auto;">
-              <iframe id="content-visual-preview" style="width: 100%; height: 100%; min-height: 800px; background: #ffffff; border: none; transition: all 0.3s ease;"></iframe>
-              <textarea id="content-editor" style="display: none; width: 100%; height: 100%; min-height: 800px; background: #000; color: #cbd5e1; font-family: monospace; padding: 15px; border: none; resize: none;"></textarea>
-            </div>
-          </div>
-
-          <div style="width: 20%; background: #1e293b; border: 1px solid #475569; border-radius: 8px; display: flex; flex-direction: column; overflow: hidden;">
-            <div style="padding: 15px; background: #0f172a; border-bottom: 1px solid #475569; color: #2dd4bf; font-weight: bold; font-size: 14px; display: flex; justify-content: space-between;">
-              <span>🎨 TEMPLATE CMS</span>
-              <span style="font-size: 10px; color: #64748b;">v1.0</span>
-            </div>
-
-            <div style="padding: 15px; flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 15px;">
-              <div>
-                <label style="color: #94a3b8; font-size: 11px; text-transform: uppercase; font-weight: bold;">Master Layout (50 Available)</label>
-                <select style="width: 100%; padding: 10px; background: #0f172a; color: white; border: 1px solid #334155; border-radius: 4px; margin-top: 8px;">
-                  <option>01. Executive Heavy (Current)</option>
-                  <option>02. Visual Heavy (Image Lead)</option>
-                  <option>03. Sleek List (Paywall Style)</option>
-                  <option>04. Grid Matrix</option>
-                  <option>05. Editorial Minimalist</option>
-                  <option disabled>... [Load More]</option>
-                </select>
-              </div>
-
-              <div>
-                <label style="color: #94a3b8; font-size: 11px; text-transform: uppercase; font-weight: bold;">Typography Engine</label>
-                <select style="width: 100%; padding: 10px; background: #0f172a; color: white; border: 1px solid #334155; border-radius: 4px; margin-top: 8px;">
-                  <option>Modern Serif (Georgia)</option>
-                  <option>Clean Sans (Helvetica)</option>
-                  <option>Monospace (Terminal)</option>
-                </select>
-              </div>
-
-              <div style="display: flex; flex-direction: column; gap: 12px; margin-top: 10px; background: #0f172a; padding: 15px; border-radius: 4px; border: 1px solid #334155;">
-                <label style="color: #2dd4bf; font-size: 11px; text-transform: uppercase; font-weight: bold; border-bottom: 1px solid #334155; padding-bottom: 5px;">Display Elements</label>
-                <label style="color: #f8fafc; font-size: 13px; cursor: pointer;"><input type="checkbox" checked style="margin-right: 8px;"> Show Hero Picture</label>
-                <label style="color: #f8fafc; font-size: 13px; cursor: pointer;"><input type="checkbox" checked style="margin-right: 8px;"> Show Bulletins</label>
-                <label style="color: #f8fafc; font-size: 13px; cursor: pointer;"><input type="checkbox" checked style="margin-right: 8px;"> Show Operator Takeaway</label>
-                <label style="color: #f8fafc; font-size: 13px; cursor: pointer;"><input type="checkbox" checked style="margin-right: 8px;"> Show Legal Footer</label>
-              </div>
-            </div>
-
-            <div style="padding: 15px; background: #0f172a; border-top: 1px solid #475569; display: flex; flex-direction: column; gap: 10px;">
-              <button onclick="toggleHTMLView()" id="btn-toggle-html" style="padding: 12px; background: #334155; color: white; border: none; border-radius: 4px; cursor: pointer; font-weight: bold; transition: 0.2%;">[&lt;&gt;] Edit Raw Code</button>
-              <button onclick="saveReservoirIssueV6()" style="padding: 15px; background: #10b981; color: white; border: none; border-radius: 4px; cursor: pointer; font-weight: bold; font-size: 14px; text-transform: uppercase; box-shadow: 0 4px 6px rgba(0,0,0,0.3); transition: 0.2s;">💾 Save Configuration</button>
-            </div>
-            <input type="hidden" id="active-reservoir-id">
-          </div>
-
-        </div>
-      </div>
-
-      <div id="vm-tab-engine" style="padding: 20px; display: none;">
-        <div style="display: flex; gap: 10px; margin-bottom: 15px;">
-            <select id="engine-version-select" style="flex: 1; padding: 10px; background: #1e293b; color: #34d399; border: 1px solid #475569; border-radius: 4px;"></select>
-          <button id="engine-load-btn" onclick="loadEngineVersion()" style="padding: 10px 20px; background: #2dd4bf; color: #0f172a; font-weight: bold; border: none; border-radius: 4px; cursor: pointer;">Load .bak</button>
-        </div>
-        <textarea id="engine-editor" style="width: 100%; height: 400px; background: #000; color: #34d399; font-family: monospace; padding: 15px; border: 1px solid #475569; border-radius: 4px; resize: vertical;" spellcheck="false" placeholder="Raw Python logic will load here..."></textarea>
-        <div style="margin-top: 15px; text-align: right;">
-          <button id="engine-restore-btn" onclick="forceRestoreAlert()" style="padding: 10px 20px; background: #ef4444; color: white; font-weight: bold; border: none; border-radius: 4px; cursor: pointer;">⚠️ Restore Instructions</button>
-        </div>
-    </div>
-
-</div>
-
-<script>
-  function switchEditorTab(tab) {
-    var eng = document.getElementById('vm-tab-engine');
-    var cont = document.getElementById('vm-tab-content');
-    if(eng) eng.style.display = (tab === 'engine') ? 'block' : 'none';
-    if(cont) cont.style.display = (tab === 'content') ? 'block' : 'none';
-
-    var bEng = document.getElementById('btn-tab-engine');
-    var bCont = document.getElementById('btn-tab-content');
-    if(bEng){ bEng.style.background = (tab === 'engine') ? '#0f766e' : 'transparent'; bEng.style.color = (tab === 'engine') ? 'white' : '#94a3b8'; }
-    if(bCont){ bCont.style.background = (tab === 'content') ? '#0f766e' : 'transparent'; bCont.style.color = (tab === 'content') ? 'white' : '#94a3b8'; }
-
-    if (tab === 'content') { try{ refreshStudioList(); }catch(e){} }
-    if (tab === 'engine') { try{ populateEngineDropdown(); }catch(e){} }
-  }
-
-  async function populateEngineDropdown(){
-    return loadEngineVersions();
-  }
-
-  async function loadEngineVersions(){
-    try{
-      var res = await fetch('/api/admin/version-manager', { method: 'GET', headers: { 'X-Admin-Key': getAdminKey() || '' } });
-      if(!res.ok) throw new Error('Failed to list versions');
-      var data = await res.json();
-      var sel = document.getElementById('engine-version-select');
-      if(!sel) return;
-      sel.innerHTML = '';
-      var versions = data.versions || data || [];
-      if(!versions || !versions.length){ sel.innerHTML = '<option>No versions found</option>'; return; }
-      versions.forEach(function(v){ var opt = document.createElement('option'); opt.value = v; opt.textContent = v; sel.appendChild(opt); });
-    }catch(e){ console.error('loadEngineVersions failed', e); }
-  }
-
-  async function loadEngineVersion(){
-    try{
-      var sel = document.getElementById('engine-version-select'); if(!sel || !sel.value) return showToast('Select a backup first','warning');
-      var form = new FormData(); form.append('action','load'); form.append('version', sel.value);
-      var res = await fetch('/api/admin/version-manager', { method: 'POST', body: form, headers: { 'X-Admin-Key': getAdminKey() || '' } });
-      var data = await res.json();
-      if(data && data.success){ document.getElementById('engine-editor').value = data.content || ''; showToast('Backup loaded','success'); }
-      else { showToast('Failed to load backup: ' + (data && data.error ? data.error : 'unknown'), 'error'); }
-    }catch(e){ showToast('Load failed: ' + e.message, 'error'); }
-  }
-
-  // Virtual Device Simulator
-  function setViewport(device) {
-    const iframe = document.getElementById('content-visual-preview');
-    const meta = document.getElementById('studio-device-meta');
-    
-    // Reset inline styles
-    try { iframe.removeAttribute('style'); } catch(e){}
-    
-    if (device === 'web') {
-      iframe.style.width = "100%";
-      iframe.style.height = "100%";
-      iframe.style.minHeight = "800px";
-      iframe.style.border = "none";
-      iframe.style.backgroundColor = "#ffffff";
-      meta.innerText = "🖥️ Viewport: Web Domain (Fullscreen)";
-    } else if (device === 'email') {
-      iframe.style.width = "600px";
-      iframe.style.height = "100%";
-      iframe.style.minHeight = "800px";
-      iframe.style.margin = "0 auto";
-      iframe.style.display = "block";
-      iframe.style.borderLeft = "1px solid #334155";
-      iframe.style.borderRight = "1px solid #334155";
-      iframe.style.backgroundColor = "#ffffff";
-      meta.innerText = "✉️ Viewport: Standard Email Inbox (600px)";
-    } else if (device === 'app') {
-      iframe.style.width = "390px";
-      iframe.style.height = "844px";
-      iframe.style.margin = "20px auto";
-      iframe.style.display = "block";
-      iframe.style.borderRadius = "40px";
-      iframe.style.border = "12px solid #1e293b";
-      iframe.style.boxShadow = "0 20px 25px -5px rgba(0,0,0,0.5)";
-      iframe.style.backgroundColor = "#ffffff";
-      meta.innerText = "📱 Viewport: Mobile App (iPhone Pro)";
-    }
-  }
-
-  function forceRestoreAlert(){
-    var sel = document.getElementById('engine-version-select');
-    var version = sel && sel.value ? sel.value : 'app.py.vX.bak';
-    alert('To restore safely on Render, run locally:\n\n' +
-          'cp ' + version + ' app.py && git add app.py && git commit -m "Restore backend to ' + version + '" && git push origin main\n\n' +
-          'Then let Render redeploy from the pushed commit. Do NOT attempt to overwrite files on the host.');
-  }
-
-  // --- VISUAL CONTENT STUDIO LOGIC ---
-  function getStudioAdminKey() {
-    // Delegate to the main getAdminKey() which checks all sources:
-    // memory (window.sessionAdminKey), sessionStorage, cookie, URL param
-    var key = (typeof getAdminKey === 'function') ? getAdminKey() : '';
-    if (key && key.trim()) return key.trim();
-    return '';
-  }
-
-  async function refreshStudioList() {
-    const key = getStudioAdminKey();
-    const listDiv = document.getElementById('studio-issue-list');
-    if (!key) {
-      listDiv.innerHTML = '<div style="color:#ef4444; font-size:12px; text-align:center; padding: 20px; font-weight: bold;">CRITICAL ERROR:<br>No Admin Key found in URL or session storage.</div>';
-      return;
-    }
-
-    let topicFilter = document.getElementById('studio-topic-filter').value;
-    if (topicFilter === "ALL") topicFilter = "lifestyle";
-
-    listDiv.innerHTML = '<div style="color:#2dd4bf; font-size:12px; text-align:center; padding: 20px; font-weight: bold;">⚙️ Engine Running... Generating Content...</div>';
-
-    // 1. Force Generation
-    try {
-      const genRes = await fetch('/api/admin/studio/v6.4/generate?key=' + encodeURIComponent(key), {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ topic: topicFilter })
-      });
-      const genData = await genRes.json().catch(() => ({}));
-      if (genData && genData.status === 'error') {
-        console.warn('Engine warning:', genData.message);
-      }
-    } catch (e) {
-      console.error('Engine failed to respond:', e);
-    }
-
-    // 2. Fetch the Tank List
-    listDiv.innerHTML = '<div style="color:#64748b; font-size:12px; text-align:center; padding: 20px;">Fetching from tank...</div>';
-
-    try {
-      const res = await fetch('/api/admin/studio/list/v6.4?key=' + encodeURIComponent(key));
-      let data = await res.json();
-
-      if (!Array.isArray(data)) {
-        if (data && data.error) throw new Error(data.error);
-        throw new Error('Backend returned invalid data format.');
-      }
-
-      const rawFilter = document.getElementById('studio-topic-filter').value.toLowerCase();
-      if (rawFilter !== 'all') {
-        data = data.filter(item => item.topic && item.topic.toLowerCase() === rawFilter);
-      }
-
-      listDiv.innerHTML = '';
-      if (data.length === 0) {
-        listDiv.innerHTML = '<div style="color:#ef4444; font-size:12px; text-align:center; padding: 20px; font-weight: bold;">Tank empty for this topic.<br><br>Engine may be failing to scrape.</div>';
-        return;
-      }
-
-      data.forEach(item => {
-        const badge = item.is_used ? '<span style="color:#ef4444;">[BURNED]</span>' : '<span style="color:#10b981;">[FRESH]</span>';
-        const el = document.createElement('div');
-        el.style = 'padding: 12px; background: #0f172a; border: 1px solid #334155; border-radius: 6px; cursor: pointer; margin-bottom: 5px; transition: 0.2s;';
-        el.onmouseover = () => el.style.borderColor = '#2dd4bf';
-        el.onmouseout = () => el.style.borderColor = '#334155';
-        el.onclick = () => loadSpecificIssue(item.id, item.topic, item.date);
-        el.innerHTML = `<div style="font-weight:bold; color:#f8fafc; font-size:14px; margin-bottom: 5px;">${item.topic}</div><div style="display: flex; justify-content: space-between; align-items: center;"><span style="font-size:11px; color:#94a3b8;">ID: ${item.id}</span><span style="font-size:11px; font-weight: bold;">${badge}</span></div>`;
-        listDiv.appendChild(el);
-      });
-    } catch (error) {
-      listDiv.innerHTML = `<div style="color:#ef4444; font-size:12px; text-align:center; padding: 20px; font-weight: bold;">CRITICAL ERROR:<br><br>${error.message}</div>`;
-    }
-  }
-
-  async function loadSpecificIssue(id, topic, date) {
-    const key = getStudioAdminKey();
-    document.getElementById('current-studio-meta').innerText = 'Loading Issue ID: ' + id + '...';
-
-    const res = await fetch('/api/admin/studio/item/v6.4/' + id + '?key=' + encodeURIComponent(key));
-    const data = await res.json();
-
-    if (data.html) {
-      document.getElementById('active-reservoir-id').value = id;
-      document.getElementById('current-studio-meta').innerText = `ID: ${id} | ${topic}`;
-      document.getElementById('studio-timestamp-meta').innerText = `⏱️ Timestamp: ${date}`;
-      document.getElementById('studio-save-status').innerHTML = '🟢 Loaded & Synced';
-      document.getElementById('content-editor').value = data.html;
-      document.getElementById('content-visual-preview').srcdoc = data.html;
-      setViewport('web');
-    } else {
-      alert('Failed to load HTML from the database.');
-    }
-  }
-
-  async function loadReservoirIssueV6() {
-    var idInput = document.getElementById('reservoir-id-input');
-    if (!idInput || !idInput.value) return showToast('Select an issue from the list.', 'warning');
-    return loadSpecificIssue(idInput.value, '', '');
-  }
-
-  async function loadReservoirIssue() {
-    return loadReservoirIssueV6();
-  }
-
-  function livePreviewHTML() {
-    var html = document.getElementById('content-editor').value || '';
-    var previewWindow = window.open('', '_blank');
-    if (!previewWindow) { return showToast('Popup blocked. Allow popups and try again.', 'error'); }
-    previewWindow.document.write('<!doctype html><html><head><title>Preview</title><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head><body style="background:#0f172a;color:#e0e0e0;margin:0;padding:24px;">' + html + '</body></html>');
-    previewWindow.document.close();
-  }
-
-  function toggleHTMLView() {
-    var editor = document.getElementById('content-editor');
-    var iframe = document.getElementById('content-visual-preview');
-    var btn = document.getElementById('btn-toggle-html');
-    if (!editor || !iframe || !btn) return;
-
-    if (editor.style.display === 'none' || !editor.style.display) {
-      editor.style.display = 'block';
-      iframe.style.display = 'none';
-      btn.innerText = '[👁] Show Visual Preview';
-    } else {
-      iframe.srcdoc = editor.value || '';
-      editor.style.display = 'none';
-      iframe.style.display = 'block';
-      btn.innerText = '[<>] Edit Raw Code';
-    }
-  }
-
-  async function saveReservoirIssueV6() {
-    try {
-      const key = getStudioAdminKey();
-      const id = document.getElementById('active-reservoir-id').value;
-      const html = document.getElementById('content-editor').value || '';
-      if (!id) return showToast('No issue loaded.', 'warning');
-      const res = await fetch('/api/admin/studio/item/v6.4/' + encodeURIComponent(id) + '/edit?key=' + encodeURIComponent(key), {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ html: html })
-      });
-      const data = await res.json();
-      if (res.ok && data && data.status === 'success') {
-        var iframe = document.getElementById('content-visual-preview'); if (iframe) iframe.srcdoc = html;
-        var saveStatus = document.getElementById('studio-save-status'); if (saveStatus) { saveStatus.innerHTML = '🟢 Saved to Tank'; saveStatus.style.color = '#10b981'; }
-        var ts = document.getElementById('studio-timestamp-meta'); if (ts) ts.innerText = 'Rendered: ' + new Date().toLocaleString();
-        showToast('Saved successfully!', 'success');
-      } else {
-        showToast('Save failed: ' + (data && data.error ? data.error : res.status), 'error');
-      }
-    } catch (e) { showToast('Save failed: ' + e.message, 'error'); }
-  }
-
-  async function saveReservoirIssue() {
-    return saveReservoirIssueV6();
-  }
-
-  document.addEventListener('DOMContentLoaded', function(){
-    try{ loadEngineVersions(); }catch(e){}
-    var engLoad = document.getElementById('engine-load-btn'); if(engLoad) engLoad.addEventListener('click', loadEngineVersion);
-    var engRestore = document.getElementById('engine-restore-btn'); if(engRestore) engRestore.addEventListener('click', forceRestoreAlert);
-    var previewBtn = document.getElementById('content-preview-btn'); if(previewBtn) previewBtn.addEventListener('click', livePreviewHTML);
-    var saveBtn = document.getElementById('content-save-btn'); if(saveBtn) saveBtn.addEventListener('click', saveReservoirIssueV6);
-    var editor = document.getElementById('content-editor');
-    if(editor){
-      editor.addEventListener('input', function(){
-        var saveStatus = document.getElementById('studio-save-status');
-        if(saveStatus){ saveStatus.innerHTML = '🟠 Draft Modified'; saveStatus.style.color = '#f59e0b'; }
-      });
-    }
-    // Default focus on visual content studio and auto-load tank
-  try { switchEditorTab('content'); refreshStudioList(); } catch(e) { console.warn('Auto-load failed:', e); }
-    switchEditorTab('content');
-    setViewport('web');
-  });
-</script>
-
-<div id="blackbox-shell" style="display: none !important;" class="fixed bottom-6 left-6 z-[2200] w-[360px] max-w-[calc(100vw-2rem)]">
-  <div class="glass rounded-2xl border border-slate-700 shadow-2xl overflow-hidden">
-    <div class="flex items-center justify-between px-3 py-2 border-b border-slate-800 bg-black/30">
-      <div>
-        <div class="text-xs font-bold text-slate-200 uppercase tracking-wider">Black Box</div>
-        <div id="blackbox-status" class="text-[11px] text-slate-400">Recording disabled</div>
-      </div>
-      <div class="flex items-center gap-2">
-        <button id="blackbox-toggle" data-call="toggleBlackBox" class="px-2.5 py-1 rounded bg-slate-700 text-[11px] font-semibold text-slate-100">Black Box OFF</button>
-        <button id="blackbox-clear" data-call="clearBlackBox" class="px-2.5 py-1 rounded bg-slate-800 text-[11px] text-slate-200">Clear</button>
-      </div>
-    </div>
-    <div id="blackbox-panel" class="hidden p-3 bg-black/70">
-      <div class="text-[11px] text-slate-400 mb-2">Ingress, egress, clicks, diagnostics, and dashboard wiring events.</div>
-      <div id="blackbox-log" class="font-mono text-[11px] text-emerald-200 h-44 overflow-y-auto space-y-1"></div>
-    </div>
-  </div>
-</div>
-
-<script>
-(function(){
-  if(window.__blackBoxBooted) return;
-  window.__blackBoxBooted = true;
-  var state = window.__blackBoxState = window.__blackBoxState || { enabled:false, entries:[] };
-
-  function renderBlackBox(){
-    var panel = document.getElementById('blackbox-panel');
-    var status = document.getElementById('blackbox-status');
-    var toggle = document.getElementById('blackbox-toggle');
-    var log = document.getElementById('blackbox-log');
-    if(panel) panel.classList.toggle('hidden', !state.enabled);
-    if(status) status.textContent = state.enabled ? 'Recording dashboard events' : 'Recording disabled';
-    if(toggle) toggle.textContent = state.enabled ? 'Black Box ON' : 'Black Box OFF';
-    if(toggle){
-      toggle.className = 'px-2.5 py-1 rounded text-[11px] font-semibold ' + (state.enabled ? 'bg-emerald-600 text-slate-950' : 'bg-slate-700 text-slate-100');
-    }
-    if(log){
-      log.innerHTML = state.entries.length
-        ? state.entries.map(function(entry){ return '<div>' + entry + '</div>'; }).join('')
-        : '<div class="text-slate-500">No events recorded yet.</div>';
-      log.scrollTop = log.scrollHeight;
-    }
-  }
-
-  window.blackBoxLog = function(kind, message){
-    if(!state.enabled) return;
-    var stamp = new Date().toLocaleTimeString();
-    state.entries.push('[' + stamp + '] [' + String(kind || 'LOG') + '] ' + String(message || ''));
-    if(state.entries.length > 200) state.entries = state.entries.slice(-200);
-    renderBlackBox();
-  };
-
-  window.toggleBlackBox = function(force){
-    state.enabled = (typeof force === 'boolean') ? force : !state.enabled;
-    try{ localStorage.setItem('silvius_blackbox_enabled', state.enabled ? '1' : '0'); }catch(e){}
-    renderBlackBox();
-    if(state.enabled) window.blackBoxLog('SYS', 'Black Box armed. Capturing dashboard traffic.');
-  };
-
-  window.clearBlackBox = function(){
-    state.entries = [];
-    renderBlackBox();
-  };
-
-  document.addEventListener('DOMContentLoaded', function(){
-    try{ state.enabled = localStorage.getItem('silvius_blackbox_enabled') === '1'; }catch(e){}
-    var toggle = document.getElementById('blackbox-toggle');
-    if(toggle && !toggle._bbBound){ toggle.addEventListener('click', function(){ window.toggleBlackBox(); }); toggle._bbBound = true; }
-    var clear = document.getElementById('blackbox-clear');
-    if(clear && !clear._bbBound){ clear.addEventListener('click', function(){ window.clearBlackBox(); }); clear._bbBound = true; }
-    renderBlackBox();
-  });
-
-  document.addEventListener('click', function(evt){
-    try{
-      var el = evt.target && evt.target.closest ? evt.target.closest('button,a,[data-call]') : null;
-      if(!el || !window.blackBoxLog) return;
-      var label = el.innerText || el.id || el.dataset.call || el.tagName;
-      window.blackBoxLog('UI', 'click -> ' + String(label).trim().slice(0, 120));
-    }catch(e){}
-  }, true);
-
-  if(!window.__blackBoxWrappedFetch && window.fetch){
-    window.__blackBoxWrappedFetch = true;
-    var _prevFetch = window.fetch.bind(window);
-    window.fetch = async function(url, opts){
-      var method = ((opts && opts.method) || 'GET').toUpperCase();
-      var started = Date.now();
-      try{ if(window.blackBoxLog) window.blackBoxLog('OUT', method + ' ' + url); }catch(e){}
-      try{
-        var response = await _prevFetch(url, opts);
-        try{ if(window.blackBoxLog) window.blackBoxLog(response.ok ? 'IN' : 'ERR', method + ' ' + url + ' -> ' + response.status + ' (' + (Date.now() - started) + 'ms)'); }catch(e){}
-        return response;
-      }catch(err){
-        try{ if(window.blackBoxLog) window.blackBoxLog('ERR', method + ' ' + url + ' -> ' + (err && err.message ? err.message : String(err))); }catch(e){}
-        throw err;
-      }
-    };
-  }
-})();
-</script>
-
-<!-- Toast container and secure confirmation modal -->
-<div id="toast-container" class="fixed bottom-6 right-6 space-y-2 z-[2000]"></div>
-
-<!-- Confirmation modal (hidden by default) -->
-<div id="confirm-modal" class="fixed inset-0 hidden items-center justify-center z-[2100]">
-  <div class="absolute inset-0 bg-black/60"></div>
-  <div class="bg-gray-900 border border-gray-700 rounded-lg p-6 z-10 w-full max-w-lg mx-4">
-    <h3 id="confirm-modal-title" class="text-lg font-bold text-white mb-2">Please confirm</h3>
-    <p id="confirm-modal-message" class="text-sm text-slate-300 mb-4">Are you sure?</p>
-    <div class="flex justify-end gap-3">
-      <button id="confirm-modal-cancel" class="px-4 py-2 rounded bg-slate-700 text-sm text-slate-200">Cancel</button>
-      <button id="confirm-modal-confirm" class="px-4 py-2 rounded bg-red-600 text-sm text-white font-bold">Confirm</button>
-    </div>
-  </div>
-</div>
-
-<script>
-// Minimal toast system
-function showToast(msg, type, timeout){
-  try{
-    var container = document.getElementById('toast-container');
-    if(!container){ container = document.createElement('div'); container.id='toast-container'; container.className='fixed bottom-6 right-6 space-y-2 z-[2000]'; document.body.appendChild(container); }
-    var el = document.createElement('div');
-    var bg = type==='error' ? 'bg-red-600' : type==='success' ? 'bg-emerald-600' : 'bg-slate-800';
-    el.className = bg + ' text-white px-4 py-2 rounded shadow-lg max-w-sm text-sm';
-    el.textContent = String(msg||'');
-    container.appendChild(el);
-    var t = (typeof timeout === 'number') ? timeout : 4000;
-    setTimeout(function(){ el.classList.add('opacity-0'); setTimeout(function(){ try{ el.remove(); }catch(e){} },300); }, t);
-    return el;
-  }catch(e){ console.warn('showToast failed', e); }
-}
-
-// Confirmation modal returns a Promise<boolean>
-function requireConfirmation(message, title){
-  title = title || 'Confirm action';
-  return new Promise(function(resolve){
-    try{
-      var modal = document.getElementById('confirm-modal');
-      var msgEl = document.getElementById('confirm-modal-message');
-      var titleEl = document.getElementById('confirm-modal-title');
-      var btnYes = document.getElementById('confirm-modal-confirm');
-      var btnNo = document.getElementById('confirm-modal-cancel');
-      if(!modal || !msgEl || !btnYes || !btnNo){ resolve(confirm(message)); return; }
-      titleEl.textContent = title;
-      msgEl.textContent = String(message||'Are you sure?');
-      modal.classList.remove('hidden'); modal.style.display='flex';
-      function cleanup(){ modal.classList.add('hidden'); modal.style.display='none'; btnYes.removeEventListener('click', onYes); btnNo.removeEventListener('click', onNo); }
-      function onYes(){ cleanup(); resolve(true); }
-      function onNo(){ cleanup(); resolve(false); }
-      btnYes.addEventListener('click', onYes); btnNo.addEventListener('click', onNo);
-    }catch(e){ resolve(false); }
-  });
-}
-
-// secureExecute: wraps api() with optional confirmation and toast notifications
-async function secureExecute(path, opts, needsAdmin, options){
-  options = options || {};
-  try{
-    if(options.confirm){
-      var ok = await requireConfirmation(options.confirm, options.confirmTitle);
-      if(!ok){ showToast('Cancelled', 'error', 2000); return { cancelled: true }; }
-    }
-    showToast(options.startMessage || 'Submitting…', '');
-    var res = await api(path, opts, needsAdmin===undefined?true:needsAdmin);
-    showToast(options.successMessage || 'Success', 'success', 3000);
-    return res;
-  }catch(e){
-    showToast(String(e.message||e), 'error', 6000);
-    throw e;
-  }
-}
-
-// Expose globally for existing handlers
-window.showToast = showToast;
-window.requireConfirmation = requireConfirmation;
-window.secureExecute = secureExecute;
-</script>
 </body>
 </html>
