@@ -21,6 +21,18 @@ import json
 import shutil
 import datetime
 
+# A++ SCHEDULER: APScheduler for automated delivery & reservoir management
+try:
+    from apscheduler.schedulers.background import BackgroundScheduler
+    from apscheduler.triggers.interval import IntervalTrigger
+    from apscheduler.triggers.cron import CronTrigger
+    HAS_SCHEDULER = True
+except Exception:
+    BackgroundScheduler = None
+    IntervalTrigger = None
+    CronTrigger = None
+    HAS_SCHEDULER = False
+
 try:
     import agents.content_engine as content_engine
     import agents.delivery_agent as delivery_agent
@@ -223,10 +235,10 @@ CORS(app, resources={r"/*": {"origins": "*"}}, supports_credentials=True)
 app.secret_key = os.environ.get('FLASK_SECRET_KEY', 'dev-silvius-secret')
 
 # A++ GLOBAL CONSTANTS (Timestamped for Forensic Audit)
-CURRENT_ENGINE_VERSION = "v10.0.0-A++ | 2026-07-01 | A++_DEEP_AUDIT_OVERHAUL"
-CURRENT_NEWSLETTER_VERSION = "v10.0.0-A++ | 2026-07-01 | A++_DEEP_AUDIT_OVERHAUL"
-FORENSIC_AUDIT_STAMP = "A++-DEEP-AUDIT-v10.0.0 | 2026-07-01 | ALL_SYNCED_A++"
-FORENSIC_AUDIT_DATE = "2026-07-01T17:11:00Z"
+CURRENT_ENGINE_VERSION = "v10.1.0-A++ | 2026-07-09 | IMAGE_FIX_RECOVERY_SYNC"
+CURRENT_NEWSLETTER_VERSION = "v10.1.0-A++ | 2026-07-09 | IMAGE_FIX_RECOVERY_SYNC"
+FORENSIC_AUDIT_STAMP = "A++-IMAGE-FIX-v10.1.0 | 2026-07-09 | HERO_IMG_OVERRIDE_FIX + AI_PATH_IMG + VAULT_URL_FIX"
+FORENSIC_AUDIT_DATE = "2026-07-09T19:28:00Z"
 
 # A++ TOKEN SECRET: Used for HMAC-signed unlock tokens (tamper-proof)
 TOKEN_SECRET = os.environ.get('TOKEN_SECRET', app.secret_key or 'silvius-token-secret-v10')
@@ -495,8 +507,9 @@ def validate_and_select_image(url, topic='default'):
             vault_key = key
             break
 
-    # Ensure the vault key exists in GLOBAL_IMAGE_MAP
-    return GLOBAL_IMAGE_MAP.get(vault_key, GLOBAL_IMAGE_MAP['default']), 'vault'
+    # Ensure the vault key exists in GLOBAL_IMAGE_MAP — return a single URL string, not a list
+    vault_list = GLOBAL_IMAGE_MAP.get(vault_key, GLOBAL_IMAGE_MAP['default'])
+    return random.choice(vault_list) if vault_list else GLOBAL_IMAGE_MAP['default'][0], 'vault'
 
 def ensure_basic_tables():
     # Create conservative, compatible schemas used by admin UI and delivery helpers
@@ -1437,10 +1450,12 @@ def generate_article_batch(topic="General"):
                 allowed_attrs = {'*': ['style'], 'img': ['src', 'alt']}
 
                 # Wrap AI output in the premium template with consistent versioning
+                # FIX v9.2.11: Pass master_hero_image so hero image renders in AI mode too
                 clean_html = generate_premium_newsletter_v7_2(
                     newsletter_sections, 
                     topic=topic, 
-                    body_override=bleach.clean(str(ai_out), tags=allowed_tags, attributes=allowed_attrs, strip=True)
+                    body_override=bleach.clean(str(ai_out), tags=allowed_tags, attributes=allowed_attrs, strip=True),
+                    hero_image_override=master_hero_image
                 )
 
             else:
@@ -2128,6 +2143,8 @@ def admin_newsletter_versions():
         current_newsletter = get_app_setting('active_newsletter_version') or CURRENT_NEWSLETTER_VERSION
         versions = [
             {'name': current_newsletter, 'label': f'CURRENT ({current_newsletter})'},
+            {'name': 'v10.1.0-A++ | 2026-07-09 | IMAGE_FIX_RECOVERY_SYNC', 'label': 'v10.1.0-A++ IMAGE_FIX_RECOVERY_SYNC'},
+            {'name': 'v10.0.0-A++ | 2026-07-01 | A++_DEEP_AUDIT_OVERHAUL', 'label': 'v10.0.0-A++ DEEP_AUDIT_OVERHAUL'},
             {'name': 'v9.2.0-FBI-FORENSIC-AUDIT', 'label': 'v9.2.0-FBI-FORENSIC-AUDIT'},
             {'name': 'v9.2.0-FBI-FORENSIC-AUDIT (synced)', 'label': 'v9.2.0-FBI-FORENSIC-AUDIT (synced)'},
             {'name': 'v7.3.2', 'label': 'v7.3.2'},
@@ -4108,7 +4125,10 @@ except Exception:
 
 
 def generate_premium_newsletter_v9_2_9(newsletter_sections, topic="General", body_override=None, hero_image_override=None, source_ledger_override=None):
-    """v9.2.9 - A++ 1920s Vintage Magazine Style. Long-form narrative with rich prose."""
+    """v9.2.11 - A++ 1920s Vintage Magazine Style. Long-form narrative with rich prose.
+    
+    RECOVERY MARKER | v9.2.11 | 2026-07-09 | IMAGE-FIX + VERSION-METADATA + RECOVERY
+    """
     logger.info(f"[ENGINE] {CURRENT_ENGINE_VERSION} A++ 1920s Vintage Synthesis engaged for {topic}")
 
     all_paragraphs = []
@@ -4121,9 +4141,13 @@ def generate_premium_newsletter_v9_2_9(newsletter_sections, topic="General", bod
     if newsletter_sections:
         primary = newsletter_sections[0]
         main_title = primary.get('title') if primary.get('title') else main_title
-        hero_image = primary.get('image') or ''
-        if hero_image and not is_valid_image(hero_image):
-            hero_image = ''
+        # FIX v9.2.11: Only use primary section image if no override was provided.
+        # Previously hero_image_override was being overwritten by primary.get('image').
+        if not hero_image:
+            hero_image = primary.get('image') or ''
+            # Only validate scraped images (not overrides which are pre-selected)
+            if hero_image and is_likely_logo_or_junk(hero_image):
+                hero_image = ''
 
         primary_raw = primary.get('raw_text', '')
         if primary_raw:
@@ -4407,6 +4431,366 @@ except Exception as _dr_err:
 
 
 # ==========================================
+# A++ SCHEDULER SUBSYSTEM: Automated delivery & reservoir management
+# ==========================================
+_scheduler = None
+
+def _scheduled_reservoir_refill():
+    """Scheduled job: Refill reservoir for all topics if inventory is low."""
+    try:
+        if get_app_setting('system_killed') == '1':
+            logger.info("[SCHEDULER] Reservoir refill skipped: Kill switch active")
+            return
+        if get_app_setting('scheduler_enabled', '1') != '1':
+            logger.info("[SCHEDULER] Reservoir refill skipped: Scheduler disabled")
+            return
+        topics = ['General', 'Tech', 'Health', 'Finance']
+        refilled = 0
+        for topic in topics:
+            try:
+                unused = scalar("SELECT COUNT(1) FROM content_reservoir WHERE niche_topic = ? AND is_used = 0", (topic,)) or 0
+                if unused < 3:
+                    logger.info(f"[SCHEDULER] Reservoir low for '{topic}' ({unused} unused). Auto-refilling...")
+                    seeded = seed_reservoir_if_empty(topic)
+                    if seeded:
+                        refilled += 1
+            except Exception as e:
+                logger.warning(f"[SCHEDULER] Reservoir refill failed for '{topic}': {e}")
+        if refilled > 0:
+            logger.info(f"[SCHEDULER] Reservoir refill complete: {refilled} topics refreshed")
+            try:
+                execute_sql(
+                    "INSERT INTO agent_audit (timestamp, agent, task, source, reason) VALUES (CURRENT_TIMESTAMP, 'SchedulerAgent', ?, 'apscheduler', 'auto_refill')",
+                    (f"Auto-refilled {refilled} reservoir topics",), commit=True
+                )
+            except Exception:
+                pass
+    except Exception as e:
+        logger.error(f"[SCHEDULER] Reservoir refill job failed: {e}")
+
+
+def _scheduled_daily_delivery():
+    """Scheduled job: Send newsletters to subscribers who haven't received one today."""
+    try:
+        if get_app_setting('system_killed') == '1':
+            logger.info("[SCHEDULER] Daily delivery skipped: Kill switch active")
+            return
+        if get_app_setting('scheduler_enabled', '1') != '1':
+            logger.info("[SCHEDULER] Daily delivery skipped: Scheduler disabled")
+            return
+        if get_app_setting('division_active_delivery', '1') == '0':
+            logger.info("[SCHEDULER] Daily delivery skipped: Delivery division inactive")
+            return
+
+        # Find subscribers who haven't received a newsletter today
+        try:
+            subs = execute_sql(
+                "SELECT email, topic_preference, plan, preferred_delivery_time FROM subscribers WHERE status != 'cancelled' AND (last_newsletter_sent_at IS NULL OR date(last_newsletter_sent_at) < date('now')) LIMIT 100"
+            ) or []
+        except Exception:
+            subs = []
+
+        sent_count = 0
+        for sub in subs:
+            try:
+                email = sub['email']
+                topic = sub['topic_preference'] or 'General'
+                plan = sub['plan'] or 'trial'
+
+                # Check if reservoir has content for this topic
+                row = fetch_one(
+                    "SELECT id, finished_newsletter FROM content_reservoir WHERE niche_topic = ? AND is_used = 0 ORDER BY id ASC LIMIT 1",
+                    (topic,)
+                )
+                if not row:
+                    # Try to seed first
+                    seed_reservoir_if_empty(topic)
+                    row = fetch_one(
+                        "SELECT id, finished_newsletter FROM content_reservoir WHERE niche_topic = ? AND is_used = 0 ORDER BY id ASC LIMIT 1",
+                        (topic,)
+                    )
+
+                if not row:
+                    logger.warning(f"[SCHEDULER] No content available for '{topic}' — skipping {email}")
+                    continue
+
+                article_id = row.get('id')
+                content_html = row.get('finished_newsletter')
+
+                if article_id and content_html:
+                    # Mark as used
+                    execute_sql("UPDATE content_reservoir SET is_used = 1 WHERE id = ?", (article_id,), commit=True)
+
+                    # Replace placeholders
+                    final_body = (content_html
+                        .replace('{{ article_id }}', str(article_id))
+                        .replace('{{ engine_version }}', CURRENT_ENGINE_VERSION)
+                        .replace('{{ audit_stamp }}', FORENSIC_AUDIT_STAMP)
+                        .replace('{{ issue_date }}', datetime.datetime.now().strftime('%B %d, %Y'))
+                        .replace('[[ARTICLE_ID]]', str(article_id))
+                    )
+
+                    # Update subscriber's last sent timestamp
+                    execute_sql(
+                        "UPDATE subscribers SET last_newsletter_sent_at = CURRENT_TIMESTAMP WHERE email = ?",
+                        (email,), commit=True
+                    )
+
+                    # Generate token and send
+                    try:
+                        token = _sign_token(email, str(article_id))
+                    except Exception:
+                        token = ''
+
+                    try:
+                        with app.app_context():
+                            html_body = render_template(
+                                'newsletter_premium.html',
+                                topic=topic,
+                                user_email=email,
+                                main_content=final_body,
+                                token=token,
+                                plan='trial' if 'trial' in str(plan).lower() else 'premium',
+                                article_id=article_id,
+                                engine_version=CURRENT_ENGINE_VERSION,
+                                audit_stamp=FORENSIC_AUDIT_STAMP,
+                                issue_date=datetime.datetime.now().strftime('%B %d, %Y'),
+                                trial_expires_at=None
+                            )
+                    except Exception:
+                        html_body = final_body
+
+                    subject = f"Silvius Intel: {topic.capitalize()}"
+                    ok = delivery_agent_send(email, subject, html_body)
+                    if ok:
+                        sent_count += 1
+            except Exception as e:
+                logger.warning(f"[SCHEDULER] Delivery to {sub.get('email', 'unknown')} failed: {e}")
+
+        if sent_count > 0:
+            logger.info(f"[SCHEDULER] Daily delivery complete: {sent_count} newsletters sent")
+            try:
+                execute_sql(
+                    "INSERT INTO agent_audit (timestamp, agent, task, source, reason) VALUES (CURRENT_TIMESTAMP, 'SchedulerAgent', ?, 'apscheduler', 'daily_delivery')",
+                    (f"Scheduled delivery: {sent_count} newsletters sent",), commit=True
+                )
+            except Exception:
+                pass
+    except Exception as e:
+        logger.error(f"[SCHEDULER] Daily delivery job failed: {e}")
+
+
+def _init_scheduler():
+    """Initialize and start the APScheduler background scheduler with default jobs."""
+    global _scheduler
+    if not HAS_SCHEDULER:
+        logger.warning("[SCHEDULER] APScheduler not available — scheduling disabled")
+        return None
+    if _scheduler is not None:
+        return _scheduler
+    try:
+        _scheduler = BackgroundScheduler(daemon=True)
+        # Job 1: Reservoir refill — every 6 hours
+        _scheduler.add_job(
+            _scheduled_reservoir_refill,
+            trigger=IntervalTrigger(hours=6),
+            id='reservoir_refill',
+            name='Reservoir Auto-Refill (6h)',
+            replace_existing=True
+        )
+        # Job 2: Daily delivery — every 24 hours at 09:00 UTC
+        _scheduler.add_job(
+            _scheduled_daily_delivery,
+            trigger=CronTrigger(hour=9, minute=0),
+            id='daily_delivery',
+            name='Daily Newsletter Delivery (09:00 UTC)',
+            replace_existing=True
+        )
+        _scheduler.start()
+        logger.info("[SCHEDULER] APScheduler started — 2 jobs registered (reservoir_refill, daily_delivery)")
+        # Persist scheduler state
+        set_app_setting('scheduler_enabled', '1')
+        set_app_setting('scheduler_started_at', datetime.datetime.utcnow().isoformat())
+        return _scheduler
+    except Exception as e:
+        logger.error(f"[SCHEDULER] Failed to start scheduler: {e}")
+        _scheduler = None
+        return None
+
+
+# --- Scheduler Control Endpoints ---
+@app.route('/api/admin/scheduler/status', methods=['GET'])
+@require_admin_key
+def api_scheduler_status():
+    """Return scheduler status and registered jobs."""
+    try:
+        jobs = []
+        if _scheduler and HAS_SCHEDULER:
+            for job in _scheduler.get_jobs():
+                jobs.append({
+                    'id': job.id,
+                    'name': job.name,
+                    'next_run': str(job.next_run_time) if job.next_run_time else None,
+                    'trigger': str(job.trigger)
+                })
+        return jsonify({
+            'ok': True,
+            'scheduler_available': HAS_SCHEDULER,
+            'scheduler_running': _scheduler is not None and _scheduler.running if _scheduler else False,
+            'enabled': get_app_setting('scheduler_enabled', '1') == '1',
+            'started_at': get_app_setting('scheduler_started_at', ''),
+            'jobs': jobs
+        }), 200
+    except Exception as e:
+        logger.exception('api_scheduler_status failed: %s', e)
+        return jsonify({'ok': False, 'error': str(e)}), 500
+
+
+@app.route('/api/admin/scheduler/toggle', methods=['POST', 'OPTIONS'])
+@require_admin_key
+def api_scheduler_toggle():
+    """Enable or disable the scheduler."""
+    if request.method == 'OPTIONS':
+        return jsonify({'ok': True}), 200
+    try:
+        data = request.get_json(silent=True) or {}
+        enabled = data.get('enabled', True)
+        set_app_setting('scheduler_enabled', '1' if enabled else '0')
+        if enabled and _scheduler and not _scheduler.running:
+            _scheduler.start()
+            logger.info("[SCHEDULER] Scheduler resumed by admin")
+        elif not enabled and _scheduler and _scheduler.running:
+            _scheduler.pause()
+            logger.info("[SCHEDULER] Scheduler paused by admin")
+        return jsonify({
+            'ok': True,
+            'enabled': enabled,
+            'message': f"Scheduler {'enabled' if enabled else 'disabled'}"
+        }), 200
+    except Exception as e:
+        logger.exception('api_scheduler_toggle failed: %s', e)
+        return jsonify({'ok': False, 'error': str(e)}), 500
+
+
+@app.route('/api/admin/scheduler/run-job', methods=['POST', 'OPTIONS'])
+@require_admin_key
+def api_scheduler_run_job():
+    """Manually trigger a scheduled job immediately."""
+    if request.method == 'OPTIONS':
+        return jsonify({'ok': True}), 200
+    try:
+        data = request.get_json(silent=True) or {}
+        job_id = data.get('job_id', '')
+        if job_id == 'reservoir_refill':
+            threading.Thread(target=_scheduled_reservoir_refill, daemon=True).start()
+            return jsonify({'ok': True, 'message': 'Reservoir refill job triggered'}), 200
+        elif job_id == 'daily_delivery':
+            threading.Thread(target=_scheduled_daily_delivery, daemon=True).start()
+            return jsonify({'ok': True, 'message': 'Daily delivery job triggered'}), 200
+        else:
+            return jsonify({'ok': False, 'error': 'Unknown job_id. Use: reservoir_refill or daily_delivery'}), 400
+    except Exception as e:
+        logger.exception('api_scheduler_run_job failed: %s', e)
+        return jsonify({'ok': False, 'error': str(e)}), 500
+
+
+@app.route('/api/admin/schedule-board', methods=['GET'])
+@require_admin_key
+def api_admin_schedule_board():
+    """Return the delivery schedule board — upcoming scheduled deliveries per subscriber."""
+    try:
+        date_filter = request.args.get('date', '')
+        if not date_filter:
+            date_filter = datetime.date.today().isoformat()
+
+        # Get subscribers with their preferred delivery times
+        subs = execute_sql(
+            "SELECT email, plan, topic_preference, preferred_delivery_time, timezone, last_newsletter_sent_at, status FROM subscribers WHERE status != 'cancelled' ORDER BY preferred_delivery_time ASC LIMIT 200"
+        ) or []
+
+        schedule = []
+        for s in subs:
+            last_sent = s.get('last_newsletter_sent_at') or ''
+            preferred_time = s.get('preferred_delivery_time') or '09:00'
+            plan = s.get('plan') or 'trial'
+            topic = s.get('topic_preference') or 'General'
+
+            # Determine if delivery is due today
+            due_today = True
+            if last_sent:
+                try:
+                    last_date = str(last_sent)[:10]
+                    if last_date == date_filter:
+                        due_today = False
+                except Exception:
+                    pass
+
+            # Estimate price based on plan
+            price = '$0.00'
+            if 'premium' in str(plan).lower():
+                price = '$19.99'
+            elif 'standard' in str(plan).lower():
+                price = '$9.99'
+
+            schedule.append({
+                'email': s.get('email', ''),
+                'time': preferred_time,
+                'plan': plan,
+                'price': price,
+                'topic': topic,
+                'frequency': 'Daily',
+                'due_today': due_today,
+                'last_sent': last_sent
+            })
+
+        # Calculate summary metrics
+        scheduled_today = sum(1 for s in schedule if s['due_today'])
+        est_revenue = sum(float(s['price'].replace('$', '')) for s in schedule if s['due_today'])
+
+        return jsonify({
+            'ok': True,
+            'date': date_filter,
+            'scheduled_today': scheduled_today,
+            'estimated_revenue': f"${est_revenue:.2f}",
+            'schedule': schedule
+        }), 200
+    except Exception as e:
+        logger.exception('api_admin_schedule_board failed: %s', e)
+        return jsonify({'ok': False, 'error': str(e)}), 500
+
+
+@app.route('/api/admin/delivery-batches', methods=['GET'])
+@require_admin_key
+def api_admin_delivery_batches():
+    """Return recent delivery batches grouped by date."""
+    try:
+        # Group delivery logs by date
+        batches = execute_sql(
+            "SELECT date(created_at) as batch_date, COUNT(*) as total, SUM(CASE WHEN status='sent' THEN 1 ELSE 0 END) as sent, SUM(CASE WHEN status='failed' THEN 1 ELSE 0 END) as failed, SUM(CASE WHEN status='simulated' THEN 1 ELSE 0 END) as simulated, GROUP_CONCAT(DISTINCT topic) as topics FROM delivery_logs GROUP BY date(created_at) ORDER BY batch_date DESC LIMIT 30"
+        ) or []
+
+        batch_list = []
+        for b in batches:
+            batch_list.append({
+                'date': b.get('batch_date', ''),
+                'total': int(b.get('total', 0)),
+                'sent': int(b.get('sent', 0)),
+                'failed': int(b.get('failed', 0)),
+                'simulated': int(b.get('simulated', 0)),
+                'topics': b.get('topics', ''),
+                'success_rate': round((int(b.get('sent', 0)) / int(b.get('total', 1)) * 100) if b.get('total', 0) > 0 else 0, 1)
+            })
+
+        return jsonify({
+            'ok': True,
+            'batches': batch_list
+        }), 200
+    except Exception as e:
+        logger.exception('api_admin_delivery_batches failed: %s', e)
+        return jsonify({'ok': False, 'error': str(e)}), 500
+
+
+# ==========================================
 # STARTUP SEED: Auto-populate reservoir on cold start
 # ==========================================
 def _startup_seed():
@@ -4426,6 +4810,12 @@ try:
     t.start()
 except Exception:
     pass
+
+# A++ SCHEDULER: Start APScheduler on module load (non-fatal if it fails)
+try:
+    _init_scheduler()
+except Exception as _sched_err:
+    logger.warning(f"[SCHEDULER] Startup init failed (non-fatal): {_sched_err}")
 
 if __name__ == '__main__':
     port = int(os.environ.get('PORT', '5000'))
