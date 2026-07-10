@@ -235,10 +235,10 @@ CORS(app, resources={r"/*": {"origins": "*"}}, supports_credentials=True)
 app.secret_key = os.environ.get('FLASK_SECRET_KEY', 'dev-silvius-secret')
 
 # A++ GLOBAL CONSTANTS (Timestamped for Forensic Audit)
-CURRENT_ENGINE_VERSION = "v10.1.0-A++ | 2026-07-09 | IMAGE_FIX_RECOVERY_SYNC"
-CURRENT_NEWSLETTER_VERSION = "v10.1.0-A++ | 2026-07-09 | IMAGE_FIX_RECOVERY_SYNC"
-FORENSIC_AUDIT_STAMP = "A++-IMAGE-FIX-v10.1.0 | 2026-07-09 | HERO_IMG_OVERRIDE_FIX + AI_PATH_IMG + VAULT_URL_FIX"
-FORENSIC_AUDIT_DATE = "2026-07-09T19:28:00Z"
+CURRENT_ENGINE_VERSION = "v11.0.0-A++ | 2026-07-10 | PRIVATE_ANALYST_INTELLIGENCE_GRADE"
+CURRENT_NEWSLETTER_VERSION = "v11.0.0-A++ | 2026-07-10 | PRIVATE_ANALYST_INTELLIGENCE_GRADE"
+FORENSIC_AUDIT_STAMP = "A++-INTEL-v11.0.0 | 2026-07-10 | WHY_OVER_WHAT + STRATEGIC_SIGNIFICANCE + DIRECT_ACTION + SIGNAL_VS_NOISE"
+FORENSIC_AUDIT_DATE = "2026-07-10T20:21:00Z"
 
 # A++ TOKEN SECRET: Used for HMAC-signed unlock tokens (tamper-proof)
 TOKEN_SECRET = os.environ.get('TOKEN_SECRET', app.secret_key or 'silvius-token-secret-v10')
@@ -1427,18 +1427,25 @@ def generate_article_batch(topic="General"):
             if is_ai_enabled():
                 logger_local.info("[ENGINE] AI Curation ON. Synthesizing Master Dossier.")
 
-                # v9.2.9 A++ CIO Briefing Prompt: High-density narrative, what/how/why synthesis
+                # v11.0.0 PRIVATE ANALYST PROMPT: WHY > WHAT, Strategic Significance, Direct Action
                 ai_instruction = (
-                    f"You are a Chief Intelligence Officer preparing a briefing for the CEO. "
-                    f"Synthesize the provided source material into a series of highly detailed, magazine-style narrative reports (80-150 words each) "
-                    f"summarizing 'what happened' and 'how/why it matters' for the '{topic}' sector. "
-                    f"Avoid repetitive boilerplate. Each report should stand alone as a coherent story fragment explaining the operational impact.\n\n"
-                    "🚨 STRICT NEGATIVE CONSTRAINTS (YOU WILL BE PENALIZED FOR VIOLATING THESE):\n"
-                    "- NO BULLET POINTS. Do not use <ul> or <li> tags under any circumstances.\n"
-                    "- NO ROBOTIC LABELS (e.g., 'Primary Signal:', 'Source:').\n"
-                    "- NO SOURCE NAMES in the body text. Weave all facts into the narrative.\n"
-                    "- Format the output as ONLY valid HTML using <p> tags for reports and <h1> for the hook.\n\n"
-                    f"Raw source material to synthesize:\n{master_dossier_text}"
+                    f"You are a private intelligence analyst preparing a briefing for a CEO who operates on an 8PM-4AM schedule. "
+                    f"Your job is NOT to summarize news. Your job is to explain WHY each development matters and WHAT ACTION to take.\n\n"
+                    f"SYNTHESIS RULES:\n"
+                    f"1. For each major development, explain the UNDERLYING CAUSE and SECOND-ORDER EFFECTS.\n"
+                    f"2. Connect developments to broader macro trends (regulatory shifts, capital flows, behavioral changes).\n"
+                    f"3. Filter aggressively: if a story has no strategic significance, SKIP IT entirely.\n"
+                    f"4. Write in flowing, authoritative prose — not bullet points.\n\n"
+                    f"REQUIRED OUTPUT STRUCTURE (use <h2> headers for sections):\n"
+                    f"- <h2>Situation Assessment</h2>: 2-3 paragraphs synthesizing what happened and WHY it matters.\n"
+                    f"- <h2>Strategic Significance</h2>: For each key development, a short analysis of second-order effects and broader implications.\n"
+                    f"- <h2>Direct Action</h2>: Specific, actionable recommendations. Include market opportunities, timing considerations, and risk factors.\n\n"
+                    "🚨 STRICT NEGATIVE CONSTRAINTS:\n"
+                    "- NO BULLET POINTS (<ul>/<li>). Use flowing paragraphs only.\n"
+                    "- NO celebrity gossip or clickbait unless it carries economic/cultural signal.\n"
+                    "- NO source attribution in body text. Weave facts into narrative.\n"
+                    "- Return ONLY valid HTML. No markdown ticks.\n\n"
+                    f"RAW INTELLIGENCE DOSSIER:\n{master_dossier_text}"
                 )
 
                 # SEPARATION FIX: Pass master_dossier_text FIRST, then ai_instruction SECOND
@@ -2143,6 +2150,7 @@ def admin_newsletter_versions():
         current_newsletter = get_app_setting('active_newsletter_version') or CURRENT_NEWSLETTER_VERSION
         versions = [
             {'name': current_newsletter, 'label': f'CURRENT ({current_newsletter})'},
+            {'name': 'v11.0.0-A++ | 2026-07-10 | PRIVATE_ANALYST_INTELLIGENCE_GRADE', 'label': 'v11.0.0-A++ PRIVATE_ANALYST'},
             {'name': 'v10.1.0-A++ | 2026-07-09 | IMAGE_FIX_RECOVERY_SYNC', 'label': 'v10.1.0-A++ IMAGE_FIX_RECOVERY_SYNC'},
             {'name': 'v10.0.0-A++ | 2026-07-01 | A++_DEEP_AUDIT_OVERHAUL', 'label': 'v10.0.0-A++ DEEP_AUDIT_OVERHAUL'},
             {'name': 'v9.2.0-FBI-FORENSIC-AUDIT', 'label': 'v9.2.0-FBI-FORENSIC-AUDIT'},
