@@ -288,20 +288,86 @@ def _verify_token(token):
     except Exception:
         return None, None
 
-# A++ GLOBAL IMAGE MAP (for consistent image selection)
-# v9.2.10 FIX: Values are lists so random.choice() works correctly
+# A++ GLOBAL IMAGE MAP (v11.0.4: 5 unique images per topic + IMAGE_ID tracking)
+# Each image has a unique ?img_id=TOPIC-NUM query param for deduplication tracking
 GLOBAL_IMAGE_MAP = {
-    'luxury': ['https://images.unsplash.com/photo-1613490493576-7fde63acd811?q=80&w=600'],
-    'health': ['https://images.unsplash.com/photo-1505751172107-573220a7f12e?q=80&w=600'],
-    'golf': ['https://images.unsplash.com/photo-1587174486073-ae5e5cff23aa?q=80&w=600'],
-    'default': ['https://images.unsplash.com/photo-1451187580459-43490279c0fa?q=80&w=600'],
-    'travel': ['https://images.unsplash.com/photo-1488646953014-85cb44e25828?q=80&w=600'],
-    'lifestyle': ['https://images.unsplash.com/photo-1511988617509-a57c8a288659?q=80&w=600'],
-    'food': ['https://images.unsplash.com/photo-1504674900247-0877df9cc836?q=80&w=600'],
-    'fashion': ['https://images.unsplash.com/photo-1445205170230-053b83016050?q=80&w=600'],
-    'home': ['https://images.unsplash.com/photo-1560448204-e02f11c3d0e2?q=80&w=600'],
-    'productivity': ['https://images.unsplash.com/photo-1499750310107-5fef28a66643?q=80&w=600'],
-    'tech': ['https://images.unsplash.com/photo-1518770660439-4636190af475?q=80&w=600'],
+    'luxury': [
+        'https://images.unsplash.com/photo-1613490493576-7fde63acd811?q=80&w=600&img_id=LUX-1',
+        'https://images.unsplash.com/photo-1520250497591-112f2f40a3f4?q=80&w=600&img_id=LUX-2',
+        'https://images.unsplash.com/photo-1578683010236-d716f9a3f461?q=80&w=600&img_id=LUX-3',
+        'https://images.unsplash.com/photo-1540962351504-03099e0a754b?q=80&w=600&img_id=LUX-4',
+        'https://images.unsplash.com/photo-1566073771259-6a8506099945?q=80&w=600&img_id=LUX-5',
+    ],
+    'health': [
+        'https://images.unsplash.com/photo-1505751172107-573220a7f12e?q=80&w=600&img_id=HLTH-1',
+        'https://images.unsplash.com/photo-1571019613454-1cb2f99b2d8b?q=80&w=600&img_id=HLTH-2',
+        'https://images.unsplash.com/photo-1532938911079-1b06ac7ceec7?q=80&w=600&img_id=HLTH-3',
+        'https://images.unsplash.com/photo-1477332552946-cfb384aeaf1c?q=80&w=600&img_id=HLTH-4',
+        'https://images.unsplash.com/photo-1511688878353-3a2f5be94cd7?q=80&w=600&img_id=HLTH-5',
+    ],
+    'golf': [
+        'https://images.unsplash.com/photo-1587174486073-ae5e5cff23aa?q=80&w=600&img_id=GOLF-1',
+        'https://images.unsplash.com/photo-1494935362342-566c6d6e75b5?q=80&w=600&img_id=GOLF-2',
+        'https://images.unsplash.com/photo-1592919505780-303950717480?q=80&w=600&img_id=GOLF-3',
+        'https://images.unsplash.com/photo-1466978913421-dad2ebd01d17?q=80&w=600&img_id=GOLF-4',
+        'https://images.unsplash.com/photo-1449505099880-e2eae2a5e3e3?q=80&w=600&img_id=GOLF-5',
+    ],
+    'default': [
+        'https://images.unsplash.com/photo-1451187580459-43490279c0fa?q=80&w=600&img_id=DEF-1',
+        'https://images.unsplash.com/photo-1504384308090-c894fdcc538d?q=80&w=600&img_id=DEF-2',
+        'https://images.unsplash.com/photo-1454165804606-c3d57bc86b40?q=80&w=600&img_id=DEF-3',
+        'https://images.unsplash.com/photo-1553877522-43269d4ea984?q=80&w=600&img_id=DEF-4',
+        'https://images.unsplash.com/photo-1460925895917-afdab827c52f?q=80&w=600&img_id=DEF-5',
+    ],
+    'travel': [
+        'https://images.unsplash.com/photo-1488646953014-85cb44e25828?q=80&w=600&img_id=TRVL-1',
+        'https://images.unsplash.com/photo-1500835556837-99ac94a94552?q=80&w=600&img_id=TRVL-2',
+        'https://images.unsplash.com/photo-1476514525535-07fb3b10ae50?q=80&w=600&img_id=TRVL-3',
+        'https://images.unsplash.com/photo-1516483638261-f4dbd03600e3?q=80&w=600&img_id=TRVL-4',
+        'https://images.unsplash.com/photo-1503220317375-aaad61436b1b?q=80&w=600&img_id=TRVL-5',
+    ],
+    'lifestyle': [
+        'https://images.unsplash.com/photo-1511988617509-a57c8a288659?q=80&w=600&img_id=LIFE-1',
+        'https://images.unsplash.com/photo-1529156069898-49953e39b3ac?q=80&w=600&img_id=LIFE-2',
+        'https://images.unsplash.com/photo-1495214783159-3503fd1b572d?q=80&w=600&img_id=LIFE-3',
+        'https://images.unsplash.com/photo-1476703993599-0035a21b17a9?q=80&w=600&img_id=LIFE-4',
+        'https://images.unsplash.com/photo-1522202176988-66273c2fd55f?q=80&w=600&img_id=LIFE-5',
+    ],
+    'food': [
+        'https://images.unsplash.com/photo-1504674900247-0877df9cc836?q=80&w=600&img_id=FOOD-1',
+        'https://images.unsplash.com/photo-1414235077428-338989a2e8c0?q=80&w=600&img_id=FOOD-2',
+        'https://images.unsplash.com/photo-1476224203421-9ac39bcb3327?q=80&w=600&img_id=FOOD-3',
+        'https://images.unsplash.com/photo-1482049016688-2d3e1b311543?q=80&w=600&img_id=FOOD-4',
+        'https://images.unsplash.com/photo-1565299624946-b28f40a0ae38?q=80&w=600&img_id=FOOD-5',
+    ],
+    'fashion': [
+        'https://images.unsplash.com/photo-1445205170230-053b83016050?q=80&w=600&img_id=FASH-1',
+        'https://images.unsplash.com/photo-1509631179647-0177331693ae?q=80&w=600&img_id=FASH-2',
+        'https://images.unsplash.com/photo-1469334031218-e382a71b716b?q=80&w=600&img_id=FASH-3',
+        'https://images.unsplash.com/photo-1490481651871-ab68de25d43d?q=80&w=600&img_id=FASH-4',
+        'https://images.unsplash.com/photo-1523381210434-271e8be1e9c3?q=80&w=600&img_id=FASH-5',
+    ],
+    'home': [
+        'https://images.unsplash.com/photo-1560448204-e02f11c3d0e2?q=80&w=600&img_id=HOME-1',
+        'https://images.unsplash.com/photo-1586105251261-72a756497a11?q=80&w=600&img_id=HOME-2',
+        'https://images.unsplash.com/photo-1558618666-fcd25c8575f2?q=80&w=600&img_id=HOME-3',
+        'https://images.unsplash.com/photo-1484101403633-562f891dc89a?q=80&w=600&img_id=HOME-4',
+        'https://images.unsplash.com/photo-1501183638710-841dd1904471?q=80&w=600&img_id=HOME-5',
+    ],
+    'productivity': [
+        'https://images.unsplash.com/photo-1499750310107-5fef28a66643?q=80&w=600&img_id=PROD-1',
+        'https://images.unsplash.com/photo-1434030216411-0b793f4b4173?q=80&w=600&img_id=PROD-2',
+        'https://images.unsplash.com/photo-1507925921958-8a62f3d1a50d?q=80&w=600&img_id=PROD-3',
+        'https://images.unsplash.com/photo-1488190211105-8b0e65b80b4e?q=80&w=600&img_id=PROD-4',
+        'https://images.unsplash.com/photo-1456406644174-8ddd41cd7931?q=80&w=600&img_id=PROD-5',
+    ],
+    'tech': [
+        'https://images.unsplash.com/photo-1518770660439-4636190af475?q=80&w=600&img_id=TECH-1',
+        'https://images.unsplash.com/photo-1488590528505-98d2b5aba1b8?q=80&w=600&img_id=TECH-2',
+        'https://images.unsplash.com/photo-1504639725590-34d0984388bd?q=80&w=600&img_id=TECH-3',
+        'https://images.unsplash.com/photo-1550751827-4bd374c3f58b?q=80&w=600&img_id=TECH-4',
+        'https://images.unsplash.com/photo-1451187580459-43490279c0fa?q=80&w=600&img_id=TECH-5',
+    ],
 }
 
 logger = logging.getLogger('silvius')
