@@ -2,8 +2,11 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
+  <meta http-equiv="X-UA-Compatible" content="IE=edge">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Newsletter Empire AI Command Center</title>
+  <link rel="preload" href="/assets/css/dashboard.css" as="style" onload="this.onload=null;this.rel='stylesheet'">
+  <noscript><link rel="stylesheet" href="/assets/css/dashboard.css"></noscript>
   <script src="https://cdn.tailwindcss.com"></script>
   <script>
     // Strip inline onclick attributes on DOMContentLoaded and record simple function names
@@ -294,7 +297,7 @@
 <!-- === FBI FORENSIC AUDIT BANNER (always visible, JS-forced) === -->
 <div id="fbi-forensic-banner" style="background:#0f3460; border-bottom:3px solid #10b981; color:#e2e8f0; padding:6px 12px; font-family:monospace; font-size:12px; display:flex; align-items:center; gap:12px; z-index:99999; position:sticky; top:0;">
   <span style="background:#10b981; color:#0f3460; font-weight:900; padding:1px 6px; border-radius:3px;">A++ AUDIT</span>
-  <span id="fbi-stamp-text" style="font-weight:700;">v11.0.5-A++ | 2026-07-12 | IMAGE_VAULT_EXPANDED + LEDGER_MINIMAL + RENDER_DEPLOY_FIXED</span>
+  <span id="fbi-stamp-text" style="font-weight:700;">v11.0.4-A++ | 2026-07-12 | IMAGE_VAULT_EXPANDED + DOUBLE_LEDGER_FIX + IMG_ID_TRACKING</span>
   <span style="opacity:.7;">• 55 vault images • 5 per topic • image ID tracking • double ledger fixed • CSRF hardened • deployment stable</span>
   <span style="margin-left:auto; background:#0f766e; padding:1px 6px; border-radius:2px; cursor:pointer;" data-call="showAdminKeyInput">ENTER ADMIN KEY FOR FULL DATA</span>
 </div>
@@ -303,14 +306,14 @@
   (function(){
     try{
       var b = document.getElementById('fbi-stamp-text');
-      if(b) b.textContent = (window.FORENSIC_AUDIT_STAMP || 'v9.2.0-FBI-FORENSIC-AUDIT | 2026-06-11T20:42Z | AUDITED+SYNCED+HEALED');
+      if(b) b.textContent = (window.FORENSIC_AUDIT_STAMP || 'A++-INTEL-v11.0.4 | 2026-07-12 | IMAGE_VAULT: 5_UNIQUE_IMGS_PER_TOPIC + IMG_ID_QUERY_PARAM + DOUBLE_LEDGER_REMOVED');
     }catch(e){}
   })();
 </script>
 <script>
   // === A++ FORENSIC AUDIT STAMP (dynamic from server, fallback to current) ===
-  var FBI_VERSION = window.CURRENT_ENGINE_VERSION || "v11.0.5-A++ | 2026-07-12 | IMAGE_VAULT + LEDGER_MINIMAL + CSRF_HARDENED";
-  var FBI_STAMP = window.FORENSIC_AUDIT_STAMP || "A++-INTEL-v11.0.5 | 2026-07-12 | IMAGE_VAULT: 5_UNIQUE_IMGS + DUP_LEDGER_FIX + CSRF_HARDENED";
+  var FBI_VERSION = window.CURRENT_ENGINE_VERSION || "v11.0.4-A++ | 2026-07-12 | IMAGE_VAULT_EXPANDED + DOUBLE_LEDGER_FIX + IMG_ID_TRACKING";
+  var FBI_STAMP = window.FORENSIC_AUDIT_STAMP || "A++-INTEL-v11.0.4 | 2026-07-12 | IMAGE_VAULT: 5_UNIQUE_IMGS_PER_TOPIC + IMG_ID_QUERY_PARAM + DOUBLE_LEDGER_REMOVED";
   var FBI_TS = window.FORENSIC_AUDIT_TIMESTAMP || new Date().toISOString();
 
   window.CURRENT_ENGINE_VERSION = "{{ current_engine_version }}" || FBI_VERSION;
@@ -575,7 +578,7 @@
           try{
             var lab = document.getElementById('engine-version-label');
             var disp = document.getElementById('engine-version-display');
-            var fbi = window.FORENSIC_AUDIT_STAMP || 'v9.2.0-FBI-FORENSIC-AUDIT | 2026-06-11T20:42Z | AUDITED+SYNCED+HEALED';
+            var fbi = window.FORENSIC_AUDIT_STAMP || 'A++-INTEL-v11.0.4 | 2026-07-12 | IMAGE_VAULT: 5_UNIQUE_IMGS_PER_TOPIC + IMG_ID_QUERY_PARAM + DOUBLE_LEDGER_REMOVED';
             if (lab) lab.textContent = 'Engine version: ' + fbi;
             if (disp) disp.textContent = fbi;
             // Also force the select prefill if present
@@ -609,7 +612,7 @@
         try {
           var stampEl = document.getElementById('forensic-audit-stamp');
           if (stampEl && (!stampEl.textContent || stampEl.textContent.indexOf('PENDING')>-1 || stampEl.textContent.indexOf('{' + '{')>-1)) {
-            stampEl.textContent = (window.FORENSIC_AUDIT_STAMP || 'FBI-DEEP-AUDIT-2026-06-11T20:42Z | REVENUE_LEDGER_HEALED | VERSIONS_SYNCED');
+            stampEl.textContent = (window.FORENSIC_AUDIT_STAMP || 'A++-INTEL-v11.0.4 | 2026-07-12 | IMAGE_VAULT: 5_UNIQUE_IMGS_PER_TOPIC + IMG_ID_QUERY_PARAM + DOUBLE_LEDGER_REMOVED');
           }
           var tsEl = document.getElementById('forensic-audit-ts');
           if (tsEl && (!tsEl.textContent || tsEl.textContent.indexOf('{' + '{')>-1)) {

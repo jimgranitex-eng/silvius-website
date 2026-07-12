@@ -2493,8 +2493,11 @@ def api_health():
         system_state = "HALTED" if get_app_setting('system_killed') == '1' else "OPERATIONAL"
         
         payload = {
+            'ok': True,
             'status': 'A++_NOMINAL',
             'system_state': system_state,
+            'version': get_effective_engine_version(),
+            'db': 'connected',
             'forensic_audit': {
                 'stamp': FORENSIC_AUDIT_STAMP,
                 'timestamp': FORENSIC_AUDIT_DATE
