@@ -1,6 +1,7 @@
 {
-    "chat.agent.sandbox.enabledWindows": "allowNetwork",
+    "chat.agent.sandbox.enabledWindows": "on",
     "CodeGPT.apiKey": "OpenAI",
     "Codegeex.CompletionDelay": 0.1,
-    "Codegeex.GenerationPreference": "automatic"
+    "Codegeex.GenerationPreference": "automatic",
+    "chat.agent.sandbox.allowNetwork": true
 }

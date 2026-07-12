@@ -2,6 +2,7 @@
 """Populate content_reservoir with evergreen fallback content.
 
 This script is intentionally offline-friendly and does not require AI APIs.
+Uses the canonical database path from db.py.
 """
 
 import html
@@ -13,7 +14,9 @@ import time
 import traceback
 from datetime import datetime, UTC
 
-DB_PATH = os.path.join(os.path.dirname(__file__), "empire_customers.db")
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from db import DB_PATH, init_schema
+
 ARTICLES_PER_NICHE = 3
 
 NICHES = [
@@ -64,6 +67,8 @@ def local_generator(niche):
 
 def main():
     print(f"Refill Tank start. DB path: {DB_PATH}")
+    # Ensure schema exists before inserting
+    init_schema()
     conn = None
     total = 0
     try:

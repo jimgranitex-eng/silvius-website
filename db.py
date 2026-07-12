@@ -1,0 +1,293 @@
+"""
+Unified database layer for Silvius Empire.
+Single source of truth for schema, connection management, and WAL mode.
+
+All modules should import from this file instead of defining their own
+schema or opening raw sqlite3 connections.
+"""
+import os
+import sqlite3
+import logging
+from typing import Optional, Any, List, Dict
+
+logger = logging.getLogger('silvius.db')
+
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+DB_PATH: str = os.environ.get('SILVIUS_DB_PATH', os.environ.get('DB_PATH', os.path.join(BASE_DIR, 'silvius_data.db')))
+
+SCHEMA_VERSION: int = 2
+
+# =============================================================================
+# CANONICAL SCHEMA — Single source of truth (superset of all previous versions)
+# =============================================================================
+CANONICAL_TABLES: Dict[str, str] = {
+    'app_settings': '''
+        CREATE TABLE IF NOT EXISTS app_settings (
+            key TEXT PRIMARY KEY,
+            value TEXT,
+            updated_at TEXT
+        )
+    ''',
+    'subscribers': '''
+        CREATE TABLE IF NOT EXISTS subscribers (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            email TEXT UNIQUE,
+            plan TEXT,
+            join_date TEXT,
+            last_newsletter_sent_at TEXT,
+            last_engaged TEXT,
+            status TEXT,
+            topic_preference TEXT,
+            trial_expires_at TEXT,
+            verified_at TEXT,
+            timezone TEXT,
+            preferred_delivery_time TEXT,
+            ab_version TEXT DEFAULT 'v1',
+            created_at TEXT DEFAULT CURRENT_TIMESTAMP
+        )
+    ''',
+    'delivery_logs': '''
+        CREATE TABLE IF NOT EXISTS delivery_logs (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            email TEXT,
+            target_email TEXT,
+            subject TEXT,
+            topic TEXT,
+            source TEXT,
+            referrer TEXT,
+            status TEXT,
+            provider_response TEXT,
+            article_id INTEGER,
+            timestamp INTEGER,
+            created_at TEXT DEFAULT CURRENT_TIMESTAMP
+        )
+    ''',
+    'content_reservoir': '''
+        CREATE TABLE IF NOT EXISTS content_reservoir (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            niche_topic TEXT,
+            finished_newsletter TEXT,
+            raw_source_data TEXT,
+            raw_newsletter TEXT,
+            sanitized_at TEXT,
+            is_used INTEGER DEFAULT 0,
+            created_at TEXT DEFAULT CURRENT_TIMESTAMP
+        )
+    ''',
+    'legal_reviews': '''
+        CREATE TABLE IF NOT EXISTS legal_reviews (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            article_id INTEGER,
+            topic TEXT,
+            original_title TEXT,
+            display_title TEXT,
+            source_url TEXT,
+            source_domain TEXT,
+            image_mode TEXT,
+            text_mode TEXT,
+            status TEXT,
+            auto_approved INTEGER DEFAULT 0,
+            compliance_score REAL DEFAULT 0,
+            notes TEXT,
+            checked_at TEXT,
+            approved_at TEXT
+        )
+    ''',
+    'agent_audit': '''
+        CREATE TABLE IF NOT EXISTS agent_audit (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            timestamp TEXT,
+            agent TEXT,
+            task TEXT,
+            source TEXT,
+            output TEXT,
+            compliance INTEGER,
+            reason TEXT,
+            input_tokens INTEGER DEFAULT 0,
+            output_tokens INTEGER DEFAULT 0,
+            cost REAL DEFAULT 0
+        )
+    ''',
+    'agent_shifts': '''
+        CREATE TABLE IF NOT EXISTS agent_shifts (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            agent_id TEXT,
+            division TEXT,
+            specialty TEXT,
+            clock_in TEXT,
+            clock_out TEXT,
+            tasks_count INTEGER DEFAULT 0,
+            conversions INTEGER DEFAULT 0,
+            performance_score REAL DEFAULT 0,
+            status TEXT DEFAULT 'active'
+        )
+    ''',
+    'system_logs': '''
+        CREATE TABLE IF NOT EXISTS system_logs (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            level TEXT,
+            message TEXT,
+            created_at TEXT DEFAULT CURRENT_TIMESTAMP
+        )
+    ''',
+    'revenue_ledger': '''
+        CREATE TABLE IF NOT EXISTS revenue_ledger (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            subscriber_id INTEGER,
+            amount REAL,
+            currency TEXT DEFAULT 'USD',
+            transaction_id TEXT,
+            source TEXT,
+            created_at TEXT DEFAULT CURRENT_TIMESTAMP
+        )
+    ''',
+    'issue_ratings': '''
+        CREATE TABLE IF NOT EXISTS issue_ratings (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            email TEXT,
+            article_id INTEGER,
+            rating INTEGER,
+            created_at TEXT DEFAULT CURRENT_TIMESTAMP
+        )
+    ''',
+    'user_vault': '''
+        CREATE TABLE IF NOT EXISTS user_vault (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            subscriber_email TEXT,
+            reservoir_id INTEGER,
+            plan_tier TEXT,
+            vault_html TEXT,
+            delivered_at TEXT
+        )
+    ''',
+    'schema_migrations': '''
+        CREATE TABLE IF NOT EXISTS schema_migrations (
+            version INTEGER PRIMARY KEY,
+            applied_at TEXT DEFAULT CURRENT_TIMESTAMP,
+            description TEXT
+        )
+    ''',
+}
+
+# Columns that may be missing on older databases — applied via ALTER TABLE
+_MIGRATION_ALTERS: List[str] = [
+    "ALTER TABLE agent_audit ADD COLUMN input_tokens INTEGER DEFAULT 0",
+    "ALTER TABLE agent_audit ADD COLUMN output_tokens INTEGER DEFAULT 0",
+    "ALTER TABLE agent_audit ADD COLUMN cost REAL DEFAULT 0",
+    "ALTER TABLE legal_reviews ADD COLUMN compliance_score REAL DEFAULT 0",
+]
+
+
+def get_connection(path: Optional[str] = None) -> sqlite3.Connection:
+    """Return a new sqlite3 connection with WAL mode and row_factory set."""
+    db_path = path or DB_PATH
+    conn = sqlite3.connect(db_path, timeout=10)
+    conn.row_factory = sqlite3.Row
+    # Enable WAL mode for concurrent read/write safety
+    try:
+        conn.execute("PRAGMA journal_mode=WAL")
+    except Exception:
+        pass
+    # Busy timeout so concurrent writers don't immediately fail
+    try:
+        conn.execute("PRAGMA busy_timeout=5000")
+    except Exception:
+        pass
+    return conn
+
+
+def execute_sql(query: str, params: tuple = (), commit: bool = False, fetch_lastrowid: bool = False, db_path: Optional[str] = None) -> Any:
+    """Execute SQL with proper connection handling."""
+    conn = get_connection(db_path)
+    cur = conn.cursor()
+    try:
+        cur.execute(query, params)
+        statement = (query or '').lstrip().upper()
+        if statement.startswith(('SELECT', 'WITH', 'PRAGMA', 'EXPLAIN')):
+            return cur.fetchall()
+        if commit:
+            conn.commit()
+        if fetch_lastrowid:
+            return cur.lastrowid
+        return cur.rowcount
+    finally:
+        cur.close()
+        conn.close()
+
+
+def fetch_one(query: str, params: tuple = (), db_path: Optional[str] = None) -> Optional[Dict[str, Any]]:
+    """Fetch a single row as a dict."""
+    conn = get_connection(db_path)
+    cur = conn.cursor()
+    try:
+        cur.execute(query, params)
+        row = cur.fetchone()
+        if row:
+            return dict(row)
+        return None
+    finally:
+        cur.close()
+        conn.close()
+
+
+def fetch_all(query: str, params: tuple = (), db_path: Optional[str] = None) -> List[Dict[str, Any]]:
+    """Fetch all rows as a list of dicts."""
+    conn = get_connection(db_path)
+    cur = conn.cursor()
+    try:
+        cur.execute(query, params)
+        return [dict(r) for r in cur.fetchall()]
+    finally:
+        cur.close()
+        conn.close()
+
+
+def scalar(query: str, params: tuple = (), db_path: Optional[str] = None) -> Any:
+    """Fetch a single scalar value."""
+    row = fetch_one(query, params, db_path)
+    if row:
+        return list(row.values())[0]
+    return None
+
+
+def init_schema(path: Optional[str] = None) -> None:
+    """Create all canonical tables and apply migration columns. Idempotent."""
+    db_path = path or DB_PATH
+    conn = get_connection(db_path)
+    cur = conn.cursor()
+    try:
+        # Set schema version
+        cur.execute(f'PRAGMA user_version = {SCHEMA_VERSION}')
+
+        # Create all tables
+        for name, ddl in CANONICAL_TABLES.items():
+            try:
+                cur.execute(ddl)
+            except Exception as e:
+                logger.warning('Table %s creation failed: %s', name, e)
+
+        # Apply migration columns for existing databases
+        for alter in _MIGRATION_ALTERS:
+            try:
+                cur.execute(alter)
+            except Exception:
+                pass  # Column already exists
+
+        # Record schema version
+        cur.execute(
+            "INSERT OR IGNORE INTO schema_migrations (version, description) VALUES (?, ?)",
+            (SCHEMA_VERSION, "Unified canonical schema v2")
+        )
+
+        conn.commit()
+        logger.info("Database schema initialized at %s (version %d)", db_path, SCHEMA_VERSION)
+    except Exception as e:
+        logger.error("Schema initialization failed: %s", e)
+    finally:
+        cur.close()
+        conn.close()
+
+
+def get_db_path() -> str:
+    """Return the canonical database path."""
+    return DB_PATH
