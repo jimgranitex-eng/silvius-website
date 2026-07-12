@@ -21,6 +21,18 @@ import json
 import shutil
 import datetime
 
+# Unified database layer — single source of truth
+import db as _db_module
+from db import (
+    get_db as _canonical_get_db,
+    execute_sql as _canonical_execute_sql,
+    fetch_one as _canonical_fetch_one,
+    fetch_all as _canonical_fetch_all,
+    scalar as _canonical_scalar,
+    init_schema,
+    DB_PATH as CANONICAL_DB_PATH,
+)
+
 # A++ SCHEDULER: APScheduler for automated delivery & reservoir management
 try:
     from apscheduler.schedulers.background import BackgroundScheduler
@@ -228,20 +240,65 @@ def cleanup_repository():
 
 # --- App & Global Config (HEALED) ----------------------------------
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-DB_PATH = os.environ.get('SILVIUS_DB_PATH', os.path.join(BASE_DIR, 'silvius_data.db'))
+DB_PATH = CANONICAL_DB_PATH
 
 app = Flask(__name__, template_folder=os.path.join(BASE_DIR, 'templates'), static_folder=os.path.join(BASE_DIR, 'assets'))
 CORS(app, resources={r"/*": {"origins": "*"}}, supports_credentials=True)
-app.secret_key = os.environ.get('FLASK_SECRET_KEY', 'dev-silvius-secret')
+
+_flask_secret = os.environ.get('FLASK_SECRET_KEY')
+if not _flask_secret:
+    _flask_secret = os.urandom(32).hex()
+    logger.warning(
+        "FLASK_SECRET_KEY not set — generated ephemeral key. "
+        "Sessions will not persist across restarts. "
+        "Set FLASK_SECRET_KEY in your environment for production."
+    )
+app.secret_key = _flask_secret
 
 # A++ GLOBAL CONSTANTS (Timestamped for Forensic Audit)
-CURRENT_ENGINE_VERSION = "v11.0.1-A++ | 2026-07-11 | IMAGE_FIX_RECOVERY_SYNC_v11.0.1"
-CURRENT_NEWSLETTER_VERSION = "v11.0.1-A++ | 2026-07-11 | IMAGE_FIX_RECOVERY_SYNC_v11.0.1"
-FORENSIC_AUDIT_STAMP = "A++-INTEL-v11.0.1 | 2026-07-11 | IMAGE_FIX: LOGO_KILL_LIST_PRECISE + SUPPRESS_MASTHEAD_FIX"
-FORENSIC_AUDIT_DATE = "2026-07-11T21:32:00-07:00"
+CURRENT_ENGINE_VERSION = "v11.0.2-A++ | 2026-07-11 | IMAGE_FIX_FINAL_v11.0.2"
+CURRENT_NEWSLETTER_VERSION = "v11.0.2-A++ | 2026-07-11 | IMAGE_FIX_FINAL_v11.0.2"
+FORENSIC_AUDIT_STAMP = "A++-INTEL-v11.0.2 | 2026-07-11 | IMAGE_FIX_FINAL: HARDENED_VALIDATION + ALWAYS_VAULT_FALLBACK"
+FORENSIC_AUDIT_DATE = "2026-07-11T21:59:00-07:00"
 
 # A++ TOKEN SECRET: Used for HMAC-signed unlock tokens (tamper-proof)
-TOKEN_SECRET = os.environ.get('TOKEN_SECRET', app.secret_key or 'silvius-token-secret-v10')
+TOKEN_SECRET = os.environ.get('TOKEN_SECRET', app.secret_key)
+
+# A++ CSRF PROTECTION: Token-based CSRF for state-changing endpoints
+import secrets as _secrets
+
+def generate_csrf_token():
+    """Generate and store a CSRF token in the session."""
+    if '_csrf_token' not in session:
+        session['_csrf_token'] = _secrets.token_hex(32)
+    return session['_csrf_token']
+
+def validate_csrf_token(req):
+    """Validate CSRF token from form data, JSON body, or X-CSRF-Token header.
+    Returns True if valid, False otherwise.
+    GET/HEAD/OPTIONS are exempt (safe methods).
+    """
+    if req.method in ('GET', 'HEAD', 'OPTIONS'):
+        return True
+    # Check header first (for AJAX/SPA clients)
+    token = req.headers.get('X-CSRF-Token', '')
+    if not token:
+        # Check form data
+        token = req.form.get('_csrf_token', '')
+    if not token:
+        # Check JSON body
+        try:
+            data = req.get_json(silent=True) or {}
+            token = data.get('_csrf_token', '')
+        except Exception:
+            pass
+    session_token = session.get('_csrf_token', '')
+    if not session_token or not token:
+        return False
+    return _secrets.compare_digest(session_token, token)
+
+# Make csrf_token available in all templates
+app.jinja_env.globals['csrf_token'] = generate_csrf_token
 
 # A++ RATE LIMIT: Simple in-memory token bucket for /start-trial
 _rate_limit_bucket = {}
@@ -313,40 +370,15 @@ MIN_DOSSIER_WORDS = int(os.environ.get('SILVIUS_MIN_WORDS', '300'))
 MAX_FEED_ENTRIES = int(os.environ.get('SILVIUS_MAX_FEED_ENTRIES', '10'))
 MAX_SUCCESSFUL_SOURCES = int(os.environ.get('SILVIUS_MAX_SOURCES', '7'))
 
-# ====================== MISSING DB HELPERS (v9.2.0-FBI-FORENSIC-AUDIT (synced) consolidated) ======================
+# ====================== DB HELPERS (delegated to unified db module) ======================
 def get_db():
-    """Safe DB connection for legacy routes and schema setup."""
-    conn = sqlite3.connect(DB_PATH)
-    conn.row_factory = sqlite3.Row
-    return conn
+    """Safe DB connection — delegates to canonical db module with WAL mode."""
+    return _canonical_get_db()
 
 
 def execute_sql(query, params=(), commit=False, fetch_lastrowid=False):
-    """Execute SQL with optional commit and compatibility behavior."""
-    conn = get_db()
-    cur = conn.cursor()
-    try:
-        cur.execute(query, params)
-        # HEALER: Specific patch for metering columns if missing
-        if 'ALTER TABLE' in query.upper() and 'agent_audit' in query.upper():
-             pass
-        statement = (query or '').lstrip().upper()
-        if statement.startswith(('SELECT', 'WITH', 'PRAGMA', 'EXPLAIN')):
-            return cur.fetchall()
-        if commit:
-            conn.commit()
-        if fetch_lastrowid:
-            return cur.lastrowid
-        return cur.rowcount
-    finally:
-        try:
-            cur.close()
-        except Exception:
-            pass
-        try:
-            conn.close()
-        except Exception:
-            pass
+    """Execute SQL — delegates to canonical db module."""
+    return _canonical_execute_sql(query, params, commit=commit, fetch_lastrowid=fetch_lastrowid)
 
 def get_safe_db_cursor(conn):
     """Ensures row_factory is always set even for transient connections."""
@@ -358,40 +390,21 @@ def generate_premium_newsletter_v7_2(newsletter_sections, topic="General", body_
     return generate_premium_newsletter_v9_2_9(newsletter_sections, topic, body_override, hero_image_override, source_ledger_override)
 
 def query_sql(query, params=(), one=False):
-    """Safe SQL wrapper returning dicts or None. (v9.2.9 - FBI-AUDIT: Consolidated)"""
-    conn = get_db()
-    cur = conn.cursor()
-    try:
-        cur.execute(query, params)
-        rows = cur.fetchall()
-        if not rows:
-            return dict(rows[0]) if one and rows else (None if one else [])
-        return dict(rows[0]) if one else [dict(r) for r in rows]
-    finally:
-        cur.close()
-        conn.close()
+    """Safe SQL wrapper returning dicts or None — delegates to canonical db module."""
+    result = _canonical_fetch_all(query, params) if not one else None
+    if one:
+        row = _canonical_fetch_one(query, params)
+        return row
+    return result or []
 
 
 def fetch_one(query, params=()):
     """Fetch a single row as a dict. Returns None if no rows."""
-    conn = get_db()
-    cur = conn.cursor()
-    try:
-        cur.execute(query, params)
-        row = cur.fetchone()
-        if row:
-            return dict(row)
-        return None
-    finally:
-        cur.close()
-        conn.close()
+    return _canonical_fetch_one(query, params)
 
 
 def scalar(query, params=()):
-    row = fetch_one(query, params)
-    if row:
-        return list(row.values())[0]
-    return None
+    return _canonical_scalar(query, params)
 
 # =====================================================================
 
@@ -530,231 +543,20 @@ def validate_and_select_image(url, topic='default'):
     return random.choice(vault_list) if vault_list else GLOBAL_IMAGE_MAP['default'][0], 'vault'
 
 def ensure_basic_tables():
-    # Create conservative, compatible schemas used by admin UI and delivery helpers
-    try:
-        execute_sql('''
-            CREATE TABLE IF NOT EXISTS app_settings (
-                key TEXT PRIMARY KEY,
-                value TEXT,
-                updated_at TEXT
-            )
-        ''', commit=True)
-
-        execute_sql('''
-            CREATE TABLE IF NOT EXISTS subscribers (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                email TEXT UNIQUE,
-                plan TEXT,
-                join_date TEXT,
-                last_newsletter_sent_at TEXT,
-                last_engaged TEXT,
-                status TEXT,
-                topic_preference TEXT,
-                trial_expires_at TEXT,
-                verified_at TEXT,
-                timezone TEXT,
-                preferred_delivery_time TEXT,
-                created_at TEXT DEFAULT CURRENT_TIMESTAMP
-            )
-        ''', commit=True)
-
-        execute_sql('''
-            CREATE TABLE IF NOT EXISTS delivery_logs (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                email TEXT,
-                target_email TEXT,
-                subject TEXT,
-                topic TEXT,
-                source TEXT,
-                referrer TEXT,
-                status TEXT,
-                provider_response TEXT,
-                article_id INTEGER,
-                timestamp INTEGER,
-                created_at TEXT DEFAULT CURRENT_TIMESTAMP
-            )
-        ''', commit=True)
-
-        execute_sql('''
-            CREATE TABLE IF NOT EXISTS content_reservoir (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                niche_topic TEXT,
-                finished_newsletter TEXT,
-                is_used INTEGER DEFAULT 0,
-                created_at TEXT DEFAULT CURRENT_TIMESTAMP
-            )
-        ''', commit=True)
-
-        # Optional tables used by some admin flows; non-fatal if left empty
-        execute_sql('''
-            CREATE TABLE IF NOT EXISTS legal_reviews (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                article_id INTEGER,
-                topic TEXT,
-                original_title TEXT,
-                display_title TEXT,
-                source_url TEXT,
-                source_domain TEXT,
-                image_mode TEXT,
-                text_mode TEXT,
-                status TEXT,
-                auto_approved INTEGER DEFAULT 0,
-                compliance_score REAL DEFAULT 0,
-                notes TEXT,
-                checked_at TEXT,
-                approved_at TEXT
-            )
-        ''', commit=True)
-
-    except Exception as e:
-        logger.error('Failed to ensure basic tables: %s', e)
+    """Ensure database tables exist — delegates to unified db module."""
+    init_schema()
 
 
 def verify_global_schema():
-    """Ensure a comprehensive set of tables exist for the full application.
-    This function is idempotent and safe to run at import/startup.
-    """
-    master_tables = {
-        'app_settings': '''
-            CREATE TABLE IF NOT EXISTS app_settings (
-                key TEXT PRIMARY KEY,
-                value TEXT,
-                updated_at TEXT
-            )
-        ''',
-        'subscribers': '''
-            CREATE TABLE IF NOT EXISTS subscribers (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                email TEXT UNIQUE,
-                plan TEXT,
-                join_date TEXT,
-                last_newsletter_sent_at TEXT,
-                last_engaged TEXT,
-                status TEXT,
-                topic_preference TEXT,
-                trial_expires_at TEXT,
-                verified_at TEXT,
-                timezone TEXT,
-                preferred_delivery_time TEXT,
-                ab_version TEXT DEFAULT 'v1',
-                created_at TEXT DEFAULT CURRENT_TIMESTAMP
-            )
-        ''',
-        'delivery_logs': '''
-            CREATE TABLE IF NOT EXISTS delivery_logs (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                email TEXT,
-                target_email TEXT,
-                subject TEXT,
-                topic TEXT,
-                source TEXT,
-                referrer TEXT,
-                status TEXT,
-                provider_response TEXT,
-                article_id INTEGER,
-                timestamp INTEGER,
-                created_at TEXT DEFAULT CURRENT_TIMESTAMP
-            )
-        ''',
-        'content_reservoir': '''
-            CREATE TABLE IF NOT EXISTS content_reservoir (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                niche_topic TEXT,
-                finished_newsletter TEXT,
-                raw_source_data TEXT,
-                is_used INTEGER DEFAULT 0,
-                created_at TEXT DEFAULT CURRENT_TIMESTAMP
-            )
-        ''',
-        'legal_reviews': '''
-            CREATE TABLE IF NOT EXISTS legal_reviews (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                article_id INTEGER,
-                topic TEXT,
-                original_title TEXT,
-                display_title TEXT,
-                source_url TEXT,
-                source_domain TEXT,
-                image_mode TEXT,
-                text_mode TEXT,
-                status TEXT,
-                auto_approved INTEGER DEFAULT 0,
-                compliance_score REAL DEFAULT 0,
-                notes TEXT,
-                checked_at TEXT,
-                approved_at TEXT
-            )
-        ''',
-        'agent_audit': '''
-            CREATE TABLE IF NOT EXISTS agent_audit (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                timestamp TEXT,
-                agent TEXT,
-                task TEXT,
-                source TEXT,
-                output TEXT,
-                compliance INTEGER,
-                reason TEXT,
-                input_tokens INTEGER DEFAULT 0,
-                output_tokens INTEGER DEFAULT 0,
-                cost REAL DEFAULT 0
-            )
-        ''',
-        'agent_shifts': '''
-            CREATE TABLE IF NOT EXISTS agent_shifts (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                agent_id TEXT,
-                division TEXT,
-                specialty TEXT,
-                clock_in TEXT,
-                clock_out TEXT,
-                tasks_count INTEGER DEFAULT 0,
-                conversions INTEGER DEFAULT 0,
-                performance_score REAL DEFAULT 0,
-                status TEXT DEFAULT 'active'
-            )
-        ''',
-        'system_logs': '''
-            CREATE TABLE IF NOT EXISTS system_logs (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                level TEXT,
-                message TEXT,
-                created_at TEXT DEFAULT CURRENT_TIMESTAMP
-            )
-        ''',
-        'revenue_ledger': '''
-            CREATE TABLE IF NOT EXISTS revenue_ledger (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                subscriber_id INTEGER,
-                amount REAL,
-                currency TEXT DEFAULT 'USD',
-                transaction_id TEXT,
-                source TEXT,
-                created_at TEXT DEFAULT CURRENT_TIMESTAMP
-            )
-        '''
-    }
-
-    for name, ddl in master_tables.items():
-        try:
-            execute_sql(ddl, commit=True)
-        except Exception as e:
-            logger.warning('verify_global_schema failed for %s: %s', name, e)
+    """Ensure database tables exist — delegates to unified db module."""
+    init_schema()
 
 
-# Run the schema verifier at import/startup to heal missing tables
+# Run schema init at import/startup — idempotent, safe to call multiple times
 try:
-    verify_global_schema()
-    # Column check for existing databases
-    try:
-        execute_sql("ALTER TABLE agent_audit ADD COLUMN input_tokens INTEGER DEFAULT 0", commit=True)
-        execute_sql("ALTER TABLE agent_audit ADD COLUMN output_tokens INTEGER DEFAULT 0", commit=True)
-        execute_sql("ALTER TABLE agent_audit ADD COLUMN cost REAL DEFAULT 0", commit=True)
-        execute_sql("ALTER TABLE legal_reviews ADD COLUMN compliance_score REAL DEFAULT 0", commit=True)
-    except Exception:
-        pass
+    init_schema()
 except Exception as _e:
-    logger.warning('verify_global_schema initial run failed: %s', _e)
+    logger.warning('init_schema initial run failed: %s', _e)
 
 
 def get_app_setting(key, default=None):
@@ -1997,15 +1799,21 @@ def _admin_key_valid(req):
     configured = current_admin_api_key()
     if not configured:
         return False
-    # Check query parameter first (for URL-based access like /command-center?key=...)
-    query_key = (req.args.get('key') or '').strip()
-    if query_key and query_key == configured:
-        return True
-    # Enforce header-based admin auth (X-Admin-Key or Authorization: Bearer <key>)
+    # Check header-based admin auth FIRST (preferred: X-Admin-Key or Authorization: Bearer <key>)
     header_key = (req.headers.get('X-Admin-Key') or '').strip()
     auth_header = (req.headers.get('Authorization') or '').strip()
     bearer_key = auth_header.split(' ', 1)[1].strip() if auth_header.lower().startswith('bearer ') else ''
-    return header_key == configured or bearer_key == configured
+    if header_key == configured or bearer_key == configured:
+        return True
+    # Query param auth is DEPRECATED and will be removed in the next major version.
+    query_key = (req.args.get('key') or '').strip()
+    if query_key and query_key == configured:
+        logger.warning(
+            "Admin auth via ?key= query parameter is DEPRECATED. "
+            "Use X-Admin-Key header or Authorization: Bearer <key> instead."
+        )
+        return True
+    return False
 
 
 def require_admin_key(func):
@@ -2019,6 +1827,16 @@ def require_admin_key(func):
             return jsonify({'error': 'unauthorized'}), 401
         return func(*args, **kwargs)
 
+    return wrapper
+
+
+def require_csrf(func):
+    """Decorator: validate CSRF token on state-changing requests."""
+    @functools.wraps(func)
+    def wrapper(*args, **kwargs):
+        if not validate_csrf_token(request):
+            return jsonify({'error': 'CSRF token missing or invalid'}), 403
+        return func(*args, **kwargs)
     return wrapper
 
 @app.route('/legal')
@@ -2434,6 +2252,9 @@ def studio_test_send_v6_1(item_id):
 def start_trial():
     if request.method == 'OPTIONS':
         return jsonify({'ok': True}), 200
+    # CSRF validation for state-changing request
+    if not validate_csrf_token(request):
+        return jsonify({'error': 'CSRF token missing or invalid'}), 403
     # A++ RATE LIMIT: Check rate limit by IP
     client_ip = request.remote_addr or 'unknown'
     if not _check_rate_limit(f"signup:{client_ip}"):
@@ -3115,19 +2936,20 @@ def api_cron_trigger():
 
 @app.route('/api/unlock-edition', methods=['GET'])
 def api_unlock_edition():
-    """Renders the VIP Portal with the requested article, decoding the email token."""
+    """Renders the VIP Portal with the requested article, verifying the HMAC-signed token."""
     token = request.args.get('token')
     article_id = request.args.get('article')
-    
+    verified_email = None
+
     if token:
-        try:
-            decoded = base64.urlsafe_b64decode(token).decode('utf-8')
-            parts = decoded.split('|')
-            if len(parts) >= 2:
-                article_id = parts[1]
-        except Exception as e:
-            logger.warning(f"Failed to decode token: {e}")
-    
+        email, aid = _verify_token(token)
+        if email and aid:
+            verified_email = email
+            article_id = aid
+        else:
+            logger.warning("Invalid or expired HMAC token presented for /api/unlock-edition")
+            return jsonify({"error": "Invalid or expired link. Please request a fresh trial."}), 401
+
     try:
         db = get_db()
         if article_id:
@@ -4371,11 +4193,22 @@ def generate_premium_newsletter_v9_2_9(newsletter_sections, topic="General", bod
         "</div>"
     )
     
-    # Hero image with vintage border treatment
-    # v11.0.1 FIX: Hero image should render regardless of suppress_internal_masthead.
-    # The masthead suppression only controls the article title section.
-    # If hero_image is empty, fall back to Vault Matrix so newsletter always has an image.
-    if not hero_image:
+    # v11.0.2 IMAGE-FIX-FINAL: Hero image rendering with hardened validation.
+    # Previous fix (v11.0.1) added vault fallback, but scraped URLs that pass
+    # is_likely_logo_or_junk can still be empty strings, relative paths,
+    # or Google CDN proxy URLs that fail to load in email clients.
+    # This final gate ensures ONLY valid, absolute, non-junk image URLs render.
+    FINAL_IMAGE_VALID = False
+    if hero_image and isinstance(hero_image, str) and hero_image.strip():
+        hi = hero_image.strip()
+        # Must start with http/https and not be a known junk domain
+        if hi.startswith(('http://', 'https://')):
+            low = hi.lower()
+            if not any(bad in low for bad in ('googleusercontent.com', 'gstatic.com')):
+                FINAL_IMAGE_VALID = True
+    
+    # Fall back to Vault Matrix if scraped/override image is invalid
+    if not FINAL_IMAGE_VALID:
         safe_topic = str(topic).lower()
         vault_key = 'default'
         for key in GLOBAL_IMAGE_MAP:
@@ -4384,12 +4217,14 @@ def generate_premium_newsletter_v9_2_9(newsletter_sections, topic="General", bod
                 break
         vault_list = GLOBAL_IMAGE_MAP.get(vault_key, GLOBAL_IMAGE_MAP['default'])
         hero_image = random.choice(vault_list) if vault_list else GLOBAL_IMAGE_MAP['default'][0]
+        logger.info(f"[IMAGE] v11.0.2 Vault fallback selected for topic '{topic}': {hero_image[:60]}...")
+        FINAL_IMAGE_VALID = True
     
-    if hero_image:
+    if FINAL_IMAGE_VALID and hero_image:
         html_parts.append(
             "<div style='margin-bottom:35px; text-align:center;'>"
-            f"<img src='{hero_image}' style='width:100%; max-width:700px; height:auto; "
-            f"border:2px solid #2d3748; padding:4px; background:#0f172a;' alt='Dossier Feature Image'>"
+            f"<img src='{hero_image.strip()}' style='width:100%; max-width:700px; height:auto; "
+            f"border:2px solid #2d3748; padding:4px; background:#0f172a;' alt='Silvius Intelligence Briefing — {_html.escape(topic)}'>"
             "<div style='font-size:10px; color:#475569; margin-top:6px; font-style:italic; letter-spacing:1px;'>"
             "&#8212; Intelligence Asset &mdash; Source Imagery &#8212;</div>"
             "</div>"
