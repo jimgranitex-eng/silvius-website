@@ -163,10 +163,17 @@
               e.preventDefault();
               var fnName = btn.dataset.call;
               var arg = btn.dataset.callArg;
+              var status = btn.dataset.callStatus;
               var fn = (window && window[fnName]);
               if(typeof fn === 'function'){
                 if(typeof arg !== 'undefined' && arg !== null && String(arg).length > 0){
-                  try{ fn(arg, btn); }catch(e){ try{ fn(arg); }catch(e){} }
+                  try{ 
+                    if(typeof status !== 'undefined' && status !== null && String(status).length > 0){
+                      fn(arg, status, btn);
+                    } else {
+                      fn(arg, btn);
+                    }
+                  }catch(e){ try{ fn(arg); }catch(e){} }
                 } else {
                   try{ fn(e, btn); }catch(e){ try{ fn(e); }catch(e){} }
                 }
@@ -332,39 +339,15 @@
   }
 </script>
 
-<header class="bg-slate-900 border-b border-slate-800 px-6 py-4 sticky top-0 z-50 flex justify-between items-center relative">
-  <div class="fire-bird" aria-hidden="true">
-    <div class="bird-body"></div>
-    <div class="bird-wing left"></div>
-    <div class="bird-wing right"></div>
-    <div class="bird-tail"></div>
-  </div>
+<header class="bg-slate-900 border-b border-slate-800 px-6 py-2.5 sticky top-0 z-50 flex justify-between items-center relative">
   <div class="flex items-center gap-3">
-    <div class="w-10 h-10 bg-emerald-600 rounded-xl flex items-center justify-center text-2xl">&#128081;</div>
+    <div class="w-8 h-8 bg-emerald-600 rounded-xl flex items-center justify-center text-xl">&#128081;</div>
     <div>
-      <h1 class="text-xl font-bold leading-tight">Newsletter Empire AI Command Center</h1>
+      <h1 class="text-lg font-bold leading-tight">Newsletter Empire AI Command Center</h1>
       <p class="text-xs text-emerald-400">Full Organization &bull; 24/7 Autonomous</p>
-      <p id="engine-version-label" class="text-[10px] text-slate-500 mt-1">Engine version: {{ current_engine_version }}</p>
-      <p id="delivery-version-label" class="text-[10px] text-slate-500 mt-1">Delivery: {{ delivery_system_version }} &nbsp;·&nbsp; Deployed: {{ deploy_timestamp }}</p>
-      <p id="studio-sector-info" class="text-[10px] text-slate-500 mt-1">SECTOR: <b>Studio API v6.4</b> | STATUS: <span style="color: #10b981;">ONLINE</span> &nbsp; <span id="studio-timestamp" style="margin-left:8px;">System Time: Loading...</span></p>
-      <div class="mt-2 flex flex-wrap items-center gap-2">
-        <label for="engine-version-select" class="text-[11px] text-slate-400 mr-2">Active Engine:</label>
-        <select id="engine-version-select" class="bg-slate-800 border border-slate-700 text-xs rounded px-2 py-1">
-          <option>Loading…</option>
-        </select>
-        <button id="engine-activate-btn" class="ml-2 px-2 py-1 rounded bg-emerald-600 text-xs">Activate</button>
-        <span id="engine-version-display" class="ml-3 text-xs text-emerald-300">{{ current_engine_version }}</span>
-      </div>
-      <div class="mt-2 flex flex-wrap items-center gap-2">
-        <label for="newsletter-version-select" class="text-[11px] text-slate-400 mr-2">Newsletter Version:</label>
-        <select id="newsletter-version-select" class="bg-slate-800 border border-slate-700 text-xs rounded px-2 py-1 min-w-[12rem]">
-          <option>Loading…</option>
-        </select>
-        <button id="newsletter-load-btn" class="px-2 py-1 rounded bg-slate-700 text-xs text-white">Load</button>
-        <button id="newsletter-refresh-btn" class="px-2 py-1 rounded bg-slate-600 text-xs text-white">Refresh</button>
-      </div>
-      <!-- FBI FORENSIC AUDIT BADGE + TIMESTAMP (injected/updated by Grok 4.3 deep audit) -->
-      <div class="mt-2 inline-flex items-center gap-2 rounded bg-amber-900/60 border border-amber-500/60 px-2 py-0.5 text-[10px] font-mono text-amber-200" title="Deep FBI-style forensic, connections, versions, fakes, Square, AI personnel, DB, routes audit">
+      <p id="engine-version-label" class="text-[10px] text-slate-500">Engine: {{ current_engine_version }}</p>
+      <p id="studio-sector-info" class="text-[10px] text-slate-500">SECTOR: <b>Studio API v6.4</b> | STATUS: <span style="color: #10b981;">ONLINE</span> &nbsp; <span id="studio-timestamp">System Time: Loading...</span></p>
+      <div class="mt-1 inline-flex items-center gap-2 rounded bg-amber-900/60 border border-amber-500/60 px-2 py-0.5 text-[10px] font-mono text-amber-200">
         <span class="font-bold">FBI FORENSIC AUDIT</span>
         <span id="forensic-audit-stamp">{{ forensic_audit_stamp | default('PENDING') }}</span>
         <span class="opacity-70">·</span>
@@ -372,32 +355,24 @@
       </div>
     </div>
   </div>
-  <div class="flex items-center gap-6 text-sm">
-    <div class="text-right">
+  <div class="flex items-center gap-4 text-sm">
+    <div class="text-right hidden sm:block">
       <p class="text-xs text-slate-400">LIVE REVENUE</p>
-      <p id="live-revenue-display" class="text-2xl font-bold text-emerald-400">$0.00</p>
-      <div class="text-xs text-slate-400 mt-1">
-        Active Subs: <span id="stat-active-subs">0</span>
-        &nbsp;·&nbsp; Paid Subs: <span id="stat-paid-subs">0</span>
-        &nbsp;·&nbsp; Trial Subs: <span id="stat-trial-subs">0</span>
+      <p id="live-revenue-display" class="text-xl font-bold text-emerald-400">$0.00</p>
+      <div class="text-xs text-slate-400 mt-0.5">
+        Active: <span id="stat-active-subs">0</span> &nbsp;·&nbsp; Paid: <span id="stat-paid-subs">0</span> &nbsp;·&nbsp; Trial: <span id="stat-trial-subs">0</span>
       </div>
-      <div id="stat-total-revenue" class="text-xs text-slate-400 mt-1">$0.00</div>
-    </div>
-    <!-- Admin key inline input (hidden by default; shown automatically when backend unreachable) -->
-    <div id="admin-key-inline" style="display:none;" class="flex items-center gap-2">
-      <input id="admin-key-input" type="password" placeholder="Admin key" class="px-2 py-1 rounded-lg bg-slate-800 border border-slate-700 text-xs" />
-      <button data-call="saveAdminKeyFromInput" class="px-2 py-1 rounded-lg bg-emerald-600 text-xs">Save</button>
-      <button data-call="clearAdminKeyFromInput" class="px-2 py-1 rounded-lg bg-red-600 text-xs">Clear</button>
+      <div id="stat-total-revenue" class="text-xs text-slate-400 mt-0.5">$0.00</div>
     </div>
     <div class="flex items-center gap-2">
-      <span id="backend-dot" class="w-2.5 h-2.5 rounded-full bg-slate-600 inline-block"></span>
+      <span id="backend-dot" class="w-2 h-2 rounded-full bg-slate-600 inline-block"></span>
       <span id="backend-status-label" class="text-xs text-slate-400">Backend: checking&hellip;</span>
-      <span class="ml-4 text-xs text-slate-400">Tank:</span>
+      <span class="ml-3 text-xs text-slate-400">Tank:</span>
       <span id="tank-count" class="ml-1 text-sm font-semibold text-emerald-300">—</span>
-      <span id="tank-updated" class="ml-2 text-xs text-slate-400">(updated: —)</span>
+      <span id="tank-updated" class="ml-1 text-[10px] text-slate-400">(updated: —)</span>
     </div>
-    <button id="set-admin-btn" data-call="showAdminKeyInput" class="px-3 py-1.5 rounded-lg bg-slate-700 hover:bg-slate-600 text-xs font-semibold transition-all">
-      <i class="fas fa-key mr-1"></i>Set Admin Key
+    <button id="set-admin-btn" data-call="showAdminKeyInput" class="px-2.5 py-1 rounded-lg bg-slate-700 hover:bg-slate-600 text-[11px] font-semibold transition-all">
+      <i class="fas fa-key mr-1"></i>Admin Key
     </button>
   </div>
 </header>
@@ -420,6 +395,7 @@
     <button data-call="switchTab" data-call-arg="personnel"  class="tab-btn w-full text-left px-4 py-2.5 rounded-xl text-slate-400 hover:bg-slate-800 transition-all text-sm" data-tab="personnel"><i class="fas fa-network-wired w-5 mr-2 text-fuchsia-400"></i>AI Personnel</button>
     <button data-call="switchTab" data-call-arg="workforce" class="tab-btn w-full text-left px-4 py-2.5 rounded-xl text-slate-400 hover:bg-slate-800 transition-all text-sm" data-tab="workforce"><i class="fas fa-hard-hat w-5 mr-2 text-yellow-400"></i>Workforce</button>
     <button data-call="switchTab" data-call-arg="audit" class="tab-btn w-full text-left px-4 py-2.5 rounded-xl text-slate-400 hover:bg-slate-800 transition-all text-sm" data-tab="audit"><i class="fas fa-clipboard-list w-5 mr-2 text-amber-400"></i>Audit Log</button>
+    <button data-call="switchTab" data-call-arg="settings" class="tab-btn w-full text-left px-4 py-2.5 rounded-xl text-slate-400 hover:bg-slate-800 transition-all text-sm" data-tab="settings"><i class="fas fa-cog w-5 mr-2 text-slate-400"></i>Settings</button>
   </aside>
 
   <main class="flex-1 w-full overflow-x-hidden p-4 md:p-8 space-y-6 self-start">
@@ -1760,6 +1736,77 @@ async function refreshRoster() {
             <tbody id="audit-log-body" class="divide-y divide-slate-800/60"></tbody>
           </table>
           <div id="audit-log-empty" class="text-slate-500 text-center py-8 text-sm">No audit entries yet. Deploy an agent or issue a COO order.</div>
+</div>
+    </div>
+  </div>
+
+    <!-- Settings Tab -->
+    <div id="tab-settings" class="tab-content hidden space-y-6">
+      <div class="bg-slate-900 border border-slate-800 rounded-xl p-6 shadow-[0_0_30px_rgba(0,0,0,0.5)]">
+        <h2 class="text-xl font-bold text-white mb-4 flex items-center gap-2"><i class="fas fa-cog w-5 text-slate-400"></i>Settings & Versions</h2>
+        
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+          <!-- Engine Version -->
+          <div class="bg-slate-800/50 rounded-xl p-4 border border-slate-700">
+            <h3 class="text-sm font-semibold text-emerald-400 mb-3 flex items-center gap-2"><i class="fas fa-microchip"></i>Engine Version</h3>
+            <div class="flex flex-wrap items-center gap-2 mb-3">
+              <label class="text-[11px] text-slate-400">Active Engine:</label>
+              <select id="engine-version-select" class="bg-slate-800 border border-slate-700 text-xs rounded px-2 py-1 flex-1 min-w-[160px]">
+                <option>Loading…</option>
+              </select>
+              <button id="engine-activate-btn" class="px-2 py-1 rounded bg-emerald-600 text-xs hover:bg-emerald-500">Activate</button>
+            </div>
+            <p class="text-[11px] text-slate-500" id="engine-version-display">{{ current_engine_version }}</p>
+          </div>
+
+          <!-- Newsletter Version -->
+          <div class="bg-slate-800/50 rounded-xl p-4 border border-slate-700">
+            <h3 class="text-sm font-semibold text-blue-400 mb-3 flex items-center gap-2"><i class="fas fa-newspaper"></i>Newsletter Version</h3>
+            <div class="flex flex-wrap items-center gap-2 mb-3">
+              <label class="text-[11px] text-slate-400">Newsletter Version:</label>
+              <select id="newsletter-version-select" class="bg-slate-800 border border-slate-700 text-xs rounded px-2 py-1 flex-1 min-w-[160px]">
+                <option>Loading…</option>
+              </select>
+              <button id="newsletter-load-btn" class="px-2 py-1 rounded bg-slate-700 text-xs text-white hover:bg-slate-600">Load</button>
+              <button id="newsletter-refresh-btn" class="px-2 py-1 rounded bg-slate-600 text-xs text-white hover:bg-slate-500">Refresh</button>
+            </div>
+            <p class="text-[11px] text-slate-500" id="newsletter-version-display">{{ current_newsletter_version }}</p>
+          </div>
+
+          <!-- Delivery System -->
+          <div class="bg-slate-800/50 rounded-xl p-4 border border-slate-700">
+            <h3 class="text-sm font-semibold text-cyan-400 mb-3 flex items-center gap-2"><i class="fas fa-paper-plane"></i>Delivery System</h3>
+            <p class="text-[11px] text-slate-500" id="delivery-version-display">Delivery: {{ delivery_system_version }} &nbsp;·&nbsp; Deployed: {{ deploy_timestamp }}</p>
+            <p class="text-[11px] text-slate-500 mt-1" id="delivery-status-display">Status: <span id="delivery-status">checking...</span></p>
+          </div>
+
+          <!-- System Info -->
+          <div class="bg-slate-800/50 rounded-xl p-4 border border-slate-700">
+            <h3 class="text-sm font-semibold text-amber-400 mb-3 flex items-center gap-2"><i class="fas fa-info-circle"></i>System Info</h3>
+            <div class="text-[11px] text-slate-400 space-y-1 font-mono">
+              <div>Forensic Stamp: <span id="forensic-stamp-display">{{ forensic_audit_stamp | default('PENDING') }}</span></div>
+              <div>Audit Timestamp: <span id="forensic-ts-display">{{ forensic_audit_timestamp | default(deploy_timestamp) }}</span></div>
+              <div>Deploy Time: <span id="deploy-ts-display">{{ deploy_timestamp }}</span></div>
+              <div>System Time: <span id="system-time-display" class="text-emerald-400">Loading...</span></div>
+            </div>
+          </div>
+
+          <!-- Version Management -->
+          <div class="bg-slate-800/50 rounded-xl p-4 border border-slate-700 md:col-span-2">
+            <h3 class="text-sm font-semibold text-purple-400 mb-3 flex items-center gap-2"><i class="fas fa-database"></i>Version Management</h3>
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+              <button id="load-engine-versions-btn" class="px-3 py-2 rounded-lg bg-purple-600 hover:bg-purple-500 text-white text-xs font-semibold transition-colors">
+                <i class="fas fa-sync mr-1"></i>Reload Engine Versions
+              </button>
+              <button id="load-newsletter-versions-btn" class="px-3 py-2 rounded-lg bg-purple-600 hover:bg-purple-500 text-white text-xs font-semibold transition-colors">
+                <i class="fas fa-sync mr-1"></i>Reload Newsletter Versions
+              </button>
+              <button id="force-version-sync-btn" class="px-3 py-2 rounded-lg bg-amber-600 hover:bg-amber-500 text-white text-xs font-semibold transition-colors">
+                <i class="fas fa-broadcast-tower mr-1"></i>Force Version Sync
+              </button>
+            </div>
+            <p class="text-[10px] text-slate-500 mt-2">Version sync updates app_settings table and broadcasts to all workers.</p>
+          </div>
         </div>
       </div>
     </div>
@@ -2140,6 +2187,10 @@ function switchTab(tab){
     ensurePassPolling(true);
   } else {
     ensurePassPolling(false);
+  }
+  if(tab==='settings'){
+    loadEngineVersions();
+    loadNewsletterVersions();
   }
 }
 
@@ -3628,6 +3679,22 @@ async function loadWorkforce(){
   document.getElementById('btn-audit-run').addEventListener('click',runExecutiveAudit);
   document.getElementById('btn-send').addEventListener('click',runSendCheck);
   var factoryEl = document.getElementById('factory-toggle'); if(factoryEl && !factoryEl._bound){ factoryEl.addEventListener('change', toggleFactory); factoryEl._bound = true; }
+
+  // Settings tab button handlers (bound after DOM ready)
+  var loadEngineBtn = document.getElementById('load-engine-versions-btn');
+  if(loadEngineBtn && !loadEngineBtn._bound) { loadEngineBtn.addEventListener('click', loadEngineVersions); loadEngineBtn._bound = true; }
+  var loadNewsletterBtn = document.getElementById('load-newsletter-versions-btn');
+  if(loadNewsletterBtn && !loadNewsletterBtn._bound) { loadNewsletterBtn.addEventListener('click', loadNewsletterVersions); loadNewsletterBtn._bound = true; }
+  var forceSyncBtn = document.getElementById('force-version-sync-btn');
+  if(forceSyncBtn && !forceSyncBtn._bound) { forceSyncBtn.addEventListener('click', function(){ var sel = document.getElementById('engine-version-select'); if(sel && sel.value){ api('/api/admin/engine/set-version', {method:'POST', body:JSON.stringify({version: sel.value})}, true); showToast('Version sync forced.','success'); } }); forceSyncBtn._bound = true; }
+  var engineActivateBtn = document.getElementById('engine-activate-btn');
+  if(engineActivateBtn && !engineActivateBtn._bound) { engineActivateBtn.addEventListener('click', async function(){ var sel = document.getElementById('engine-version-select'); if(sel && sel.value){ await api('/api/admin/engine/set-version', {method:'POST', body:JSON.stringify({version: sel.value})}, true); showToast('Engine version activated.','success'); loadEngineVersions(); } }); engineActivateBtn._bound = true; }
+  var newsletterLoadBtn = document.getElementById('newsletter-load-btn');
+  if(newsletterLoadBtn && !newsletterLoadBtn._bound) { newsletterLoadBtn.addEventListener('click', async function(){ var sel = document.getElementById('newsletter-version-select'); if(sel && sel.value){ await api('/api/admin/newsletter/set-version', {method:'POST', body:JSON.stringify({version: sel.value})}, true); showToast('Newsletter version loaded.','success'); loadNewsletterVersions(); } }); newsletterLoadBtn._bound = true; }
+  var newsletterRefreshBtn = document.getElementById('newsletter-refresh-btn');
+  if(newsletterRefreshBtn && !newsletterRefreshBtn._bound) { newsletterRefreshBtn.addEventListener('click', loadNewsletterVersions); newsletterRefreshBtn._bound = true; }
+  var forceSyncBtn2 = document.getElementById('force-version-sync-btn');
+  if(forceSyncBtn2 && !forceSyncBtn2._bound) { forceSyncBtn2.addEventListener('click', async function(){ var sel = document.getElementById('engine-version-select'); if(sel && sel.value){ await api('/api/admin/engine/set-version', {method:'POST', body:JSON.stringify({version: sel.value})}, true); showToast('Version sync forced.','success'); }); forceSyncBtn2._bound = true; }
 
   renderAgentFactory();
   switchStatsSubtab('economy');
