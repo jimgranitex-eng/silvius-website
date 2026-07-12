@@ -2177,12 +2177,11 @@ async function refreshRoster() {
 
   document.addEventListener('DOMContentLoaded', function(){
     refreshTankStatus();
-    refreshLiveStats();
+refreshLiveStats();
     setInterval(refreshTankStatus, 60000);
     setInterval(refreshLiveStats, 60000);
-<function(){}
-  })();
-  </script>
+  });
+</script>
 
   <script>
   // Ensure we don't redeclare BACKEND_URL if it was set earlier in the head.
