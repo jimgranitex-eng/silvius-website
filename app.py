@@ -4229,17 +4229,9 @@ def generate_premium_newsletter_v9_2_9(newsletter_sections, topic="General", bod
             else:
                 narrative_paragraphs.append(para)
         
-        # Add a closing analytical paragraph
+        # v11.0.5: One short closing sentence only — sources belong in the bottom ledger
         if source_ledger:
-            sources_named = ", ".join([s['name'] for s in source_ledger[:4]])
-            closing = (
-                f"These dispatches, gathered from our correspondents at {sources_named} and other "
-                f"reliable sources, paint a picture of an industry in motion. The astute reader will "
-                f"recognize that beneath the surface of daily events, deeper structural shifts are "
-                f"taking place — shifts that will define the contours of the {topic_title} sector "
-                f"for years to come. We shall continue to monitor these developments with the "
-                f"diligence and discernment that our readers have come to expect."
-            )
+            closing = "Our correspondents continue to monitor this sector with diligence."
             narrative_paragraphs.append(closing)
     else:
         # Fallback: generate rich filler content when scraped content is thin
@@ -4401,10 +4393,6 @@ def generate_premium_newsletter_v9_2_9(newsletter_sections, topic="General", bod
         "<div style='text-align:center; margin:40px 0 10px; color:#d4a853; font-size:18px; letter-spacing:8px;'>"
         "&#10087; &#10087; &#10087;</div>"
     )
-    
-    # Source box
-    if source_box:
-        html_parts.append(source_box)
     
 # Footer - 1920s style colophon
     html_parts.append(
