@@ -2369,6 +2369,37 @@ def start_trial():
 
         return jsonify({'ok': True, 'email': email, 'plan': plan}), 200
     except Exception as e:
+        # Auto-recover from missing tables (cold-start race)
+        err_str = str(e).lower()
+        if any(kw in err_str for kw in ('no such table', 'sqlite', 'database', 'sql')):
+            try:
+                logger.warning('DB error on start-trial, auto-initializing schema: %s', e)
+                init_schema()
+                # Retry once after schema init
+                existing = fetch_one('SELECT id FROM subscribers WHERE email = ?', (email,))
+                if existing:
+                    execute_sql('UPDATE subscribers SET plan = ?, last_engaged = ?, topic_preference = ?, trial_expires_at = ?, timezone = ?, preferred_delivery_time = ? WHERE email = ?', (plan, now, preferred_topic, trial_expires_at, timezone, preferred_delivery_time, email), commit=True)
+                else:
+                    execute_sql('INSERT INTO subscribers (email, plan, join_date, last_engaged, status, topic_preference, trial_expires_at, timezone, preferred_delivery_time) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)', (email, plan, now, now, 'trial', preferred_topic, trial_expires_at, timezone, preferred_delivery_time), commit=True)
+                payload = {
+                    'email': email,
+                    'topic': preferred_topic,
+                    'source': data.get('source', 'legacy'),
+                    'referrer': data.get('referrer', ''),
+                    'plan': plan,
+                    'trial_expires_at': trial_expires_at,
+                    'timezone': timezone,
+                    'preferred_delivery_time': preferred_delivery_time
+                }
+                try:
+                    t = threading.Thread(target=_enqueue_trial_activation, args=(payload,))
+                    t.daemon = True
+                    t.start()
+                except Exception:
+                    _enqueue_trial_activation(payload)
+                return jsonify({'ok': True, 'email': email, 'plan': plan, 'recovered': True}), 200
+            except Exception as e2:
+                logger.exception('start-trial retry failed after schema init')
         logger.exception('start-trial failed')
         return jsonify({'error': 'server_error', 'detail': str(e)}), 500
 
