@@ -2447,7 +2447,7 @@ def api_health():
             }
         }
         return jsonify(payload), 200
-except Exception as e:
+    except Exception as e:
         logger.exception('api_health diagnostic failure: %s', e)
         return jsonify({
             'status': 'DEGRADED',
@@ -2458,13 +2458,6 @@ except Exception as e:
                 'newsletter': CURRENT_NEWSLETTER_VERSION
             }
         }), 200
-
-
-@app.route('/api/csrf-token', methods=['GET'])
-def api_csrf_token():
-    """Return a fresh CSRF token for forms."""
-    token = generate_csrf_token()
-    return jsonify({'csrf_token': token}), 200
 
 
 @app.route('/api/admin/system-status')
