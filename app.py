@@ -235,10 +235,10 @@ CORS(app, resources={r"/*": {"origins": "*"}}, supports_credentials=True)
 app.secret_key = os.environ.get('FLASK_SECRET_KEY', 'dev-silvius-secret')
 
 # A++ GLOBAL CONSTANTS (Timestamped for Forensic Audit)
-CURRENT_ENGINE_VERSION = "v11.0.0-A++ | 2026-07-10 | PRIVATE_ANALYST_INTELLIGENCE_GRADE"
-CURRENT_NEWSLETTER_VERSION = "v11.0.0-A++ | 2026-07-10 | PRIVATE_ANALYST_INTELLIGENCE_GRADE"
-FORENSIC_AUDIT_STAMP = "A++-INTEL-v11.0.0 | 2026-07-10 | WHY_OVER_WHAT + STRATEGIC_SIGNIFICANCE + DIRECT_ACTION + SIGNAL_VS_NOISE"
-FORENSIC_AUDIT_DATE = "2026-07-10T20:21:00Z"
+CURRENT_ENGINE_VERSION = "v11.0.1-A++ | 2026-07-11 | IMAGE_FIX_RECOVERY_SYNC_v11.0.1"
+CURRENT_NEWSLETTER_VERSION = "v11.0.1-A++ | 2026-07-11 | IMAGE_FIX_RECOVERY_SYNC_v11.0.1"
+FORENSIC_AUDIT_STAMP = "A++-INTEL-v11.0.1 | 2026-07-11 | IMAGE_FIX: LOGO_KILL_LIST_PRECISE + SUPPRESS_MASTHEAD_FIX"
+FORENSIC_AUDIT_DATE = "2026-07-11T21:32:00-07:00"
 
 # A++ TOKEN SECRET: Used for HMAC-signed unlock tokens (tamper-proof)
 TOKEN_SECRET = os.environ.get('TOKEN_SECRET', app.secret_key or 'silvius-token-secret-v10')
@@ -395,34 +395,52 @@ def scalar(query, params=()):
 
 # =====================================================================
 
-LOGO_KILL_LIST = (
-    'data:image', # Base64 encoded images are often tiny or logos
-    'blob:',      # Blob URLs are often temporary or generated
-    'svg',        # SVG images are often logos or icons
-    'gif',        # GIFs are often small animations or logos
+# v11.0.1 IMAGE-FIX: REMOVED aggressive 'svg'/'gif' substring matching from kill list.
+# The previous kill list blocked ANY URL containing "svg" or "gif" as a substring,
+# killing valid CDN image URLs (e.g., Unsplash, Cloudinary) that contain these chars.
+# Now we only block:
+#   - data:image URIs (inline base64 placeholders)
+#   - blob: URIs (temporary browser-local objects)
+#   - Known CDN proxy hosts (googleusercontent.com, gstatic.com)
+# File extension checks for .ico/.svg are handled separately in path heuristics.
+LOGO_KILL_LIST_HOSTS = (
     'googleusercontent.com',
     'gstatic.com',
 )
 
+# Kill-list for URL scheme prefixes (these are never valid hero images)
+LOGO_KILL_SCHEMES = ('data:image/', 'blob:',)
+
 def is_likely_logo_or_junk(url: str) -> bool:
     """Heuristic to detect tiny favicons, proxy-served logo images, or known CDN proxies.
     This does not make network calls and should be cheap to run inline.
+    
+    v11.0.1 IMAGE-FIX: Removed substring matching for 'svg'/'gif' that was blocking
+    valid CDN image URLs. Now uses precise host and scheme checks only.
     """
     if not url:
         return False
     try:
         u = url.lower()
-        # Fast kill-list check for common Google CDN proxies
-        if any(k in u for k in LOGO_KILL_LIST):
+        
+        # Fast block: data:image/ or blob: schemes (inline placeholders, never valid)
+        if any(u.startswith(s) for s in LOGO_KILL_SCHEMES):
             return True
+        
+        # Block known CDN proxy hosts (Google CDN serves only tiny/logos)
+        if any(h in u for h in LOGO_KILL_LIST_HOSTS):
+            return True
+        
+        # Block obvious logo/icon keywords in URL path
         if 'logo' in u or 'icon' in u or 'favicon' in u:
             return True
-        # Path-based heuristics (.ico, .svg, favicon, and size tokens in path)
+        
+        # Path-based heuristics (.ico, .svg file extensions, favicon paths, size tokens)
         path = urlparse(u).path if '://' in u else u
         if path:
             if path.endswith('.ico') or path.endswith('.svg'):
                 return True
-            if 'favicon' in path:
+            if '/favicon' in path.lower():
                 return True
             if re.search(r'/\d{1,4}x\d{1,4}/', str(path)):
                 return True
@@ -4354,7 +4372,20 @@ def generate_premium_newsletter_v9_2_9(newsletter_sections, topic="General", bod
     )
     
     # Hero image with vintage border treatment
-    if hero_image and not suppress_internal_masthead:
+    # v11.0.1 FIX: Hero image should render regardless of suppress_internal_masthead.
+    # The masthead suppression only controls the article title section.
+    # If hero_image is empty, fall back to Vault Matrix so newsletter always has an image.
+    if not hero_image:
+        safe_topic = str(topic).lower()
+        vault_key = 'default'
+        for key in GLOBAL_IMAGE_MAP:
+            if key in safe_topic:
+                vault_key = key
+                break
+        vault_list = GLOBAL_IMAGE_MAP.get(vault_key, GLOBAL_IMAGE_MAP['default'])
+        hero_image = random.choice(vault_list) if vault_list else GLOBAL_IMAGE_MAP['default'][0]
+    
+    if hero_image:
         html_parts.append(
             "<div style='margin-bottom:35px; text-align:center;'>"
             f"<img src='{hero_image}' style='width:100%; max-width:700px; height:auto; "
