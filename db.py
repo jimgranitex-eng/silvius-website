@@ -160,6 +160,15 @@ CANONICAL_TABLES: Dict[str, str] = {
             delivered_at TEXT
         )
     ''',
+    'subscriber_issues': '''
+        CREATE TABLE IF NOT EXISTS subscriber_issues (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            email TEXT,
+            article_id INTEGER,
+            sent_at TEXT,
+            created_at TEXT DEFAULT CURRENT_TIMESTAMP
+        )
+    ''',
     'schema_migrations': '''
         CREATE TABLE IF NOT EXISTS schema_migrations (
             version INTEGER PRIMARY KEY,

@@ -1930,21 +1930,11 @@ def _admin_key_valid(req):
     configured = current_admin_api_key()
     if not configured:
         return False
-    # Check header-based admin auth FIRST (preferred: X-Admin-Key or Authorization: Bearer <key>)
+    # Header-based admin auth ONLY (X-Admin-Key or Authorization: Bearer <key>)
     header_key = (req.headers.get('X-Admin-Key') or '').strip()
     auth_header = (req.headers.get('Authorization') or '').strip()
     bearer_key = auth_header.split(' ', 1)[1].strip() if auth_header.lower().startswith('bearer ') else ''
-    if header_key == configured or bearer_key == configured:
-        return True
-    # Query param auth is DEPRECATED and will be removed in the next major version.
-    query_key = (req.args.get('key') or '').strip()
-    if query_key and query_key == configured:
-        logger.warning(
-            "Admin auth via ?key= query parameter is DEPRECATED. "
-            "Use X-Admin-Key header or Authorization: Bearer <key> instead."
-        )
-        return True
-    return False
+    return header_key == configured or bearer_key == configured
 
 
 def require_admin_key(func):
