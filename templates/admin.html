@@ -186,43 +186,165 @@
     })();
   </script>
   <script>
-    // Admin auth shim: use server-side HttpOnly JWT cookie via /api/admin/login
+    // Admin auth shim + CORE UTILITIES: define ALL core functions early so other scripts can use them
     (function(){
       try{
-        // Define getAdminKey early so upper scripts can call it before bottom script declarations.
+        // ===== CORE UTILITIES (defined FIRST so all scripts can use them) =====
+
+        // getAdminKey - Resolution order: memory -> sessionStorage -> cookie -> URL param
         window.getAdminKey = window.getAdminKey || function(){
           try{
-            var k = (window && window.sessionAdminKey) ? String(window.sessionAdminKey || '') : '';
-            if(!k){
-              var urlKey = new URLSearchParams(window.location.search).get('key');
-              if(urlKey) k = String(urlKey).trim();
+            // 1) memory-only key
+            if(typeof window !== 'undefined' && window.sessionAdminKey){
+              var mem = String(window.sessionAdminKey || '').trim();
+              if(mem) return mem;
             }
-            return k || '';
+            // 2) sessionStorage
+            try{
+              if(typeof sessionStorage !== 'undefined'){
+                var ss = sessionStorage.getItem('silvius_admin_key');
+                if(ss && String(ss).trim()){ window.sessionAdminKey = String(ss).trim(); return window.sessionAdminKey; }
+              }
+            }catch(e){}
+            // 3) cookie fallback
+            try{
+              var c = document.cookie || '';
+              var match = c.match(/(?:^|; )silvius_admin_key=([^;]+)/);
+              if(match && match[1]){ var ck = decodeURIComponent(match[1]); if(ck && ck.trim()){ window.sessionAdminKey = ck.trim(); return window.sessionAdminKey; } }
+            }catch(e){}
+            // 4) URL param
+            try{ var urlKey = new URLSearchParams(window.location.search).get('key'); if(urlKey) { window.sessionAdminKey = String(urlKey).trim(); return window.sessionAdminKey; } }catch(e){}
+            return '';
           }catch(e){ return ''; }
         };
 
-        // The authoritative saveAdminKeyFromInput implementation is defined later in the page
+        // hasAdminKey - simple boolean check
+        window.hasAdminKey = window.hasAdminKey || function(){ return !!window.getAdminKey(); };
 
-        window.clearAdminKeyFromInput = function(){
-          try{
-            window.sessionAdminKey = null;
-            var k=document.getElementById('admin-key-inline'); if(k) k.style.display='none';
-            showToast('Admin session cleared', 'success');
-          }catch(e){ showToast('Failed to clear admin session', 'error'); }
+        // adminHeaders - standard headers with admin key
+        window.adminHeaders = window.adminHeaders || function(){
+          var h = {'Content-Type':'application/json'};
+          var k = window.getAdminKey();
+          if(k) h['X-Admin-Key'] = k;
+          return h;
         };
 
-        window.showAdminKeyInput = function(){ var k=document.getElementById('admin-key-inline'); if(!k) return; k.style.display = (k.style.display==='flex'?'none':'flex'); };
+        // setDiag - diagnostic messaging
+        window.setDiag = window.setDiag || function(msg, level){
+          var text = String(msg || '');
+          var target = document.getElementById('hq-status') || document.getElementById('backend-status-label');
+          if(target) target.textContent = text;
+          try{ if(window.blackBoxLog) window.blackBoxLog(level === 'bad' ? 'ERR' : 'DIAG', text); }catch(e){}
+          if(level === 'bad') console.error(text); else console.log(text);
+        };
+
+        // setStableLiveRevenue - revenue display with stability
+        window.__lastStableRevenue = window.__lastStableRevenue ?? null;
+        window.setStableLiveRevenue = window.setStableLiveRevenue || function(value, force){
+          var n = Number(value);
+          if(!isFinite(n)){
+            if(!force && window.__lastStableRevenue !== null) return window.__lastStableRevenue;
+            n = 0;
+          }
+          window.__lastStableRevenue = n;
+          var el = document.getElementById('live-revenue-display');
+          if(el) el.textContent = '$' + n.toFixed(2);
+          return n;
+        };
+
+        // api - universal fetch wrapper with admin auth
+        window.api = window.api || async function(path, opts, needsAdmin){
+          var options = Object.assign({method:'GET'}, opts || {});
+          var headers = Object.assign({}, needsAdmin ? window.adminHeaders() : {'Content-Type':'application/json'}, options.headers || {});
+          options.headers = headers;
+          options.credentials = options.credentials || 'include';
+          var base = (typeof getBackendBase === 'function' ? getBackendBase() : ((typeof BACKEND_URL !== 'undefined' && BACKEND_URL) ? BACKEND_URL : '')) || '';
+          try{
+            var host = (window && window.location && window.location.hostname) ? window.location.hostname : '';
+            if(base && base.indexOf('silvius.world') !== -1 && host && host.indexOf('silvius.world') === -1){ base = ''; }
+          }catch(e){}
+          var url = base + path;
+          var res = await fetch(url, options);
+          var data = await res.json().catch(function(){ return {}; });
+          if(!res.ok){
+            throw new Error(data.error || ('HTTP ' + res.status));
+          }
+          return data;
+        };
+
+        // adminHeaders - alias for adminHeaders
+        window.adminHeaders = window.adminHeaders || function(){
+          var h = {'Content-Type':'application/json'};
+          var k = window.getAdminKey();
+          if(k) h['X-Admin-Key'] = k;
+          return h;
+        };
+
+        // showAdminKeyInput - toggle admin key input visibility
+        window.showAdminKeyInput = window.showAdminKeyInput || function(){
+          var box = document.getElementById('admin-key-inline');
+          if(!box) return;
+          var visible = box.style.display === 'flex';
+          if(!box.style.display){
+            try{ visible = window.getComputedStyle(box).display !== 'none'; }catch(e){}
+          }
+          box.style.display = visible ? 'none' : 'flex';
+        };
+
+        // saveAdminKeyFromInput - save admin key from input field
+        window.saveAdminKeyFromInput = window.saveAdminKeyFromInput || function(){
+          var inp = document.getElementById('admin-key-input');
+          if(!inp) return;
+          var val = String(inp.value || '').trim();
+          if(!val){
+            window.setDiag('Enter an admin key first.', 'bad');
+            return;
+          }
+          try{ inp.value = ''; }catch(e){}
+          window.setDiag('Admin key saved. Verifying access…', 'ok');
+          (async function(){
+            try{
+              var key = val.trim();
+              window.sessionAdminKey = key;
+              try{ sessionStorage.setItem('silvius_admin_key', key); }catch(e){}
+              try{ document.cookie = 'silvius_admin_key=' + encodeURIComponent(key) + '; path=/'; }catch(e){}
+              var base = (typeof getBackendBase === 'function' ? getBackendBase() : ((typeof BACKEND_URL !== 'undefined' && BACKEND_URL) ? BACKEND_URL : '')) || '';
+              var res = await fetch(base + '/api/admin/debug-config', {method: 'GET', headers: window.adminHeaders()});
+              if(!res.ok){
+                var payload = await res.json().catch(function(){ return {}; });
+                window.setDiag('Admin key rejected: ' + (payload.error || ('HTTP ' + res.status)), 'bad');
+                window.clearAdminKeyFromInput();
+                return;
+              }
+              window.setDiag('Admin key accepted. Dashboard unlocked.', 'ok');
+              if(typeof refreshProtectedDashboard === 'function') await refreshProtectedDashboard();
+            }catch(e){ window.setDiag('Admin key verification failed: ' + (e.message || e), 'bad'); }
+          })();
+        };
+
+        // clearAdminKeyFromInput - clear admin session
+        window.clearAdminKeyFromInput = window.clearAdminKeyFromInput || function(){
+          try{
+            window.sessionAdminKey = null;
+            var k = document.getElementById('admin-key-inline'); if(k) k.style.display = 'none';
+            try{ sessionStorage.removeItem('silvius_admin_key'); }catch(e){}
+            try{ document.cookie = 'silvius_admin_key=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT'; }catch(e){}
+            window.setDiag('Admin session cleared', 'success');
+          }catch(e){ window.setDiag('Failed to clear admin session', 'error'); }
+        };
 
         // Defensive binding for inline-disabled environments
         document.addEventListener('DOMContentLoaded', function(){
           try{
-            var setBtn = document.getElementById('set-admin-btn'); if(setBtn && !setBtn._shim) { setBtn.addEventListener('click', showAdminKeyInput); setBtn._shim = true; }
-            var saveBtn = document.querySelector('#admin-key-inline button:nth-child(2)'); if(saveBtn && !saveBtn._shim) { saveBtn.addEventListener('click', saveAdminKeyFromInput); saveBtn._shim = true; }
-            var clearBtn = document.querySelector('#admin-key-inline button:nth-child(3)'); if(clearBtn && !clearBtn._shim){ clearBtn.addEventListener('click', clearAdminKeyFromInput); clearBtn._shim = true; }
+            var setBtn = document.getElementById('set-admin-btn'); if(setBtn && !setBtn._shim) { setBtn.addEventListener('click', window.showAdminKeyInput); setBtn._shim = true; }
+            var saveBtn = document.querySelector('#admin-key-inline button:nth-child(2)'); if(saveBtn && !saveBtn._shim) { saveBtn.addEventListener('click', window.saveAdminKeyFromInput); saveBtn._shim = true; }
+            var clearBtn = document.querySelector('#admin-key-inline button:nth-child(3)'); if(clearBtn && !clearBtn._shim){ clearBtn.addEventListener('click', window.clearAdminKeyFromInput); clearBtn._shim = true; }
           }catch(e){}
         });
       }catch(e){/* fail silently */}
     })();
+    // ===== END CORE UTILITIES =====
+    // ============================================
   </script>
   <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css" rel="stylesheet">
   <style>
@@ -339,9 +461,61 @@
   }
 </script>
 
-</header>
+</script>
 
-<!-- Version Shelf (collapsible shelf) -->
+    <!-- Compact Header -->
+    <header class="bg-slate-900 border-b border-slate-800 px-6 py-2.5 sticky top-0 z-50 flex justify-between items-center relative">
+      <div class="flex items-center gap-3">
+        <div class="w-8 h-8 bg-emerald-600 rounded-xl flex items-center justify-center text-xl">&#128081;</div>
+        <div>
+          <h1 class="text-lg font-bold leading-tight">Newsletter Empire AI Command Center</h1>
+          <p class="text-xs text-emerald-400">Full Organization &bull; 24/7 Autonomous</p>
+          <p id="engine-version-label" class="text-[10px] text-slate-500">Engine: {{ current_engine_version }}</p>
+          <p id="studio-sector-info" class="text-[10px] text-slate-500">SECTOR: <b>Studio API v6.4</b> | STATUS: <span style="color: #10b981;">ONLINE</span> &nbsp; <span id="studio-timestamp">System Time: Loading...</span></p>
+          <div class="mt-1 inline-flex items-center gap-2 rounded bg-amber-900/60 border border-amber-500/60 px-2 py-0.5 text-[10px] font-mono text-amber-200" title="Deep FBI-style forensic, connections, versions, fakes, Square, AI personnel, DB, routes audit">
+            <span class="font-bold">FBI FORENSIC AUDIT</span>
+            <span id="forensic-audit-stamp">{{ forensic_audit_stamp | default('PENDING') }}</span>
+            <span class="opacity-70">·</span>
+            <span id="forensic-audit-ts">{{ forensic_audit_timestamp | default(deploy_timestamp) }}</span>
+          </div>
+        </div>
+      </div>
+      <div class="flex items-center gap-4 text-sm">
+        <div class="text-right hidden sm:block">
+          <p class="text-xs text-slate-400">LIVE REVENUE</p>
+          <p id="live-revenue-display" class="text-2xl font-bold text-emerald-400">$0.00</p>
+          <div class="text-xs text-slate-400 mt-0.5">
+            Active: <span id="stat-active-subs">0</span> &nbsp;·&nbsp; Paid: <span id="stat-paid-subs">0</span> &nbsp;·&nbsp; Trial: <span id="stat-trial-subs">0</span>
+          </div>
+          <div id="stat-total-revenue" class="text-xs text-slate-400 mt-0.5">$0.00</div>
+        </div>
+        <div class="flex items-center gap-2">
+          <span id="backend-dot" class="w-2 h-2 rounded-full bg-slate-600 inline-block"></span>
+          <span id="backend-status-label" class="text-xs text-slate-400">Backend: checking&hellip;</span>
+          <span class="ml-4 text-xs text-slate-400">Tank:</span>
+          <span id="tank-count" class="ml-1 text-sm font-semibold text-emerald-300">—</span>
+          <span id="tank-updated" class="ml-2 text-[10px] text-slate-400">(updated: —)</span>
+        </div>
+        <!-- Shelf Button - Click to expand version shelf -->
+        <button id="version-shelf-btn" class="relative px-3 py-1.5 rounded-lg bg-slate-800 border border-slate-700 text-xs font-medium text-slate-300 hover:bg-slate-700 hover:border-slate-600 transition-all flex items-center gap-1.5" aria-expanded="false" aria-controls="version-shelf">
+          <i class="fas fa-cog mr-1"></i>
+          <span>Versions</span>
+          <i class="fas fa-chevron-down ml-1 text-[10px]" id="version-shelf-chevron"></i>
+        </button>
+<div class="flex items-center gap-2">
+          <span id="backend-dot" class="w-2 h-2 rounded-full bg-slate-600 inline-block"></span>
+          <span id="backend-status-label" class="text-xs text-slate-400">Backend: checking&hellip;</span>
+          <span class="ml-3 text-xs text-slate-400">Tank:</span>
+          <span id="tank-count" class="ml-1 text-sm font-semibold text-emerald-300">—</span>
+          <span id="tank-updated" class="ml-1 text-[10px] text-slate-400">(updated: —)</span>
+        </div>
+        <button id="set-admin-btn" data-call="showAdminKeyInput" class="px-2.5 py-1 rounded-lg bg-slate-700 hover:bg-slate-600 text-[11px] font-semibold transition-all">
+          <i class="fas fa-key mr-1"></i>Admin Key
+        </button>
+      </div>
+    </header>
+
+    <!-- Version Shelf (collapsible shelf) -->
 <div id="version-shelf" class="fixed top-0 right-0 z-[60] w-full sm:max-w-md h-auto max-h-[80vh] overflow-y-auto bg-slate-900 border-l border-slate-800 shadow-[0_0_40px_rgba(0,0,0,0.6)] transform transition-transform duration-300 ease-out translate-x-full" role="dialog" aria-labelledby="version-shelf-title" aria-modal="true">
   <div class="flex flex-col h-full">
     <!-- Shelf Header -->
@@ -2006,21 +2180,22 @@ async function refreshRoster() {
     refreshLiveStats();
     setInterval(refreshTankStatus, 60000);
     setInterval(refreshLiveStats, 60000);
-  });
-</script>
-
-<script>
-// Ensure we don't redeclare BACKEND_URL if it was set earlier in the head.
-if(typeof BACKEND_URL === 'undefined' || !BACKEND_URL){
-  (function(){
-    var h = window.location.hostname;
-    if(h==='localhost'||h==='127.0.0.1') BACKEND_URL = window.location.origin;
-    else BACKEND_URL = '';
+<function(){}
   })();
-}
+  </script>
 
-// Health probe: reveal admin-key input if backend unreachable or admin key missing
-async function checkBackendAndRevealAdmin(){
+  <script>
+  // Ensure we don't redeclare BACKEND_URL if it was set earlier in the head.
+  if(typeof BACKEND_URL === 'undefined' || !BACKEND_URL){
+    (function(){
+      var h = window.location.hostname;
+      if(h==='localhost'||h==='127.0.0.1') BACKEND_URL = window.location.origin;
+      else BACKEND_URL = '';
+    })();
+  }
+
+  // Health probe: reveal admin-key input if backend unreachable or admin key missing
+  async function checkBackendAndRevealAdmin(){
   try{
     const base = (typeof getBackendBase === 'function' ? getBackendBase() : ((typeof BACKEND_URL !== 'undefined' && BACKEND_URL) ? BACKEND_URL : '')) || '';
     const host = (window && window.location && window.location.hostname) ? window.location.hostname : '';
@@ -2050,91 +2225,6 @@ async function checkBackendAndRevealAdmin(){
 }
 checkBackendAndRevealAdmin();
 setInterval(checkBackendAndRevealAdmin, 15000);
-
-function getAdminKey(){
-  // Resolution order:
-  // 1) in-memory sessionAdminKey
-  // 2) sessionStorage 'silvius_admin_key' (set by setAdminKey)
-  // 3) cookie 'silvius_admin_key'
-  // 4) URL param 'key'
-  try{
-    // 1) memory-only key
-    if(typeof window !== 'undefined' && window.sessionAdminKey){
-      var mem = String(window.sessionAdminKey || '').trim();
-      if(mem) return mem;
-    }
-
-    // 2) sessionStorage
-    try{
-      if(typeof sessionStorage !== 'undefined'){
-        var ss = sessionStorage.getItem('silvius_admin_key');
-        if(ss && String(ss).trim()){ window.sessionAdminKey = String(ss).trim(); return window.sessionAdminKey; }
-      }
-    }catch(e){}
-
-    // 3) cookie fallback
-    try{
-      var c = document.cookie || '';
-      var match = c.match(/(?:^|; )silvius_admin_key=([^;]+)/);
-      if(match && match[1]){ var ck = decodeURIComponent(match[1]); if(ck && ck.trim()){ window.sessionAdminKey = ck.trim(); return window.sessionAdminKey; } }
-    }catch(e){}
-
-    // 4) URL param
-    try{ var urlKey = new URLSearchParams(window.location.search).get('key'); if(urlKey) { window.sessionAdminKey = String(urlKey).trim(); return window.sessionAdminKey; } }catch(e){}
-
-    return '';
-  }catch(e){ return ''; }
-}
-function hasAdminKey(){ return !!getAdminKey(); }
-
-function adminHeaders(){
-  var h = {'Content-Type':'application/json'};
-  var k = getAdminKey();
-  if(k) h['X-Admin-Key'] = k;
-  return h;
-}
-
-function setDiag(msg, level){
-  var text = String(msg || '');
-  var target = document.getElementById('hq-status') || document.getElementById('backend-status-label');
-  if(target) target.textContent = text;
-  try{ if(window.blackBoxLog) window.blackBoxLog(level === 'bad' ? 'ERR' : 'DIAG', text); }catch(e){}
-  if(level === 'bad') console.error(text);
-  else console.log(text);
-}
-
-window.__lastStableRevenue = window.__lastStableRevenue ?? null;
-function setStableLiveRevenue(value, force){
-  var n = Number(value);
-  if(!isFinite(n)){
-    if(!force && window.__lastStableRevenue !== null) return window.__lastStableRevenue;
-    n = 0;
-  }
-  window.__lastStableRevenue = n;
-  var el = document.getElementById('live-revenue-display');
-  if(el) el.textContent = '$' + n.toFixed(2);
-  return n;
-}
-
-async function api(path, opts, needsAdmin){
-  var options = Object.assign({method:'GET'}, opts || {});
-  var headers = Object.assign({}, needsAdmin ? adminHeaders() : {'Content-Type':'application/json'}, options.headers || {});
-  options.headers = headers;
-  // Ensure HttpOnly admin cookie is sent for auth when available
-  options.credentials = options.credentials || 'include';
-  var base = (typeof getBackendBase === 'function' ? getBackendBase() : ((typeof BACKEND_URL !== 'undefined' && BACKEND_URL) ? BACKEND_URL : '')) || '';
-  try{
-    var host = (window && window.location && window.location.hostname) ? window.location.hostname : '';
-    if(base && base.indexOf('silvius.world') !== -1 && host && host.indexOf('silvius.world') === -1){ base = ''; }
-  }catch(e){}
-  var url = base + path;
-  var res = await fetch(url, options);
-  var data = await res.json().catch(function(){ return {}; });
-  if(!res.ok){
-    throw new Error(data.error || ('HTTP ' + res.status));
-  }
-  return data;
-}
 
 function showAdminKeyInput(){
   var box = document.getElementById('admin-key-inline');
@@ -3799,6 +3889,13 @@ async function loadWorkforce(){
   setInterval(function(){if(hasAdminKey()&&!document.getElementById('tab-service').classList.contains('hidden'))loadCustomerService();},10000);
   setInterval(function(){if(hasAdminKey()&&!document.getElementById('tab-personnel').classList.contains('hidden'))loadAgentPersonnel();},20000);
 })();
+
+// Load version shelf content after main init (non-blocking)
+setTimeout(function(){
+  if(typeof loadEngineVersions === 'function') loadEngineVersions();
+  if(typeof loadNewsletterVersions === 'function') loadNewsletterVersions();
+  if(typeof runDeliveryCheck === 'function') runDeliveryCheck();
+}, 500);
 
 // Ensure key functions are available on the global scope for inline `onclick` handlers
 try{
