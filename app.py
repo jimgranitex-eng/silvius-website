@@ -235,10 +235,10 @@ CORS(app, resources={r"/*": {"origins": "*"}}, supports_credentials=True)
 app.secret_key = os.environ.get('FLASK_SECRET_KEY', os.urandom(32).hex())
 
 # A++ GLOBAL CONSTANTS (Timestamped for Forensic Audit)
-CURRENT_ENGINE_VERSION = "v11.0.2-A++ | 2026-07-11 | IMAGE_FIX_FINAL_v11.0.2"
-CURRENT_NEWSLETTER_VERSION = "v11.0.2-A++ | 2026-07-11 | IMAGE_FIX_FINAL_v11.0.2"
-FORENSIC_AUDIT_STAMP = "A++-INTEL-v11.0.2 | 2026-07-11 | IMAGE_FIX_FINAL: HARDENED_VALIDATION + ALWAYS_VAULT_FALLBACK"
-FORENSIC_AUDIT_DATE = "2026-07-11T21:59:00-07:00"
+CURRENT_ENGINE_VERSION = "v11.0.3-A++ | 2026-07-12 | INTELLIGENCE_LEDGER_MINIMAL + CSRF_HARDENED + COLDSTART_RECOVERY"
+CURRENT_NEWSLETTER_VERSION = "v11.0.3-A++ | 2026-07-12 | INTELLIGENCE_LEDGER_MINIMAL + CSRF_HARDENED + COLDSTART_RECOVERY"
+FORENSIC_AUDIT_STAMP = "A++-INTEL-v11.0.3 | 2026-07-12 | LEDGER_MINIMAL: 8px/7px FONT + BOTTOM_APPEND + CSRF_TOKEN + COLDSTART_RECOVERY"
+FORENSIC_AUDIT_DATE = "2026-07-12T22:15:00-07:00"
 
 # A++ TOKEN SECRET: Used for HMAC-signed unlock tokens (tamper-proof)
 TOKEN_SECRET = os.environ.get('TOKEN_SECRET', app.secret_key)
@@ -2447,7 +2447,7 @@ def api_health():
             }
         }
         return jsonify(payload), 200
-    except Exception as e:
+except Exception as e:
         logger.exception('api_health diagnostic failure: %s', e)
         return jsonify({
             'status': 'DEGRADED',
@@ -2459,6 +2459,12 @@ def api_health():
             }
         }), 200
 
+
+@app.route('/api/csrf-token', methods=['GET'])
+def api_csrf_token():
+    """Return a fresh CSRF token for forms."""
+    token = generate_csrf_token()
+    return jsonify({'csrf_token': token}), 200
 
 
 @app.route('/api/admin/system-status')
@@ -4218,33 +4224,30 @@ def generate_premium_newsletter_v9_2_9(newsletter_sections, topic="General", bod
                 f"text-indent: 35px;'>{_html.escape(para)}</p>"
             )
 
-    # Bibliographic Ledger (1920s-style source attribution)
+    # Bibliographic Ledger (1920s-style source attribution) — MINIMAL FOOTER VERSION
     source_box = ""
     if source_ledger:
         source_entries = "".join([
-            f"<tr><td style='padding:4px 8px; border-bottom:1px dotted #2d3748; color:#94a3b8; font-size:11px;'>"
-            f"{s['name']}</td>"
-            f"<td style='padding:4px 8px; border-bottom:1px dotted #2d3748; color:#cbd5e1; font-size:11px;'>"
-            f"{_html.escape(s.get('title',''))[:80]}</td>"
-            f"<td style='padding:4px 8px; border-bottom:1px dotted #2d3748; font-size:11px;'>"
-            f"<a href='{_html.escape(s['url'])}' style='color:#d4a853; text-decoration:none;'>Source</a></td></tr>"
-            for s in source_ledger[:7]
+            f"<tr><td style='padding:1px 4px; color:#475569; font-size:8px;'>{s['name']}</td>"
+            f"<td style='padding:1px 4px; color:#475569; font-size:8px;'>"
+            f"{_html.escape(s.get('title',''))[:60]}</td>"
+            f"<td style='padding:1px 4px; font-size:8px;'>"
+            f"<a href='{_html.escape(s['url'])}' style='color:#334155; text-decoration:none;'>src</a></td></tr>"
+            for s in source_ledger[:5]
         ])
         source_box = (
-            "<div style='margin-top:50px; padding:25px; background:#0f172a; "
-            "border:1px solid #2d3748;'>"
-            "<div style='font-family: \"Times New Roman\", serif; color:#d4a853; font-size:13px; font-weight:bold;"
-            "letter-spacing:2px; text-transform:uppercase; margin-bottom:12px; "
-            "border-bottom:2px solid #d4a853; padding-bottom:6px;'>"
+            "<div style='margin-top:30px; padding:8px; background:#0a0f1e; border-top:1px solid #1e293b;'>"
+            "<div style='font-family: \"Times New Roman\", serif; color:#475569; font-size:8px; font-weight:bold;"
+            "letter-spacing:1px; text-transform:uppercase; margin-bottom:4px;'>"
             "&#9758; Intelligence Origin Ledger</div>"
-            "<table style='width:100%; border-collapse:collapse;'>"
-            "<tr><th style='padding:4px 8px; color:#64748b; font-size:10px; text-transform:uppercase; letter-spacing:1px; text-align:left;'>Source</th>"
-            "<th style='padding:4px 8px; color:#64748b; font-size:10px; text-transform:uppercase; letter-spacing:1px; text-align:left;'>Title</th>"
-            "<th style='padding:4px 8px; color:#64748b; font-size:10px; text-transform:uppercase; letter-spacing:1px; text-align:left;'>Link</th></tr>"
+            "<table style='width:100%; border-collapse:collapse; font-size:8px;'>"
+            "<tr><th style='padding:1px 4px; color:#334155; font-size:7px; text-transform:uppercase; letter-spacing:0.5px; text-align:left;'>Source</th>"
+            "<th style='padding:1px 4px; color:#334155; font-size:7px; text-transform:uppercase; letter-spacing:0.5px; text-align:left;'>Title</th>"
+            "<th style='padding:1px 4px; color:#334155; font-size:7px; text-transform:uppercase; letter-spacing:0.5px; text-align:left;'>Link</th></tr>"
             + source_entries +
             "</table>"
-            "<p style='color:#475569; font-size:10px; line-height:1.4; margin-top:10px; font-style:italic;'>"
-            "Curation derived from NEWS.GOOGLE.COM indices. Intelligence verified through independent corroboration.</p></div>"
+            "<p style='color:#334155; font-size:7px; line-height:1.3; margin-top:4px; font-style:italic;'>"
+            "Curated from NEWS.GOOGLE.COM indices. Verified independently.</p></div>"
         )
 
     # --- 1920s VINTAGE MAGAZINE HTML TEMPLATE ---
@@ -4344,7 +4347,7 @@ def generate_premium_newsletter_v9_2_9(newsletter_sections, topic="General", bod
     if source_box:
         html_parts.append(source_box)
     
-    # Footer - 1920s style colophon
+# Footer - 1920s style colophon
     html_parts.append(
         "<div style='margin-top:45px; padding-top:15px; border-top:2px solid #1e293b; "
         "text-align:center; color:#64748b; font-size:10.5px; "
@@ -4356,6 +4359,10 @@ def generate_premium_newsletter_v9_2_9(newsletter_sections, topic="General", bod
         "<span style='color:#334155;'>&#9758; This intelligence briefing is prepared for authorized recipients only. "
         "Unauthorized distribution is prohibited by statute.</span></div>"
     )
+    
+    # Source box - MINIMAL, at very bottom
+    if source_box:
+        html_parts.append(source_box)
     
     html_parts.append("</div>")
     

@@ -127,6 +127,7 @@
             </div>
                 <div class="flex gap-2">
                 <input type="email" id="trial-email" placeholder="Enter email" class="flex-1 bg-gray-900 border border-gray-700 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500">
+                <input type="hidden" id="trial-csrf" value="">
                 <button type="button" data-call="activateTrial" class="bg-blue-600 hover:bg-blue-500 text-white px-4 py-2 rounded-lg font-bold text-sm transition-all">Start Trial</button>
             </div>
             <p id="trial-msg" class="text-xs mt-3"></p>
@@ -236,6 +237,7 @@
             const preferredDate = document.getElementById('trial-send-date')?.value || '';
             const preferredTime = document.getElementById('trial-send-time')?.value || '07:30';
             const preferredFrequency = document.getElementById('trial-frequency')?.value || 'daily';
+            const csrfToken = document.getElementById('trial-csrf')?.value || '';
             const msg = document.getElementById('trial-msg');
             const formContent = document.getElementById('trial-form-content');
             const theme = document.getElementById('trial-theme')?.value || 'light';
@@ -264,7 +266,7 @@
             try {
                 const resp = await fetchWithFailover('/start-trial', {
                     method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
+                    headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrfToken },
                     body: JSON.stringify({
                             email: email,
                             topic: topic,
@@ -273,6 +275,7 @@
                             preferred_send_day: preferredSendDay,
                             theme: theme,
                             schedule_anchor_date: preferredDate || undefined,
+                            _csrf_token: csrfToken,
                         })
                 });
 
@@ -363,6 +366,20 @@
 
         // Initialize
         loadStorefront();
+        
+        // Fetch CSRF token for trial form
+        async function fetchCsrfToken() {
+            try {
+                const resp = await fetchWithFailover('/api/csrf-token', { method: 'GET' });
+                const data = await resp.json().catch(() => ({}));
+                if (data.csrf_token) {
+                    document.getElementById('trial-csrf')?.setAttribute('value', data.csrf_token);
+                }
+            } catch (e) {
+                console.warn('CSRF token fetch failed:', e);
+            }
+        }
+        fetchCsrfToken();
     </script>
 </body>
 </html>
