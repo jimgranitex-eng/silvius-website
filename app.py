@@ -1895,15 +1895,6 @@ def require_admin_key(func):
     return wrapper
 
 
-def require_csrf(func):
-    """Decorator: validate CSRF token on state-changing requests."""
-    @functools.wraps(func)
-    def wrapper(*args, **kwargs):
-        if not validate_csrf_token(request):
-            return jsonify({'error': 'CSRF token missing or invalid'}), 403
-        return func(*args, **kwargs)
-    return wrapper
-
 @app.route('/legal')
 def route_legal():
     return "<div style='font-family: sans-serif; max-width: 800px; margin: 40px auto; padding: 20px; color: #333;'><h1>Legal Overview</h1><p>Silvius Empire operates as a curated intelligence aggregator under Fair Use guidelines. We do not claim ownership of linked publisher content.</p></div>"
