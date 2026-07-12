@@ -1987,10 +1987,23 @@ def index():
 @app.route('/admin')
 @app.route('/command-center')
 def serve_admin_dashboard():
-    # Require header-based admin key or an established admin session.
-    # Query-param based keys are deprecated and no longer accepted here.
-    if not session.get('admin_authenticated') and not _admin_key_valid(request):
-        return "Unauthorized. Invalid Admin Key.", 403
+    # Allow query param for browser access to HTML page; API endpoints require header
+    configured = current_admin_api_key()
+    if not configured:
+        return "Admin not configured: ADMIN_API_KEY not set", 503
+    
+    # Check session first
+    if session.get('admin_authenticated'):
+        pass  # authenticated via session
+    elif _admin_key_valid(request):
+        pass  # authenticated via header
+    else:
+        # Fallback: check query param for browser HTML access
+        query_key = (request.args.get('key') or '').strip()
+        if query_key and query_key == configured:
+            logger.warning("Admin auth via ?key= query parameter (browser access)")
+        else:
+            return "Unauthorized. Invalid Admin Key.", 403
     # Compute delivery system version string for dashboard display
     try:
         if HAS_RESEND and _resend_pkg:
