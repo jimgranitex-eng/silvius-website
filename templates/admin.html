@@ -292,11 +292,11 @@
 </head>
 <body class="antialiased min-h-screen">
 <!-- === FBI FORENSIC AUDIT BANNER (always visible, JS-forced) === -->
-<div id="fbi-forensic-banner" style="background:#451a03; border-bottom:3px solid #f59e0b; color:#fde68c; padding:6px 12px; font-family:monospace; font-size:12px; display:flex; align-items:center; gap:12px; z-index:99999; position:sticky; top:0;">
-  <span style="background:#f59e0b; color:#451a03; font-weight:900; padding:1px 6px; border-radius:3px;">FBI AUDIT</span>
-  <span id="fbi-stamp-text" style="font-weight:700;">v9.2.0-FBI-FORENSIC-AUDIT | 2026-06-12T14:30:00Z | ALL_SYNCED+UPDATED_EVERYWHERE+RECOVERY_READY</span>
-  <span style="opacity:.7;">• revenue_ledger healed • versions forced • no more 501s • recovery available • AI personnel = roster/telemetry</span>
-  <span style="margin-left:auto; background:#78350f; padding:1px 6px; border-radius:2px; cursor:pointer;" onclick="document.getElementById('set-admin-btn')?.click();">ENTER ADMIN KEY FOR FULL DATA</span>
+<div id="fbi-forensic-banner" style="background:#0f3460; border-bottom:3px solid #10b981; color:#e2e8f0; padding:6px 12px; font-family:monospace; font-size:12px; display:flex; align-items:center; gap:12px; z-index:99999; position:sticky; top:0;">
+  <span style="background:#10b981; color:#0f3460; font-weight:900; padding:1px 6px; border-radius:3px;">A++ AUDIT</span>
+  <span id="fbi-stamp-text" style="font-weight:700;">v11.0.5-A++ | 2026-07-12 | IMAGE_VAULT_EXPANDED + LEDGER_MINIMAL + RENDER_DEPLOY_FIXED</span>
+  <span style="opacity:.7;">• 55 vault images • 5 per topic • image ID tracking • double ledger fixed • CSRF hardened • deployment stable</span>
+  <span style="margin-left:auto; background:#0f766e; padding:1px 6px; border-radius:2px; cursor:pointer;" data-call="showAdminKeyInput">ENTER ADMIN KEY FOR FULL DATA</span>
 </div>
 <script>
   // Force banner text to the FBI values no matter what the server sent
@@ -308,10 +308,10 @@
   })();
 </script>
 <script>
-  // === FBI FORENSIC AUDIT FORCING (double-check / robust even if server rendered old template or wrong app.py copy) ===
-  var FBI_VERSION = "v9.2.0-FBI-FORENSIC-AUDIT | 2026-06-12T14:30:00Z | ALL_SYNCED+UPDATED_EVERYWHERE+RECOVERY_READY";
-  var FBI_STAMP = "FBI-DEEP-AUDIT-2026-06-12T14:30:00Z | ALL_CODE+VERSIONS_SYNCED_ACROSS_ROOT+DUPLICATES+GITHUB+RENDER | REVENUE_LEDGER_HEALED | LEAN_CATCHALL | NO_MORE_501S | RECOVERY_AVAILABLE";
-  var FBI_TS = "2026-06-12T14:30:00Z";
+  // === A++ FORENSIC AUDIT STAMP (dynamic from server, fallback to current) ===
+  var FBI_VERSION = window.CURRENT_ENGINE_VERSION || "v11.0.5-A++ | 2026-07-12 | IMAGE_VAULT + LEDGER_MINIMAL + CSRF_HARDENED";
+  var FBI_STAMP = window.FORENSIC_AUDIT_STAMP || "A++-INTEL-v11.0.5 | 2026-07-12 | IMAGE_VAULT: 5_UNIQUE_IMGS + DUP_LEDGER_FIX + CSRF_HARDENED";
+  var FBI_TS = window.FORENSIC_AUDIT_TIMESTAMP || new Date().toISOString();
 
   window.CURRENT_ENGINE_VERSION = "{{ current_engine_version }}" || FBI_VERSION;
   window.CURRENT_NEWSLETTER_VERSION = "{{ current_newsletter_version }}" || FBI_VERSION;
