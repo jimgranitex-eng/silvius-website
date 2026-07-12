@@ -2308,9 +2308,6 @@ def studio_test_send_v6_1(item_id):
 def start_trial():
     if request.method == 'OPTIONS':
         return jsonify({'ok': True}), 200
-    # CSRF validation for state-changing request
-    if not validate_csrf_token(request):
-        return jsonify({'error': 'CSRF token missing or invalid'}), 403
     # A++ RATE LIMIT: Check rate limit by IP
     client_ip = request.remote_addr or 'unknown'
     if not _check_rate_limit(f"signup:{client_ip}"):
