@@ -3810,7 +3810,7 @@ async function loadWorkforce(){
   var newsletterRefreshBtn = document.getElementById('newsletter-refresh-btn');
   if(newsletterRefreshBtn && !newsletterRefreshBtn._bound) { newsletterRefreshBtn.addEventListener('click', loadNewsletterVersions); newsletterRefreshBtn._bound = true; }
   var forceSyncBtn2 = document.getElementById('force-version-sync-btn');
-  if(forceSyncBtn2 && !forceSyncBtn2._bound) { forceSyncBtn2.addEventListener('click', async function(){ var sel = document.getElementById('engine-version-select'); if(sel && sel.value){ await api('/api/admin/engine/set-version', {method:'POST', body:JSON.stringify({version: sel.value})}, true); showToast('Version sync forced.','success'); }); forceSyncBtn2._bound = true; }
+  if(forceSyncBtn2 && !forceSyncBtn2._bound) { forceSyncBtn2.addEventListener('click', async function(){ var sel = document.getElementById('engine-version-select'); if(sel && sel.value){ await api('/api/admin/engine/set-version', {method:'POST', body:JSON.stringify({version: sel.value})}, true); showToast('Version sync forced.','success'); } }); forceSyncBtn2._bound = true; }
 
   renderAgentFactory();
   switchStatsSubtab('economy');
