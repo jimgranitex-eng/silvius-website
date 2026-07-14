@@ -385,58 +385,58 @@ def register_dashboard_routes(app):
         return jsonify({'ok': True, 'feed': feed, 'count': len(feed)}), 200
 
     # ==========================================
-    # STATS ROUTES
+    # STATS ROUTES (REMOVED - DUPLICATES IN app.py)
     # ==========================================
-    @app.route('/api/stats', methods=['GET'])
-    def api_stats():
-        _g().ensure_basic_tables()
-        active = int(_g().scalar("SELECT COUNT(*) FROM subscribers WHERE COALESCE(status, 'active') = 'active'") or 0)
-        trial = int(_g().scalar("SELECT COUNT(*) FROM subscribers WHERE COALESCE(plan, '') LIKE '%Trial%'") or 0)
-        paid = max(0, active - trial)
-        today = int(_g().scalar('SELECT COUNT(*) FROM subscribers WHERE substr(COALESCE(join_date, ""), 1, 10) = ?', (str(datetime.date.today()),)) or 0)
-        try:
-            revenue = float(_g().scalar('SELECT COALESCE(SUM(amount), 0) FROM revenue_ledger') or 0.0)
-        except Exception:
-            revenue = 0.0
-        return jsonify({
-            'ok': True,
-            'subscribers': active,
-            'active_subscribers': active,
-            'trial_subscribers': trial,
-            'paid_subscribers': paid,
-            'today_signups': today,
-            'revenue': revenue,
-            'status': 'online',
-            'engine_state': _h().ENGINE_STATE,
-        }), 200
+    # @app.route('/api/stats', methods=['GET'])
+    # def api_stats():
+    #     _g().ensure_basic_tables()
+    #     active = int(_g().scalar("SELECT COUNT(*) FROM subscribers WHERE COALESCE(status, 'active') = 'active'") or 0)
+    #     trial = int(_g().scalar("SELECT COUNT(*) FROM subscribers WHERE COALESCE(plan, '') LIKE '%Trial%'") or 0)
+    #     paid = max(0, active - trial)
+    #     today = int(_g().scalar('SELECT COUNT(*) FROM subscribers WHERE substr(COALESCE(join_date, ""), 1, 10) = ?', (str(datetime.date.today()),)) or 0)
+    #     try:
+    #         revenue = float(_g().scalar('SELECT COALESCE(SUM(amount), 0) FROM revenue_ledger') or 0.0)
+    #     except Exception:
+    #         revenue = 0.0
+    #     return jsonify({
+    #         'ok': True,
+    #         'subscribers': active,
+    #         'active_subscribers': active,
+    #         'trial_subscribers': trial,
+    #         'paid_subscribers': paid,
+    #         'today_signups': today,
+    #         'revenue': revenue,
+    #         'status': 'online',
+    #         'engine_state': _h().ENGINE_STATE,
+    #     }), 200
 
-    @app.route('/api/admin/live-stats', methods=['GET'])
-    @app.route('/api/admin/live-stats/', methods=['GET'])
-    def admin_live_stats():
-        if not _g()._admin_key_valid(request):
-            return jsonify({'error': 'unauthorized'}), 401
-        try:
-            _g().ensure_basic_tables()
-        except Exception:
-            _routes_logger.debug('ensure_basic_tables in admin_live_stats failed', exc_info=True)
-        active = int(_g().scalar("SELECT COUNT(*) FROM subscribers WHERE COALESCE(status,'active') = 'active'") or 0)
-        total_subs = int(_g().scalar("SELECT COUNT(*) FROM subscribers") or 0)
-        total_sent = int(_g().scalar("SELECT COUNT(*) FROM delivery_logs") or 0)
-        sent_ok = int(_g().scalar("SELECT COUNT(*) FROM delivery_logs WHERE status = 'sent'") or 0)
-        tank = int(_g().scalar("SELECT COUNT(*) FROM content_reservoir WHERE is_used = 0") or 0)
-        try:
-            pending_legal = int(_g().scalar("SELECT COUNT(*) FROM legal_reviews WHERE status = 'pending_manual'") or 0)
-        except Exception:
-            pending_legal = 0
-        return jsonify({
-            'ok': True,
-            'active_subscribers': active,
-            'total_subscribers': total_subs,
-            'emails_sent': total_sent,
-            'emails_delivered': sent_ok,
-            'tank_ready': tank,
-            'legal_pending': pending_legal
-        }), 200
+    # @app.route('/api/admin/live-stats', methods=['GET'])
+    # @app.route('/api/admin/live-stats/', methods=['GET'])
+    # def admin_live_stats():
+    #     if not _g()._admin_key_valid(request):
+    #         return jsonify({'error': 'unauthorized'}), 401
+    #     try:
+    #         _g().ensure_basic_tables()
+    #     except Exception:
+    #         _routes_logger.debug('ensure_basic_tables in admin_live_stats failed', exc_info=True)
+    #     active = int(_g().scalar("SELECT COUNT(*) FROM subscribers WHERE COALESCE(status,'active') = 'active'") or 0)
+    #     total_subs = int(_g().scalar("SELECT COUNT(*) FROM subscribers") or 0)
+    #     total_sent = int(_g().scalar("SELECT COUNT(*) FROM delivery_logs") or 0)
+    #     sent_ok = int(_g().scalar("SELECT COUNT(*) FROM delivery_logs WHERE status = 'sent'") or 0)
+    #     tank = int(_g().scalar("SELECT COUNT(*) FROM content_reservoir WHERE is_used = 0") or 0)
+    #     try:
+    #         pending_legal = int(_g().scalar("SELECT COUNT(*) FROM legal_reviews WHERE status = 'pending_manual'") or 0)
+    #     except Exception:
+    #         pending_legal = 0
+    #     return jsonify({
+    #         'ok': True,
+    #         'active_subscribers': active,
+    #         'total_subscribers': total_subs,
+    #         'emails_sent': total_sent,
+    #         'emails_delivered': sent_ok,
+    #         'tank_ready': tank,
+    #         'legal_pending': pending_legal
+    #     }), 200
 
     @app.route('/api/admin/stats', methods=['GET'])
     @app.route('/api/admin/stats/', methods=['GET'])
@@ -761,195 +761,205 @@ def register_dashboard_routes(app):
         return jsonify({'ok': True, 'engine_state': _h().ENGINE_STATE, 'divisions': _h().DIVISION_STATUS, 'factory_enabled': _h().FACTORY_ENABLED}), 200
 
     # ==========================================
-    # SCHEDULER ENDPOINTS
+    # SCHEDULER ENDPOINTS (REMOVED - DUPLICATES IN app.py)
     # ==========================================
-    @app.route('/api/admin/scheduler/status', methods=['GET'])
-    @_g().require_admin_key
-    def api_scheduler_status():
-        """Return scheduler status and registered jobs."""
-        try:
-            jobs = []
-            if _g()._scheduler and _g().HAS_SCHEDULER:
-                for job in _g()._scheduler.get_jobs():
-                    jobs.append({
-                        'id': job.id,
-                        'name': job.name,
-                        'next_run': str(job.next_run_time) if job.next_run_time else None,
-                        'trigger': str(job.trigger)
-                    })
-            return jsonify({
-                'ok': True,
-                'scheduler_available': _g().HAS_SCHEDULER,
-                'scheduler_running': _g()._scheduler is not None and _g()._scheduler.running if _g()._scheduler else False,
-                'enabled': _g().get_app_setting('scheduler_enabled', '1') == '1',
-                'started_at': _g().get_app_setting('scheduler_started_at', ''),
-                'jobs': jobs
-            }), 200
-        except Exception as e:
-            _routes_logger.exception('api_scheduler_status failed: %s', e)
-            return jsonify({'ok': False, 'error': str(e)}), 500
+    # @app.route('/api/admin/scheduler/status', methods=['GET'])
+    # @_g().require_admin_key
+    # def api_scheduler_status():
+    #     """Return scheduler status and registered jobs."""
+    #     try:
+    #         jobs = []
+    #         if _g()._scheduler and _g().HAS_SCHEDULER:
+    #             for job in _g()._scheduler.get_jobs():
+    #                 jobs.append({
+    #                     'id': job.id,
+    #                     'name': job.name,
+    #                     'next_run': str(job.next_run_time) if job.next_run_time else None,
+    #                     'trigger': str(job.trigger)
+    #                 })
+    #         return jsonify({
+    #             'ok': True,
+    #             'scheduler_available': _g().HAS_SCHEDULER,
+    #             'scheduler_running': _g()._scheduler is not None and _g()._scheduler.running if _g()._scheduler else False,
+    #             'enabled': _g().get_app_setting('scheduler_enabled', '1') == '1',
+    #             'started_at': _g().get_app_setting('scheduler_started_at', ''),
+    #             'jobs': jobs
+    #         }), 200
+    #     except Exception as e:
+    #         _routes_logger.exception('api_scheduler_status failed: %s', e)
+    #         return jsonify({'ok': False, 'error': str(e)}), 500
+
+    # @app.route('/api/admin/scheduler/toggle', methods=['POST', 'OPTIONS'])
+    # @_g().require_admin_key
+    # def api_scheduler_toggle():
+    #     """Enable or disable the scheduler."""
+    #     if request.method == 'OPTIONS':
+    #         return jsonify({'ok': True}), 200
+    #     try:
+    #         data = request.get_json(silent=True) or {}
+#         enabled = data.get('enabled', True)
+    #         _g().set_app_setting('scheduler_enabled', '1' if enabled else '0')
+    #         if enabled and _g()._scheduler and not _g()._scheduler.running:
+    #             _g()._scheduler.start()
+    #             _routes_logger.info("[SCHEDULER] Scheduler resumed by admin")
+    #         elif not enabled and _g()._scheduler and _g()._scheduler.running:
+    #             _g()._scheduler.pause()
+    #             _routes_logger.info("[SCHEDULER] Scheduler paused by admin")
+    #         # return jsonify({
+    #         #     'ok': True,
+    #         #     'enabled': enabled,
+    #         #     'message': f"Scheduler {'enabled' if enabled else 'disabled'}"
+    #         # }), 200
+    #     except Exception as e:
+    #         _routes_logger.exception('api_scheduler_toggle failed: %s', e)
+    #         return jsonify({'ok': False, 'error': str(e)}), 500
 
 
-    @app.route('/api/admin/scheduler/toggle', methods=['POST', 'OPTIONS'])
-    @_g().require_admin_key
-    def api_scheduler_toggle():
-        """Enable or disable the scheduler."""
-        if request.method == 'OPTIONS':
-            return jsonify({'ok': True}), 200
-        try:
-            data = request.get_json(silent=True) or {}
-            enabled = data.get('enabled', True)
-            _g().set_app_setting('scheduler_enabled', '1' if enabled else '0')
-            if enabled and _g()._scheduler and not _g()._scheduler.running:
-                _g()._scheduler.start()
-                _routes_logger.info("[SCHEDULER] Scheduler resumed by admin")
-            elif not enabled and _g()._scheduler and _g()._scheduler.running:
-                _g()._scheduler.pause()
-                _routes_logger.info("[SCHEDULER] Scheduler paused by admin")
-            return jsonify({
-                'ok': True,
-                'enabled': enabled,
-                'message': f"Scheduler {'enabled' if enabled else 'disabled'}"
-            }), 200
-        except Exception as e:
-            _routes_logger.exception('api_scheduler_toggle failed: %s', e)
-            return jsonify({'ok': False, 'error': str(e)}), 500
+# ==========================================
+    # SCHEDULER RUN JOB (REMOVED - DUPLICATE IN app.py)
+    # ==========================================
+    # @app.route('/api/admin/scheduler/run-job', methods=['POST', 'OPTIONS'])
+    # @_g().require_admin_key
+    # def api_scheduler_run_job():
+    #     """Manually trigger a scheduled job immediately."""
+    #     if request.method == 'OPTIONS':
+    #         return jsonify({'ok': True}), 200
+    #     try:
+    #         data = request.get_json(silent=True) or {}
+    #         job_id = data.get('job_id', '')
+    #         if job_id == 'reservoir_refill':
+    #             threading.Thread(target=_g()._scheduled_reservoir_refill, daemon=True).start()
+    #             return jsonify({'ok': True, 'message': 'Reservoir refill job triggered'}), 200
+    #         elif job_id == 'daily_delivery':
+    #             threading.Thread(target=_g()._scheduled_daily_delivery, daemon=True).start()
+    #             return jsonify({'ok': True, 'message': 'Daily delivery job triggered'}), 200
+    #         else:
+    #             return jsonify({'ok': False, 'error': 'Unknown job_id. Use: reservoir_refill or daily_delivery'}), 400
+    #     except Exception as e:
+    #         _routes_logger.exception('api_scheduler_run_job failed: %s', e)
+    #         return jsonify({'ok': False, 'error': str(e)}), 500
+
+    # ==========================================
+    # SCHEDULE BOARD (REMOVED - DUPLICATE IN app.py)
+    # ==========================================
+    # @app.route('/api/admin/schedule-board', methods=['GET'])
+    # @_g().require_admin_key
+    # def api_admin_schedule_board():
+    #     """Return the delivery schedule board — upcoming scheduled deliveries per subscriber."""
+    #     try:
+    #         date_filter = request.args.get('date', '')
+    #         if not date_filter:
+    #             date_filter = datetime.date.today().isoformat()
+    #
+    #         # Get subscribers with their preferred delivery times
+    #         subs = _g().execute_sql(
+    #             "SELECT email, plan, topic_preference, preferred_delivery_time, timezone, last_newsletter_sent_at, status FROM subscribers WHERE status != 'cancelled' ORDER BY preferred_delivery_time ASC LIMIT 200"
+    #         ) or []
+    #
+    #         schedule = []
+    #         for s in subs:
+    #             last_sent = s.get('last_newsletter_sent_at') or ''
+    #             preferred_time = s.get('preferred_delivery_time') or '09:00'
+    #             plan = s.get('plan') or 'trial'
+    #             topic = s.get('topic_preference') or 'General'
+    #
+    #             # Determine if delivery is due today
+    #             due_today = True
+    #             if last_sent:
+    #                 try:
+    #                     last_date = str(last_sent)[:10]
+    #                     if last_date == date_filter:
+    #                         due_today = False
+    #                 except Exception:
+    #                     pass
+    #
+    #             # Estimate price based on plan
+    #             price = '$0.00'
+    #             if 'premium' in str(plan).lower():
+    #                 price = '$19.99'
+    #             elif 'standard' in str(plan).lower():
+    #                 price = '$9.99'
+    #
+    #             schedule.append({
+    #                 'email': s.get('email', ''),
+    #                 'time': preferred_time,
+    #                 'plan': plan,
+    #                 'price': price,
+    #                 'topic': topic,
+    #                 'frequency': 'Daily',
+    #                 'due_today': due_today,
+    #                 'last_sent': last_sent
+    #             })
+    #
+    #         # Calculate summary metrics
+    #         scheduled_today = sum(1 for s in schedule if s['due_today'])
+    #         est_revenue = sum(float(s['price'].replace('$', '')) for s in schedule if s['due_today'])
+    #
+    #         return jsonify({
+    #             'ok': True,
+    #             'date': date_filter,
+    #             'scheduled_today': scheduled_today,
+    #             'estimated_revenue': f"${est_revenue:.2f}",
+    #             'schedule': schedule
+    #         }), 200
+    #     except Exception as e:
+    #         _routes_logger.exception('api_admin_schedule_board failed: %s', e)
+    #         return jsonify({'ok': False, 'error': str(e)}), 500
 
 
-    @app.route('/api/admin/scheduler/run-job', methods=['POST', 'OPTIONS'])
-    @_g().require_admin_key
-    def api_scheduler_run_job():
-        """Manually trigger a scheduled job immediately."""
-        if request.method == 'OPTIONS':
-            return jsonify({'ok': True}), 200
-        try:
-            data = request.get_json(silent=True) or {}
-            job_id = data.get('job_id', '')
-            if job_id == 'reservoir_refill':
-                threading.Thread(target=_g()._scheduled_reservoir_refill, daemon=True).start()
-                return jsonify({'ok': True, 'message': 'Reservoir refill job triggered'}), 200
-            elif job_id == 'daily_delivery':
-                threading.Thread(target=_g()._scheduled_daily_delivery, daemon=True).start()
-                return jsonify({'ok': True, 'message': 'Daily delivery job triggered'}), 200
-            else:
-                return jsonify({'ok': False, 'error': 'Unknown job_id. Use: reservoir_refill or daily_delivery'}), 400
-        except Exception as e:
-            _routes_logger.exception('api_scheduler_run_job failed: %s', e)
-            return jsonify({'ok': False, 'error': str(e)}), 500
+    # ==========================================
+    # DELIVERY BATCHES (REMOVED - DUPLICATE IN app.py)
+    # ==========================================
+    # @app.route('/api/admin/delivery-batches', methods=['GET'])
+    # @_g().require_admin_key
+    # def api_admin_delivery_batches():
+    #     """Return recent delivery batches grouped by date."""
+    #     try:
+    #         # Group delivery logs by date
+    #         batches = _g().execute_sql(
+    #             "SELECT date(created_at) as batch_date, COUNT(*) as total, SUM(CASE WHEN status='sent' THEN 1 ELSE 0 END) as sent, SUM(CASE WHEN status='failed' THEN 1 ELSE 0 END) as failed, SUM(CASE WHEN status='simulated' THEN 1 ELSE 0 END) as simulated, GROUP_CONCAT(DISTINCT topic) as topics FROM delivery_logs GROUP BY date(created_at) ORDER BY batch_date DESC LIMIT 30"
+    #         ) or []
+    #
+    #         batch_list = []
+    #         for b in batches:
+    #             batch_list.append({
+    #                 'date': b.get('batch_date', ''),
+    #                 'total': int(b.get('total', 0)),
+    #                 'sent': int(b.get('sent', 0)),
+    #                 'failed': int(b.get('failed', 0)),
+    #                 'simulated': int(b.get('simulated', 0)),
+    #                 'topics': b.get('topics', ''),
+    #                 'success_rate': round((int(b.get('sent', 0)) / int(b.get('total', 1)) * 100) if b.get('total', 0) > 0 else 0, 1)
+    #             })
+    #
+    #         return jsonify({
+    #             'ok': True,
+    #             'batches': batch_list
+    #         }), 200
+    #     except Exception as e:
+    #         _routes_logger.exception('api_admin_delivery_batches failed: %s', e)
+    #         return jsonify({'ok': False, 'error': str(e)}), 500
 
 
-    @app.route('/api/admin/schedule-board', methods=['GET'])
-    @_g().require_admin_key
-    def api_admin_schedule_board():
-        """Return the delivery schedule board — upcoming scheduled deliveries per subscriber."""
-        try:
-            date_filter = request.args.get('date', '')
-            if not date_filter:
-                date_filter = datetime.date.today().isoformat()
-
-            # Get subscribers with their preferred delivery times
-            subs = _g().execute_sql(
-                "SELECT email, plan, topic_preference, preferred_delivery_time, timezone, last_newsletter_sent_at, status FROM subscribers WHERE status != 'cancelled' ORDER BY preferred_delivery_time ASC LIMIT 200"
-            ) or []
-
-            schedule = []
-            for s in subs:
-                last_sent = s.get('last_newsletter_sent_at') or ''
-                preferred_time = s.get('preferred_delivery_time') or '09:00'
-                plan = s.get('plan') or 'trial'
-                topic = s.get('topic_preference') or 'General'
-
-                # Determine if delivery is due today
-                due_today = True
-                if last_sent:
-                    try:
-                        last_date = str(last_sent)[:10]
-                        if last_date == date_filter:
-                            due_today = False
-                    except Exception:
-                        pass
-
-                # Estimate price based on plan
-                price = '$0.00'
-                if 'premium' in str(plan).lower():
-                    price = '$19.99'
-                elif 'standard' in str(plan).lower():
-                    price = '$9.99'
-
-                schedule.append({
-                    'email': s.get('email', ''),
-                    'time': preferred_time,
-                    'plan': plan,
-                    'price': price,
-                    'topic': topic,
-                    'frequency': 'Daily',
-                    'due_today': due_today,
-                    'last_sent': last_sent
-                })
-
-            # Calculate summary metrics
-            scheduled_today = sum(1 for s in schedule if s['due_today'])
-            est_revenue = sum(float(s['price'].replace('$', '')) for s in schedule if s['due_today'])
-
-            return jsonify({
-                'ok': True,
-                'date': date_filter,
-                'scheduled_today': scheduled_today,
-                'estimated_revenue': f"${est_revenue:.2f}",
-                'schedule': schedule
-            }), 200
-        except Exception as e:
-            _routes_logger.exception('api_admin_schedule_board failed: %s', e)
-            return jsonify({'ok': False, 'error': str(e)}), 500
-
-
-    @app.route('/api/admin/delivery-batches', methods=['GET'])
-    @_g().require_admin_key
-    def api_admin_delivery_batches():
-        """Return recent delivery batches grouped by date."""
-        try:
-            # Group delivery logs by date
-            batches = _g().execute_sql(
-                "SELECT date(created_at) as batch_date, COUNT(*) as total, SUM(CASE WHEN status='sent' THEN 1 ELSE 0 END) as sent, SUM(CASE WHEN status='failed' THEN 1 ELSE 0 END) as failed, SUM(CASE WHEN status='simulated' THEN 1 ELSE 0 END) as simulated, GROUP_CONCAT(DISTINCT topic) as topics FROM delivery_logs GROUP BY date(created_at) ORDER BY batch_date DESC LIMIT 30"
-            ) or []
-
-            batch_list = []
-            for b in batches:
-                batch_list.append({
-                    'date': b.get('batch_date', ''),
-                    'total': int(b.get('total', 0)),
-                    'sent': int(b.get('sent', 0)),
-                    'failed': int(b.get('failed', 0)),
-                    'simulated': int(b.get('simulated', 0)),
-                    'topics': b.get('topics', ''),
-                    'success_rate': round((int(b.get('sent', 0)) / int(b.get('total', 1)) * 100) if b.get('total', 0) > 0 else 0, 1)
-                })
-
-            return jsonify({
-                'ok': True,
-                'batches': batch_list
-            }), 200
-        except Exception as e:
-            _routes_logger.exception('api_admin_delivery_batches failed: %s', e)
-            return jsonify({'ok': False, 'error': str(e)}), 500
-
-
-    @app.route('/api/admin/delivery-status', methods=['GET'])
-    @_g().require_admin_key
-    def api_admin_delivery_status():
-        """Return delivery system status for admin dashboard."""
-        try:
-            delivery_state = _h()._delivery_runtime_state()
-            return jsonify({
-                'ok': True,
-                'delivery': delivery_state,
-                'resend_configured': delivery_state.get('configured', False),
-                'sender_configured': delivery_state.get('sender_configured', False),
-                'mode': delivery_state.get('mode', 'unknown')
-            }), 200
-        except Exception as e:
-            _routes_logger.exception('api_admin_delivery_status failed: %s', e)
-            return jsonify({'ok': False, 'error': str(e)}), 500
+    # ==========================================
+    # DELIVERY STATUS (REMOVED - DUPLICATE IN app.py)
+    # ==========================================
+    # @app.route('/api/admin/delivery-status', methods=['GET'])
+    # @_g().require_admin_key
+    # def api_admin_delivery_status():
+    #     """Return delivery system status for admin dashboard."""
+    #     try:
+    #         delivery_state = _h()._delivery_runtime_state()
+    #         return jsonify({
+    #             'ok': True,
+    #             'delivery': delivery_state,
+    #             'resend_configured': delivery_state.get('configured', False),
+    #             'sender_configured': delivery_state.get('sender_configured', False),
+    #             'mode': delivery_state.get('mode', 'unknown')
+    #         }), 200
+    #     except Exception as e:
+    #         _routes_logger.exception('api_admin_delivery_status failed: %s', e)
+    #         return jsonify({'ok': False, 'error': str(e)}), 500
 
 
     @app.route('/api/admin/seed-status', methods=['GET'])
@@ -994,55 +1004,58 @@ def register_dashboard_routes(app):
             return jsonify({'ok': False, 'error': str(e)}), 500
 
 
-    @app.route('/api/admin/run-diagnostics', methods=['POST', 'OPTIONS'])
-    @_g().require_admin_key
-    def api_admin_run_diagnostics():
-        """Run system diagnostics."""
-        if request.method == 'OPTIONS':
-            return jsonify({'ok': True}), 200
-        try:
-            checks = {'health': False, 'db': False, 'delivery': False, 'routes': False}
-            details = []
-            
-            # DB check
-            try:
-                conn = _g().get_db()
-                conn.execute('SELECT 1').fetchone()
-                conn.close()
-                checks['db'] = True
-                details.append('Database connection: OK')
-            except Exception as e:
-                details.append(f'Database connection: FAILED - {e}')
-            
-            # Delivery check
-            try:
-                state = _h()._delivery_runtime_state()
-                checks['delivery'] = state.get('ready', False)
-                details.append(f'Delivery pipeline: {state.get("mode", "unknown")}')
-            except Exception as e:
-                details.append(f'Delivery pipeline: ERROR - {e}')
-            
-            # Route count
-            try:
-                rule_count = len(app.url_map._rules)
-                checks['routes'] = rule_count > 20
-                details.append(f'Routes registered: {rule_count}')
-            except Exception:
-                details.append('Route count check: could not determine')
-            
-            checks['health'] = True
-            details.append('Health endpoint: OK (self-referential)')
-            
-            all_ok = all(checks.values())
-            return jsonify({
-                'ok': all_ok,
-                'summary': 'All systems nominal' if all_ok else 'Some systems need attention',
-                'checks': checks,
-                'details': details
-            }), 200
-        except Exception as e:
-            _routes_logger.exception('api_admin_run_diagnostics failed: %s', e)
-            return jsonify({'ok': False, 'error': str(e)}), 500
+    # ==========================================
+    # RUN DIAGNOSTICS (REMOVED - DUPLICATE IN app.py)
+    # ==========================================
+    # @app.route('/api/admin/run-diagnostics', methods=['POST', 'OPTIONS'])
+    # @_g().require_admin_key
+    # def api_admin_run_diagnostics():
+    #     """Run system diagnostics."""
+    #     if request.method == 'OPTIONS':
+    #         return jsonify({'ok': True}), 200
+    #     try:
+    #         checks = {'health': False, 'db': False, 'delivery': False, 'routes': False}
+    #         details = []
+    #         
+    #         # DB check
+    #         try:
+    #             conn = _g().get_db()
+    #             conn.execute('SELECT 1').fetchone()
+    #             conn.close()
+    #             checks['db'] = True
+    #             details.append('Database connection: OK')
+    #         except Exception as e:
+    #             details.append(f'Database connection: FAILED - {e}')
+    #         
+    #         # Delivery check
+    #         try:
+    #             state = _h()._delivery_runtime_state()
+    #             checks['delivery'] = state.get('ready', False)
+    #             details.append(f'Delivery pipeline: {state.get("mode", "unknown")}')
+    #         except Exception as e:
+    #             details.append(f'Delivery pipeline: ERROR - {e}')
+    #         
+    #         # Route count
+    #         try:
+    #             rule_count = len(app.url_map._rules)
+    #             checks['routes'] = rule_count > 20
+    #             details.append(f'Routes registered: {rule_count}')
+    #         except Exception:
+    #             details.append('Route count check: could not determine')
+    #         
+    #         checks['health'] = True
+    #         details.append('Health endpoint: OK (self-referential)')
+    #         
+    #         all_ok = all(checks.values())
+    #         return jsonify({
+    #             'ok': all_ok,
+    #             'summary': 'All systems nominal' if all_ok else 'Some systems need attention',
+    #             'checks': checks,
+    #             'details': details
+    #         }), 200
+    #     except Exception as e:
+    #         _routes_logger.exception('api_admin_run_diagnostics failed: %s', e)
+    #         return jsonify({'ok': False, 'error': str(e)}), 500
 
 
     @app.route('/api/fleet/roster', methods=['GET'])
