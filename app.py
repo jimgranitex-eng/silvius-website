@@ -1212,6 +1212,87 @@ def api_admin_scheduler_board_holidays():
 
 
 # ==========================================
+# GROWTH SCHEDULE API: 3-Day Delivery & Service Type
+# ==========================================
+@app.route('/api/admin/growth/schedule', methods=['GET'])
+@require_admin_key
+def api_admin_growth_schedule():
+    """Get growth schedule leads for a service type."""
+    try:
+        service_type = request.args.get('type', 'trial')
+        
+        # Get leads from subscriber_schedule for the service type
+        # Map service_type to a plan filter
+        plan_map = {
+            'trial': 'Trial',
+            'standard': 'Standard',
+            'premium': 'Premium',
+            'custom': 'Custom'
+        }
+        plan_filter = plan_map.get(service_type, 'Trial')
+        
+        # Get leads with trial or matching plan
+        if service_type == 'trial':
+            leads = execute_sql(
+                """SELECT s.id, s.email, s.plan, s.topic_preference, s.preferred_delivery_time,
+                          s.last_newsletter_sent_at, s.join_date,
+                          'organic' as source,
+                          'queued' as status
+                   FROM subscribers s
+                   WHERE s.status != 'cancelled' AND s.plan LIKE ?
+                   ORDER BY s.join_date DESC LIMIT 100""",
+                ('%Trial%',)
+            ) or []
+        else:
+            leads = execute_sql(
+                """SELECT s.id, s.email, s.plan, s.topic_preference, s.preferred_delivery_time,
+                          s.last_newsletter_sent_at, s.join_date,
+                          'organic' as source,
+                          'queued' as status
+                   FROM subscribers s
+                   WHERE s.status != 'cancelled' AND s.plan = ?
+                   ORDER BY s.join_date DESC LIMIT 100""",
+                (plan_filter,)
+            ) or []
+        
+        return jsonify({'ok': True, 'leads': [dict(l) for l in leads]}), 200
+    except Exception as e:
+        logger.exception('api_admin_growth_schedule failed: %s', e)
+        return jsonify({'ok': False, 'error': str(e)}), 500
+
+
+@app.route('/api/admin/growth/lead/update', methods=['POST'])
+@require_admin_key
+def api_admin_growth_lead_update():
+    """Update a lead's service type."""
+    try:
+        data = request.get_json(silent=True) or {}
+        email = data.get('email')
+        service_type = data.get('service_type')
+        
+        if not email or not service_type:
+            return jsonify({'ok': False, 'error': 'email and service_type required'}), 400
+        
+        plan_map = {
+            'trial': 'Trial',
+            'standard': 'Standard',
+            'premium': 'Premium',
+            'custom': 'Custom'
+        }
+        plan = plan_map.get(service_type, 'Trial')
+        
+        execute_sql(
+            "UPDATE subscribers SET plan = ? WHERE email = ? AND status != 'cancelled'",
+            (plan, email), commit=True
+        )
+        
+        return jsonify({'ok': True, 'message': f'Updated {email} to {plan}'}), 200
+    except Exception as e:
+        logger.exception('api_admin_growth_lead_update failed: %s', e)
+        return jsonify({'ok': False, 'error': str(e)}), 500
+
+
+# ==========================================
 # STARTUP SEED: Auto-populate reservoir on cold start
 # ==========================================
 
