@@ -3206,7 +3206,6 @@ async function loadSubscribers(){
     document.getElementById('subscriber-list').innerHTML=all.length?all.map(fmt).join(''):'<div class="text-slate-500">None yet.</div>';
     document.getElementById('subscriber-today').innerHTML=today.length?today.map(fmt).join(''):'<div class="text-slate-500">None today.</div>';
   }catch(e){setDiag('Subscriber load failed: '+e.message,'bad');}
-} catch(e){setDiag('Subscriber load failed: '+e.message,'bad');}
 }
 
 async function updateGrowthSchedule(){

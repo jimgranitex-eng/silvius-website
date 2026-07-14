@@ -822,6 +822,12 @@ def ensure_basic_tables():
         except Exception:
             pass
 
+    # Ensure agent_shifts has performance_score column
+    try:
+        execute_sql("ALTER TABLE agent_shifts ADD COLUMN performance_score REAL DEFAULT 0", commit=True)
+    except Exception:
+        pass
+
     # Ensure agent_audit has timestamp column
     try:
         execute_sql("ALTER TABLE agent_audit ADD COLUMN timestamp INTEGER", commit=True)
