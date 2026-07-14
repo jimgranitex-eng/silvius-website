@@ -656,6 +656,7 @@ def ensure_basic_tables():
             last_newsletter_sent_at TEXT, last_engaged TEXT, status TEXT,
             topic_preference TEXT, trial_expires_at TEXT, verified_at TEXT,
             timezone TEXT, preferred_delivery_time TEXT,
+            ab_version TEXT DEFAULT 'v1',
             created_at TEXT DEFAULT CURRENT_TIMESTAMP
         )
     ''', commit=True)
@@ -723,6 +724,7 @@ def ensure_basic_tables():
         CREATE TABLE IF NOT EXISTS agent_audit (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             agent_id TEXT,
+            agent TEXT,
             division TEXT,
             specialty TEXT,
             clock_in TEXT,
@@ -730,9 +732,22 @@ def ensure_basic_tables():
             status TEXT,
             tasks_count INTEGER DEFAULT 0,
             conversions INTEGER DEFAULT 0,
+            task TEXT,
             created_at TEXT DEFAULT CURRENT_TIMESTAMP
         )
     ''', commit=True)
+
+    # Add missing columns to existing tables
+    for alter in [
+        'ALTER TABLE agent_audit ADD COLUMN agent TEXT',
+        'ALTER TABLE subscribers ADD COLUMN ab_version TEXT DEFAULT \'v1\'',
+        'ALTER TABLE content_reservoir ADD COLUMN raw_newsletter TEXT',
+        'ALTER TABLE agent_shifts ADD COLUMN performance_score REAL DEFAULT 0',
+    ]:
+        try:
+            execute_sql(alter, commit=True)
+        except Exception:
+            pass
 
     execute_sql('''
         CREATE TABLE IF NOT EXISTS agent_shifts (
@@ -796,6 +811,22 @@ def ensure_basic_tables():
             updated_at TEXT DEFAULT CURRENT_TIMESTAMP
         )
     ''', commit=True)
+
+    # Ensure subscribers table has all required columns (for existing DBs)
+    for alter in [
+        "ALTER TABLE subscribers ADD COLUMN ab_version TEXT DEFAULT 'v1'",
+        "ALTER TABLE subscribers ADD COLUMN visitor_id TEXT",
+    ]:
+        try:
+            execute_sql(alter, commit=True)
+        except Exception:
+            pass
+
+    # Ensure agent_audit has timestamp column
+    try:
+        execute_sql("ALTER TABLE agent_audit ADD COLUMN timestamp INTEGER", commit=True)
+    except Exception:
+        pass
 
 
 # ==========================================
@@ -4109,18 +4140,20 @@ def api_admin_schedule_board():
 
         schedule = []
         for s in subs:
-            last_sent = s.get('last_newsletter_sent_at') or ''
-            preferred_time = s.get('preferred_delivery_time') or '09:00'
-            plan = s.get('plan') or 'trial'
-            topic = s.get('topic_preference') or 'General'
-            trial_expires = s.get('trial_expires_at') or ''
-            join_date = s.get('join_date') or ''
+            # sqlite3.Row doesn't have .get(), use dict access
+            s_dict = dict(s)
+            last_sent = s_dict.get('last_newsletter_sent_at') or ''
+            preferred_time = s_dict.get('preferred_delivery_time') or '09:00'
+            plan = s_dict.get('plan') or 'trial'
+            topic = s_dict.get('topic_preference') or 'General'
+            trial_expires = s_dict.get('trial_expires_at') or ''
+            join_date = s_dict.get('join_date') or ''
 
             # Determine if delivery is due today
             due_today = True
-            if s.get('last_newsletter_sent_at'):
+            if s_dict.get('last_newsletter_sent_at'):
                 try:
-                    last_date = str(s.get('last_newsletter_sent_at'))[:10]
+                    last_date = str(s_dict.get('last_newsletter_sent_at'))[:10]
                     if last_date == datetime.date.today().isoformat():
                         due_today = False
                 except Exception:
@@ -4128,33 +4161,33 @@ def api_admin_schedule_board():
 
             # Estimate price based on plan
             price = '$0.00'
-            if 'premium' in str(s.get('plan', '')).lower():
+            if 'premium' in str(s_dict.get('plan', '')).lower():
                 price = '$19.99'
-            elif 'standard' in str(s.get('plan', '')).lower():
+            elif 'standard' in str(s_dict.get('plan', '')).lower():
                 price = '$9.99'
 
             # Check trial status
             trial_days_left = 0
-            if s.get('trial_expires_at'):
+            if s_dict.get('trial_expires_at'):
                 try:
-                    exp_date = datetime.datetime.fromisoformat(s['trial_expires_at'].replace('Z', '+00:00'))
+                    exp_date = datetime.datetime.fromisoformat(s_dict['trial_expires_at'].replace('Z', '+00:00'))
                     trial_days_left = (exp_date - datetime.datetime.utcnow()).days
                 except Exception:
                     pass
 
             schedule.append({
-                'id': s.get('id'),
-                'email': s.get('email', ''),
-                'time': s.get('preferred_delivery_time', '09:00'),
-                'plan': s.get('plan', 'Trial'),
-                'price': '$0.00' if 'trial' in str(s.get('plan', '')).lower() else ('$19.99' if 'premium' in str(s.get('plan', '')).lower() else '$9.99'),
-                'topic': s.get('topic_preference', 'General'),
+                'id': s_dict.get('id'),
+                'email': s_dict.get('email', ''),
+                'time': s_dict.get('preferred_delivery_time', '09:00'),
+                'plan': s_dict.get('plan', 'Trial'),
+                'price': '$0.00' if 'trial' in str(s_dict.get('plan', '')).lower() else ('$19.99' if 'premium' in str(s_dict.get('plan', '')).lower() else '$9.99'),
+                'topic': s_dict.get('topic_preference', 'General'),
                 'frequency': 'Daily',
                 'due_today': True,
-                'last_sent': s.get('last_newsletter_sent_at', ''),
-                'trial_expires': s.get('trial_expires_at', ''),
-                'join_date': s.get('join_date', ''),
-                'status': s.get('status', 'active')
+                'last_sent': s_dict.get('last_newsletter_sent_at', ''),
+                'trial_expires': s_dict.get('trial_expires_at', ''),
+                'join_date': s_dict.get('join_date', ''),
+                'status': s_dict.get('status', 'active')
             })
 
         scheduled_today = sum(1 for s in schedule if s['due_today'])
