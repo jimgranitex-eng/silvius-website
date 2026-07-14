@@ -20,6 +20,20 @@ redis_client = redis.from_url(REDIS_URL)
 
 celery_app = Celery("empire_agents", broker=REDIS_URL, backend=REDIS_URL)
 
+# Celery Beat Schedule — periodic tasks
+celery_app.conf.beat_schedule = {
+    'trial-expiry-check': {
+        'task': 'celery_app.check_trial_expiries',
+        'schedule': 86400.0,  # Daily
+        'options': {'hour': 8, 'minute': 0},  # 08:00 UTC
+    },
+    'reservoir-refill': {
+        'task': 'celery_app.seed_content_task',
+        'schedule': 21600.0,  # Every 6 hours
+        'args': ('General',),
+    },
+}
+
 
 def _load_app_helpers():
     from app import seed_reservoir_if_empty, fetch_one, execute_sql, delivery_agent_send
@@ -217,3 +231,187 @@ def deliver_issue_task(self, target_email: str, topic: str = "General Market Rad
         return {"ok": bool(sent), "topic": topic, "article_id": article_id, "target_email": target_email}
     except Exception as exc:
         raise self.retry(exc=exc, countdown=45, max_retries=2)
+
+
+# ============================================================
+# A++ TRIAL DRIP SEQUENCE — Celery Tasks
+# ============================================================
+
+def _render_trial_template(day: int, topic: str, email: str, trial_expires_at: str = None) -> tuple[str, str]:
+    """Render day-specific trial email. Returns (subject, html_body)."""
+    from app import (
+        CURRENT_ENGINE_VERSION, FORENSIC_AUDIT_STAMP, _sign_token,
+        render_template, datetime
+    )
+    
+    day_config = {
+        0: {
+            "subject": f"Welcome to Silvius — Your {topic.capitalize()} Trial Starts Now",
+            "template": "trial_day_0_welcome.html",
+            "preview": "Your 3-day intelligence trial has begun",
+        },
+        1: {
+            "subject": f"Day 1: {topic.capitalize()} Intelligence Briefing",
+            "template": "trial_day_1_deepdive.html",
+            "preview": "Deep dive into your sector",
+        },
+        2: {
+            "subject": f"Day 2: {topic.capitalize()} — Actionable Signals",
+            "template": "trial_day_2_signals.html",
+            "preview": "High-signal opportunities detected",
+        },
+        3: {
+            "subject": f"⚠️ Day 3: Your {topic.capitalize()} Trial Ends Tonight",
+            "template": "trial_day_3_expiry.html",
+            "preview": "Last chance to lock in trial pricing",
+        },
+    }
+    
+    cfg = day_config.get(day, day_config[0])
+    
+    # Get article content
+    seed_reservoir_if_empty, fetch_one, execute_sql, _ = _load_app_helpers()
+    seed_reservoir_if_empty(topic)
+    row = fetch_one(
+        "SELECT id, finished_newsletter FROM content_reservoir WHERE niche_topic = ? AND is_used = 0 ORDER BY id ASC LIMIT 1",
+        (topic,),
+    )
+    if not row:
+        return cfg["subject"], f"<p>Trial content for {topic} is being prepared. Check back shortly.</p>"
+    
+    article_id = int(row[0])
+    content_html = row[1] or "<p>Your briefing is ready.</p>"
+    execute_sql("UPDATE content_reservoir SET is_used = 1 WHERE id = ?", (article_id,), commit=True)
+    
+    # Inject placeholders
+    final_body = (content_html
+        .replace('{{ article_id }}', str(article_id))
+        .replace('{{ engine_version }}', CURRENT_ENGINE_VERSION)
+        .replace('{{ audit_stamp }}', FORENSIC_AUDIT_STAMP)
+        .replace('{{ issue_date }}', datetime.datetime.now().strftime('%B %d, %Y'))
+        .replace('[[ARTICLE_ID]]', str(article_id))
+    )
+    
+    # Generate token
+    try:
+        token = _sign_token(email, str(article_id))
+    except Exception:
+        token = ''
+    
+    # Render template
+    try:
+        html_body = render_template(
+            cfg["template"],
+            topic=topic,
+            user_email=email,
+            main_content=final_body,
+            token=token,
+            plan='trial',
+            article_id=article_id,
+            engine_version=CURRENT_ENGINE_VERSION,
+            audit_stamp=FORENSIC_AUDIT_STAMP,
+            issue_date=datetime.datetime.now().strftime('%B %d, %Y'),
+            trial_expires_at=trial_expires_at,
+            day_number=day,
+        )
+    except Exception:
+        html_body = final_body
+    
+    return cfg["subject"], html_body
+
+
+@celery_app.task(bind=True, max_retries=3, default_retry_delay=300)
+def send_trial_day_email(self, email: str, topic: str, day: int, trial_expires_at: str = None):
+    """Send a specific day's trial email (0=welcome, 1,2,3=drip)."""
+    # Safety gate
+    if not can_execute("delivery"):
+        raise self.retry(exc=Exception("SAFETY_HALT: delivery circuit open"), countdown=60)
+    
+    try:
+        subject, html_body = _render_trial_template(day, topic, email, trial_expires_at)
+        
+        # Import here to avoid circular
+        from app import delivery_agent_send
+        sent = delivery_agent_send(email, subject, html_body)
+        
+        # Audit log
+        seed_reservoir_if_empty, fetch_one, execute_sql, _ = _load_app_helpers()
+        execute_sql(
+            "INSERT INTO agent_audit (timestamp, agent, task, source, reason) VALUES (CURRENT_TIMESTAMP, 'TrialDripAgent', ?, 'celery', ?)",
+            (f"send_trial_day_{day}", f"Sent day {day} trial email to {email}"), commit=True
+        )
+        
+        # Track daily count for quota
+        if sent:
+            redis_client.incr("daily_count", 1)
+        
+        return {"ok": bool(sent), "day": day, "email": email, "topic": topic}
+    except Exception as exc:
+        logger = __import__('logging').getLogger('silvius.celery')
+        logger.warning(f"Trial day {day} email failed for {email}: {exc}")
+        raise self.retry(exc=exc, countdown=300, max_retries=3)
+
+
+@celery_app.task(bind=True, max_retries=2, default_retry_delay=60)
+def schedule_trial_sequence(self, email: str, topic: str, trial_expires_at: str = None):
+    """Enqueue the full 4-email trial sequence (Day 0 immediate, Days 1-3 at 24h intervals)."""
+    try:
+        # Day 0: Welcome (immediate)
+        send_trial_day_email.apply_async(args=[email, topic, 0, trial_expires_at], countdown=0)
+        
+        # Day 1: Deep Dive (+24h)
+        send_trial_day_email.apply_async(args=[email, topic, 1, trial_expires_at], countdown=86400)
+        
+        # Day 2: Signals (+48h)
+        send_trial_day_email.apply_async(args=[email, topic, 2, trial_expires_at], countdown=172800)
+        
+        # Day 3: Expiry Warning (+72h, morning of expiry)
+        send_trial_day_email.apply_async(args=[email, topic, 3, trial_expires_at], countdown=259200)
+        
+        # Audit
+        seed_reservoir_if_empty, fetch_one, execute_sql, _ = _load_app_helpers()
+        execute_sql(
+            "INSERT INTO agent_audit (timestamp, agent, task, source, reason) VALUES (CURRENT_TIMESTAMP, 'TrialDripAgent', ?, 'celery', ?)",
+            ("schedule_trial_sequence", f"Scheduled 4-email trial sequence for {email} ({topic})"), commit=True
+        )
+        
+        return {"ok": True, "email": email, "topic": topic, "sequence": [0, 1, 2, 3]}
+    except Exception as exc:
+        raise self.retry(exc=exc, countdown=60, max_retries=2)
+
+
+@celery_app.task(bind=True, max_retries=2, default_retry_delay=300)
+def check_trial_expiries(self):
+    """Daily task (08:00 UTC) — find trials expiring tomorrow and send final reminder."""
+    try:
+        from app import execute_sql, fetch_one
+        import datetime
+        
+        tomorrow = (datetime.date.today() + datetime.timedelta(days=1)).isoformat()
+        
+        expiring = execute_sql("""
+            SELECT email, topic_preference, trial_expires_at 
+            FROM subscribers 
+            WHERE status = 'trial' 
+              AND date(trial_expires_at) = date(?)
+              AND last_newsletter_sent_at IS NOT NULL
+        """, (tomorrow,)) or []
+        
+        count = 0
+        for sub in expiring:
+            send_trial_day_email.apply_async(
+                args=[sub['email'], sub['topic_preference'] or 'General', 3, sub['trial_expires_at']],
+                countdown=0  # Send immediately (morning of expiry day)
+            )
+            count += 1
+        
+        if count > 0:
+            seed_reservoir_if_empty, _, execute_sql, _ = _load_app_helpers()
+            execute_sql(
+                "INSERT INTO agent_audit (timestamp, agent, task, source, reason) VALUES (CURRENT_TIMESTAMP, 'TrialDripAgent', ?, 'celery', ?)",
+                ("check_trial_expiries", f"Sent {count} trial expiry reminders"), commit=True
+            )
+        
+        return {"ok": True, "expiring_tomorrow": count}
+    except Exception as exc:
+        raise self.retry(exc=exc, countdown=300, max_retries=2)

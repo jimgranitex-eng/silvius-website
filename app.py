@@ -3097,6 +3097,21 @@ def start_trial():
         except Exception:
             _enqueue_trial_activation(payload)
 
+        # A++ TRIAL DRIP: Schedule 4-email sequence via Celery (Day 0 immediate, Days 1-3 at 24h intervals)
+        if trial_expires_at:
+            try:
+                from celery_app import schedule_trial_sequence
+                schedule_trial_sequence.delay(email, preferred_topic, trial_expires_at)
+                logger.info(f"[TRIAL_DRIP] Scheduled 4-email sequence for {email} ({preferred_topic})")
+            except Exception as e:
+                logger.warning(f"[TRIAL_DRIP] Failed to schedule sequence for {email}: {e}")
+                # Fallback: immediate welcome email only
+                try:
+                    from celery_app import send_trial_day_email
+                    send_trial_day_email.delay(email, preferred_topic, 0, trial_expires_at)
+                except Exception as e2:
+                    logger.error(f"[TRIAL_DRIP] Fallback also failed: {e2}")
+
         return jsonify({'ok': True, 'email': email, 'plan': plan}), 200
     except Exception as e:
         # Auto-recover from missing tables (cold-start race)
@@ -5958,10 +5973,23 @@ def _scheduled_daily_delivery():
             logger.info("[SCHEDULER] Daily delivery skipped: Delivery division inactive")
             return
 
+        # A++ TRIAL EXPIRY CHECK: Find trials expiring tomorrow and send Day 3 reminder
+        try:
+            from celery_app import check_trial_expiries
+            check_trial_expiries.delay()
+            logger.info("[SCHEDULER] Triggered trial expiry check via Celery")
+        except Exception as e:
+            logger.warning(f"[SCHEDULER] Failed to trigger trial expiry check: {e}")
+
         # Find subscribers who haven't received a newsletter today
         try:
             subs = execute_sql(
-                "SELECT email, topic_preference, plan, preferred_delivery_time FROM subscribers WHERE status != 'cancelled' AND (last_newsletter_sent_at IS NULL OR date(last_newsletter_sent_at) < date('now')) LIMIT 100"
+                """SELECT email, topic_preference, plan, preferred_delivery_time 
+                   FROM subscribers 
+                   WHERE status != 'cancelled' 
+                     AND (trial_expires_at IS NULL OR date(trial_expires_at) >= date('now'))
+                     AND (last_newsletter_sent_at IS NULL OR date(last_newsletter_sent_at) < date('now')) 
+                   LIMIT 100"""
             ) or []
         except Exception:
             subs = []
@@ -6082,8 +6110,24 @@ def _init_scheduler():
             name='Daily Newsletter Delivery (09:00 UTC)',
             replace_existing=True
         )
+        # Job 3: Trial expiry check — daily 08:00 UTC (triggers Celery task)
+        _scheduler.add_job(
+            _scheduled_trial_expiry_check,
+            trigger=CronTrigger(hour=8, minute=0),
+            id='trial_expiry_check',
+            name='Trial Expiry Check (08:00 UTC)',
+            replace_existing=True
+        )
+        # Job 4: Trial drip safety net — daily 09:30 UTC (catches any missed Celery tasks)
+        _scheduler.add_job(
+            _scheduled_trial_drip_safety_net,
+            trigger=CronTrigger(hour=9, minute=30),
+            id='trial_drip_safety_net',
+            name='Trial Drip Safety Net (09:30 UTC)',
+            replace_existing=True
+        )
         _scheduler.start()
-        logger.info("[SCHEDULER] APScheduler started — 2 jobs registered (reservoir_refill, daily_delivery)")
+        logger.info("[SCHEDULER] APScheduler started — 4 jobs registered (reservoir_refill, daily_delivery, trial_expiry_check, trial_drip_safety_net)")
         # Persist scheduler state
         set_app_setting('scheduler_enabled', '1')
         set_app_setting('scheduler_started_at', datetime.datetime.utcnow().isoformat())
@@ -6092,6 +6136,57 @@ def _init_scheduler():
         logger.error(f"[SCHEDULER] Failed to start scheduler: {e}")
         _scheduler = None
         return None
+
+
+def _scheduled_trial_expiry_check():
+    """APScheduler job: Trigger Celery task to check for trials expiring tomorrow."""
+    try:
+        from celery_app import check_trial_expiries
+        check_trial_expiries.delay()
+        logger.info("[SCHEDULER] Triggered trial expiry check via Celery")
+    except Exception as e:
+        logger.warning(f"[SCHEDULER] Failed to trigger trial expiry check: {e}")
+
+
+def _scheduled_trial_drip_safety_net():
+    """APScheduler safety net: Find trials that should have received Day 1/2/3 but didn't."""
+    try:
+        if get_app_setting('system_killed') == '1':
+            logger.info("[SCHEDULER] Trial drip safety net skipped: Kill switch active")
+            return
+        if get_app_setting('scheduler_enabled', '1') != '1':
+            logger.info("[SCHEDULER] Trial drip safety net skipped: Scheduler disabled")
+            return
+        
+        # Find trials at Day 1, 2, 3 age that haven't received their drip email
+        today = datetime.date.today()
+        for day_offset in [1, 2, 3]:
+            target_join_date = (today - datetime.timedelta(days=day_offset)).isoformat()
+            subs = execute_sql("""
+                SELECT s.id, s.email, s.topic_preference, s.trial_expires_at,
+                       COALESCE(MAX(si.issue_number), 0) as last_issue
+                FROM subscribers s
+                LEFT JOIN subscriber_issues si ON s.id = si.subscriber_id
+                WHERE date(s.join_date) = ?
+                  AND s.status = 'trial'
+                  AND s.trial_expires_at >= date('now')
+                GROUP BY s.id
+            """, (target_join_date,)) or []
+            
+            for sub in subs:
+                # If they have fewer issues than expected day, trigger the drip
+                expected_issues = day_offset  # Day 1 = 1 issue, Day 2 = 2 issues, etc.
+                if sub['last_issue'] < expected_issues:
+                    from celery_app import send_trial_day_email
+                    send_trial_day_email.delay(
+                        sub['email'], 
+                        sub['topic_preference'] or 'General', 
+                        day_offset, 
+                        sub['trial_expires_at']
+                    )
+                    logger.info(f"[SCHEDULER] Safety net: Triggered Day {day_offset} drip for {sub['email']}")
+    except Exception as e:
+        logger.error(f"[SCHEDULER] Trial drip safety net failed: {e}")
 
 
 # --- Scheduler Control Endpoints ---

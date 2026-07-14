@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <title>Day 2: {{ topic }} Actionable Signals</title>
+    <style>
+      body, td { color: #e2e8f0; }
+      h1, h2, h3 { color: #ffffff; }
+      a { color: #10b981; }
+      body { background-color: #0b1020; color: #e2e8f0; font-family: 'Inter', system-ui, sans-serif; line-height: 1.6; margin: 0; padding: 0; }
+      .glass-panel { background: rgba(17, 24, 39, 0.7); border: 1px solid rgba(255,255,255,0.05); border-radius: 12px; box-shadow: 0 4px 30px rgba(0,0,0,0.5); backdrop-filter: blur(10px); padding: 32px; margin: 24px auto; max-width: 800px; }
+      img { max-width: 100%; height: auto; border-radius: 8px; margin-bottom: 16px; display: block; }
+      a { color: #10b981; text-decoration: none; }
+      a:hover { text-decoration: underline; }
+      h1, h2, h3 { color: #ffffff; }
+      .trial-badge { background: linear-gradient(135deg, #f59e0b 0%, #d97706 100%); color: #fff; padding: 8px 16px; border-radius: 20px; font-weight: 700; font-size: 12px; display: inline-block; margin-bottom: 16px; }
+      .cta-button { display: inline-block; background: linear-gradient(135deg, #10b981 0%, #059669 100%); color: #ffffff !important; padding: 16px 32px; text-decoration: none; font-weight: 700; border-radius: 8px; margin: 20px 0; text-align: center; }
+      .cta-button:hover { color: #ffffff !important; text-decoration: none; }
+      .executive-summary { background: #1a2634; padding: 20px; border-radius: 8px; border-left: 4px solid #f59e0b; }
+      .operator-bonus { background: #1f2a3c; padding: 24px; border-radius: 8px; margin: 30px 0; }
+      .signal-tag { display: inline-block; background: #1a2634; border: 1px solid #374151; color: #f59e0b; padding: 4px 12px; border-radius: 20px; font-size: 12px; font-weight: 600; margin: 4px 4px 4px 0; }
+    </style>
+  </head>
+  <body style="margin:0;padding:0;background:#111111;color:#e2e8f0;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif;">
+    <table width="100%" cellpadding="0" cellspacing="0" role="presentation" style="background:#111111;padding:30px 0;">
+      <tr>
+        <td align="center">
+          <table width="600" cellpadding="0" cellspacing="0" role="presentation" style="max-width:600px;margin:0 auto;">
+            <tr>
+              <td style="padding:28px 24px 12px 24px;color:#FFFFFF;">
+                <span class="trial-badge">TRIAL DAY 2 OF 3</span>
+                <h1 style="margin:16px 0 8px 0;font-size:24px;font-weight:700;letter-spacing:0.2px;">{{ topic.capitalize() }} Signals Detected</h1>
+              </td>
+            </tr>
+
+            <tr>
+              <td style="padding:12px 24px 20px 24px;background:#0E0E0E;border-radius:8px;">
+                <div class="glass-panel" style="color:#E6E6E6;font-size:15px;line-height:1.6;">
+                  <p style="font-size:18px;font-weight:500;margin-bottom:16px;">High-value patterns emerging.</p>
+                  
+                  <div class="executive-summary">
+                    <p style="margin:0 0 12px 0;">Day 2 filters the noise. These are the <strong>actionable signals</strong> — momentum shifts, capital flows, and regulatory triggers worth your attention.</p>
+                    <p style="margin:0;">Final day tomorrow: expiry briefing + upgrade path.</p>
+                  </div>
+
+                  {{ main_content | safe }}
+
+                  {% if token %}
+                  <div style="margin-top:24px;text-align:center;">
+                    <a href="https://silvius.world/api/unlock-edition?token={{ token }}&accepted_terms=true" class="cta-button">
+                      Unlock VIP Edition → Butler Reader & Audio
+                    </a>
+                    <p style="margin:12px 0 0 0;font-size:13px;color:#94a3b8;">Token expires in 24 hours</p>
+                  </div>
+                  {% endif %}
+
+                  <div class="operator-bonus" style="margin-top:30px;">
+                    <h3 style="margin:0 0 12px 0;font-size:14px;color:#f59e0b;">TRIAL STATUS</h3>
+                    <p style="margin:0;font-size:13px;color:#94a3b8;">
+                      <strong>Day 2 of 3</strong> • <strong>Expires tomorrow:</strong> {{ trial_expires_at or 'Tomorrow' }}<br>
+                      <strong>Next delivery:</strong> Tomorrow {{ preferred_delivery_time or '09:00' }} {{ timezone or 'UTC' }} (Final Brief)
+                    </p>
+                  </div>
+                </div>
+
+              </td>
+            </tr>
+
+            <tr>
+              <td style="padding:18px 24px 28px 24px;color:#BBBBBB;font-size:12px;">
+                <p style="margin:0;">Delivered by Silvius — Day 2 of your 3-day trial.<br>
+                <span style="color:#9AA7B2;">Final day tomorrow. Lock in trial pricing before it expires.</span></p>
+              </td>
+            </tr>
+
+          </table>
+        </td>
+      </tr>
+    </table>
+  </body>
+</html>

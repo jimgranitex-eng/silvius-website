@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <title>Day 3: Trial Ends Tonight</title>
+    <style>
+      body, td { color: #e2e8f0; }
+      h1, h2, h3 { color: #ffffff; }
+      a { color: #10b981; }
+      body { background-color: #0b1020; color: #e2e8f0; font-family: 'Inter', system-ui, sans-serif; line-height: 1.6; margin: 0; padding: 0; }
+      .glass-panel { background: rgba(17, 24, 39, 0.7); border: 1px solid rgba(255,255,255,0.05); border-radius: 12px; box-shadow: 0 4px 30px rgba(0,0,0,0.5); backdrop-filter: blur(10px); padding: 32px; margin: 24px auto; max-width: 800px; }
+      img { max-width: 100%; height: auto; border-radius: 8px; margin-bottom: 16px; display: block; }
+      a { color: #10b981; text-decoration: none; }
+      a:hover { text-decoration: underline; }
+      h1, h2, h3 { color: #ffffff; }
+      .trial-badge { background: linear-gradient(135deg, #ef4444 0%, #dc2626 100%); color: #fff; padding: 8px 16px; border-radius: 20px; font-weight: 700; font-size: 12px; display: inline-block; margin-bottom: 16px; }
+      .cta-button { display: inline-block; background: linear-gradient(135deg, #ef4444 0%, #dc2626 100%); color: #ffffff !important; padding: 16px 32px; text-decoration: none; font-weight: 700; border-radius: 8px; margin: 20px 0; text-align: center; }
+      .cta-button:hover { color: #ffffff !important; text-decoration: none; }
+      .cta-button.secondary { background: linear-gradient(135deg, #10b981 0%, #059669 100%); }
+      .executive-summary { background: #1a2634; padding: 20px; border-radius: 8px; border-left: 4px solid #ef4444; }
+      .operator-bonus { background: #1f2a3c; padding: 24px; border-radius: 8px; margin: 30px 0; }
+      .urgency-banner { background: linear-gradient(135deg, #7f1d1d 0%, #991b1b 100%); border: 1px solid #ef4444; color: #fff; padding: 16px; border-radius: 8px; margin-bottom: 20px; text-align: center; }
+    </style>
+  </head>
+  <body style="margin:0;padding:0;background:#111111;color:#e2e8f0;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif;">
+    <table width="100%" cellpadding="0" cellspacing="0" role="presentation" style="background:#111111;padding:30px 0;">
+      <tr>
+        <td align="center">
+          <table width="600" cellpadding="0" cellspacing="0" role="presentation" style="max-width:600px;margin:0 auto;">
+            <tr>
+              <td style="padding:28px 24px 12px 24px;color:#FFFFFF;">
+                <span class="trial-badge">⚠️ TRIAL EXPIRES TONIGHT</span>
+                <h1 style="margin:16px 0 8px 0;font-size:24px;font-weight:700;letter-spacing:0.2px;">Final Briefing: {{ topic.capitalize() }}</h1>
+              </td>
+            </tr>
+
+            <tr>
+              <td style="padding:12px 24px 20px 24px;background:#0E0E0E;border-radius:8px;">
+                <div class="glass-panel" style="color:#E6E6E6;font-size:15px;line-height:1.6;">
+                  <div class="urgency-banner">
+                    <p style="margin:0;font-size:16px;font-weight:700;">Your 3-day trial ends at <strong>midnight UTC</strong></p>
+                    <p style="margin:8px 0 0 0;font-size:13px;">Upgrade now to keep daily briefings + VIP portal access</p>
+                  </div>
+
+                  <div class="executive-summary">
+                    <p style="margin:0 0 12px 0;">This is your <strong>Day 3 final briefing</strong> — a comprehensive summary of the week's most critical signals in <strong>{{ topic }}</strong>.</p>
+                    <p style="margin:0;">After tonight, trial access expires. Your last chance to lock in the founding member rate.</p>
+                  </div>
+
+                  {{ main_content | safe }}
+
+                  <div style="margin-top:24px;text-align:center;">
+                    <a href="https://silvius.world/api/create-checkout-session" class="cta-button">
+                      Continue My Briefings — Upgrade Now
+                    </a>
+                    <p style="margin:12px 0 0 0;font-size:13px;color:#fecaca;">🔒 Lock in trial pricing • Cancel anytime • 30-day guarantee</p>
+                  </div>
+
+                  {% if token %}
+                  <div style="margin-top:16px;text-align:center;">
+                    <a href="https://silvius.world/api/unlock-edition?token={{ token }}&accepted_terms=true" class="cta-button secondary">
+                      View Final Article in VIP Portal
+                    </a>
+                    <p style="margin:8px 0 0 0;font-size:13px;color:#94a3b8;">24-hour token • Butler Reader & Audio</p>
+                  </div>
+                  {% endif %}
+
+                  <div class="operator-bonus" style="margin-top:30px;">
+                    <h3 style="margin:0 0 12px 0;font-size:14px;color:#ef4444;">WHAT HAPPENS AT MIDNIGHT</h3>
+                    <ul style="margin:0;padding-left:20px;font-size:13px;color:#cbd5e1;line-height:2;">
+                      <li style="margin-bottom:6px;">Trial status → <strong>Expired</strong> (no more daily emails)</li>
+                      <li style="margin-bottom:6px;">VIP portal access → <strong>Revoked</strong></li>
+                      <li style="margin-bottom:6px;">Reservoir articles → <strong>Archived</strong></li>
+                      <li style="margin-bottom:6px;"><strong>Upgrade now</strong> → Seamless continuation, same rate</li>
+                    </ul>
+                    <p style="margin:12px 0 0 0;font-size:13px;color:#94a3b8;">
+                      <strong>Expires:</strong> {{ trial_expires_at or 'Tonight at midnight UTC' }}
+                    </p>
+                  </div>
+                </div>
+
+              </td>
+            </tr>
+
+            <tr>
+              <td style="padding:18px 24px 28px 24px;color:#BBBBBB;font-size:12px;">
+                <p style="margin:0;">Delivered by Silvius — <strong>FINAL TRIAL BRIEFING</strong> (Day 3 of 3).<br>
+                <span style="color:#ef4444;">This trial ends tonight. <a href="https://silvius.world/api/create-checkout-session" style="color:#ef4444;">Upgrade to continue</a>.</span></p>
+              </td>
+            </tr>
+
+          </table>
+        </td>
+      </tr>
+    </table>
+  </body>
+</html>
