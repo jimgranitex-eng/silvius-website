@@ -853,6 +853,7 @@ def api_admin_scheduler_board():
                ORDER BY s.preferred_delivery_time ASC LIMIT 500"""
         ) or []
 
+        subs = [dict(s) for s in subs]
         # Get all scheduled issues for the date
         scheduled_issues = execute_sql(
             """SELECT ss.*, s.email, s.plan, s.topic_preference, s.preferred_delivery_time
@@ -892,10 +893,12 @@ def api_admin_scheduler_board():
                WHERE s.status != 'cancelled'
                ORDER BY s.preferred_delivery_time ASC LIMIT 500"""
         ) or []
+        subs = [dict(s) for s in subs]
 
         schedule = []
         for s in subs:
-            last_sent = s.get('last_newsletter_sent_at') or ''
+            s = dict(s)
+            last_sent = s.get("last_newsletter_sent_at") or ""
             preferred_time = s.get('preferred_delivery_time') or '09:00'
             plan = s.get('plan') or 'trial'
             topic = s.get('topic_preference') or 'General'
@@ -935,6 +938,7 @@ def api_admin_scheduler_board():
             ) or []
             if payments:
                 payment_status = payments[0].get('status', 'unknown')
+                payments = [dict(p) for p in payments]
                 if payments[0].get('status') in ['failed', 'declined', 'expired']:
                     payment_status = 'overdue'
                     paid_status = 'overdue'
@@ -4153,6 +4157,7 @@ def api_admin_schedule_board():
                ORDER BY s.preferred_delivery_time ASC LIMIT 200"""
         ) or []
 
+        subs = [dict(s) for s in subs]
         schedule = []
         for s in subs:
             # sqlite3.Row doesn't have .get(), use dict access
@@ -5292,45 +5297,6 @@ def api_admin_self_repair():
         }), 200
     except Exception as e:
         logger.exception('api_admin_self_repair failed: %s', e)
-        return jsonify({'ok': False, 'error': str(e)}), 500
-
-
-@app.route('/api/office/theme', methods=['POST'])
-@require_admin_key
-def api_office_theme():
-    """Save active editorial theme."""
-    try:
-        data = request.get_json(silent=True) or {}
-        theme = data.get('theme', '').strip()
-        if not theme:
-            return jsonify({'ok': False, 'error': 'theme required'}), 400
-        set_app_setting('editorial_theme', theme)
-        return jsonify({'ok': True, 'theme': theme}), 200
-    except Exception as e:
-        logger.exception('api_office_theme failed: %s', e)
-        return jsonify({'ok': False, 'error': str(e)}), 500
-
-
-@app.route('/api/office/test-fire', methods=['POST'])
-@require_admin_key
-def api_office_test_fire():
-    """Send a test email to one or more addresses."""
-    try:
-        data = request.get_json(silent=True) or {}
-        emails = data.get('emails', [])
-        subject = data.get('subject', 'Silvius Test')
-        content = data.get('content', '<p>Test email from Silvius.</p>')
-        sent = 0
-        failed = 0
-        for em in emails:
-            ok = delivery_agent_send(em, subject, content)
-            if ok:
-                sent += 1
-            else:
-                failed += 1
-        return jsonify({'ok': True, 'sent_count': sent, 'failed_count': failed}), 200
-    except Exception as e:
-        logger.exception('api_office_test_fire failed: %s', e)
         return jsonify({'ok': False, 'error': str(e)}), 500
 
 
