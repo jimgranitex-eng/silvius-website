@@ -834,6 +834,24 @@ def ensure_basic_tables():
     except Exception:
         pass
 
+    # Ensure agent_audit has source column
+    try:
+        execute_sql("ALTER TABLE agent_audit ADD COLUMN source TEXT", commit=True)
+    except Exception:
+        pass
+
+    # Ensure legal_reviews has auto_approved column
+    try:
+        execute_sql("ALTER TABLE legal_reviews ADD COLUMN auto_approved INTEGER DEFAULT 0", commit=True)
+    except Exception:
+        pass
+
+    # Ensure revenue_ledger has source column
+    try:
+        execute_sql("ALTER TABLE revenue_ledger ADD COLUMN source TEXT DEFAULT 'stripe'", commit=True)
+    except Exception:
+        pass
+
 
 # ==========================================
 # ENHANCED SCHEDULER BOARD API - Full CRM Scheduler Board
