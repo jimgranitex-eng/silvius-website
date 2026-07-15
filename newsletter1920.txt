@@ -1,0 +1,476 @@
+NEWSLETTER EMPIRE - SYSTEM DOCUMENTATION
+===========================================
+Version: v11.0.5-A++ | 2026-07-15 | GROWTH_SCHEDULE_BOARD + 3_DAY_DELIVERY + SERVICE_TYPE_SELECTOR + ADMIN_KEY_503_FIX + VERSION_AUTO_UPDATE
+Forensic Stamp: A++-INTEL-v11.0.5 | 2026-07-15 | GROWTH_SCHEDULE: 3_DAY_DELIVERY + SERVICE_TYPE_TRIAL_STANDARD_PREMIUM_CUSTOM + ADMIN_KEY_VALIDATION + QUALITY_GATE + RECOVERY_LOOP
+Audit Timestamp: 2026-07-15T16:55:00-07:00
+
+Generated: 2026-07-15
+Branch: feat/v6.9-premium-facelift
+Commit: 2087d8b4
+
+================================================================================
+1. SYSTEM OVERVIEW
+================================================================================
+
+Newsletter Empire is an AI-powered daily newsletter business with:
+- Autonomous content generation (Smart Pipeline Router)
+- Trial subscription management (3-day free trial)
+- Automated email delivery (Resend integration)
+- Admin dashboard (AI Command Center)
+- Agent workforce simulation (50k agent roster)
+- Legal compliance gate
+- Version management system
+
+Tech Stack:
+- Backend: Flask (Python 3.11+)
+- Database: SQLite (silvius_data.db) with WAL mode
+- Frontend: Vanilla JS + Tailwind CSS (compiled locally)
+- Email: Resend API (or simulation mode)
+- Task Queue: Celery + Redis (optional, graceful degradation)
+- Scheduler: APScheduler (4 jobs: reservoir_refill, daily_delivery, trial_expiry_check, trial_drip_safety_net)
+- Deployment: Render.com (gunicorn)
+
+================================================================================
+2. CORE MODULES (app.py)
+================================================================================
+
+2.1 Database Schema (ensure_basic_tables)
+------------------------------------------
+Tables created at startup:
+- subscribers: email, plan, join_date, last_engaged, status, topic_preference, trial_expires_at, timezone, preferred_delivery_time, ab_version, visitor_id
+- delivery_logs: target_email, subject, status, provider_response, article_id, timestamp
+- content_reservoir: niche_topic, finished_newsletter, is_used, raw_newsletter, created_at
+- subscriber_schedule: subscriber_id, email, issue_number, scheduled_date, status, sent_at, newsletter_content
+- subscriber_issues: subscriber_id, issue_number, subject, content, sent_at, status, grade
+- revenue_ledger: subscriber_id, customer_email, amount, status, transaction_id, source
+- agent_audit: agent_id, agent, division, specialty, clock_in, clock_out, status, tasks_count, conversions, performance_score, task, created_at, timestamp, source, output, compliance, reason
+- agent_shifts: agent_id, division, specialty, clock_in, clock_out, status, tasks_count, conversions, performance_score
+- issue_ratings: email, article_id, rating
+- legal_reviews: article_id, topic, display_title, original_title, source_domain, text_mode, image_mode, status, auto_approved, notes, checked_at, approved_at
+- landing_analytics: path, referrer, utm_source, utm_medium, utm_campaign, timestamp
+- app_settings: key, value, updated_at
+- system_logs: id, message, level, timestamp
+
+2.2 Content Generation Pipeline
+-------------------------------
+smart_pipeline_router(topic):
+  - Checks AI enabled state
+  - If AI OFF: routes to V1 Autonomous Pipeline (generate_article_batch)
+  - If AI ON: routes to v2_engine or content_engine agents
+
+generate_article_batch(topic):
+  - Creates 5 articles per topic
+  - Each article: title, html content, image URL, compliance check
+  - Stores in content_reservoir with is_used=0
+
+2.3 Trial Activation Flow
+-------------------------
+POST /start-trial:
+  1. Rate limit check (10/min per IP)
+  2. Validate email, topic, preferences
+  3. Upsert subscriber (plan='trial', trial_expires_at=+3 days)
+  4. Spawn background thread: _enqueue_trial_activation
+  5. Schedule Celery trial drip sequence (Day 0-3) - optional
+
+_enqueue_trial_activation(payload):
+  1. Persist to delivery_logs for durable auditing
+  2. Force-refresh reservoir (seed_reservoir_if_empty)
+  3. Reserve unused article (mark is_used=1)
+  5. Render newsletter_premium.html template
+  6. Generate HMAC token for unlock link
+  7. Send via delivery_agent_send
+  8. Update subscriber.last_newsletter_sent_at
+
+Template variables passed to newsletter_premium.html:
+- topic, user_email, main_content (safe), token, plan, article_id
+- engine_version, audit_stamp, issue_date, trial_expires_at
+
+2.4 Delivery System
+---------------------
+delivery_agent_send(target_email, subject, html_content):
+  1. Check kill switch (system_killed) and delivery division active
+  2. Create delivery_logs entry (pending)
+  3. Try Resend SDK first
+  4. Fallback to HTTP POST to api.resend.com
+  4. If no RESEND_API_KEY and ALLOW_SIMULATE_DELIVERY=1: simulate
+  5. Update delivery_logs status (sent/failed/simulated)
+
+2.5 Scheduler Jobs (APScheduler)
+---------------------------------
+- reservoir_refill: Every 6 hours, seeds content for topics
+- daily_delivery: Daily at 07:00 UTC, sends to due subscribers
+- trial_expiry_check: Daily at 08:00 UTC, sends Day 3 expiry warnings
+- trial_drip_safety_net: Safety net for trial sequence
+
+2.6 Celery Tasks (Optional - requires Redis)
+---------------------------------------------
+- seed_content_task: Background reservoir seeding
+- deliver_issue_task: Background email delivery
+- send_trial_day_email: Day 0-3 trial emails
+- schedule_trial_sequence: Enqueues 4-email trial drip
+- check_trial_expiries: Daily expiry check
+- scout/enrich/sales_agent_task: Lead generation pipeline
+
+================================================================================
+3. API ENDPOINTS
+================================================================================
+
+3.1 Public Endpoints
+---------------------
+GET  /                          -> Serve index.html
+POST /start-trial               -> Trial signup (rate limited)
+GET  /api/csrf-token            -> Get CSRF token for forms
+GET  /api/health                -> System health check
+GET  /api/stats                 -> Public subscriber count
+GET  /api/unlock-edition        -> VIP unlock portal
+
+3.2 Admin Endpoints (require X-Admin-Key header)
+-------------------------------------------------
+System Status:
+  GET  /api/admin/system-status          -> Full system status
+  GET  /api/admin/debug-config           -> Config debug
+  GET  /api/admin/engine/status          -> Engine status
+  POST /api/admin/engine/toggle          -> Toggle engine ON/OFF
+  POST /api/admin/engine/ai-toggle       -> Toggle AI curation
+  POST /api/admin/kill-switch            -> Emergency stop
+  POST /api/admin/resume                 -> Resume from kill
+  POST /api/admin/division/<div>/start   -> Start division
+  POST /api/admin/division/<div>/stop    -> Stop division
+  POST /api/admin/factory/toggle         -> Toggle agent factory
+
+Content & Reservoir:
+  GET  /api/admin/reservoir/status       -> Per-topic tank status
+  POST /api/admin/force-fill-reservoir   -> Trigger refill
+  POST /api/admin/purge-reservoir        -> Purge unused
+  GET  /api/admin/engine/versions        -> List engine versions
+  POST /api/admin/engine/set-version     -> Activate engine version
+  GET  /api/admin/newsletter/versions    -> List newsletter versions
+  POST /api/admin/newsletter/set-version -> Activate newsletter version
+
+Subscribers:
+  GET  /api/admin/subscribers            -> List subscribers
+  GET  /api/admin/subscribers/today      -> Today's signups
+  GET  /api/admin/subscriber/<id>        -> Get subscriber
+  POST /api/admin/subscriber/delete      -> Delete subscriber
+
+Delivery:
+  GET  /api/admin/delivery-status        -> Delivery system status
+  GET  /api/admin/last-emails            -> Recent delivery logs
+  POST /api/office/test-fire             -> Send test email
+
+Scheduler:
+  GET  /api/admin/scheduler-board        -> Full CRM scheduler board
+  POST /api/admin/scheduler-board/add    -> Add to schedule
+  POST /api/admin/scheduler-board/remove -> Remove from schedule
+  POST /api/admin/scheduler-board/trigger -> Trigger daily delivery
+
+================================================================================
+4. ADMIN DASHBOARD (templates/admin.html)
+================================================================================
+
+4.1 Architecture
+-----------------
+- Single-page application with tab-based navigation
+- 16 tabs: Executive, Marketing, Content Studio, Growth & Leads, Customer Service, Finance, Supply Chain, Flow Test, Compliance, Legal, The Pass (QC), Agent Factory, AI Personnel, Workforce, Audit Log, Scheduler, Settings
+- Version shelf (slide-out panel) for engine/newsletter version management
+- FBI Forensic Audit Banner (always visible)
+
+4.2 Key JavaScript Modules
+--------------------------
+Core Utilities (defined first in script block):
+  - getAdminKey(): Resolution order: memory -> sessionStorage -> cookie -> URL param
+  - hasAdminKey(): Boolean check
+  - adminHeaders(): Standard headers with admin key
+  - setDiag(): Diagnostic messaging
+  - setStableLiveRevenue(): Revenue display with stability
+  - api(): Universal fetch wrapper with admin auth
+  - showAdminKeyInput(): Toggle admin key input
+  - saveAdminKeyFromInput(): Save admin key
+  - clearAdminKeyFromInput(): Clear admin session
+
+Event Delegation:
+  - Document-level click handler for data-call attributes
+  - Maps button IDs to function names
+  - Supports dataset-based call mapping (call, callArg, callStatus)
+
+Global Exposure Script (lines ~4300-4468):
+  Exposes 38+ functions to window.* for data-call handlers
+
+Repair Robot (runRepairRobot):
+  Self-repair modal with self-repair API integration
+
+Version Shelf Toggle:
+  Slide-out panel with lazy-loaded content
+
+4.3 Exposed Window Functions (38+ handlers)
+-------------------------------------------
+Core: getAdminKey, hasAdminKey, adminHeaders, showAdminKeyInput, saveAdminKeyFromInput, clearAdminKeyFromInput, setDiag, setStableLiveRevenue, api, toggleEngine, toggleAIEngine, toggleMasterPower, runRepairRobot, sendMasterOrder, manualIgnition, forceFillReservoir, resetTestAccount, triggerNuclearFallout, syncControlTruth, toggleMasterPower, toggleDivision, toggleFactory, deployScouts, deployClosers, refreshRoster, addToKillLog
+
+Tabs: switchTab, showSection, loadMarketingMetrics, loadLegalReviews, toggleLegalAutoApproval, toggleLegalAutoRefill, bulkApproveLegal, approveTopicLegal, setLegalReviewStatus, loadAuditLog, runExecutiveAudit, loadCustomerProfile, loadSubscribers, loadScheduleBoard, deployAIAnalyst, deleteSubscriber, loadFinance, loadAgentPersonnel, loadWorkforce, createAgent, refreshAgentStatus, killSelectedAgent, showAgentDetail, generateAllTrackedLinks, loadPassQaFeed, loadQaFeed, saveTheme, triggerAssembly, loadCrmData, refreshProtectedDashboard, updateSystemStatus, loadMarketingMetrics, refreshLivePanels, runHealthCheck, runDeliveryCheck, runDbCheck, runSendCheck, toggleLiveFeed, refreshFeed, updateCurrentTime, updateMetrics, updateWorkforceStats, updatePipelineStats, refreshTankStatus, refreshLiveStats, checkEngineStatus, loadEngineVersions, loadNewsletterVersions, activateEngineVersion, setNewsletterVersion, switchStatsSubtab, loadBatches, renderAgentFactory, createAgent, renderAgentTable, renderAgentPersonnel, loadCustomerService, loadMarketingMetrics, loadWorkforce, loadWorkforce, deployAIAnalyst
+
+4.4 Data-Call Event Delegation
+------------------------------
+- Handles all buttons/elements with data-call attributes
+- Captures call name, arg, and status from dataset
+- Executes window[callName](arg, status, element)
+- Fallback to click handlers for known button IDs
+
+4.5 Version Management
+-----------------------
+- Engine Version: Dropdown + Activate button (calls /api/admin/engine/set-version)
+- Newsletter Version: Dropdown + Load/Refresh buttons (calls /api/admin/newsletter/set-version)
+- Force Version Sync: Broadcasts to all workers via app_settings
+- Version shelf: Slide-out panel with version selectors
+
+4.6 Master Power Control
+-------------------------
+- Main Breaker: Emergency stop (persists via app_settings.system_killed)
+- Division 6 (Scouts): Toggle lead discovery
+- Division 2 (Closers): Toggle sales/email
+- Agent Factory: Toggle creation
+- Kill log: Real-time action log
+
+4.7 Workforce Command
+----------------------
+- Division 6 Scout Deployment: Target + count -> /api/fleet/deploy
+- Division 2 Closer Deployment: Count -> /api/fleet/deploy
+- Live Roster Table: From agent_shifts (50k agent roster simulation)
+- Active agents / conversions / queue count
+
+4.8 Live Data Polling (setInterval)
+- updateSystemStatus() -> /api/admin/system-status (8s)
+- refreshLivePanels() -> tank, live stats, metrics (20s)
+- syncControlTruth() -> master/division status (5s)
+- refreshAgentStatus() -> agent roster (30s)
+- updateMetrics() -> subscriber/revenue (30s)
+- updateWorkforceStats() -> workforce (10s)
+- updatePipelineStats() -> pipeline (10s)
+- refreshTankStatus() -> tank telemetry (30s)
+- refreshLiveStats() -> live stats (30s)
+- checkEngineStatus() -> engine (30s)
+- runExecutiveAudit() -> audit (30s)
+- refreshAgentStatus() -> agent roster (30s)
+- updateMetrics() -> subscriber/revenue (30s)
+- updateWorkforceStats() -> workforce (10s)
+- updatePipelineStats() -> pipeline (10s)
+- refreshTankStatus() -> tank telemetry (30s)
+- refreshLiveStats() -> live stats (30s)
+- loadQaFeed() -> QA feed (20s)
+- loadCustomerService() -> service (10s)
+
+================================================================================
+5. EMAIL TEMPLATES
+================================================================================
+
+templates/
+- newsletter_premium.html: Main newsletter template (600px table layout, dark theme)
+- trial_day_0_welcome.html: Trial welcome email
+- trial_day_1_deepdive.html: Day 1 deep dive
+- trial_day_2_signals.html: Day 2 actionable signals
+- trial_day_3_expiry.html: Day 3 expiry warning
+- legal_gateway.html: Unlock portal gateway
+- vip_portal.html: VIP Butler Reader + Audio portal
+
+Template Variables:
+- topic, user_email, main_content (safe), token, plan, article_id, engine_version, audit_stamp, issue_date, trial_expires_at, day_number
+
+================================================================================
+6. DEPLOYMENT & OPERATIONS
+================================================================================
+
+6.1 Render.com Configuration
+-----------------------------
+Build Command: pip install -r requirements.txt
+Start Command: waitress-serve --host=0.0.0.0 --port=$PORT --threads=4 app:app
+Worker Command: celery -A celery_app worker --loglevel=info --concurrency=4
+
+Required Environment Variables:
+  ADMIN_API_KEY           - Required for admin endpoints (strong secret)
+  FLASK_SECRET_KEY        - Session security (32+ chars)
+  RESEND_API_KEY          - Email delivery (or set ALLOW_SIMULATE_DELIVERY=1 for testing)
+  REDIS_URL               - Optional, for Celery workers
+  SILVIUS_DB_PATH         - Optional, defaults to silvius_data.db
+  SENDER_EMAIL            - From address (default: onboarding@resend.dev)
+  SENDER_DISPLAY_NAME     - From name (default: Silvius Empire)
+  ALLOW_SIMULATE_DELIVERY - Set to '1' to allow simulated sends without Resend
+  GEMINI_KEY              - Optional, for AI curation
+  SKIP_INIT_SEED          - Set to '1' in production to skip boot seeding
+
+6.2 Database Management
+------------------------
+- Auto-schema heal on boot (ensure_basic_tables + ALTER TABLE for new columns)
+- WAL mode enabled for concurrent reads
+- Foreign keys: subscriber_schedule -> subscribers, subscriber_issues -> subscribers, revenue_ledger -> subscribers, agent_audit -> agent_shifts
+
+6.3 Health Checks
+------------------
+GET /api/health -> Returns:
+  - ok: true
+  - status: A++_NOMINAL
+  - system_state: OPERATIONAL/HALTED
+  - version: current engine version
+  - db: connected
+  - forensic_audit: stamp + timestamp
+  - telemetry: reservoir_depth, subscriber_base, successful_deliveries, audit_entries
+  - divisions: intelligence/delivery/compliance active status
+
+================================================================================
+7. TROUBLESHOOTING
+================================================================================
+
+7.1 Common Issues
+------------------
+
+Trial Activation 500:
+  - Missing /api/csrf-token endpoint -> Added in app.py:3224
+  - DB column missing (agent_audit.reason, output, compliance) -> Fixed in ensure_basic_tables ALTER TABLE
+
+Emails Not Sending:
+  - RESEND_API_KEY not set -> Add to Render env vars
+  - ALLOW_SIMULATE_DELIVERY not set -> Set to '1' for testing
+  - Delivery division inactive -> Check /api/admin/debug-config
+
+Admin Buttons Not Working:
+  - Function not exposed on window -> Check exposure script (line ~4300)
+  - JS syntax error -> Check console for unescaped line breaks
+
+Font Awesome Glyph Warnings:
+  - Serving locally from /assets/webfonts/ -> Fixed in index.html
+
+Tailwind CDN Warning:
+  - Compiled locally via npm run build:css -> Uses /assets/css/dashboard.css
+
+7.2 Logs to Watch
+------------------
+- "Successfully seeded reservoir with new VIP Briefing" - Content generation working
+- "[SIMULATION] Would have sent email to X" - Delivery simulated (no Resend key)
+- "[TRIAL_DRIP] Failed to schedule sequence" - Celery/Redis not available (expected)
+- "generate_article_batch failed: table X has no column Y" - Schema mismatch
+
+================================================================================
+8. RECENT FIXES (July 2026)
+================================================================================
+
+2087d8b4 - docs: update memory file with latest A++ Quality Gate, Image Vault, and Delivery System state
+  - Updated .silvius.agent.md with A++ Quality Gate, Image Vault, Recovery Loop, and Delivery System state
+  - Documented Image Processing Vault (55 images, 11 topics, Logo Assassin, Vault fallback)
+  - Documented Delivery System (Resend SDK + HTTP fallback, simulation mode)
+  - Updated Known Issues: Celery/Redis optional, no automated scheduling
+
+2087d8b4 - docs: update memory with Image Vault and Memory Sync documentation
+  - Added Image Vault documentation (55 images, 11 topics, Logo Assassin, Vault fallback)
+  - Added Memory Sync documentation (auto-version sync on boot, app_settings persistence)
+  - Updated Known Issues: Celery/Redis optional, no automated scheduling
+
+4380675c - feat: implement A++ Quality Gate with ContentAuditor & recovery loop
+  - Added ContentAuditor class with compliance scoring (topic relevance, depth, promotional flags, image validation)
+  - Added recovery loop: failed articles trigger corrective regeneration via corrective prompt
+  - Integrated into smart_pipeline_router via smart_pipeline_router_with_quality_gate wrapper
+  - Added HMAC token utilities for tamper-proof unlock links
+  - Added image validation with trusted CDN trust list and Vault fallback
+  - Added auto-version sync on boot (ensure app_settings has current versions)
+
+4380675c - fix: A++ Content Auditor DB hooks (audit_log table)
+  - Integrated ContentAuditor writes to audit_log table with article_id, output, compliance, reason
+  - Audit results logged per article with full compliance breakdown
+
+4380675c - feat: implement A++ Quality Gate with ContentAuditor & recovery loop
+  - Added ContentAuditor class with compliance scoring (topic relevance, depth, promotional flags, image validation)
+  - Added recovery loop: failed articles trigger corrective regeneration via corrective prompt
+  - Integrated into smart_pipeline_router via smart_pipeline_router_with_quality_gate wrapper
+  - Added HMAC token utilities for tamper-proof unlock links
+  - Added image validation with trusted CDN trust list and Vault fallback
+  - Added auto-version sync on boot (ensure app_settings has current versions)
+
+4380675c - fix: A++ Content Auditor DB hooks (audit_log table)
+  - Integrated ContentAuditor writes to audit_log table with article_id, output, compliance, reason
+  - Audit results logged per article with full compliance breakdown
+
+1149867b - fix: wrap data-call handler in script tag, fix HTML structure
+  - Fixed orphaned data-call handler code outside script tag
+  - Wrapped data-call delegation handler in proper <script> tag
+
+860beb1f - fix: escapeReportHtml single quote escape
+  - Changed `'''` to `'\''` in object literal
+
+aaa619fb - fix: escapeReportHtml string literal, ensure setAdminKey exposed
+  - Fixed unescaped line break in template literal
+  - Added window.setAdminKey = setAdminKey in exposure script
+
+34543acb - fix: expose setAdminKey globally, fix runRepairRobot typo
+  - Fixed 'attemwindow' -> 'window.runRepairRobot = async function()'
+  - Added window.setAdminKey = setAdminKey in both exposure locations
+
+f4f23f23 - fix: add missing DB columns, fix admin JS syntax errors, remove Tailwind CDN
+  - Added agent_audit.reason, output, compliance columns
+  - Added legal_reviews.auto_approved column
+  - Added revenue_ledger.source column
+  - Removed <script src="https://cdn.tailwindcss.com"> from admin.html
+
+d2de5edf - fix: add missing DB columns for Render deploy
+  - agent_audit.source, legal_reviews.auto_approved, revenue_ledger.source
+
+f888f738 - fix: resolve trial activation 500, Tailwind CDN, Font Awesome warnings, Celery/Redis errors
+  - Added /api/csrf-token endpoint
+  - Compiled Tailwind locally (npm run build:css)
+  - Downloaded Font Awesome webfonts to assets/webfonts/
+  - Made Celery/Redis optional with lazy init
+
+86f2508e - fix: remove Font Awesome CDN from admin.html, use local assets
+  - Replaced CDN link with local /assets/css/font-awesome.min.css
+
+00999404 - fix: ensure app_settings has current version on boot
+  - Added INSERT OR REPLACE for active_engine_version and active_newsletter_version in ensure_basic_tables
+
+1149867b - fix: wrap data-call handler in script tag, fix HTML structure
+  - Fixed orphaned data-call handler code outside script tag
+
+================================================================================
+9. FILE STRUCTURE
+================================================================================
+
+silvius-website/
+├── app.py                    # Main Flask app (6300+ lines)
+├── celery_app.py             # Celery tasks (optional)
+├── dashboard_routes.py       # Admin API routes
+├── dashboard_helpers.py      # Helper functions
+├── db.py                     # Schema initialization
+├── security.py               # CSRF, tokens, rate limiting
+├── index.html                # Public signup page
+├── templates/
+│   ├── admin.html            # Admin dashboard (4386 lines)
+│   ├── newsletter_premium.html
+│   ├── trial_day_*.html
+│   └── ... (other templates)
+├── assets/
+│   ├── css/
+│   │   ├── dashboard.css     # Compiled Tailwind output
+│   │   ├── input.css         # Tailwind source
+│   │   └── font-awesome.min.css
+│   ├── webfonts/             # Font Awesome webfonts
+│   └── js/                   # toast.js, dialog-overrides.js, etc.
+├── requirements.txt
+├── package.json              # Tailwind build config
+├── tailwind.config.js
+├── postcss.config.js
+├── Procfile                  # Render start commands
+└── README.md
+
+================================================================================
+10. BACKUP/RECOVERY
+================================================================================
+
+Database: silvius_data.db (SQLite, copy for backup)
+Config: Environment variables (Render dashboard)
+Code: GitHub repo (feat/v6.9-premium-facelift branch)
+Static Assets: Committed to repo (dashboard.css, webfonts, font-awesome.min.css)
+
+To Restore:
+1. Clone repo: git clone -b feat/v6.9-premium-facelift ...
+2. npm install && npm run build:css
+3. Set Render env vars
+4. Deploy
+
+================================================================================
+END OF DOCUMENTATION
+================================================================================
