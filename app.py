@@ -3221,6 +3221,14 @@ def api_health():
         }), 200
 
 
+@app.route('/api/csrf-token', methods=['GET'])
+def api_csrf_token():
+    """Generate and return a CSRF token for the session."""
+    from security import generate_csrf_token
+    token = generate_csrf_token()
+    return jsonify({'csrf_token': token}), 200
+
+
 @app.route('/api/admin/system-status')
 @require_admin_key
 def api_admin_system_status():

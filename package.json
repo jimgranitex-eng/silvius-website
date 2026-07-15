@@ -1,0 +1,15 @@
+{
+  "name": "silvius-website",
+  "version": "1.0.0",
+  "description": "Newsletter Empire - AI-powered daily newsletter",
+  "private": true,
+  "scripts": {
+    "build:css": "tailwindcss -i ./assets/css/input.css -o ./assets/css/dashboard.css --minify",
+    "watch:css": "tailwindcss -i ./assets/css/input.css -o ./assets/css/dashboard.css --watch"
+  },
+  "devDependencies": {
+    "tailwindcss": "^3.4.0",
+    "autoprefixer": "^10.4.17",
+    "postcss": "^8.4.35"
+  }
+}
