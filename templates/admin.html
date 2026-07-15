@@ -4333,7 +4333,7 @@ async function runRepairRobot(){
 
   function escapeReportHtml(value){
     return String(value || '').replace(/[&<>"']/g, function(ch){
-      var map = {'&':'&','<':'<','>':'>','"':'"',"'":'''};
+      var map = {'&':'&','<':'<','>':'>','"':'"',"'":"'"};
       return map[ch] || ch;
     });
   }
