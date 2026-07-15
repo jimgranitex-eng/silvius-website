@@ -2483,6 +2483,8 @@ async function setAdminKey(){
     setDiag('Admin key accepted by server. Dashboard unlocked.','ok');
     await refreshProtectedDashboard();
   }catch(e){setDiag('Admin key verification failed: '+e.message,'bad');}
+window.setAdminKey = setAdminKey;
+
 }
 
 // Polling control for The Pass (QA feed). Starts/stops when visiting the Pass tab.
@@ -4072,7 +4074,8 @@ setTimeout(function(){
 }, 500);
 
 // ===== runRepairRobot DEFINITION (must be before global exposure) =====
-// Repair Robot: attemwindow.runRepairRobot = async function(){
+// Repair Robot: attempts safe self-repair and shows a modal report
+window.runRepairRobot = async function(){
   const modal = document.createElement('div');
   modal.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.9);display:flex;align-items:center;justify-content:center;z-index:9999';
   modal.innerHTML = `
