@@ -870,6 +870,15 @@ def ensure_basic_tables():
     except Exception:
         pass
 
+    # Ensure app_settings has current version values (update on boot)
+    try:
+        execute_sql("INSERT OR REPLACE INTO app_settings (key, value, updated_at) VALUES (?, ?, ?)",
+                    ('active_engine_version', CURRENT_ENGINE_VERSION, datetime.datetime.utcnow().isoformat()), commit=True)
+        execute_sql("INSERT OR REPLACE INTO app_settings (key, value, updated_at) VALUES (?, ?, ?)",
+                    ('active_newsletter_version', CURRENT_NEWSLETTER_VERSION, datetime.datetime.utcnow().isoformat()), commit=True)
+    except Exception:
+        pass
+
 
 # ==========================================
 # ENHANCED SCHEDULER BOARD API - Full CRM Scheduler Board
