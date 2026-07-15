@@ -4331,9 +4331,9 @@ async function runRepairRobot(){
   const closeBtn = document.getElementById('repair-close');
   if (closeBtn) closeBtn.addEventListener('click', ()=> modal.remove());
 
-  function escapeReportHtml(value){
+function escapeReportHtml(value){
     return String(value || '').replace(/[&<>"']/g, function(ch){
-      var map = {'&':'&','<':'<','>':'>','"':'"',"'":"'"};
+      var map = {'&':'&','<':'<','>':'>','"':'"',"'":"\'"};
       return map[ch] || ch;
     });
   }
