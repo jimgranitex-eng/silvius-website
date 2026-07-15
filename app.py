@@ -840,6 +840,24 @@ def ensure_basic_tables():
     except Exception:
         pass
 
+    # Ensure agent_audit has reason column
+    try:
+        execute_sql("ALTER TABLE agent_audit ADD COLUMN reason TEXT", commit=True)
+    except Exception:
+        pass
+
+    # Ensure agent_audit has output column
+    try:
+        execute_sql("ALTER TABLE agent_audit ADD COLUMN output TEXT", commit=True)
+    except Exception:
+        pass
+
+    # Ensure agent_audit has compliance column
+    try:
+        execute_sql("ALTER TABLE agent_audit ADD COLUMN compliance INTEGER DEFAULT 100", commit=True)
+    except Exception:
+        pass
+
     # Ensure legal_reviews has auto_approved column
     try:
         execute_sql("ALTER TABLE legal_reviews ADD COLUMN auto_approved INTEGER DEFAULT 0", commit=True)

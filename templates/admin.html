@@ -4,10 +4,9 @@
   <meta charset="UTF-8">
   <meta http-equiv="X-UA-Compatible" content="IE=edge">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Newsletter Empire AI Command Center</title>
+<title>Newsletter Empire AI Command Center</title>
   <link rel="preload" href="/assets/css/dashboard.css" as="style" onload="this.onload=null;this.rel='stylesheet'">
   <noscript><link rel="stylesheet" href="/assets/css/dashboard.css"></noscript>
-  <script src="https://cdn.tailwindcss.com"></script>
   <script>
     // Strip inline onclick attributes on DOMContentLoaded and record simple function names
     document.addEventListener('DOMContentLoaded', function(){
@@ -4100,7 +4099,8 @@ setTimeout(function(){
 
   function escapeReportHtml(value){
     return String(value || '').replace(/[&<>"']/g, function(ch){
-      return {'&':'&','<':'<','>':'>','"':'"',"'":'''}[ch] || ch;
+      var map = {'&':'&','<':'<','>':'>','"':'"',"'":'''};
+      return map[ch] || ch;
     });
   }
 
@@ -4122,47 +4122,6 @@ setTimeout(function(){
   });
 
   try{
-    const res = await fetch('/api/admin/self-repair', { headers: Object.assign({'Content-Type':'application/json'}, adminHeaders()) });
-    const report = await res.json();
-    const checks = report.checks || {};
-    const items = [
-      ['Health API', !!checks.health],
-      ['Database wiring', !!checks.db],
-      ['Delivery pipeline', !!checks.delivery],
-      ['Critical routes', !!checks.routes],
-    ];
-
-    const summaryHtml = `
-      <div class="repair-tab-panel" data-tab="summary">
-        <p style="margin-bottom:10px"><strong>Summary:</strong> ${escapeReportHtml(report.summary || 'No summary')}</p>
-        <ul style="margin:10px 0 0 18px;display:grid;gap:8px">
-          ${items.map(function(item){
-            return `<li>${item[1] ? '✅' : '⚠️'} <strong>${escapeReportHtml(item[0])}</strong> — ${item[1] ? 'Done' : 'Needs fixing'}</li>`;
-          }).join('')}
-        </ul>
-      </div>`;
-
-    const detailHtml = `
-      <div class="repair-tab-panel" data-tab="detailed" style="display:none">
-        <p style="margin-bottom:10px"><strong>Detailed checks</strong></p>
-        <ul style="margin-top:10px;display:grid;gap:8px">
-          ${(report.details || []).map(function(d){ return `<li>• ${escapeReportHtml(d)}</li>`; }).join('') || '<li>No details available.</li>'}
-        </ul>
-      </div>`;
-
-    const fullHtml = `
-      <div class="repair-tab-panel" data-tab="full" style="display:none">
-        <p style="margin-bottom:10px"><strong>Full report payload</strong></p>
-        <pre style="background:#0f172a;padding:12px;border-radius:10px;overflow:auto;font-size:12px;color:#cbd5e1">${escapeReportHtml(JSON.stringify(report, null, 2))}</pre>
-      </div>`;
-
-    document.getElementById('repair-report').innerHTML = summaryHtml + detailHtml + fullHtml;
-    activateRepairTab('summary');
-  }catch(e){
-    document.getElementById('repair-report').innerHTML = '<div class="repair-tab-panel" data-tab="summary">⚠️ Repair failed to connect. Check logs: ' + escapeReportHtml(e.message || e) + '</div>';
-    activateRepairTab('summary'
-
-pts   try{
     const res = await fetch('/api/admin/self-repair', { headers: Object.assign({'Content-Type':'application/json'}, adminHeaders()) });
     const report = await res.json();
     const checks = report.checks || {};
