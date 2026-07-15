@@ -4303,50 +4303,169 @@ try{
 
 // === A++ GLOBAL FUNCTION DEFINITIONS (defined before exposure) ===
 // Repair Robot: attempts safe self-repair and shows a modal report
-);
+async function runRepairRobot(){
+  const modal = document.createElement('div');
+  modal.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.9);display:flex;align-items:center;justify-content:center;z-index:9999';
+  modal.innerHTML = `
+    <div style="background:#1e293b;color:white;padding:30px;border-radius:16px;max-width:760px;width:92%;max-height:85vh;overflow:auto;border:1px solid rgba(148,163,184,.2)">
+      <h3 style="margin:0 0 14px;font-size:22px">🔧 Preflight Repair Report</h3>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px">
+        <button data-repair-tab="summary" style="background:#10b981;color:#052e16;padding:8px 12px;border-radius:8px;font-weight:700">Summary</button>
+        <button data-repair-tab="detailed" style="background:#334155;color:#e2e8f0;padding:8px 12px;border-radius:8px">Detailed</button>
+        <button data-repair-tab="full" style="background:#334155;color:#e2e8f0;padding:8px 12px;border-radius:8px">Full Report</button>
+      </div>
+
+        <div class="bg-slate-800 rounded-xl p-4 mb-3">
+          <h4 class="font-semibold text-sm mb-2">Per-Topic Tank Status</h4>
+          <div id="repair-legal-reservoir-status" class="text-sm text-slate-300">Loading topic tank status.</div>
+        </div>
+      <div id="repair-report" style="font-size:15px;line-height:1.7">Running diagnostics...</div>
+      <button id="repair-close" style="margin-top:20px;background:#3b82f6;color:white;padding:12px 24px;border-radius:8px">Close Report</button>
+    </div>
+  `;
+  document.body.appendChild(modal);
+
+  const closeBtn = document.getElementById('repair-close');
+  if (closeBtn) closeBtn.addEventListener('click', ()=> modal.remove());
+
+  function escapeReportHtml(value){
+    return String(value || '').replace(/[&<>"']/g, function(ch){
+      var map = {'&':'&','<':'<','>':'>','"':'"',"'":'''};
+      return map[ch] || ch;
+    });
+  }
+
+  function activateRepairTab(name){
+    modal.querySelectorAll('[data-repair-tab]').forEach(function(btn){
+      const active = btn.getAttribute('data-repair-tab') === name;
+      btn.style.background = active ? '#10b981' : '#334155';
+      btn.style.color = active ? '#052e16' : '#e2e8f0';
+      btn.style.fontWeight = active ? '700' : '500';
+    });
+    modal.querySelectorAll('.repair-tab-panel').forEach(function(panel){
+      panel.style.display = panel.getAttribute('data-tab') === name ? 'block' : 'none';
+    });
+  }
+
+  modal.addEventListener('click', function(e){
+    const btn = e.target.closest && e.target.closest('[data-repair-tab]');
+    if(btn) activateRepairTab(btn.getAttribute('data-repair-tab'));
+  });
+
+  try{
+    const res = await fetch('/api/admin/self-repair', { headers: Object.assign({'Content-Type':'application/json'}, adminHeaders()) });
+    const report = await res.json();
+    const checks = report.checks || {};
+    const items = [
+      ['Health API', !!checks.health],
+      ['Database wiring', !!checks.db],
+      ['Delivery pipeline', !!checks.delivery],
+      ['Critical routes', !!checks.routes],
+    ];
+
+    const summaryHtml = `
+      <div class="repair-tab-panel" data-tab="summary">
+        <p style="margin-bottom:10px"><strong>Summary:</strong> ${escapeReportHtml(report.summary || 'No summary')}</p>
+        <ul style="margin:10px 0 0 18px;display:grid;gap:8px">
+          ${items.map(function(item){
+            return `<li>${item[1] ? '✅' : '⚠️'} <strong>${escapeReportHtml(item[0])}</strong> - ${item[1] ? 'Done' : 'Needs fixing'}</li>`;
+          }).join('')}
+        </ul>
+      </div>`;
+
+    const detailHtml = `
+      <div class="repair-tab-panel" data-tab="detailed" style="display:none">
+        <p style="margin-bottom:10px"><strong>Detailed checks</strong></p>
+        <ul style="margin-top:10px;display:grid;gap:8px">
+          ${(report.details || []).map(function(d){ return `<li>• ${escapeReportHtml(d)}</li>`; }).join('') || '<li>No details available.</li>'}
+        </ul>
+      </div>`;
+
+    const fullHtml = `
+      <div class="repair-tab-panel" data-tab="full" style="display:none">
+        <p style="margin-bottom:10px"><strong>Full report payload</strong></p>
+        <pre style="background:#0f172a;padding:12px;border-radius:10px;overflow:auto;font-size:12px;color:#cbd5e1">${escapeReportHtml(JSON.stringify(report, null, 2))}</pre>
+      </div>`;
+
+    document.getElementById('repair-report').innerHTML = summaryHtml + detailHtml + fullHtml;
+    activateRepairTab('summary');
+  }catch(e){
+    document.getElementById('repair-report').innerHTML = '<div class="repair-tab-panel" data-tab="summary">⚠️ Repair failed to connect. Check logs: ' + escapeReportHtml(e.message || e) + '</div>';
+    activateRepairTab('summary');
   }
 };
 
 // Ensure global exposure happens AFTER function definition
 </script>
 <script>
-  (function(){
-    function sanitizeNodes(root){
-      try{
-        var list = (root && root.querySelectorAll) ? Array.from(root.querySelectorAll('[onclick]')) : [];
-        list.forEach(function(el){
-          try{
-            var v = el.getAttribute('onclick') || '';
-            var m = v.trim().match(/^([a-zA-Z0-9_$]+)\s*\(\s*(["']?)([^"')]+)?/);
-            if(m && m[1]){
-              el.dataset.call = m[1];
-              if(m[3]) el.dataset.callArg = m[3];
-            }
-            el.removeAttribute('onclick');
-          }catch(e){}
-        });
-      }catch(e){}
-    }
-    // Run once now for any existing dynamic content
-    try{ sanitizeNodes(document); }catch(e){}
-    // Observe later DOM mutations and sanitize newly added nodes
-    try{
-      var mo = new MutationObserver(function(muts){
-        muts.forEach(function(m){
-          if(m.addedNodes && m.addedNodes.length){
-            m.addedNodes.forEach(function(n){ if(n && n.nodeType===1) sanitizeNodes(n); });
-          }
-        });
-      });
-      mo.observe(document.documentElement || document.body, { childList: true, subtree: true });
-    }catch(e){}
-  })();
-    </script>
-    <script>
-      // === A++ DATA-CALL EVENT DELEGATION HANDLER ===
-      // Handles all buttons/elements with data-call attributes
-      (function(){
-        document.addEventListener('click', function(e){
+  // === A++ EXPOSE ALL DATA-CALL HANDLERS TO WINDOW ===
+  try{
+    window.getAdminKey = getAdminKey;
+    window.hasAdminKey = hasAdminKey;
+    window.adminHeaders = adminHeaders;
+    window.showAdminKeyInput = showAdminKeyInput;
+    window.saveAdminKeyFromInput = saveAdminKeyFromInput;
+    window.clearAdminKeyFromInput = clearAdminKeyFromInput;
+    window.setAdminKey = setAdminKey;
+    window.refreshProtectedDashboard = refreshProtectedDashboard;
+    window.loadWorkforce = loadWorkforce;
+    window.refreshWorkforce = loadWorkforce;
+    window.closeAgentDetail = function(el){ try{ var panel = document.getElementById('agent-detail-panel'); if(panel) panel.classList.add('hidden'); }catch(e){} };
+    
+    // === A++ ALL DATA-CALL HANDLERS EXPOSED TO WINDOW ===
+    window.approveTopicLegal = approveTopicLegal;
+    window.bulkApproveLegal = bulkApproveLegal;
+    window.clearAdminKeyFromInput = clearAdminKeyFromInput;
+    window.closeAgentDetail = closeAgentDetail;
+    window.createAgent = createAgent;
+    window.deleteSubscriber = deleteSubscriber;
+    window.deployAIAnalyst = deployAIAnalyst;
+    window.deployClosers = deployClosers;
+    window.deployScouts = deployScouts;
+    window.forceFillReservoir = forceFillReservoir;
+    window.generateAllTrackedLinks = generateAllTrackedLinks;
+    window.hireAgents = hireAgents;
+    window.killSelectedAgent = killSelectedAgent;
+    window.loadAgentPersonnel = loadAgentPersonnel;
+    window.loadAuditLog = loadAuditLog;
+    window.loadCustomerProfile = loadCustomerProfile;
+    window.loadFinance = loadFinance;
+    window.loadLegalReviews = loadLegalReviews;
+    window.loadPassQaFeed = loadPassQaFeed;
+    window.loadScheduleBoard = loadScheduleBoard;
+    window.loadSubscribers = loadSubscribers;
+    window.manualIgnition = manualIgnition;
+    window.refreshFeed = refreshFeed;
+    window.refreshRoster = refreshRoster;
+    window.refreshWorkforce = refreshWorkforce;
+    window.resetTestAccount = resetTestAccount;
+    window.runCrashTestInjection = runCrashTestInjection;
+    window.runExecutiveAudit = runExecutiveAudit;
+    window.runRepairRobot = runRepairRobot;
+    window.saveAdminKeyFromInput = saveAdminKeyFromInput;
+    window.saveTheme = saveTheme;
+    window.sendMasterOrder = sendMasterOrder;
+    window.setLegalReviewStatus = setLegalReviewStatus;
+    window.showAdminKeyInput = showAdminKeyInput;
+    window.showAgentDetail = showAgentDetail;
+    window.showSection = showSection;
+    window.switchStatsSubtab = switchStatsSubtab;
+    window.switchTab = switchTab;
+    window.toggleAIEngine = toggleAIEngine;
+    window.toggleDivision = toggleDivision;
+    window.toggleLegalAutoApproval = toggleLegalAutoApproval;
+    window.toggleLegalAutoRefill = toggleLegalAutoRefill;
+    window.toggleLiveFeed = toggleLiveFeed;
+    window.triggerAssembly = triggerAssembly;
+    window.triggerNuclearFallout = triggerNuclearFallout;
+    
+    // Defensive listeners: some environments ignore inline onclick attributes
+    var setBtn = document.getElementById('set-admin-btn');
+    if(setBtn && !setBtn._bound_showAdmin) { setBtn.addEventListener('click', showAdminKeyInput); setBtn._bound_showAdmin = true; }
+    var masterBtn = document.getElementById('master-kill-btn');
+    if(masterBtn && !masterBtn._bound_toggle) { masterBtn.addEventListener('click', toggleMasterPower || function(){}, false); masterBtn._bound_toggle = true; }
+  }catch(e){ console.warn('Global exposure failed', e); }
+</script>
           var target = e.target;
           // Find the nearest element with data-call attribute
           var el = target.closest ? target.closest('[data-call]') : null;
