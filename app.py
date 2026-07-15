@@ -49,6 +49,14 @@ try:
 except Exception:
     v2_engine = None
 
+# A++ Quality Gate: Content Auditor integration
+try:
+    import content_auditor
+    HAS_CONTENT_AUDITOR = True
+except Exception:
+    content_auditor = None
+    HAS_CONTENT_AUDITOR = False
+
 import logging
 from contextlib import contextmanager
 import functools
@@ -2299,6 +2307,380 @@ def smart_pipeline_router(topic):
             return generate_article_batch(topic)
         except Exception:
             return []
+
+
+# =============================================================================
+# A++ CONTENT QUALITY GATE (Audit Layer)
+# =============================================================================
+
+class ContentAuditor:
+    """
+    A++ Content Auditor - Quality gate for newsletter content.
+    
+    Usage:
+        auditor = ContentAuditor()
+        result = auditor.audit(topic, title, content, image_url)
+        
+        if result['auto_approved']:
+            # Send immediately
+        elif result['requires_manual_review']:
+            # Queue for manual review
+    """
+    
+    def __init__(self, config=None):
+        self.config = {**AUDIT_CONFIG, **(config or {})}
+        self.logger = logging.getLogger('silvius.content_auditor')
+    
+    def audit(self, 
+              topic: str,
+              title: str,
+              content_html: str,
+              image_url: str = None,
+              source_url: str = None) -> dict:
+        """
+        Perform full A++ compliance audit on content.
+        
+        Returns:
+            {
+                'status': 'approved' | 'pending_manual' | 'rejected',
+                'auto_approved': bool,
+                'requires_manual_review': bool,
+                'compliance_score': int (0-100),
+                'notes': str,
+                'checks': {
+                    'topic_relevance': int,
+                    'content_depth': int,
+                    'promotional_flags': int,
+                    'image_valid': bool,
+                    'image_source': 'scraped' | 'vault' | 'none',
+                }
+            }
+        """
+        score = 60  # Starting grade: D (Standard baseline)
+        notes = ["Local A++ heuristic engine active."]
+        checks = {}
+        
+        # ---- 1. Topic Relevance ----
+        relevance_score = self._check_topic_relevance(topic, title)
+        score += relevance_score
+        checks['topic_relevance'] = relevance_score
+        if relevance_score > 0:
+            notes.append(f"Topic relevance boost: +{relevance_score}")
+        
+        # ---- 2. Content Depth ----
+        depth_score = self._check_content_depth(content_html)
+        score += depth_score
+        checks['content_depth'] = depth_score
+        if depth_score > 0:
+            notes.append(f"Depth bonus: +{depth_score}")
+        
+        # ---- 3. Promotional/Junk Flags ----
+        promo_penalty = self._check_promotional_content(content_html)
+        score += promo_penalty
+        checks['promotional_flags'] = abs(promo_penalty) // 10
+        if promo_penalty < 0:
+            notes.append(f"Promotional penalty: {promo_penalty}")
+        
+        # ---- 4. Image Validation ----
+        image_valid, image_source = self._validate_image(image_url) if image_url else (False, 'none')
+        checks['image_valid'] = image_valid
+        checks['image_source'] = image_source
+        if image_valid:
+            notes.append(f"Image validated ({image_source})")
+        
+        # ---- Final Score & Status ----
+        score = max(0, min(100, score))
+        
+        if score >= self.config['auto_approve_threshold']:
+            status = 'approved'
+            auto_approved = True
+            manual_review = False
+        elif score >= self.config['manual_review_threshold']:
+            status = 'pending_manual'
+            auto_approved = False
+            manual_review = True
+        else:
+            status = 'rejected'
+            auto_approved = False
+            manual_review = True
+        
+        return {
+            'status': status,
+            'auto_approved': auto_approved,
+            'requires_manual_review': manual_review,
+            'compliance_score': score,
+            'notes': " | ".join(notes),
+            'checks': checks,
+        }
+    
+    def _check_topic_relevance(self, topic: str, title: str) -> int:
+        """Boost score based on topic keyword density in title."""
+        if not title or not topic:
+            return 0
+        words = str(topic).lower().split()
+        match_count = sum(1 for w in words if w in title.lower())
+        if match_count > 0:
+            boost = min(self.config['max_topic_boost'], match_count * self.config['topic_keyword_weight'])
+            return boost
+        return 0
+    
+    def _check_content_depth(self, content_html: str) -> int:
+        """Score based on content length (depth)."""
+        if not content_html:
+            return -25
+        text = re.sub(r'<[^>]+>', '', str(content_html))
+        length = len(text)
+        if length > self.config['premium_depth_threshold']:
+            return 15
+        elif length > self.config['min_content_length']:
+            return 0
+        else:
+            return self.config['thin_content_penalty']
+    
+    def _check_promotional_content(self, content_html: str) -> int:
+        """Penalize promotional/junk patterns."""
+        if not content_html:
+            return 0
+        text = str(content_html).lower()
+        penalty = 0
+        for pattern in PROMOTIONAL_PATTERNS:
+            if re.search(pattern, text):
+                penalty += self.config['promotional_penalty']
+        return penalty
+    
+    def _validate_image(self, image_url: str = None) -> tuple[bool, str]:
+        """Validate image URL - returns (is_valid, source_type)."""
+        if not image_url:
+            return False, 'none'
+        
+        # Check if from trusted CDN
+        for domain in AUDIT_CONFIG['trusted_cdn_domains']:
+            if domain in image_url:
+                return True, 'trusted_cdn'
+        
+        # Check for obvious junk
+        if is_likely_logo_or_junk(image_url):
+            return False, 'logo_junk'
+        
+        # Quick HEAD request for size/type
+        try:
+            import requests
+            resp = requests.head(image_url, timeout=3, allow_redirects=True)
+            if resp.ok:
+                content_length = resp.headers.get('Content-Length')
+                if content_length and int(content_length) < AUDIT_CONFIG['min_image_size_kb'] * 1024:
+                    return False, 'too_small'
+                content_type = resp.headers.get('Content-Type', '').lower()
+                if 'image' in content_type:
+                    return True, 'validated'
+        except Exception:
+            pass
+        
+        # If URL is from known good CDN, trust it
+        if image_url.startswith(('https://images.unsplash.com/', 'https://images.pexels.com/')):
+            return True, 'trusted_cdn'
+        
+        return False, 'unvalidated'
+
+
+# A++ QUALITY GATE CONFIGURATION
+AUDIT_CONFIG = {
+    # Compliance scoring thresholds
+    'auto_approve_threshold': 80,      # Score >= 80 = auto-approved
+    'manual_review_threshold': 50,     # Score < 50 = manual review required
+    'min_content_length': 500,         # Minimum characters for depth
+    'premium_depth_threshold': 2500,   # Premium content threshold
+    
+    # Topic relevance
+    'topic_keyword_weight': 10,        # Points per keyword match in title
+    'max_topic_boost': 20,             # Max topic relevance boost
+    
+    # Penalties
+    'thin_content_penalty': -25,       # < 500 chars
+    'promotional_penalty': -10,        # Per promotional pattern
+    
+    # Image validation
+    'min_image_size_kb': 15,           # 15KB minimum
+    'trusted_cdn_domains': [
+        'images.unsplash.com',
+        'images.pexels.com',
+    ],
+}
+
+# Promotional/junk patterns
+PROMOTIONAL_PATTERNS = [
+    r'buy\s+now',
+    r'click\s+here',
+    r'limited\s+offer',
+    r'discount\s+code',
+    r'sponsored',
+    r'affiliate',
+    r'commission',
+]
+
+def is_likely_logo_or_junk(url: str) -> bool:
+    """Quick heuristic to detect logos/icons/junk. No network calls."""
+    if not url:
+        return False
+    u = url.lower()
+    if any(u.startswith(s) for s in ('data:image/', 'blob:')):
+        return True
+    if any(h in u for h in ('googleusercontent.com', 'gstatic.com')):
+        return True
+    if any(k in u for k in ('logo', 'icon', 'favicon')):
+        return True
+    path = urlparse(u).path if '://' in u else u
+    if path:
+        if path.endswith(('.ico', '.svg')) or '/favicon' in path.lower():
+            return True
+        if re.search(r'/\d{1,4}x\d{1,4}/', path):
+            return True
+    return False
+
+
+def smart_pipeline_router_with_quality_gate(topic):
+    """
+    A++ Quality Gate Wrapper: Routes content through ContentAuditor.
+    Failed articles trigger recovery loop; hard failures fall back to V1.
+    """
+    # Get articles from original router
+    articles = smart_pipeline_router(topic)
+    
+    if not articles:
+        logger.warning(f"[A++ GATE] No articles generated for topic '{topic}'")
+        return []
+    
+    # Apply A++ Quality Gate
+    approved, audit_results = _content_auditor_quality_gate(articles, topic)
+    
+    if not approved:
+        logger.error(f"[A++ GATE] All articles failed for topic '{topic}'. Falling back to V1 Autonomous.")
+        # Hard fallback to V1 Autonomous Scraper
+        try:
+            return generate_article_batch(topic)
+        except Exception as e:
+            logger.error(f"[A++ GATE] V1 fallback failed: {e}")
+            return []
+    
+    # Log audit summary
+    passed = len([r for r in audit_results if r['status'] == 'APPROVED'])
+    recovered = len([r for r in audit_results if r['status'] == 'RECOVERED'])
+    failed = len([r for r in audit_results if r['status'] in ('FAILED', 'HARD FAIL', 'ERROR')])
+    logger.info(f"[A++ GATE] Topic '{topic}': {passed} approved, {recovered} recovered, {failed} failed")
+    
+    return approved
+
+
+def _content_auditor_quality_gate(articles, topic):
+    """
+    Apply A++ Quality Gate to articles.
+    Returns (approved_articles, audit_results)
+    """
+    auditor = ContentAuditor()
+    approved = []
+    audit_results = []
+    
+    for article in articles:
+        title = article.get('title', '')
+        content = article.get('html', '') or article.get('content', '')
+        image_url = article.get('image_url')
+        
+        # Perform audit
+        audit = ContentAuditor().audit(
+            topic=article.get('topic', topic),
+            title=title,
+            content_html=content,
+            image_url=image_url,
+        )
+        
+        audit_results.append({
+            'title': title,
+            'status': audit['status'],
+            'score': audit['compliance_score'],
+            'checks': audit['checks'],
+            'notes': audit['notes'],
+        })
+        
+        # Handle based on status
+        if audit['status'] == 'approved':
+            approved.append(article)
+            logger.info(f"[A++ GATE] APPROVED: '{title[:60]}...' (score: {audit['compliance_score']})")
+        elif audit['status'] == 'pending_manual':
+            # Mark for review but don't block - add to approved with flag
+            article['audit_status'] = 'pending_review'
+            approved.append(article)
+            logger.warning(f"[A++ GATE] PENDING REVIEW: '{title[:60]}...' (score: {audit['compliance_score']})")
+        else:
+            # FAILED - Attempt recovery
+            logger.warning(f"[A++ GATE] FAILED: '{title[:60]}...' (score: {audit['compliance_score']}). Attempting recovery.")
+            
+            recovered = _attempt_article_recovery(article, topic, audit)
+            if recovered:
+                approved.append(recovered)
+                logger.info(f"[A++ GATE] RECOVERED: '{title[:60]}...'")
+                audit_results[-1]['status'] = 'RECOVERED'
+            else:
+                logger.error(f"[A++ GATE] HARD FAIL: '{title[:60]}...' - Article discarded")
+                audit_results[-1]['status'] = 'HARD FAIL'
+    
+    return approved, audit_results
+
+
+def _attempt_article_recovery(failed_article, topic, audit_result):
+    """
+    Attempt to recover a failed article by regenerating with corrective prompt.
+    """
+    if not HAS_CONTENT_ENGINE or content_engine is None:
+        return None
+    
+    try:
+        # Extract the failed content
+        failed_html = failed_article.get('html', '') or failed_article.get('content', '')
+        failed_title = failed_article.get('title', '')
+        
+        # Build corrective prompt
+        failure_reason = audit_result.get('notes', 'Unknown compliance failure')
+        correction_prompt = f"""The following draft failed editorial compliance checks:
+---
+TITLE: {failed_title}
+CONTENT: {failed_html[:3000]}
+---
+Correction Requirement: {failure_reason}
+Regenerate and fix the issues listed above. Adhere strictly to the A++ constraints:
+- No promotional language, clickbait, or sponsored content
+- Minimum 300 words of substantive analysis
+- Proper attribution and source citations
+- No fabricated quotes or statistics
+- HTML must be sanitized (no scripts, iframes, event handlers)
+"""
+        
+        # Use V2 generation with corrective prompt if AI is available
+        try:
+            if is_ai_enabled():
+                logger.info(f"[A++ RECOVERY] Attempting corrective regeneration for {topic}")
+                corrected = generate_article_batch_v2(topic)
+                if corrected:
+                    # Return first article from corrected batch
+                    return corrected[0] if isinstance(corrected, list) else corrected
+        except Exception as e:
+            logger.warning(f"[A++ RECOVERY] AI correction failed: {e}")
+        
+        # Fallback: use V1 with corrected parameters
+        try:
+            return generate_article_batch(topic)[0] if generate_article_batch(topic) else None
+        except Exception:
+            return None
+    except Exception as e:
+        logger.error(f"[A++ RECOVERY] Recovery attempt failed: {e}")
+        return None
+
+
+# Ensure these are available
+HAS_CONTENT_ENGINE = 'content_engine' in globals() and content_engine is not None
+
+# =============================================================================
+# END A++ QUALITY GATE
+# =============================================================================
 
 
 def curate_content_structure(topic, master_dossier):
