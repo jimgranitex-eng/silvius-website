@@ -4085,6 +4085,54 @@ try{
   window.loadWorkforce = loadWorkforce;
   window.refreshWorkforce = loadWorkforce;
   window.closeAgentDetail = function(el){ try{ var panel = document.getElementById('agent-detail-panel'); if(panel) panel.classList.add('hidden'); }catch(e){} };
+  
+  // === A++ ALL DATA-CALL HANDLERS EXPOSED TO WINDOW ===
+  window.approveTopicLegal = approveTopicLegal;
+  window.bulkApproveLegal = bulkApproveLegal;
+  window.clearAdminKeyFromInput = clearAdminKeyFromInput;
+  window.closeAgentDetail = closeAgentDetail;
+  window.createAgent = createAgent;
+  window.deleteSubscriber = deleteSubscriber;
+  window.deployAIAnalyst = deployAIAnalyst;
+  window.deployClosers = deployClosers;
+  window.deployScouts = deployScouts;
+  window.forceFillReservoir = forceFillReservoir;
+  window.generateAllTrackedLinks = generateAllTrackedLinks;
+  window.hireAgents = hireAgents;
+  window.killSelectedAgent = killSelectedAgent;
+  window.loadAgentPersonnel = loadAgentPersonnel;
+  window.loadAuditLog = loadAuditLog;
+  window.loadCustomerProfile = loadCustomerProfile;
+  window.loadFinance = loadFinance;
+  window.loadLegalReviews = loadLegalReviews;
+  window.loadPassQaFeed = loadPassQaFeed;
+  window.loadScheduleBoard = loadScheduleBoard;
+  window.loadSubscribers = loadSubscribers;
+  window.manualIgnition = manualIgnition;
+  window.refreshFeed = refreshFeed;
+  window.refreshRoster = refreshRoster;
+  window.refreshWorkforce = refreshWorkforce;
+  window.resetTestAccount = resetTestAccount;
+  window.runCrashTestInjection = runCrashTestInjection;
+  window.runExecutiveAudit = runExecutiveAudit;
+  window.runRepairRobot = runRepairRobot;
+  window.saveAdminKeyFromInput = saveAdminKeyFromInput;
+  window.saveTheme = saveTheme;
+  window.sendMasterOrder = sendMasterOrder;
+  window.setLegalReviewStatus = setLegalReviewStatus;
+  window.showAdminKeyInput = showAdminKeyInput;
+  window.showAgentDetail = showAgentDetail;
+  window.showSection = showSection;
+  window.switchStatsSubtab = switchStatsSubtab;
+  window.switchTab = switchTab;
+  window.toggleAIEngine = toggleAIEngine;
+  window.toggleDivision = toggleDivision;
+  window.toggleLegalAutoApproval = toggleLegalAutoApproval;
+  window.toggleLegalAutoRefill = toggleLegalAutoRefill;
+  window.toggleLiveFeed = toggleLiveFeed;
+  window.triggerAssembly = triggerAssembly;
+  window.triggerNuclearFallout = triggerNuclearFallout;
+  
   // Defensive listeners: some environments ignore inline onclick attributes
   var setBtn = document.getElementById('set-admin-btn');
   if(setBtn && !setBtn._bound_showAdmin) { setBtn.addEventListener('click', showAdminKeyInput); setBtn._bound_showAdmin = true; }
@@ -4285,7 +4333,46 @@ window.runRepairRobot = async function(){
       mo.observe(document.documentElement || document.body, { childList: true, subtree: true });
     }catch(e){}
   })();
-</script>
+    </script>
+    <script>
+      // === A++ DATA-CALL EVENT DELEGATION HANDLER ===
+      // Handles all buttons/elements with data-call attributes
+      (function(){
+        document.addEventListener('click', function(e){
+          var target = e.target;
+          // Find the nearest element with data-call attribute
+          var el = target.closest ? target.closest('[data-call]') : null;
+          if(!el) return;
+          
+          var callName = el.dataset.call;
+          if(!callName) return;
+          
+          // Get the argument if provided
+          var arg = el.dataset.callArg || null;
+          
+          // Execute the function if it exists on window
+          if(typeof window[callName] === 'function'){
+            try{
+              if(arg !== null){
+                window[callName](arg);
+              }else{
+                window[callName]();
+              }
+            }catch(err){
+              console.error('[data-call] Error executing', callName, ':', err);
+              if(typeof setDiag === 'function'){
+                setDiag('Action failed: ' + callName + ' - ' + err.message, 'bad');
+              }
+            }
+          }else{
+            console.warn('[data-call] Function not found:', callName);
+            if(typeof setDiag === 'function'){
+              setDiag('Action not implemented: ' + callName, 'bad');
+            }
+          }
+        }, true); // Use capture phase to intercept before other handlers
+      })();
+    </script>
 
 </body>
 </html>
