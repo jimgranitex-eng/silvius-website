@@ -2811,6 +2811,7 @@ def seed_reservoir_if_empty(topic):
 def delivery_agent_send(target_email, subject, html_content):
     """Send email via Resend SDK if available, otherwise fall back to HTTP.
     Always record an entry in `delivery_logs`.
+    Includes deliverability optimizations: multipart/alternative, proper headers, text version.
     """
     sender = os.environ.get('SENDER_EMAIL', 'onboarding@resend.dev')
     display = os.environ.get('SENDER_DISPLAY_NAME', 'Silvius Empire')
@@ -2823,6 +2824,9 @@ def delivery_agent_send(target_email, subject, html_content):
     if get_app_setting('division_active_delivery', '1') == '0':
         logger.warning(f"[HALT] Delivery to {target_email} blocked: Delivery Division is INACTIVE.")
         return False
+
+    # Generate text version from HTML (strip tags)
+    text_content = _html_to_text(html_content)
 
     # Create an initial audit row (best-effort)
     log_id = None
@@ -2839,17 +2843,27 @@ def delivery_agent_send(target_email, subject, html_content):
     except Exception as e:
         logger.debug('Failed to insert initial delivery log: %s', e)
 
+    # Build multipart/alternative email payload for Resend
+    payload = {
+        'from': f"{display} <{sender}>",
+        'to': target_email,
+        'subject': subject,
+        'html': html_content,
+        'text': text_content,
+        'headers': {
+            'Precedence': 'bulk',
+            'List-Unsubscribe': f'<mailto:unsubscribe@silvius.world?email={target_email}>, <https://silvius.world/unsubscribe?email={target_email}>',
+            'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click',
+            'X-Entity-Ref-ID': f"silvius-{int(time.time())}",
+            'X-Mailer': 'Silvius Empire Intelligence',
+        }
+    }
+
     # Attempt Resend SDK first if available
     if resend_client:
         try:
             if hasattr(resend_client, 'emails') and hasattr(resend_client.emails, 'send'):
-                # SDK call - best-effort
-                resp = resend_client.emails.send({
-                    'from': f"{display} <{sender}>",
-                    'to': target_email,
-                    'subject': subject,
-                    'html': html_content,
-                })
+                resp = resend_client.emails.send(payload)
                 provider_response = str(resp)
                 try:
                     execute_sql(
@@ -2866,14 +2880,7 @@ def delivery_agent_send(target_email, subject, html_content):
     # Fallback to HTTP POST to Resend API
     if api_key and api_key.lower() != 'change-me':
         try:
-            payload = {
-                'from': f"{display} <{sender}>",
-                'to': target_email,
-                'subject': subject,
-                'html': html_content,
-            }
-            headers = {'Authorization': f'Bearer {api_key}', 'Content-Type': 'application/json'}
-            r = requests.post('https://api.resend.com/emails', json=payload, headers=headers, timeout=15)
+            r = requests.post('https://api.resend.com/emails', json=payload, headers={'Authorization': f'Bearer {api_key}', 'Content-Type': 'application/json'}, timeout=15)
             status = 'sent' if r.ok else 'failed'
             prov = f"{r.status_code}:{(r.text or '')[:400]}"
             try:
@@ -2897,7 +2904,7 @@ def delivery_agent_send(target_email, subject, html_content):
                 pass
             return False
 
-    # Simulation / no key — v9.2.11 FIX: Only simulate if ALLOW_SIMULATE_DELIVERY is explicitly set
+    # Simulation / no key — only simulate if explicitly allowed
     if os.environ.get('ALLOW_SIMULATE_DELIVERY', '0') == '1':
         try:
             sim_resp = f"SIMULATED - {datetime.datetime.utcnow().isoformat()}"
