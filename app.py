@@ -300,10 +300,10 @@ def require_csrf(func):
 
 
 # A++ GLOBAL CONSTANTS (Timestamped for Forensic Audit)
-CURRENT_ENGINE_VERSION = "v11.0.5-A++ | 2026-07-16 | PIPELINE_FIX_TEMPLATE_WRAP_RESTORED + CELERY_GRACEFUL_FALLBACK + EMAIL_TEMPLATE_RECOVERY + MIME_MULTIPART_ALTERNATIVE + PREMIUM_LAYOUT_BLUEPRINT"
-CURRENT_NEWSLETTER_VERSION = "v11.0.5-A++ | 2026-07-16 | PIPELINE_FIX_TEMPLATE_WRAP_RESTORED + CELERY_GRACEFUL_FALLBACK + EMAIL_TEMPLATE_RECOVERY + MIME_MULTIPART_ALTERNATIVE + PREMIUM_LAYOUT_BLUEPRINT"
-FORENSIC_AUDIT_STAMP = "A++-INTEL-v11.0.5 | 2026-07-16 | PIPELINE_FIX: TEMPLATE_WRAP_RESTORED + CELERY_GRACEFUL_FALLBACK + EMAIL_TEMPLATE_RECOVERY + MIME_MULTIPART_ALTERNATIVE + PREMIUM_LAYOUT_BLUEPRINT + LIST_UNSUBSCRIBE + PRECEDENCE_BULK + A++_HIGH_DENSITY_ENGINE + QUALITY_GATE + RECOVERY_LOOP"
-FORENSIC_AUDIT_DATE = "2026-07-16T18:45:00-04:00"
+CURRENT_ENGINE_VERSION = "v11.0.6-1920s | 2026-07-16 | VINTAGE_NEWSLETTER_ENGINE + GOLD_MASTHEAD + DROP_CAP_NARRATIVE + SOURCE_LEDGER + GLOBAL_IMAGE_MAP_VAULT"
+CURRENT_NEWSLETTER_VERSION = "v11.0.6-1920s | 2026-07-16 | VINTAGE_NEWSLETTER_ENGINE + GOLD_MASTHEAD + DROP_CAP_NARRATIVE + SOURCE_LEDGER + GLOBAL_IMAGE_MAP_VAULT"
+FORENSIC_AUDIT_STAMP = "A++-INTEL-v11.0.6-1920s | 2026-07-16 | VINTAGE_NEWSLETTER_ENGINE + GOLD_MASTHEAD + DROP_CAP_NARRATIVE + SOURCE_LEDGER + GLOBAL_IMAGE_MAP_VAULT + HMAC_TOKEN_FIX + TRIAL_DRIP_TOKEN_FIX"
+FORENSIC_AUDIT_DATE = "2026-07-16T21:30:00-04:00"
 
 # A++ TOKEN SECRET: Used for HMAC-signed unlock tokens (tamper-proof)
 TOKEN_SECRET = os.environ.get('TOKEN_SECRET', app.secret_key)
@@ -3043,8 +3043,8 @@ def _enqueue_trial_activation(payload):
                 token = ''
             
             with app.app_context():
-                # Use the new A++ High-Density Content Engine v11.0.5
-                raw_intelligence_content = generate_premium_newsletter_v11_0_5(
+                # v11.0.6-1920s: Use the Vintage Newsletter Engine
+                raw_intelligence_content = generate_premium_newsletter_1920s_v11_0_6(
                     newsletter_sections=[{
                         'title': tp,
                         'html': content_html or "<p>Welcome to Silvius.</p>",
@@ -3094,6 +3094,11 @@ def _send_trial_day_fallback(email: str, topic: str, day: int, trial_expires_at:
         # Reuse the same logic as the Celery task but run synchronously
         from app import delivery_agent_send
         subject = f"Your {day + 1}-Day Silvius Trial ({topic.capitalize()})"
+        # Generate a real HMAC token for the unlock link (article_id placeholder '0' for drip emails)
+        try:
+            unlock_token = _sign_token(email, '0')
+        except Exception:
+            unlock_token = ''
         # Generate content similar to what the task would generate
         html_body = f"""
         <html>
@@ -3107,7 +3112,7 @@ def _send_trial_day_fallback(email: str, topic: str, day: int, trial_expires_at:
                 <tr><td style="padding:30px 25px;color:#e2e8f0;font-size:15px;line-height:1.6;">
                     <h3 style="color:#f59e0b;">Day {day + 1}: {topic.capitalize()} Intelligence</h3>
                     <p>This is your trial briefing for Day {day + 1}. Full premium content unlocks with VIP access.</p>
-                    <p style="margin-top:20px;"><a href="https://silvius.world/api/unlock-edition?token=TRIAL_FALLBACK" style="display:inline-block;background:#d97706;color:#fff;padding:14px 20px;text-decoration:none;font-weight:bold;border-radius:6px;">Unlock VIP Edition</a></p>
+                    <p style="margin-top:20px;"><a href="https://silvius.world/api/unlock-edition?token={unlock_token}" style="display:inline-block;background:#d97706;color:#fff;padding:14px 20px;text-decoration:none;font-weight:bold;border-radius:6px;">Unlock VIP Edition</a></p>
                 </td></tr>
                 <tr><td style="padding:20px 25px;background:#0a0f1e;border-top:1px solid #1e293b;font-size:11px;color:#64748b;text-align:center;">
                     Delivered by Silvius — intelligent briefing for modern teams.
@@ -6267,7 +6272,7 @@ def generate_premium_newsletter_1920s_v11_0_6(newsletter_sections, topic="Genera
     Features:
     - The Silvius Empire • Intelligence Service masthead
     - Gold double-rule borders (#d4a853)
-    - Hero image with Vault Matrix fallback + IMAGE_ID tracking
+    - Hero image with GLOBAL_IMAGE_MAP Vault fallback + IMAGE_ID tracking
     - 200+ word editorial narrative in flowing prose with drop cap
     - Source ledger at the bottom (minimal, 8px font)
     - Dated and versioned colophon
@@ -6337,9 +6342,15 @@ def generate_premium_newsletter_1920s_v11_0_6(newsletter_sections, topic="Genera
             title = art.get('title', '') or ''
             link = art.get('link', '') or ''
             raw = art.get('raw_text', '') or ''
+            # Strip HTML tags from reservoir content so old bullet lists don't leak through
+            try:
+                raw_clean = re.sub(r'<[^>]+>', ' ', str(raw)).strip()
+                raw_clean = re.sub(r'\s+', ' ', raw_clean)
+            except Exception:
+                raw_clean = str(raw)
             domain = urlparse(link).netloc.replace('www.', '').upper() if link else 'NEWS.GOOGLE.COM'
             source_ledger.append({'name': domain, 'url': link or '#', 'title': title[:80]})
-            all_text += raw + ' '
+            all_text += raw_clean + ' '
     
     # Opening paragraph (vintage style with drop cap)
     opening = (
@@ -6710,6 +6721,10 @@ def _run_trial_expiry_check_sync():
         
         for sub in expiring:
             subject = f"Your Silvius Trial Expires Tomorrow ({sub['topic_preference'] or 'General'})"
+            try:
+                expiry_token = _sign_token(sub['email'], '0')
+            except Exception:
+                expiry_token = ''
             html_body = f"""
             <html><body style="margin:0;padding:0;background:#0b0f19;font-family:Arial,sans-serif;color:#e2e8f0;">
             <table width="100%" cellpadding="0" cellspacing="0"><tr><td align="center" style="padding:20px;">
@@ -6721,7 +6736,7 @@ def _run_trial_expiry_check_sync():
                 <tr><td style="padding:30px 25px;color:#e2e8f0;font-size:15px;line-height:1.6;">
                     <h3 style="color:#f59e0b;">Trial Expiring Tomorrow</h3>
                     <p>Your 3-day trial for <strong>{sub['topic_preference'] or 'General'}</strong> expires tomorrow.</p>
-                    <p style="margin-top:20px;"><a href="https://silvius.world/api/unlock-edition?token=EXPIRY" style="display:inline-block;background:#d97706;color:#fff;padding:14px 20px;text-decoration:none;font-weight:bold;border-radius:6px;">Unlock VIP Edition</a></p>
+                    <p style="margin-top:20px;"><a href="https://silvius.world/api/unlock-edition?token={expiry_token}" style="display:inline-block;background:#d97706;color:#fff;padding:14px 20px;text-decoration:none;font-weight:bold;border-radius:6px;">Unlock VIP Edition</a></p>
                 </td></tr>
                 <tr><td style="padding:20px 25px;background:#0a0f1e;border-top:1px solid #1e293b;font-size:11px;color:#64748b;text-align:center;">
                     Delivered by Silvius — intelligent briefing for modern teams.
