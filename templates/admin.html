@@ -425,7 +425,7 @@
 <!-- === FBI FORENSIC AUDIT BANNER (always visible, JS-forced) === -->
 <div id="fbi-forensic-banner" style="background:#0f3460; border-bottom:3px solid #10b981; color:#e2e8f0; padding:6px 12px; font-family:monospace; font-size:12px; display:flex; align-items:center; gap:12px; z-index:99999; position:sticky; top:0;">
   <span style="background:#10b981; color:#0f3460; font-weight:900; padding:1px 6px; border-radius:3px;">A++ AUDIT</span>
-  <span id="fbi-stamp-text" style="font-weight:700;">v11.0.5-A++ | 2026-07-16 | PIPELINE_FIX_TEMPLATE_WRAP_RESTORED + CELERY_GRACEFUL_FALLBACK + EMAIL_TEMPLATE_RECOVERY + MIME_MULTIPART_ALTERNATIVE + PREMIUM_LAYOUT_BLUEPRINT</span>
+  <span id="fbi-stamp-text" style="font-weight:700;">v11.0.6-1920s | 2026-07-16 | VINTAGE_NEWSLETTER_ENGINE + GOLD_MASTHEAD + DROP_CAP_NARRATIVE + SOURCE_LEDGER + GLOBAL_IMAGE_MAP_VAULT + HMAC_TOKEN_FIX + TRIAL_DRIP_TOKEN_FIX</span>
   <span style="opacity:.7;">• 55 vault images • 5 per topic • image ID tracking • double ledger fixed • CSRF hardened • deployment stable</span>
   <span style="margin-left:auto; background:#0f766e; padding:1px 6px; border-radius:2px; cursor:pointer;" data-call="showAdminKeyInput">ENTER ADMIN KEY FOR FULL DATA</span>
 </div>
@@ -434,14 +434,14 @@
   (function(){
     try{
       var b = document.getElementById('fbi-stamp-text');
-      if(b) b.textContent = (window.FORENSIC_AUDIT_STAMP || 'A++-INTEL-v11.0.5 | 2026-07-16 | PIPELINE_FIX: TEMPLATE_WRAP_RESTORED + CELERY_GRACEFUL_FALLBACK + EMAIL_TEMPLATE_RECOVERY + MIME_MULTIPART_ALTERNATIVE + PREMIUM_LAYOUT_BLUEPRINT + LIST_UNSUBSCRIBE + PRECEDENCE_BULK + A++_HIGH_DENSITY_ENGINE + QUALITY_GATE + RECOVERY_LOOP');
+      if(b) b.textContent = (window.FORENSIC_AUDIT_STAMP || 'A++-INTEL-v11.0.6-1920s | 2026-07-16 | VINTAGE_NEWSLETTER_ENGINE + GOLD_MASTHEAD + DROP_CAP_NARRATIVE + SOURCE_LEDGER + GLOBAL_IMAGE_MAP_VAULT + HMAC_TOKEN_FIX + TRIAL_DRIP_TOKEN_FIX');
     }catch(e){}
   })();
 </script>
 <script>
   // === A++ FORENSIC AUDIT STAMP (dynamic from server, fallback to current) ===
-  var FBI_VERSION = window.CURRENT_ENGINE_VERSION || "v11.0.5-A++ | 2026-07-16 | PIPELINE_FIX_TEMPLATE_WRAP_RESTORED + CELERY_GRACEFUL_FALLBACK + EMAIL_TEMPLATE_RECOVERY + MIME_MULTIPART_ALTERNATIVE + PREMIUM_LAYOUT_BLUEPRINT";
-  var FBI_STAMP = window.FORENSIC_AUDIT_STAMP || "A++-INTEL-v11.0.5 | 2026-07-16 | PIPELINE_FIX: TEMPLATE_WRAP_RESTORED + CELERY_GRACEFUL_FALLBACK + EMAIL_TEMPLATE_RECOVERY + MIME_MULTIPART_ALTERNATIVE + PREMIUM_LAYOUT_BLUEPRINT + LIST_UNSUBSCRIBE + PRECEDENCE_BULK + A++_HIGH_DENSITY_ENGINE + QUALITY_GATE + RECOVERY_LOOP";
+  var FBI_VERSION = window.CURRENT_ENGINE_VERSION || "v11.0.6-1920s | 2026-07-16 | VINTAGE_NEWSLETTER_ENGINE + GOLD_MASTHEAD + DROP_CAP_NARRATIVE + SOURCE_LEDGER + GLOBAL_IMAGE_MAP_VAULT + HMAC_TOKEN_FIX + TRIAL_DRIP_TOKEN_FIX";
+  var FBI_STAMP = window.FORENSIC_AUDIT_STAMP || "A++-INTEL-v11.0.6-1920s | 2026-07-16 | VINTAGE_NEWSLETTER_ENGINE + GOLD_MASTHEAD + DROP_CAP_NARRATIVE + SOURCE_LEDGER + GLOBAL_IMAGE_MAP_VAULT + HMAC_TOKEN_FIX + TRIAL_DRIP_TOKEN_FIX";
   var FBI_TS = window.FORENSIC_AUDIT_TIMESTAMP || new Date().toISOString();
 
   window.CURRENT_ENGINE_VERSION = "{{ current_engine_version }}" || FBI_VERSION;
@@ -919,7 +919,7 @@
         try {
           var stampEl = document.getElementById('forensic-audit-stamp');
           if (stampEl && (!stampEl.textContent || stampEl.textContent.indexOf('PENDING')>-1 || stampEl.textContent.indexOf('{' + '{')>-1)) {
-            stampEl.textContent = (window.FORENSIC_AUDIT_STAMP || 'A++-INTEL-v11.0.5 | 2026-07-16 | PIPELINE_FIX: TEMPLATE_WRAP_RESTORED + CELERY_GRACEFUL_FALLBACK + EMAIL_TEMPLATE_RECOVERY + MIME_MULTIPART_ALTERNATIVE + PREMIUM_LAYOUT_BLUEPRINT + LIST_UNSUBSCRIBE + PRECEDENCE_BULK + A++_HIGH_DENSITY_ENGINE + QUALITY_GATE + RECOVERY_LOOP');
+      stampEl.textContent = (window.FORENSIC_AUDIT_STAMP || 'A++-INTEL-v11.0.6-1920s | 2026-07-16 | VINTAGE_NEWSLETTER_ENGINE + GOLD_MASTHEAD + DROP_CAP_NARRATIVE + SOURCE_LEDGER + GLOBAL_IMAGE_MAP_VAULT + HMAC_TOKEN_FIX + TRIAL_DRIP_TOKEN_FIX');
           }
           var tsEl = document.getElementById('forensic-audit-ts');
           if (tsEl && (!tsEl.textContent || tsEl.textContent.indexOf('{' + '{')>-1)) {
@@ -4583,39 +4583,41 @@ function escapeReportHtml(value){
   <script>
     // === A++ DATA-CALL EVENT DELEGATION HANDLER ===
     // Handles all buttons/elements with data-call attributes
-    var target = e.target;
-          // Find the nearest element with data-call attribute
-          var el = target.closest ? target.closest('[data-call]') : null;
-          if(!el) return;
-          
-          var callName = el.dataset.call;
-          if(!callName) return;
-          
-          // Get the argument if provided
-          var arg = el.dataset.callArg || null;
-          
-          // Execute the function if it exists on window
-          if(typeof window[callName] === 'function'){
-            try{
-              if(arg !== null){
-                window[callName](arg);
-              }else{
-                window[callName]();
-              }
-            }catch(err){
-              console.error('[data-call] Error executing', callName, ':', err);
-              if(typeof setDiag === 'function'){
-                setDiag('Action failed: ' + callName + ' - ' + err.message, 'bad');
-              }
+    (function(){
+      document.addEventListener('click', function(e){
+        var target = e.target;
+        // Find the nearest element with data-call attribute
+        var el = target.closest ? target.closest('[data-call]') : null;
+        if(!el) return;
+
+        var callName = el.dataset.call;
+        if(!callName) return;
+
+        // Get the argument if provided
+        var arg = el.dataset.callArg || null;
+
+        // Execute the function if it exists on window
+        if(typeof window[callName] === 'function'){
+          try{
+            if(arg !== null){
+              window[callName](arg);
+            }else{
+              window[callName]();
             }
-          }else{
-            console.warn('[data-call] Function not found:', callName);
+          }catch(err){
+            console.error('[data-call] Error executing', callName, ':', err);
             if(typeof setDiag === 'function'){
-              setDiag('Action not implemented: ' + callName, 'bad');
+              setDiag('Action failed: ' + callName + ' - ' + err.message, 'bad');
             }
           }
-        }, true); // Use capture phase to intercept before other handlers
-      })();
+        }else{
+          console.warn('[data-call] Function not found:', callName);
+          if(typeof setDiag === 'function'){
+            setDiag('Action not implemented: ' + callName, 'bad');
+          }
+        }
+      }, true); // Use capture phase to intercept before other handlers
+    })();
   </script>
 
 </body>
