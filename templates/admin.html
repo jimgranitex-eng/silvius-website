@@ -425,7 +425,7 @@
 <!-- === FBI FORENSIC AUDIT BANNER (always visible, JS-forced) === -->
 <div id="fbi-forensic-banner" style="background:#0f3460; border-bottom:3px solid #10b981; color:#e2e8f0; padding:6px 12px; font-family:monospace; font-size:12px; display:flex; align-items:center; gap:12px; z-index:99999; position:sticky; top:0;">
   <span style="background:#10b981; color:#0f3460; font-weight:900; padding:1px 6px; border-radius:3px;">A++ AUDIT</span>
-  <span id="fbi-stamp-text" style="font-weight:700;">v11.0.4-A++ | 2026-07-12 | IMAGE_VAULT_EXPANDED + DOUBLE_LEDGER_FIX + IMG_ID_TRACKING</span>
+  <span id="fbi-stamp-text" style="font-weight:700;">v11.0.5-A++ | 2026-07-16 | PIPELINE_FIX_TEMPLATE_WRAP_RESTORED + CELERY_GRACEFUL_FALLBACK + EMAIL_TEMPLATE_RECOVERY + MIME_MULTIPART_ALTERNATIVE + PREMIUM_LAYOUT_BLUEPRINT</span>
   <span style="opacity:.7;">• 55 vault images • 5 per topic • image ID tracking • double ledger fixed • CSRF hardened • deployment stable</span>
   <span style="margin-left:auto; background:#0f766e; padding:1px 6px; border-radius:2px; cursor:pointer;" data-call="showAdminKeyInput">ENTER ADMIN KEY FOR FULL DATA</span>
 </div>
@@ -434,14 +434,14 @@
   (function(){
     try{
       var b = document.getElementById('fbi-stamp-text');
-      if(b) b.textContent = (window.FORENSIC_AUDIT_STAMP || 'A++-INTEL-v11.0.4 | 2026-07-12 | IMAGE_VAULT: 5_UNIQUE_IMGS_PER_TOPIC + IMG_ID_QUERY_PARAM + DOUBLE_LEDGER_REMOVED');
+      if(b) b.textContent = (window.FORENSIC_AUDIT_STAMP || 'A++-INTEL-v11.0.5 | 2026-07-16 | PIPELINE_FIX: TEMPLATE_WRAP_RESTORED + CELERY_GRACEFUL_FALLBACK + EMAIL_TEMPLATE_RECOVERY + MIME_MULTIPART_ALTERNATIVE + PREMIUM_LAYOUT_BLUEPRINT + LIST_UNSUBSCRIBE + PRECEDENCE_BULK + A++_HIGH_DENSITY_ENGINE + QUALITY_GATE + RECOVERY_LOOP');
     }catch(e){}
   })();
 </script>
 <script>
   // === A++ FORENSIC AUDIT STAMP (dynamic from server, fallback to current) ===
-  var FBI_VERSION = window.CURRENT_ENGINE_VERSION || "v11.0.4-A++ | 2026-07-12 | IMAGE_VAULT_EXPANDED + DOUBLE_LEDGER_FIX + IMG_ID_TRACKING";
-  var FBI_STAMP = window.FORENSIC_AUDIT_STAMP || "A++-INTEL-v11.0.4 | 2026-07-12 | IMAGE_VAULT: 5_UNIQUE_IMGS_PER_TOPIC + IMG_ID_QUERY_PARAM + DOUBLE_LEDGER_REMOVED";
+  var FBI_VERSION = window.CURRENT_ENGINE_VERSION || "v11.0.5-A++ | 2026-07-16 | PIPELINE_FIX_TEMPLATE_WRAP_RESTORED + CELERY_GRACEFUL_FALLBACK + EMAIL_TEMPLATE_RECOVERY + MIME_MULTIPART_ALTERNATIVE + PREMIUM_LAYOUT_BLUEPRINT";
+  var FBI_STAMP = window.FORENSIC_AUDIT_STAMP || "A++-INTEL-v11.0.5 | 2026-07-16 | PIPELINE_FIX: TEMPLATE_WRAP_RESTORED + CELERY_GRACEFUL_FALLBACK + EMAIL_TEMPLATE_RECOVERY + MIME_MULTIPART_ALTERNATIVE + PREMIUM_LAYOUT_BLUEPRINT + LIST_UNSUBSCRIBE + PRECEDENCE_BULK + A++_HIGH_DENSITY_ENGINE + QUALITY_GATE + RECOVERY_LOOP";
   var FBI_TS = window.FORENSIC_AUDIT_TIMESTAMP || new Date().toISOString();
 
   window.CURRENT_ENGINE_VERSION = "{{ current_engine_version }}" || FBI_VERSION;
@@ -697,27 +697,74 @@
       // New secure session key (memory-only)
       window.sessionAdminKey = null;
 
-      // Engine version controls: load available snapshots and enable activation
+      function renderVersionToggleRow(v, activeVersion, type) {
+        var isActive = (v.name === activeVersion || v.label === activeVersion || v.label.indexOf('CURRENT') !== -1);
+        var row = document.createElement('div');
+        row.className = 'flex items-center justify-between px-2 py-1 rounded hover:bg-slate-700/50 text-[11px]';
+        var nameSpan = document.createElement('span');
+        nameSpan.className = 'truncate flex-1 ' + (isActive ? 'text-emerald-300' : 'text-slate-400');
+        nameSpan.textContent = v.label.length > 65 ? v.label.slice(0, 62) + '...' : v.label;
+        nameSpan.title = v.name;
+        row.appendChild(nameSpan);
+        var toggle = document.createElement('label');
+        toggle.className = 'relative inline-flex items-center cursor-pointer flex-shrink-0 ml-2';
+        var cb = document.createElement('input');
+        cb.type = 'checkbox';
+        cb.className = 'sr-only peer';
+        cb.checked = isActive;
+        cb.dataset.version = v.name;
+        cb.dataset.type = type;
+        cb.addEventListener('change', function(e) {
+          if (this.checked) {
+            toggleVersion(this.dataset.type, this.dataset.version);
+          } else {
+            this.checked = true;
+            showToast('Cannot deactivate - set another version as active', 'warning');
+          }
+        });
+        toggle.appendChild(cb);
+        var slider = document.createElement('div');
+        slider.className = "w-7 h-4 rounded-full peer bg-slate-600 peer-checked:after:translate-x-full peer-checked:bg-emerald-600 after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-3 after:w-3 after:transition-all";
+        toggle.appendChild(slider);
+        var badge = document.createElement('span');
+        badge.className = 'text-[10px] ml-1.5 px-1.5 py-0.5 rounded ' + (isActive ? 'bg-emerald-900/60 text-emerald-300' : 'bg-slate-700 text-slate-500');
+        badge.textContent = isActive ? 'ACTIVE' : 'INACTIVE';
+        row.appendChild(toggle);
+        row.appendChild(badge);
+        return row;
+      }
+
       async function loadEngineVersions(){
         try{
           var data = await api('/api/admin/engine/versions', {method:'GET'}, true);
           var sel = document.getElementById('engine-version-select');
+          var selShelf = document.getElementById('engine-version-select-shelf');
           sel.innerHTML = '';
+          if(selShelf) selShelf.innerHTML = '';
+          var settingsList = document.getElementById('settings-engine-versions-list');
+          settingsList.innerHTML = '';
           if(!data || !data.versions || data.versions.length===0){
-            var o = document.createElement('option'); o.text = 'No versions found'; sel.appendChild(o); return;
+            var o = document.createElement('option'); o.text = 'No versions found'; sel.appendChild(o);
+            if(selShelf) { var o2 = document.createElement('option'); o2.text = 'No versions found'; selShelf.appendChild(o2); }
+            settingsList.innerHTML = '<div class="text-[11px] text-slate-500">No versions found</div>';
+            return;
           }
+          var activeVer = window.CURRENT_ENGINE_VERSION || document.getElementById('engine-version-display')?.textContent || '';
           data.versions.forEach(function(v){
             var o = document.createElement('option'); o.value = v.name; o.text = v.label; sel.appendChild(o);
+            if(selShelf) { var o2 = document.createElement('option'); o2.value = v.name; o2.text = v.label; selShelf.appendChild(o2); }
+            settingsList.appendChild(renderVersionToggleRow(v, activeVer, 'engine'));
           });
-          // Preselect CURRENT if present
-          try{
-            var current = window.CURRENT_ENGINE_VERSION || document.getElementById('engine-version-display')?.textContent || '';
-            for(var i=0;i<sel.options.length;i++){
-              if(sel.options[i].text===current || sel.options[i].value===current || sel.options[i].value==='CURRENT'){
-                sel.selectedIndex = i; break;
+          function preselect(selEl, current) {
+            if(!selEl) return;
+            for(var i=0;i<selEl.options.length;i++){
+              if(selEl.options[i].text===current || selEl.options[i].value===current || selEl.options[i].value==='CURRENT'){
+                selEl.selectedIndex = i; break;
               }
             }
-          }catch(e){/* ignore */}
+          }
+          preselect(sel, activeVer);
+          preselect(selShelf, activeVer);
         }catch(e){ console.warn('loadEngineVersions failed', e); showToast('Failed to load versions','error'); }
       }
 
@@ -725,27 +772,66 @@
         try{
           var data = await api('/api/admin/newsletter/versions', {method:'GET'}, true);
           var sel = document.getElementById('newsletter-version-select');
+          var selShelf = document.getElementById('newsletter-version-select-shelf');
           sel.innerHTML = '';
+          if(selShelf) selShelf.innerHTML = '';
+          var settingsList = document.getElementById('settings-newsletter-versions-list');
+          settingsList.innerHTML = '';
           if(!data || !data.versions || data.versions.length===0){
-            var o = document.createElement('option'); o.text = 'No versions found'; sel.appendChild(o); return;
+            var o = document.createElement('option'); o.text = 'No versions found'; sel.appendChild(o);
+            if(selShelf) { var o2 = document.createElement('option'); o2.text = 'No versions found'; selShelf.appendChild(o2); }
+            settingsList.innerHTML = '<div class="text-[11px] text-slate-500">No versions found</div>';
+            return;
           }
+          var activeVer = window.CURRENT_NEWSLETTER_VERSION || '';
           data.versions.forEach(function(v){
             var o = document.createElement('option'); o.value = v.name; o.text = v.label; sel.appendChild(o);
+            if(selShelf) { var o2 = document.createElement('option'); o2.value = v.name; o2.text = v.label; selShelf.appendChild(o2); }
+            settingsList.appendChild(renderVersionToggleRow(v, activeVer, 'newsletter'));
           });
-          try{
-            var current = window.CURRENT_NEWSLETTER_VERSION || '';
-            for(var i=0;i<sel.options.length;i++){
-              if(sel.options[i].text===current || sel.options[i].value===current){
-                sel.selectedIndex = i; break;
+          function preselect(selEl, current) {
+            if(!selEl) return;
+            for(var i=0;i<selEl.options.length;i++){
+              if(selEl.options[i].text===current || selEl.options[i].value===current){
+                selEl.selectedIndex = i; break;
               }
             }
-          }catch(e){/* ignore */}
+          }
+          preselect(sel, activeVer);
+          preselect(selShelf, activeVer);
         }catch(e){ console.warn('loadNewsletterVersions failed', e); showToast('Failed to load newsletter versions','error'); }
       }
 
-      async function setNewsletterVersion(){
+      async function toggleVersion(type, version) {
+        var endpoint = type === 'engine' ? '/api/admin/engine/set-version' : '/api/admin/newsletter/set-version';
         try{
-          var sel = document.getElementById('newsletter-version-select');
+          var data = await api(endpoint, {method:'POST', body:JSON.stringify({version: version})}, true);
+          if(data && data.ok){
+            showToast((type==='engine'?'Engine':'Newsletter')+' version activated: '+version,'success');
+            if(type === 'engine') {
+              window.CURRENT_ENGINE_VERSION = version;
+              var lab = document.getElementById('engine-version-label');
+              if(lab) lab.textContent = 'Engine version: ' + version;
+              var disp = document.getElementById('engine-version-display');
+              if(disp) disp.textContent = version;
+              document.getElementById('engine-version-badge').textContent = version;
+            } else {
+              window.CURRENT_NEWSLETTER_VERSION = version;
+              document.getElementById('newsletter-version-badge').textContent = version;
+              document.getElementById('newsletter-version-display').textContent = version;
+            }
+            loadEngineVersions();
+            loadNewsletterVersions();
+          } else {
+            showToast('Failed to set version: '+(data && data.error? data.error : JSON.stringify(data)),'error');
+          }
+        }catch(e){ console.warn('toggleVersion', e); showToast('Activation error','error'); }
+      }
+
+      async function setNewsletterVersion(selectId){
+        selectId = selectId || 'newsletter-version-select';
+        try{
+          var sel = document.getElementById(selectId);
           var chosen = sel.value;
           if(!chosen){ showToast('Select a newsletter version first','warning'); return; }
           requireConfirmation('Set Newsletter Version', 'Set active newsletter version to ' + chosen + '?', async function(){
@@ -754,6 +840,7 @@
               if(data && data.ok){
                 showToast('Newsletter version set to '+chosen,'success');
                 window.CURRENT_NEWSLETTER_VERSION = chosen;
+                loadNewsletterVersions();
               } else {
                 showToast('Failed to set newsletter version: '+(data && data.error? data.error : JSON.stringify(data)),'error');
               }
@@ -762,9 +849,10 @@
         }catch(e){ console.warn('setNewsletterVersion', e); showToast('Newsletter activation error','error'); }
       }
 
-      async function activateEngineVersion(){
+      async function activateEngineVersion(selectId){
+        selectId = selectId || 'engine-version-select';
         try{
-          var sel = document.getElementById('engine-version-select');
+          var sel = document.getElementById(selectId);
           var chosen = sel.value;
           if(!chosen){ showToast('Select a version first','warning'); return; }
           requireConfirmation('Activate Engine Version', 'Activate "'+chosen+'" as active engine for display?', async function(){
@@ -775,6 +863,7 @@
                 window.CURRENT_ENGINE_VERSION = chosen;
                 var lab = document.getElementById('engine-version-label'); if(lab) lab.textContent = 'Engine version: ' + chosen;
                 var disp = document.getElementById('engine-version-display'); if(disp) disp.textContent = chosen;
+                loadEngineVersions();
               } else {
                 showToast('Failed to set active engine: '+(data && data.error? data.error : JSON.stringify(data)),'error');
               }
@@ -784,9 +873,10 @@
       }
 
       document.addEventListener('DOMContentLoaded', function(){
-        try{ var btn = document.getElementById('engine-activate-btn'); if(btn) btn.addEventListener('click', activateEngineVersion); }catch(e){}
-        try{ var btn2 = document.getElementById('newsletter-load-btn'); if(btn2) btn2.addEventListener('click', setNewsletterVersion); }catch(e){}
-        try{ var btn3 = document.getElementById('newsletter-refresh-btn'); if(btn3) btn3.addEventListener('click', loadNewsletterVersions); }catch(e){}
+        // Shelf-specific version button bindings (main buttons bound in init() below)
+        try{ var btn4 = document.getElementById('engine-activate-btn-shelf'); if(btn4) btn4.addEventListener('click', function(){ activateEngineVersion('engine-version-select-shelf'); }); }catch(e){}
+        try{ var btn5 = document.getElementById('newsletter-load-btn-shelf'); if(btn5) btn5.addEventListener('click', function(){ setNewsletterVersion('newsletter-version-select-shelf'); }); }catch(e){}
+        try{ var btn6 = document.getElementById('newsletter-refresh-btn-shelf'); if(btn6) btn6.addEventListener('click', loadNewsletterVersions); }catch(e){}
         // Load versions after page loads
         setTimeout(function(){ loadEngineVersions(); loadNewsletterVersions(); }, 250);
 
@@ -795,7 +885,7 @@
           try{
             var lab = document.getElementById('engine-version-label');
             var disp = document.getElementById('engine-version-display');
-            var fbi = window.FORENSIC_AUDIT_STAMP || 'A++-INTEL-v11.0.4 | 2026-07-12 | IMAGE_VAULT: 5_UNIQUE_IMGS_PER_TOPIC + IMG_ID_QUERY_PARAM + DOUBLE_LEDGER_REMOVED';
+            var fbi = window.FORENSIC_AUDIT_STAMP || 'A++-INTEL-v11.0.5 | 2026-07-16 | PIPELINE_FIX: TEMPLATE_WRAP_RESTORED + CELERY_GRACEFUL_FALLBACK + EMAIL_TEMPLATE_RECOVERY + MIME_MULTIPART_ALTERNATIVE + PREMIUM_LAYOUT_BLUEPRINT + LIST_UNSUBSCRIBE + PRECEDENCE_BULK + A++_HIGH_DENSITY_ENGINE + QUALITY_GATE + RECOVERY_LOOP';
             if (lab) lab.textContent = 'Engine version: ' + fbi;
             if (disp) disp.textContent = fbi;
             // Also force the select prefill if present
@@ -829,7 +919,7 @@
         try {
           var stampEl = document.getElementById('forensic-audit-stamp');
           if (stampEl && (!stampEl.textContent || stampEl.textContent.indexOf('PENDING')>-1 || stampEl.textContent.indexOf('{' + '{')>-1)) {
-            stampEl.textContent = (window.FORENSIC_AUDIT_STAMP || 'A++-INTEL-v11.0.4 | 2026-07-12 | IMAGE_VAULT: 5_UNIQUE_IMGS_PER_TOPIC + IMG_ID_QUERY_PARAM + DOUBLE_LEDGER_REMOVED');
+            stampEl.textContent = (window.FORENSIC_AUDIT_STAMP || 'A++-INTEL-v11.0.5 | 2026-07-16 | PIPELINE_FIX: TEMPLATE_WRAP_RESTORED + CELERY_GRACEFUL_FALLBACK + EMAIL_TEMPLATE_RECOVERY + MIME_MULTIPART_ALTERNATIVE + PREMIUM_LAYOUT_BLUEPRINT + LIST_UNSUBSCRIBE + PRECEDENCE_BULK + A++_HIGH_DENSITY_ENGINE + QUALITY_GATE + RECOVERY_LOOP');
           }
           var tsEl = document.getElementById('forensic-audit-ts');
           if (tsEl && (!tsEl.textContent || tsEl.textContent.indexOf('{' + '{')>-1)) {
@@ -2050,6 +2140,27 @@ async function refreshRoster() {
             <h4 class="text-sm font-semibold text-cyan-400 mb-3 flex items-center gap-2"><i class="fas fa-paper-plane"></i> Delivery System</h4>
             <p class="text-[11px] text-slate-500" id="settings-delivery-version-display">Delivery: {{ delivery_system_version }} &nbsp;·&nbsp; Deployed: {{ deploy_timestamp }}</p>
             <p class="text-[11px] text-slate-500 mt-1" id="settings-delivery-status-display">Status: <span id="settings-delivery-status">checking...</span></p>
+          </div>
+
+          <!-- Version Control -->
+          <div class="bg-slate-800/50 rounded-xl p-4 border border-slate-700 md:col-span-2">
+            <h3 class="text-sm font-semibold text-purple-400 mb-3 flex items-center gap-2"><i class="fas fa-code-branch"></i> Version Control</h3>
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <!-- Engine Versions -->
+              <div>
+                <h4 class="text-xs font-semibold text-emerald-400 mb-2 flex items-center gap-1"><i class="fas fa-microchip"></i> Engine Versions</h4>
+                <div id="settings-engine-versions-list" class="space-y-1 max-h-48 overflow-y-auto pr-1">
+                  <div class="text-[11px] text-slate-500">Loading...</div>
+                </div>
+              </div>
+              <!-- Newsletter Versions -->
+              <div>
+                <h4 class="text-xs font-semibold text-blue-400 mb-2 flex items-center gap-1"><i class="fas fa-newspaper"></i> Newsletter Versions</h4>
+                <div id="settings-newsletter-versions-list" class="space-y-1 max-h-48 overflow-y-auto pr-1">
+                  <div class="text-[11px] text-slate-500">Loading...</div>
+                </div>
+              </div>
+            </div>
           </div>
 
         </div>
