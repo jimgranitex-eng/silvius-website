@@ -22,6 +22,7 @@ from flask_cors import CORS
 import json
 import shutil
 import datetime
+from datetime import timedelta
 
 # A++ SCHEDULER: APScheduler for automated delivery & reservoir management
 try:
@@ -3043,7 +3044,7 @@ def _enqueue_trial_activation(payload):
             
             with app.app_context():
                 # Use the new A++ High-Density Content Engine v11.0.5
-                html_body = generate_premium_newsletter_v11_0_5(
+                raw_intelligence_content = generate_premium_newsletter_v11_0_5(
                     newsletter_sections=[{
                         'title': tp,
                         'html': content_html or "<p>Welcome to Silvius.</p>",
@@ -3055,6 +3056,24 @@ def _enqueue_trial_activation(payload):
                     body_override=None,
                     hero_image_override=payload.get('hero_image'),
                     source_ledger_override=None
+                )
+                
+                # PIPELINE FIX: Wrap raw content in email-safe envelope template
+                issue_date = datetime.datetime.now().strftime('%B %d, %Y')
+                trial_expires_at = (datetime.datetime.now() + timedelta(days=3)).strftime('%B %d, %Y')
+                
+                html_body = render_template(
+                    'newsletter_premium.html',
+                    main_content=raw_intelligence_content,
+                    topic=tp,
+                    user_email=em,
+                    token=token,
+                    plan=plan_type,
+                    article_id=article_id,
+                    engine_version=CURRENT_ENGINE_VERSION,
+                    audit_stamp=FORENSIC_AUDIT_STAMP,
+                    issue_date=issue_date,
+                    trial_expires_at=trial_expires_at
                 )
         except Exception as e:
             logger.warning('High-density engine render failed, falling back to simple HTML: %s', e)
