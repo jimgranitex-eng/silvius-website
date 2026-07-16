@@ -2,11 +2,11 @@ NEWSLETTER EMPIRE - SYSTEM DOCUMENTATION
 ===========================================
 Version: v11.0.5-A++ | 2026-07-16 | PIPELINE_FIX: TEMPLATE_WRAP_RESTORED + CELERY_GRACEFUL_FALLBACK + EMAIL_TEMPLATE_RECOVERY + MIME_FIX + PREMIUM_LAYOUT_BLUEPRINT + DELIVERABILITY_IMPROVEMENTS
 Forensic Stamp: A++-INTEL-v11.0.5 | 2026-07-16 | TEMPLATE_WRAP_RESTORED + CELERY_GRACEFUL_FALLBACK + EMAIL_TEMPLATE_RECOVERY + MIME_MULTIPART_ALTERNATIVE + PREMIUM_LAYOUT_BLUEPRINT + LIST_UNSUBSCRIBE + PRECEDENCE_BULK + A++_HIGH_DENSITY_ENGINE + QUALITY_GATE + RECOVERY_LOOP
-Audit Timestamp: 2026-07-16T05:45:00-04:00
+Audit Timestamp: 2026-07-16T18:45:00-04:00
 
 Generated: 2026-07-16
 Branch: feat/v6.9-premium-facelift
-Commit: c6a680f1
+Commit: 9bfd05f0
 
 ================================================================================
 1. SYSTEM OVERVIEW
@@ -582,6 +582,87 @@ f888f738 - fix: resolve trial activation 500, Tailwind CDN, Font Awesome warning
   - Wrapped data-call delegation handler in proper <script> tag
 
 ================================================================================
+11. PRODUCTION DIAGNOSTIC — 2026-07-16 (LIVE ENVIRONMENT STATE)
+================================================================================
+
+11.1 Version Mismatch Confirmed
+--------------------------------
+DOCUMENTED VERSION (Git HEAD): v11.0.5-A++ | Commit 9bfd05f0
+DEPLOYED VERSION (Render):     v11.0.2-A++
+
+EVIDENCE:
+- Landing page footer shows "v11.0.2-A++"
+- AI Command Center header shows "v11.0.2-A++"
+- Fixes in v11.0.5 (template wrap restoration, Celery fallback, HMAC token generation) NOT ACTIVE in production
+
+ROOT CAUSE: Render auto-deploy may have stalled, or manual deploy required to pick up latest commit.
+
+11.2 Email Rendering Regression (Confirmed Live)
+-------------------------------------------------
+SYMPTOM: Email to uubjin@gmail.com renders with:
+- White background (not #0b0f19)
+- Serif fonts (not Helvetica Neue)
+- Blue underlined links (not styled CTA buttons)
+- No gold header band (#d97706)
+- No 600px container table
+
+DIAGNOSIS: Production running v11.0.2 which contains the `ed04355e` regression — `_enqueue_trial_activation` bypasses `newsletter_premium.html` entirely and sends raw `generate_premium_newsletter_v11_0_5()` output.
+
+FIX STATUS: Code fix committed (7b02aee3) and pushed; NOT DEPLOYED.
+
+11.3 VIP Unlock Portal 401 Error (Confirmed Live)
+--------------------------------------------------
+SYMPTOM: GET /api/unlock-edition?token=TRIAL_FALLBACK → 401 Unauthorized
+
+LOGS:
+2026-07-16 18:38:36,333 WARNING silvius: Invalid or expired HMAC token presented for /api/unlock-edition
+
+DIAGNOSIS: v11.0.2 pipeline injects literal string "TRIAL_FALLBACK" instead of generating cryptographic HMAC token via `_sign_token()`. The fallback path in `_send_trial_day_fallback()` uses this dummy token.
+
+FIX STATUS: v11.0.5 restores proper `_sign_token(em, article_id)` call in template-wrapped pipeline; NOT DEPLOYED.
+
+11.4 Graceful Degradation — OPERATIONAL
+----------------------------------------
+LOG EVIDENCE:
+2026-07-16 18:38:31,585 INFO silvius: [TRIAL_DRIP FALLBACK] Sent Day 0 email to uubjin@gmail.com
+
+Celery fallback chain (commit c6a680f1) working correctly:
+1. `_get_task('schedule_trial_sequence')` returns None (no Redis)
+2. Falls back to `_get_task('send_trial_day_email')` → None
+3. Executes `_send_trial_day_fallback()` in background thread
+4. Email delivered via `delivery_agent_send()`
+
+11.5 Dashboard Telemetry — HEALTHY
+-----------------------------------
+All admin endpoints returning 200:
+- /api/admin/system-status (polled every 8s)
+- /api/health
+- /api/audit/log
+- /api/admin/subscribers
+- /api/admin/last-emails
+- /api/admin/engine/status
+
+Polling loops (`updateSystemStatus`, `refreshLivePanels`, `syncControlTruth`) functioning normally.
+
+11.6 Browser Console Noise — BENIGN (External)
+-----------------------------------------------
+SOURCE: MetaMask browser extension (moz-extension://4bb05d8a-efdf-49b7-9882-343c4a439f2e)
+ARTIFACTS:
+- MaxListenersExceededWarning (EventEmitter leaks in extension)
+- ObjectMultiplex orphaned streams ("background-liveness", "metamask-multichain-provider")
+- CSP warnings (x-frame-options, unsafe-inline)
+- Deprecated API warnings (InstallTrigger, MouseEvent.mozPressure, Window.fullScreen)
+
+ASSESSMENT: Zero impact on application. Extension-injected content scripts only.
+
+11.7 Required Action
+---------------------
+DEPLOY v11.0.5-A++ TO RENDER:
+1. Render Dashboard → silvius-website → Manual Deploy → "Clear build cache & deploy"
+2. Wait for build complete → verify boot log shows "v11.0.5-A++ | 2026-07-16 | PIPELINE_FIX..."
+3. Verify /api/health returns version v11.0.5-A++
+4. Test fire: POST /api/office/test-fire → confirm dark theme in Gmail
+5. Trial signup → confirm HMAC token generated (not TRIAL_FALLBACK) → VIP unlock works==
 9. FILE STRUCTURE
 ================================================================================
 9. FILE STRUCTURE
