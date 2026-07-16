@@ -2808,6 +2808,31 @@ def seed_reservoir_if_empty(topic):
 
 
 # --- Delivery helper ----------------------------------------------
+
+def _html_to_text(html: str) -> str:
+    """Convert HTML to plain text by stripping tags and normalizing whitespace."""
+    if not html:
+        return ''
+    try:
+        # Remove script/style content
+        text = re.sub(r'<(script|style)[^>]*>.*?</\1>', '', html, flags=re.DOTALL | re.IGNORECASE)
+        # Replace <br>, <p>, <div> with newlines
+        text = re.sub(r'<br\s*/?>', '\n', text, flags=re.IGNORECASE)
+        text = re.sub(r'</?(p|div|h[1-6]|li|tr|td|th)[^>]*>', '\n', text, flags=re.IGNORECASE)
+        # Remove remaining tags
+        text = re.sub(r'<[^>]+>', '', text)
+        # Decode HTML entities
+        import html as _html
+        text = _html.unescape(text)
+        # Normalize whitespace
+        text = re.sub(r'\n\s*\n', '\n\n', text)
+        text = re.sub(r'[ \t]+', ' ', text)
+        return text.strip()
+    except Exception:
+        return ''
+
+
+# --- Delivery helper ----------------------------------------------
 def delivery_agent_send(target_email, subject, html_content):
     """Send email via Resend SDK if available, otherwise fall back to HTTP.
     Always record an entry in `delivery_logs`.
