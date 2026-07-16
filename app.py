@@ -6018,7 +6018,7 @@ except Exception:
 import re
 from urllib.parse import urlparse
 from datetime import datetime
-import _html as _html
+import html as _html
 
 # ================================================================================
 # A++ HIGH-DENSITY CONTENT ENGINE FOR V1 AUTONOMOUS MINISCRAPER
@@ -6040,7 +6040,7 @@ def generate_premium_newsletter_v11_0_5(newsletter_sections, topic="General", bo
     import re
     from urllib.parse import urlparse
     from datetime import datetime
-    import _html as _html
+    import html as _html
 
     # 1. Initialize structural layout arrays
     html_parts = []
