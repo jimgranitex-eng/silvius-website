@@ -1,8 +1,8 @@
 NEWSLETTER EMPIRE - SYSTEM DOCUMENTATION
 ===========================================
-Version: v11.0.5-A++ | 2026-07-16 | EMAIL_TEMPLATE_RECOVERY + MIME_FIX + PREMIUM_LAYOUT_BLUEPRINT + DELIVERABILITY_IMPROVEMENTS
-Forensic Stamp: A++-INTEL-v11.0.5 | 2026-07-16 | EMAIL_TEMPLATE_RECOVERY + MIME_MULTIPART_ALTERNATIVE + PREMIUM_LAYOUT_BLUEPRINT + LIST_UNSUBSCRIBE + PRECEDENCE_BULK + A++_HIGH_DENSITY_ENGINE + QUALITY_GATE + RECOVERY_LOOP
-Audit Timestamp: 2026-07-16T02:30:00-04:00
+Version: v11.0.5-A++ | 2026-07-16 | PIPELINE_FIX: TEMPLATE_WRAP_RESTORED + EMAIL_TEMPLATE_RECOVERY + MIME_FIX + PREMIUM_LAYOUT_BLUEPRINT + DELIVERABILITY_IMPROVEMENTS
+Forensic Stamp: A++-INTEL-v11.0.5 | 2026-07-16 | TEMPLATE_WRAP_RESTORED + EMAIL_TEMPLATE_RECOVERY + MIME_MULTIPART_ALTERNATIVE + PREMIUM_LAYOUT_BLUEPRINT + LIST_UNSUBSCRIBE + PRECEDENCE_BULK + A++_HIGH_DENSITY_ENGINE + QUALITY_GATE + RECOVERY_LOOP
+Audit Timestamp: 2026-07-16T03:45:00-04:00
 
 Generated: 2026-07-16
 Branch: feat/v6.9-premium-facelift
@@ -76,10 +76,30 @@ _enqueue_trial_activation(payload):
   1. Persist to delivery_logs for durable auditing
   2. Force-refresh reservoir (seed_reservoir_if_empty)
   3. Reserve unused article (mark is_used=1)
-  5. Render newsletter_premium.html template
+  4. Generate raw intelligence content via generate_premium_newsletter_v11_0_5()
+  5. WRAP IN TEMPLATE: render_template('newsletter_premium.html', main_content=raw_content, ...)
   6. Generate HMAC token for unlock link
   7. Send via delivery_agent_send
   8. Update subscriber.last_newsletter_sent_at
+
+=== CRITICAL BUG FIX (2026-07-16) ===
+BUG: Commit ed04355e introduced a regression where _enqueue_trial_activation bypassed
+     newsletter_premium.html entirely. It called generate_premium_newsletter_v11_0_5()
+     and sent the raw inner HTML directly to delivery_agent_send.
+     
+RESULT: Gmail received raw content blocks WITHOUT the dark-theme envelope template
+        (no #0b0f19 background, no gold header band, no 600px container table).
+        Rendered as white background, serif fonts, blue links.
+
+FIX: Restore template wrapping in _enqueue_trial_activation (app.py ~line 3044-3065):
+     raw_intelligence_content = generate_premium_newsletter_v11_0_5(...)
+     html_body = render_template('newsletter_premium.html',
+         main_content=raw_intelligence_content,
+         topic=tp, user_email=em, token=token, plan=plan_type,
+         engine_version=CURRENT_ENGINE_VERSION, audit_stamp=FORENSIC_AUDIT_STAMP,
+         issue_date=datetime.datetime.now().strftime('%B %d, %Y'),
+         trial_expires_at=trial_expires_at)
+     delivery_agent_send(em, subject, html_body)
 
 Template variables passed to newsletter_premium.html:
 - topic, user_email, main_content (safe), token, plan, article_id
@@ -433,6 +453,13 @@ e538a71e - docs: update newsletter1920.txt with latest commits (2087d8b4, 2087d8
   - 600px container, gold header band, token-gated VIP unlock CTA, clean footer
   - Committed and pushed; Render auto-deploy triggered
 
+63376601-fix (followup) - fix: restore template wrapping in _enqueue_trial_activation (PIPELINE FIX)
+  - BUG: ed04355e bypassed newsletter_premium.html entirely; sent raw generate_premium_newsletter_v11_0_5() output
+  - EFFECT: Gmail rendered white bg, serif fonts, blue links — no dark theme, no gold header, no container
+  - FIX: Wrap raw intelligence content in render_template('newsletter_premium.html', main_content=...)
+  - LOCATION: app.py _enqueue_trial_activation() ~lines 3044-3065
+  - VERIFY: Test fire via /api/office/test-fire or trial signup → confirm dark theme in Gmail
+
 7e2578e7 - docs: update newsletter1920.txt with latest commit history - MIME fixes, UTF-8 encoding, template UTF-8 reading
 
 eacc3654 - fix: add MIMEMultipart and MIMEText imports for proper multipart/alternative email delivery
@@ -458,6 +485,12 @@ ed04355e - feat: implement premium layout per blueprint - visual layout order + 
   - newsletter_premium.html: Complete redesign to match premium layout blueprint (see above)
   - Updated newsletter1920.txt with latest commits
   - Updated .silvius.agent.md memory file
+
+  === REGRESSION INTRODUCED ===
+  - This commit REPLACED the template wrap with direct engine output
+  - _enqueue_trial_activation now calls generate_premium_newsletter_v11_0_5() and sends raw HTML
+  - newsletter_premium.html envelope (dark theme, gold header, 600px table) COMPLETELY BYPASSED
+  - Fixed in followup: 63376601-fix (template wrapping restored)
 
 2087d8b4 - docs: update memory file with latest A++ Quality Gate, Image Vault, and Delivery System state
   - Updated .silvius.agent.md with A++ Quality Gate, Image Vault, Recovery Loop, and Delivery System state
