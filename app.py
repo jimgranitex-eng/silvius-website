@@ -15,6 +15,8 @@ import random
 import re
 import feedparser
 from urllib.parse import urlparse, quote_plus
+from email.mime.multipart import MIMEMultipart
+from email.mime.text import MIMEText
 from flask import Flask, request, jsonify, make_response, send_from_directory, redirect, render_template, session, Response, stream_with_context
 from flask_cors import CORS
 import json
