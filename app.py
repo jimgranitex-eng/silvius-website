@@ -6167,14 +6167,28 @@ def generate_premium_newsletter_v11_0_5(newsletter_sections, topic="General", bo
         lead_article = newsletter_sections[0]
         bullet_items = newsletter_sections[1:] if len(newsletter_sections) > 1 else []
 
-    # 2. Add Top-Tier Hero Image Block
-    if FINAL_IMAGE_VALID and hero_image:
+    # 2. Add Top-Tier Hero Image Block (v11.0.5 FIX: define FINAL_IMAGE_VALID + Vault fallback)
+    hero_image = hero_image_override or None
+    if not hero_image:
+        # Vault fallback — pick random topic-appropriate image with IMAGE_ID tracking
+        safe_topic = str(topic).lower()
+        vault_key = 'default'
+        for key in GLOBAL_IMAGE_MAP:
+            if key in safe_topic:
+                vault_key = key
+                break
+        vault_list = GLOBAL_IMAGE_MAP.get(vault_key, GLOBAL_IMAGE_MAP['default'])
+        hero_image = random.choice(vault_list) if vault_list else GLOBAL_IMAGE_MAP['default'][0]
+        logger.info(f"[IMAGE] v11.0.5 Vault fallback for '{topic}': {hero_image[:60]}...")
+    
+    if hero_image and isinstance(hero_image, str) and hero_image.strip():
+        img_url = hero_image.strip()
         html_parts.append(
             f"<div style='margin-bottom:32px; text-align:center;'>"
-            f"  <img src='{hero_image.strip()}' style='width:100%; max-width:700px; height:auto; "
-            f"  border:2px solid #2d3748; padding:4px; background:#0f172a;' alt='Silvius Intelligence Briefing — {topic}'>"
+            f"  <img src='{img_url}' style='width:100%; max-width:700px; height:auto; "
+            f"  border:2px solid #2d3748; padding:4px; background:#0f172a;' alt='Silvius Intelligence Briefing &mdash; {topic}'>"
             f"  <div style='font-size:10px; color:#64748b; margin-top:8px; font-style:italic; letter-spacing:1px; text-transform:uppercase;'>"
-            f"    — Intelligence Asset — Source Imagery —"
+            f"    &mdash; Intelligence Asset &mdash; Source Imagery &mdash;"
             f"  </div>"
             f"</div>"
         )
