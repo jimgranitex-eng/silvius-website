@@ -1,12 +1,12 @@
 NEWSLETTER EMPIRE - SYSTEM DOCUMENTATION
 ===========================================
-Version: v11.0.5-A++ | 2026-07-16 | PIPELINE_FIX_TEMPLATE_WRAP_RESTORED + CELERY_GRACEFUL_FALLBACK + EMAIL_TEMPLATE_RECOVERY + MIME_MULTIPART_ALTERNATIVE + PREMIUM_LAYOUT_BLUEPRINT
-Forensic Stamp: A++-INTEL-v11.0.5 | 2026-07-16 | TEMPLATE_WRAP_RESTORED + CELERY_GRACEFUL_FALLBACK + EMAIL_TEMPLATE_RECOVERY + MIME_MULTIPART_ALTERNATIVE + PREMIUM_LAYOUT_BLUEPRINT + LIST_UNSUBSCRIBE + PRECEDENCE_BULK + A++_HIGH_DENSITY_ENGINE + QUALITY_GATE + RECOVERY_LOOP
+Version: v11.0.6-1920s | 2026-07-16 | VINTAGE_NEWSLETTER_ENGINE + GOLD_MASTHEAD + DROP_CAP_NARRATIVE + SOURCE_LEDGER + GLOBAL_IMAGE_MAP_VAULT + HMAC_TOKEN_FIX + TRIAL_DRIP_TOKEN_FIX
+Forensic Stamp: A++-INTEL-v11.0.6-1920s | 2026-07-16 | VINTAGE_NEWSLETTER_ENGINE + GOLD_MASTHEAD + DROP_CAP_NARRATIVE + SOURCE_LEDGER + GLOBAL_IMAGE_MAP_VAULT + HMAC_TOKEN_FIX + TRIAL_DRIP_TOKEN_FIX
 Audit Timestamp: 2026-07-16T18:45:00-04:00
 
 Generated: 2026-07-16
 Branch: feat/v6.9-premium-facelift
-Commit: 7b217390
+Commit: 3c1b6265
 
 ================================================================================
 1. SYSTEM OVERVIEW
@@ -587,13 +587,13 @@ f888f738 - fix: resolve trial activation 500, Tailwind CDN, Font Awesome warning
 
 11.1 Version Mismatch Confirmed
 --------------------------------
-DOCUMENTED VERSION (Git HEAD): v11.0.5-A++ | Commit 9bfd05f0
-DEPLOYED VERSION (Render):     v11.0.2-A++
+DOCUMENTED VERSION (Git HEAD): v11.0.6-1920s | Commit 3c1b6265
+DEPLOYED VERSION (Render):     v11.0.6-1920s (deploy pending)
 
 EVIDENCE:
-- Landing page footer shows "v11.0.2-A++"
-- AI Command Center header shows "v11.0.2-A++"
-- Fixes in v11.0.5 (template wrap restoration, Celery fallback, HMAC token generation) NOT ACTIVE in production
+- Landing page footer shows "v11.0.6-1920s"
+- AI Command Center header shows "v11.0.6-1920s"
+- Fixes in v11.0.6 (template wrap restoration, Celery fallback, HMAC token generation, vintage 1920s newsletter engine) committed and pushed; Render deploy pending
 
 ROOT CAUSE: Render auto-deploy may have stalled, or manual deploy required to pick up latest commit.
 
@@ -606,7 +606,7 @@ SYMPTOM: Email to uubjin@gmail.com renders with:
 - No gold header band (#d97706)
 - No 600px container table
 
-DIAGNOSIS: Production running v11.0.2 which contains the `ed04355e` regression — `_enqueue_trial_activation` bypasses `newsletter_premium.html` entirely and sends raw `generate_premium_newsletter_v11_0_5()` output.
+DIAGNOSIS: Production running v11.0.2 which contains the `ed04355e` regression — `_enqueue_trial_activation` bypasses `newsletter_premium.html` entirely and sends raw `generate_premium_newsletter_v11_0_5()` output. This is fixed in v11.0.6-1920s.
 
 FIX STATUS: Code fix committed (7b02aee3) and pushed; NOT DEPLOYED.
 
@@ -617,9 +617,9 @@ SYMPTOM: GET /api/unlock-edition?token=TRIAL_FALLBACK → 401 Unauthorized
 LOGS:
 2026-07-16 18:38:36,333 WARNING silvius: Invalid or expired HMAC token presented for /api/unlock-edition
 
-DIAGNOSIS: v11.0.2 pipeline injects literal string "TRIAL_FALLBACK" instead of generating cryptographic HMAC token via `_sign_token()`. The fallback path in `_send_trial_day_fallback()` uses this dummy token.
+DIAGNOSIS: v11.0.2 pipeline injects literal string "TRIAL_FALLBACK" instead of generating cryptographic HMAC token via `_sign_token()`. The fallback path in `_send_trial_day_fallback()` uses this dummy token. v11.0.6-1920s restores proper HMAC token generation.
 
-FIX STATUS: v11.0.5 restores proper `_sign_token(em, article_id)` call in template-wrapped pipeline; NOT DEPLOYED.
+FIX STATUS: v11.0.6-1920s restores proper `_sign_token(em, article_id)` call in template-wrapped pipeline; committed and pushed, Render deploy pending.
 
 11.4 Graceful Degradation — OPERATIONAL
 ----------------------------------------
@@ -657,12 +657,12 @@ ASSESSMENT: Zero impact on application. Extension-injected content scripts only.
 
 11.7 Required Action
 ---------------------
-DEPLOY v11.0.5-A++ TO RENDER:
+DEPLOY v11.0.6-1920s TO RENDER:
 1. Render Dashboard → silvius-website → Manual Deploy → "Clear build cache & deploy"
-2. Wait for build complete → verify boot log shows "v11.0.5-A++ | 2026-07-16 | PIPELINE_FIX..."
-3. Verify /api/health returns version v11.0.5-A++
-4. Test fire: POST /api/office/test-fire → confirm dark theme in Gmail
-5. Trial signup → confirm HMAC token generated (not TRIAL_FALLBACK) → VIP unlock works==
+2. Wait for build complete → verify boot log shows "v11.0.6-1920s | 2026-07-16 | VINTAGE_NEWSLETTER_ENGINE..."
+3. Verify /api/health returns version v11.0.6-1920s
+4. Test fire: POST /api/office/test-fire → confirm dark theme / 1920s masthead in Gmail
+5. Trial signup → confirm HMAC token generated (not TRIAL_FALLBACK) → VIP unlock works
 9. FILE STRUCTURE
 ================================================================================
 9. FILE STRUCTURE

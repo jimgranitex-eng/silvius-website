@@ -1,12 +1,12 @@
 # Silvius Project - Chat History & Work Log
-# Last Updated: 2026-07-14
+# Last Updated: 2026-07-16
 # Branch: feat/v6.9-premium-facelift
-# Latest Commit: 63b4e20a
+# Latest Commit: 3c1b6265
 
 ## Session Summary (2026-07-14)
 
 ### Objective
-Build Growth Schedule Board with 3-day delivery setup and service type selector on admin dashboard, fix scheduler board API issues, update GitHub and version.
+Build Growth Schedule Board with 3-day delivery setup and service type selector on admin dashboard, fix scheduler board API issues, update GitHub and version. Then bump to v11.0.6-1920s vintage newsletter engine with HMAC token fix for trial drips.
 
 ### Work Completed
 
@@ -50,12 +50,14 @@ Added missing columns via ALTER TABLE:
 - `delivery_logs.source`
 
 #### 5. Version Bump
-- `CURRENT_ENGINE_VERSION`: v11.0.5-A++ | 2026-07-14 | GROWTH_SCHEDULE_BOARD + 3_DAY_DELIVERY + SERVICE_TYPE_SELECTOR + ADMIN_KEY_503_FIX
-- `CURRENT_NEWSLETTER_VERSION`: v11.0.5-A++ | 2026-07-14 | GROWTH_SCHEDULE_BOARD + 3_DAY_DELIVERY + SERVICE_TYPE_SELECTOR + ADMIN_KEY_503_FIX
-- `FORENSIC_AUDIT_STAMP`: A++-INTEL-v11.0.5 | 2026-07-14 | GROWTH_SCHEDULE: 3_DAY_DELIVERY + SERVICE_TYPE_TRIAL_STANDARD_PREMIUM_CUSTOM + ADMIN_KEY_VALIDATION
+- `CURRENT_ENGINE_VERSION`: v11.0.6-1920s | 2026-07-16 | VINTAGE_NEWSLETTER_ENGINE + GOLD_MASTHEAD + DROP_CAP_NARRATIVE + SOURCE_LEDGER + GLOBAL_IMAGE_MAP_VAULT + HMAC_TOKEN_FIX + TRIAL_DRIP_TOKEN_FIX
+- `CURRENT_NEWSLETTER_VERSION`: v11.0.6-1920s | 2026-07-16 | VINTAGE_NEWSLETTER_ENGINE + GOLD_MASTHEAD + DROP_CAP_NARRATIVE + SOURCE_LEDGER + GLOBAL_IMAGE_MAP_VAULT + HMAC_TOKEN_FIX + TRIAL_DRIP_TOKEN_FIX
+- `FORENSIC_AUDIT_STAMP`: A++-INTEL-v11.0.6-1920s | 2026-07-16 | VINTAGE_NEWSLETTER_ENGINE + GOLD_MASTHEAD + DROP_CAP_NARRATIVE + SOURCE_LEDGER + GLOBAL_IMAGE_MAP_VAULT + HMAC_TOKEN_FIX + TRIAL_DRIP_TOKEN_FIX
 
 ### Git History
 ```
+3c1b6265 chore: bump dashboard version stamp to v11.0.6-1920s and fix data-call handler syntax
+d1e1f9e0 v11.0.6-1920s: vintage newsletter engine, HMAC token fix for trial drips, HTML-stripped raw
 63b4e20a feat: growth schedule board with 3-day delivery & service type selector
 9a1e9084 chore: version bump to v11.0.5-A++ | 2026-07-14
 fc46cb58 feat: growth schedule board with 3-day delivery & service type selector
@@ -79,12 +81,15 @@ fc46cb58 feat: growth schedule board with 3-day delivery & service type selector
 
 ### Files Modified
 - `app.py` - API fixes, DB migrations, version bump
-- `templates/admin.html` - Growth Schedule Board UI + JS functions
+- `templates/admin.html` - Growth Schedule Board UI + JS functions; v11.0.6-1920s version stamp + data-call handler syntax fix
 - `templates/admin_growth_patch.html` - Patch template
+- `MEMORY.md` - Version sync to v11.0.6-1920s
+- `newsletter1920.txt` - Version sync to v11.0.6-1920s
+- `.silvius.agent.md` - Version sync to v11.0.6-1920s
 
 ### Git Status
 - Branch: `feat/v6.9-premium-facelift`
-- Latest commit: `63b4e20a`
+- Latest commit: `3c1b6265`
 - Pushed to: `origin/feat/v6.9-premium-facelift`
 
 ---
