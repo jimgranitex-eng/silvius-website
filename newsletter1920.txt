@@ -1,12 +1,12 @@
 NEWSLETTER EMPIRE - SYSTEM DOCUMENTATION
 ===========================================
-Version: v11.0.5-A++ | 2026-07-15 | GROWTH_SCHEDULE_BOARD + 3_DAY_DELIVERY + SERVICE_TYPE_SELECTOR + ADMIN_KEY_503_FIX + VERSION_AUTO_UPDATE
-Forensic Stamp: A++-INTEL-v11.0.5 | 2026-07-15 | GROWTH_SCHEDULE: 3_DAY_DELIVERY + SERVICE_TYPE_TRIAL_STANDARD_PREMIUM_CUSTOM + ADMIN_KEY_VALIDATION + QUALITY_GATE + RECOVERY_LOOP
-Audit Timestamp: 2026-07-15T16:55:00-07:00
+Version: v11.0.5-A++ | 2026-07-16 | EMAIL_TEMPLATE_RECOVERY + MIME_FIX + PREMIUM_LAYOUT_BLUEPRINT + DELIVERABILITY_IMPROVEMENTS
+Forensic Stamp: A++-INTEL-v11.0.5 | 2026-07-16 | EMAIL_TEMPLATE_RECOVERY + MIME_MULTIPART_ALTERNATIVE + PREMIUM_LAYOUT_BLUEPRINT + LIST_UNSUBSCRIBE + PRECEDENCE_BULK + A++_HIGH_DENSITY_ENGINE + QUALITY_GATE + RECOVERY_LOOP
+Audit Timestamp: 2026-07-16T02:30:00-04:00
 
-Generated: 2026-07-15
+Generated: 2026-07-16
 Branch: feat/v6.9-premium-facelift
-Commit: 7d4f931d
+Commit: 63376601
 
 ================================================================================
 1. SYSTEM OVERVIEW
@@ -425,6 +425,39 @@ e88beaf5 - feat: A++ High-Density Content Engine + CSS Footer Table Contrast Fix
   - Memory sync: updated .silvius.agent.md with full change log
 
 e538a71e - docs: update newsletter1920.txt with latest commits (2087d8b4, 2087d8b4, 4380675c) - Memory Sync, Image Vault, Quality Gate, Recovery Loop, Delivery System
+
+63376601 - fix: email-safe newsletter template with inline styles (Step B recovery)
+  - Replaced Tailwind-dependent newsletter_premium.html with email-safe table-based layout
+  - All CSS inlined directly on table/tr/td elements (no <style> blocks, no external deps)
+  - Dark theme (#0b0f19 bg, #111827 header, #d97706 gold accents) preserved for Gmail
+  - 600px container, gold header band, token-gated VIP unlock CTA, clean footer
+  - Committed and pushed; Render auto-deploy triggered
+
+7e2578e7 - docs: update newsletter1920.txt with latest commit history - MIME fixes, UTF-8 encoding, template UTF-8 reading
+
+eacc3654 - fix: add MIMEMultipart and MIMEText imports for proper multipart/alternative email delivery
+  - Added MIMEMultipart, MIMEText imports to app.py
+  - Enables text/plain + text/html multipart emails for better deliverability
+
+ed04355e - feat: implement premium layout per blueprint - visual layout order + content priority order
+  - newsletter_premium.html: Complete redesign to match premium layout blueprint
+    - Outer Page Header with Silvius Empire branding
+    - Inner Card Container with Masthead, Category, Tagline, Metadata
+    - Featured Image (portrait orientation with caption)
+    - Lead Featured Headline + Editorial Subhead
+    - Executive Summary with Drop Cap
+    - Curated Intel Briefs (bullet list with bold anchors)
+    - Sign-off Callout: 'Our correspondents continue to monitor this sector with diligence.'
+    - Feedback Loop (Yes/No/IDK links)
+    - Section Divider
+    - Footer Masthead & Disclaimer
+    - Intelligence Assessment Grid (intelligence-ledger-table)
+    - Outer Page Footer with copyright
+  - app.py: Updated _enqueue_trial_activation to use generate_premium_newsletter_v11_0_5 (A++ High-Density Content Engine v1.0) instead of render_template
+  - delivery_agent_send: Enhanced with multipart/alternative, List-Unsubscribe, Precedence: bulk, List-Unsubscribe-Post, X-Entity-Ref-ID, X-Mailer headers and text/plain version for better deliverability
+  - newsletter_premium.html: Complete redesign to match premium layout blueprint (see above)
+  - Updated newsletter1920.txt with latest commits
+  - Updated .silvius.agent.md memory file
 
 2087d8b4 - docs: update memory file with latest A++ Quality Gate, Image Vault, and Delivery System state
   - Updated .silvius.agent.md with A++ Quality Gate, Image Vault, Recovery Loop, and Delivery System state
