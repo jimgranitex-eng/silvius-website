@@ -3040,21 +3040,22 @@ def _enqueue_trial_activation(payload):
                 token = ''
             
             with app.app_context():
-                html_body = render_template(
-                    'newsletter_premium.html',
+                # Use the new A++ High-Density Content Engine v11.0.5
+                html_body = generate_premium_newsletter_v11_0_5(
+                    newsletter_sections=[{
+                        'title': tp,
+                        'html': content_html or "<p>Welcome to Silvius.</p>",
+                        'image': payload.get('hero_image'),
+                        'raw_text': content_html or "",
+                        'link': ''
+                    }],
                     topic=tp,
-                    user_email=em,
-                    main_content=(content_html or "<p>Welcome to Silvius.</p>"),
-                    token=token,
-                    plan=plan_type,
-                    article_id=article_id,
-                    engine_version=CURRENT_ENGINE_VERSION,
-                    audit_stamp=FORENSIC_AUDIT_STAMP,
-                    issue_date=datetime.datetime.now().strftime('%B %d, %Y'),
-                    trial_expires_at=payload.get('trial_expires_at')
+                    body_override=None,
+                    hero_image_override=payload.get('hero_image'),
+                    source_ledger_override=None
                 )
         except Exception as e:
-            logger.warning('Template render failed, falling back to simple HTML: %s', e)
+            logger.warning('High-density engine render failed, falling back to simple HTML: %s', e)
             html_body = content_html or "<p>Welcome to Silvius.</p>"
 
         # subject already set with plan-specific prefix above; do not override

@@ -4,7 +4,7 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width,initial-scale=1">
     <title>Silvius Intel Briefing</title>
-<style>
+    <style>
       /* Base readability: ensure text is visible on dark background, but allow content colors to shine through */
       body, td { color: #e2e8f0; }
       h1, h2, h3 { color: #ffffff; }
@@ -41,46 +41,174 @@
           border-bottom: 1px solid #1e293b;
           color: #94a3b8 !important;
       }
-</style>
+    </style>
   </head>
-  <body style="margin:0;padding:0;background:#111111;color:#e2e8f0;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif;">
-    <table width="100%" cellpadding="0" cellspacing="0" role="presentation" style="background:#111111;padding:30px 0;">
+  <body style="margin:0;padding:0;background:#0a0f1e;color:#e2e8f0;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif;">
+    <table width="100%" cellpadding="0" cellspacing="0" role="presentation" style="background:#0a0f1e;padding:30px 0;">
       <tr>
         <td align="center">
           <table width="600" cellpadding="0" cellspacing="0" role="presentation" style="max-width:600px;margin:0 auto;">
+            <!-- 1. OUTER PAGE HEADER -->
             <tr>
-              <td style="padding:28px 24px 12px 24px;color:#FFFFFF;">
-                <h1 style="margin:0;font-size:22px;font-weight:600;letter-spacing:0.2px;">Silvius Intel Briefing: {{ topic }}</h1>
+              <td style="padding:24px 24px 16px 24px;text-align:center;background:#0a0f1e;">
+                <span style="display:inline-block;font-size:14px;font-weight:800;color:#10b981;letter-spacing:3px;text-transform:uppercase;">SILVIUS EMPIRE</span>
+                <p style="margin:8px 0 0;font-size:11px;color:#64748b;letter-spacing:2px;text-transform:uppercase;">YOUR PREMIUM INTELLIGENCE BRIEFING</p>
               </td>
             </tr>
 
+            <!-- 2. INNER CARD CONTAINER -->
             <tr>
-              <td style="padding:12px 24px 20px 24px;background:#0E0E0E;border-radius:8px;">
-                <p style="margin:0 0 12px 0;color:#FFFFFF;font-size:14px;">Hello, {{ user_email }}</p>
+              <td style="padding:0 24px 12px 24px;background:#0a0f1e;">
+                <table width="600" cellpadding="0" cellspacing="0" role="presentation" style="max-width:600px;margin:0 auto;background:#0f172a;border:1px solid #1e293b;border-radius:12px;overflow:hidden;">
+                  <!-- MASTHEAD -->
+                  <tr>
+                    <td style="padding:24px 24px 16px 24px;text-align:center;background:#0f172a;border-bottom:2px double #d4a853;padding-bottom:24px;">
+                      <p style="margin:0 0 8px;font-size:10px;color:#d4a853;font-weight:700;text-transform:uppercase;letter-spacing:4px;">THE SILVIUS EMPIRE &bull; INTELLIGENCE SERVICE</p>
+                      <h2 style="margin:0;font-size:28px;font-weight:normal;color:#d4a853;font-family:'Times New Roman',Georgia,serif;letter-spacing:1px;">{{ topic }}</h2>
+                      <p style="margin:8px 0 0;font-size:14px;color:#d4a853;font-style:italic;font-family:'Times New Roman',Georgia,serif;">A Weekly Intelligence Briefing for the Discerning Reader</p>
+                    </td>
+                  </tr>
+                  <tr>
+                    <td style="padding:0 24px 8px 24px;text-align:center;">
+                      <p style="margin:0;font-size:10px;color:#64748b;text-transform:uppercase;letter-spacing:2px;">VOLUME 1, NO. 4 | JULY 15, 2026 | 23:20 UTC</p>
+                    </td>
+                  </tr>
 
-                <div class="glass-panel" style="color:#E6E6E6;font-size:15px;line-height:1.5;">
-                  {{ main_content | safe }}
-                  
-                  {% if token %}
-                  <div style="margin-top:20px;text-align:center;">
-                    <a href="https://silvius.world/api/unlock-edition?token={{ token }}&accepted_terms=true" style="display: block; width: 100%; text-align: center; background-color: #10b981; color: #ffffff; padding: 15px; text-decoration: none; font-weight: bold; border-radius: 5px; margin-top: 20px;">Unlock VIP Edition (Butler Reader & Audio)</a>
-                  </div>
-                  {% endif %}
-                </div>
+                  <!-- FEATURED IMAGE -->
+                  <tr>
+                    <td style="padding:0 24px 16px 24px;text-align:center;">
+                      {% if main_content|safe|has_image %}
+                      <div style="margin-bottom:24px;">
+                        <img src="{{ hero_image }}" style="width:100%;max-width:540px;height:auto;border-radius:8px;border:1px solid #334155;box-shadow:0 8px 32px rgba(0,0,0,0.5);display:block;margin:0 auto;" alt="Hero Image - {{ topic }}">
+                        <p style="margin-top:8px;font-size:9px;color:#64748b;font-style:italic;letter-spacing:1px;text-transform:uppercase;">&mdash; Intelligence Asset &mdash; Source Imagery &mdash;</p>
+                      </div>
+                      {% endif %}
+                    </td>
+                  </tr>
 
-              </td>
-            </tr>
+                  <!-- LEAD FEATURED HEADLINE -->
+                  <tr>
+                    <td style="padding:0 24px 16px 24px;text-align:center;">
+                      <h2 style="margin:0;font-size:22px;font-weight:600;color:#f59e0b;line-height:1.3;letter-spacing:-0.5px;">{{ lead_headline }}</h2>
+                    </td>
+                  </tr>
 
-            <tr>
-              <td style="padding:18px 24px 28px 24px;background:#0A0F1E;border-top:1px solid #1E293B;color:#E2E8F0;font-size:12px;">
-                <p style="margin:0;color:#E2E8F0;">Delivered by Silvius — intelligent briefing for modern teams.<br>
-                <span style="color:#64748B;">If you did not request this, you may safely ignore this message.</span></p>
-              </td>
-            </tr>
+                  <!-- EDITORIAL SUBHEAD -->
+                  <tr>
+                    <td style="padding:0 24px 24px 24px;text-align:center;">
+                      <p style="margin:0;font-size:13px;color:#d4a853;font-style:italic;font-family:'Times New Roman',Georgia,serif;">From Our Special Correspondents</p>
+                    </td>
+                  </tr>
 
-          </table>
-        </td>
-      </tr>
-    </table>
-  </body>
+                  <!-- EXECUTIVE SUMMARY WITH DROP CAP -->
+                  <tr>
+                    <td style="padding:0 24px 24px 24px;">
+                      <div class="executive-summary" style="background:#1a2634;padding:24px;border-radius:8px;border-left:4px solid #00ffc3;">
+                        {% if executive_summary %}
+                        <p style="margin:0;line-height:1.8;font-size:16px;color:#e0e0e0;font-family:'Times New Roman',Georgia,serif;">
+                          {% if executive_summary[0] %}
+                          <span style="float:left;font-size:72px;line-height:56px;padding-right:10px;padding-top:4px;font-family:'Times New Roman',Georgia,serif;color:#d4a853;font-weight:bold;">{{ executive_summary[0] }}</span>
+                          {% endif %}
+                          {{ executive_summary|safe }}
+                        </p>
+                        {% endif %}
+                      </div>
+                      {% endif %}
+                    </td>
+                  </tr>
+
+                  <!-- CURATED INTEL BRIEFS -->
+                  <tr>
+                    <td style="padding:0 24px 16px 24px;">
+                      <div style="margin-top:8px;border-top:1px solid #1e293b;padding-top:20px;">
+                        <h4 style="font-size:11px;font-weight:700;color:#94a3b8;text-transform:uppercase;letter-spacing:1.5px;margin:0 0 16px 0;">INTERCEPTED INTELLIGENCE MATRIX</h4>
+                        <ul style="margin:0;padding:0 0 0 18px;list-style-type:square;color:#34d399;">
+                          {% for item in curated_briefs %}
+                          <li style="margin-bottom:14px;font-size:14px;line-height:1.5;color:#cbd5e1;">
+                            {% if item.bold_anchor and item.remaining_text %}
+                            <strong>{{ item.bold_anchor }}</strong> {{ item.remaining_text }}
+                            {% else %}
+                            <strong>{{ item.title }}</strong>
+                            {% endif %}
+                          </li>
+                          {% endfor %}
+                        </ul>
+                      </div>
+                    </td>
+                  </tr>
+
+                  <!-- SIGN-OFF CALLOUT -->
+                  <tr>
+                    <td style="padding:0 24px 16px 24px;text-align:center;">
+                      <p style="margin:0;font-size:14px;color:#d4a853;font-style:italic;font-family:'Times New Roman',Georgia,serif;">
+                        Our correspondents continue to monitor this sector with diligence.
+                      </p>
+                    </td>
+                  </tr>
+
+                  <!-- FEEDBACK LOOP -->
+                  <tr>
+                    <td style="padding:0 24px 16px 24px;text-align:center;">
+                      <span style="display:inline-block;padding:8px 16px;border-radius:20px;background:#1e293b;color:#64748b;font-size:12px;font-weight:600;letter-spacing:0.5px;">Was this briefing actionable?</span>
+                      <a href="https://silvius.world/feedback?vote=yes&email={{ user_email }}" style="display:inline-block;margin:0 8px;padding:6px 14px;border-radius:20px;background:#10b981;color:#042f2e;font-size:12px;font-weight:700;text-decoration:none;">Yes</a>
+                      <a href="https://silvius.world/feedback?vote=no&email={{ user_email }}" style="display:inline-block;margin:0 8px;padding:6px 14px;border-radius:20px;background:#f43f5e;color:#fff;font-size:12px;font-weight:700;text-decoration:none;">No</a>
+                      <a href="https://silvius.world/feedback?vote=idk&email={{ user_email }}" style="display:inline-block;margin:0 8px;padding:6px 14px;border-radius:20px;background:#334155;color:#94a3b8;font-size:12px;font-weight:700;text-decoration:none;">IDK</a>
+                    </td>
+                  </tr>
+
+                  <!-- SECTION DIVIDER -->
+                  <tr>
+                    <td style="padding:0 24px 24px 24px;">
+                      <hr style="border:none;border-top:1px solid #1e293b;margin:0;">
+                    </td>
+                  </tr>
+
+                  <!-- FOOTER MASTHEAD & DISCLAIMER -->
+                  <tr>
+                    <td style="padding:24px;text-align:center;background:#0a0f1e;border-top:2px solid #d4a853;">
+                      <div style="font-family:'Times New Roman',Georgia,serif;color:#d4a853;font-size:10px;letter-spacing:2px;text-transform:uppercase;margin-bottom:8px;">The Silvius Empire Intelligence Service</div>
+                      <p style="margin:0 0 8px;font-size:11px;color:#64748b;">Published from the Office of the Director of Intelligence &bull; All Rights Reserved</p>
+                      <p style="margin:0;font-size:9px;color:#475569;line-height:1.6;">This intelligence briefing is prepared for authorized recipients only. Unauthorized distribution is prohibited by statute. All sources verified through multi-layer verification protocols.</p>
+                    </td>
+                  </tr>
+
+                  <!-- INTELLIGENCE ASSESSMENT GRID (TABLE) -->
+                  <tr>
+                    <td style="padding:24px;">
+                      <h4 style="font-size:11px;font-weight:700;color:#94a3b8;text-transform:uppercase;letter-spacing:1.5px;margin:0 0 12px 0;">INTELLIGENCE ASSESSMENT GRID</h4>
+                      <table class="intelligence-ledger-table" role="table">
+                        <thead>
+                          <tr>
+                            <th style="padding:4px 6px;text-align:left;">SOURCE</th>
+                            <th style="padding:4px 6px;text-align:left;">TITLE</th>
+                            <th style="padding:4px 6px;text-align:center;">CONF</th>
+                          </thead>
+                          <tbody>
+                            {% for source in source_ledger %}
+                            <tr>
+                              <td style="padding:4px 6px;color:#475569;font-size:10px;">{{ source.name }}</td>
+                              <td style="padding:4px 6px;color:#e2e8f0;font-size:10px;">{{ source.title[:60] }}</td>
+                              <td style="padding:4px 6px;text-align:center;font-weight:600;color:#34d399;font-size:10px;">{{ source.conf }}</td>
+                            </tr>
+                            {% endfor %}
+                          </tbody>
+                        </table>
+                      </td>
+                    </tr>
+
+                    <!-- OUTER PAGE FOOTER -->
+                    <tr>
+                      <td style="padding:16px 24px;text-align:center;color:#334155;font-size:11px;background:#0a0f1e;">
+                        &copy; 2026 Silvius Empire Intelligence Service. All rights reserved.<br>
+                        <span style="color:#475569;">Authorized recipients only. Unauthorized distribution prohibited.</span>
+                      </td>
+                    </tr>
+                  </table>
+                </td>
+              </tr>
+            </table>
+          </td>
+        </tr>
+      </table>
+    </body>
 </html>
