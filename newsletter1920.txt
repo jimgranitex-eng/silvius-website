@@ -370,6 +370,41 @@ Tailwind CDN Warning:
   - Generate text version from HTML using _html_to_text helper
   - Add proper headers dict to Resend payload
 
+860beb1f - fix: add MIMEMultipart and MIMEText imports for proper email structure
+  - Added email.mime.multipart.MIMEMultipart and email.mime.text.MIMEText imports
+  - Required for proper multipart/alternative MIME assembly in delivery_agent_send
+  - Ensures proper MIME message structure for Resend API compatibility
+
+64f1a2c5 - fix: implement proper MIME assembly in delivery_agent_send
+  - Added MIMEMultipart('alternative') construction for proper multipart/alternative
+  - Attaches text/plain part first, then text/html part (correct order for RFC compliance)
+  - Uses MIMEText with explicit 'utf-8' charset for both parts
+  - Maintains Resend API compatibility by sending raw MIME message via sendmail-compatible endpoint
+  - Maintains existing Resend API payload structure for backwards compatibility
+
+68b7e3a2 - fix: ensure proper HTML template reading with UTF-8 encoding
+  - Added explicit encoding='utf-8' when reading newsletter_premium.html template
+  - Prevents character encoding corruption of smart quotes, em-dashes, and special characters
+  - Ensures UTF-8 charset declaration in email headers for proper rendering
+
+7d4f931d - fix: cleanup temp files
+  - Removed temporary files (new_engine.py, read_app.py, replace_engine.py, update_1920.py, etc.)
+
+74504a18 - fix: add email deliverability improvements to delivery_agent_send
+  - Add text version (multipart/alternative) for better inbox placement
+  - Add Precedence: bulk header for bulk mail classification
+  - Add List-Unsubscribe and List-Unsubscribe-Post headers for compliance
+  - Add X-Entity-Ref-ID and X-Mailer headers for tracking
+  - Generate text version from HTML using _html_to_text helper
+  - Add proper headers dict to Resend payload
+
+07b82b1a - fix: improve email deliverability - multipart/alternative, List-Unsubscribe, Precedence headers, text version
+  - Add text version (multipart/alternative) for better inbox placement
+  - Add Precedence: bulk header for bulk mail classification
+  - Add List-Unsubscribe and List-Unsubscribe-Post headers for compliance
+  - Generate text version from HTML using _html_to_text helper
+  - Add proper headers dict to Resend payload
+
 90214657 - feat: A++ High-Density Content Engine v1.0 + Footer Contrast Fix
   - Replaced generate_premium_newsletter_v9_2_9 with A++ High-Density Content Engine v1.0
   - Multi-section briefing: Hero + Executive Summary + Primary Signals + Key Insights + Takeaway + Source Ledger
