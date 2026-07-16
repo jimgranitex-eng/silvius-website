@@ -1,12 +1,12 @@
 NEWSLETTER EMPIRE - SYSTEM DOCUMENTATION
 ===========================================
-Version: v11.0.5-A++ | 2026-07-16 | PIPELINE_FIX: TEMPLATE_WRAP_RESTORED + EMAIL_TEMPLATE_RECOVERY + MIME_FIX + PREMIUM_LAYOUT_BLUEPRINT + DELIVERABILITY_IMPROVEMENTS
-Forensic Stamp: A++-INTEL-v11.0.5 | 2026-07-16 | TEMPLATE_WRAP_RESTORED + EMAIL_TEMPLATE_RECOVERY + MIME_MULTIPART_ALTERNATIVE + PREMIUM_LAYOUT_BLUEPRINT + LIST_UNSUBSCRIBE + PRECEDENCE_BULK + A++_HIGH_DENSITY_ENGINE + QUALITY_GATE + RECOVERY_LOOP
-Audit Timestamp: 2026-07-16T04:15:00-04:00
+Version: v11.0.5-A++ | 2026-07-16 | PIPELINE_FIX: TEMPLATE_WRAP_RESTORED + CELERY_GRACEFUL_FALLBACK + EMAIL_TEMPLATE_RECOVERY + MIME_FIX + PREMIUM_LAYOUT_BLUEPRINT + DELIVERABILITY_IMPROVEMENTS
+Forensic Stamp: A++-INTEL-v11.0.5 | 2026-07-16 | TEMPLATE_WRAP_RESTORED + CELERY_GRACEFUL_FALLBACK + EMAIL_TEMPLATE_RECOVERY + MIME_MULTIPART_ALTERNATIVE + PREMIUM_LAYOUT_BLUEPRINT + LIST_UNSUBSCRIBE + PRECEDENCE_BULK + A++_HIGH_DENSITY_ENGINE + QUALITY_GATE + RECOVERY_LOOP
+Audit Timestamp: 2026-07-16T05:30:00-04:00
 
 Generated: 2026-07-16
 Branch: feat/v6.9-premium-facelift
-Commit: 7b02aee3
+Commit: c8c8e252
 
 ================================================================================
 1. SYSTEM OVERVIEW
@@ -460,6 +460,19 @@ e538a71e - docs: update newsletter1920.txt with latest commits (2087d8b4, 2087d8
   - LOCATION: app.py _enqueue_trial_activation() ~lines 3044-3077
   - ADDED: timedelta import for trial_expires_at calculation
   - VERIFY: Test fire via /api/office/test-fire or trial signup → confirm dark theme in Gmail
+
+c8c8e252 - fix: graceful Celery fallback for trial drip sequence (CELERY FIX)
+  - BUG: On Render free tier (no Redis), Celery tasks return None; .delay() calls crash with 'NoneType' has no attribute 'delay'
+  - EFFECT: Trial signup succeeds (200) but background drip scheduling fails silently; no Day 0-3 emails sent
+  - FIX: Use celery_app._get_task() lazy getter; check for None before calling .delay()
+  - FALLBACK CHAIN: Celery task → Celery Day 0 task → synchronous thread with _send_trial_day_fallback()
+  - LOCATIONS PATCHED:
+    - app.py /start-trial endpoint (~lines 3625-3645): schedule_trial_sequence + send_trial_day_email
+    - app.py _scheduled_trial_expiry_check() (~lines 6472-6485): check_trial_expiries with sync fallback
+    - app.py _scheduled_trial_drip_safety_net() (~lines 6578-6597): send_trial_day_email with sync fallback
+  - ADDED: _send_trial_day_fallback() synchronous email sender for Day 0-3 trial emails
+  - ADDED: _run_trial_expiry_check_sync() for scheduler job when Celery unavailable
+  - VERIFY: Trial signup on Render (no Redis) → logs show "Celery is inactive" warning → Day 0 email sent via fallback
 
 7e2578e7 - docs: update newsletter1920.txt with latest commit history - MIME fixes, UTF-8 encoding, template UTF-8 reading
 

@@ -3088,6 +3088,60 @@ def _enqueue_trial_activation(payload):
         logger.exception('_enqueue_trial_activation final send failed: %s', ex)
 
 
+def _send_trial_day_fallback(email: str, topic: str, day: int, trial_expires_at: str):
+    """Synchronous fallback for trial day emails when Celery is unavailable."""
+    try:
+        # Reuse the same logic as the Celery task but run synchronously
+        from app import delivery_agent_send
+        subject = f"Your {day + 1}-Day Silvius Trial ({topic.capitalize()})"
+        # Generate content similar to what the task would generate
+        html_body = f"""
+        <html>
+        <body style="margin:0;padding:0;background:#0b0f19;font-family:Arial,sans-serif;color:#e2e8f0;">
+            <table width="100%" cellpadding="0" cellspacing="0"><tr><td align="center" style="padding:20px;">
+            <table width="100%" style="max-width:600px;background:#0f172a;border:1px solid #1e293b;border-radius:12px;">
+                <tr><td style="padding:30px 20px;background:#111827;border-bottom:2px solid #d97706;text-align:center;">
+                    <div style="font-size:11px;text-transform:uppercase;letter-spacing:3px;color:#fbbf24;font-weight:bold;margin-bottom:5px;">The Silvius Empire</div>
+                    <span style="font-size:20px;font-weight:800;letter-spacing:1px;color:#fff;text-transform:uppercase;">Intelligence Briefing</span>
+                </td></tr>
+                <tr><td style="padding:30px 25px;color:#e2e8f0;font-size:15px;line-height:1.6;">
+                    <h3 style="color:#f59e0b;">Day {day + 1}: {topic.capitalize()} Intelligence</h3>
+                    <p>This is your trial briefing for Day {day + 1}. Full premium content unlocks with VIP access.</p>
+                    <p style="margin-top:20px;"><a href="https://silvius.world/api/unlock-edition?token=TRIAL_FALLBACK" style="display:inline-block;background:#d97706;color:#fff;padding:14px 20px;text-decoration:none;font-weight:bold;border-radius:6px;">Unlock VIP Edition</a></p>
+                </td></tr>
+                <tr><td style="padding:20px 25px;background:#0a0f1e;border-top:1px solid #1e293b;font-size:11px;color:#64748b;text-align:center;">
+                    Delivered by Silvius — intelligent briefing for modern teams.
+                </td></tr>
+            </table></td></tr></table>
+        </body>
+        </html>
+        """
+        delivery_agent_send(email, subject, html_body)
+        logger.info(f"[TRIAL_DRIP FALLBACK] Sent Day {day} email to {email}")
+    except Exception as e:
+        logger.error(f"[TRIAL_DRIP FALLBACK] Failed to send Day {day} to {email}: {e}")
+
+
+def _run_trial_expiry_check_sync():
+    """Synchronous fallback for trial expiry check when Celery unavailable."""
+    try:
+        import datetime
+        tomorrow = (datetime.date.today() + datetime.timedelta(days=1)).isoformat()
+        expiring = execute_sql("""
+            SELECT email, topic_preference, trial_expires_at
+            FROM subscribers
+            WHERE status = 'trial'
+              AND date(trial_expires_at) = date(?)
+              AND last_newsletter_sent_at IS NOT NULL
+        """, (tomorrow,)) or []
+        
+        for sub in expiring:
+            _send_trial_day_fallback(sub['email'], sub['topic_preference'] or 'General', 3, sub['trial_expires_at'])
+            logger.info(f"[SCHEDULER FALLBACK] Sent Day 3 expiry email to {sub['email']}")
+    except Exception as e:
+        logger.error(f"[SCHEDULER FALLBACK] Trial expiry check failed: {e}")
+
+
 def is_ai_enabled():
     """Check AI state via persistent DB setting."""
     return get_app_setting('ai_enabled', '0') == '1'
@@ -3591,17 +3645,24 @@ def start_trial():
         # A++ TRIAL DRIP: Schedule 4-email sequence via Celery (Day 0 immediate, Days 1-3 at 24h intervals)
         if trial_expires_at:
             try:
-                from celery_app import schedule_trial_sequence
-                schedule_trial_sequence.delay(email, preferred_topic, trial_expires_at)
-                logger.info(f"[TRIAL_DRIP] Scheduled 4-email sequence for {email} ({preferred_topic})")
+                # Use lazy getter to ensure tasks are registered; falls back to None if Celery disabled
+                from celery_app import _get_task
+                schedule_trial_sequence = _get_task('schedule_trial_sequence')
+                if schedule_trial_sequence:
+                    schedule_trial_sequence.delay(email, preferred_topic, trial_expires_at)
+                    logger.info(f"[TRIAL_DRIP] Scheduled 4-email sequence for {email} ({preferred_topic}) via Celery")
+                else:
+                    logger.warning("[TRIAL_DRIP] Celery is inactive (no Redis). Falling back to synchronous Day 0 welcome only.")
+                    # Synchronous fallback: send Day 0 welcome immediately
+                    send_trial_day_email = _get_task('send_trial_day_email')
+                    if send_trial_day_email:
+                        send_trial_day_email.delay(email, preferred_topic, 0, trial_expires_at)
+                    else:
+                        # Last resort: call delivery directly in background thread
+                        import threading
+                        threading.Thread(target=_send_trial_day_fallback, args=(email, preferred_topic, 0, trial_expires_at), daemon=True).start()
             except Exception as e:
-                logger.warning(f"[TRIAL_DRIP] Failed to schedule sequence for {email}: {e}")
-                # Fallback: immediate welcome email only
-                try:
-                    from celery_app import send_trial_day_email
-                    send_trial_day_email.delay(email, preferred_topic, 0, trial_expires_at)
-                except Exception as e2:
-                    logger.error(f"[TRIAL_DRIP] Fallback also failed: {e2}")
+                logger.error(f"[TRIAL_DRIP] Unexpected error during scheduling: {e}")
 
         return jsonify({'ok': True, 'email': email, 'plan': plan}), 200
     except Exception as e:
@@ -6265,9 +6326,14 @@ def _scheduled_daily_delivery():
 
         # A++ TRIAL EXPIRY CHECK: Find trials expiring tomorrow and send Day 3 reminder
         try:
-            from celery_app import check_trial_expiries
-            check_trial_expiries.delay()
-            logger.info("[SCHEDULER] Triggered trial expiry check via Celery")
+            from celery_app import _get_task
+            check_trial_expiries = _get_task('check_trial_expiries')
+            if check_trial_expiries:
+                check_trial_expiries.delay()
+                logger.info("[SCHEDULER] Triggered trial expiry check via Celery")
+            else:
+                logger.warning("[SCHEDULER] Celery inactive — running trial expiry check synchronously")
+                _run_trial_expiry_check_sync()
         except Exception as e:
             logger.warning(f"[SCHEDULER] Failed to trigger trial expiry check: {e}")
 
@@ -6431,11 +6497,57 @@ def _init_scheduler():
 def _scheduled_trial_expiry_check():
     """APScheduler job: Trigger Celery task to check for trials expiring tomorrow."""
     try:
-        from celery_app import check_trial_expiries
-        check_trial_expiries.delay()
-        logger.info("[SCHEDULER] Triggered trial expiry check via Celery")
+        from celery_app import _get_task
+        check_trial_expiries = _get_task('check_trial_expiries')
+        if check_trial_expiries:
+            check_trial_expiries.delay()
+            logger.info("[SCHEDULER] Triggered trial expiry check via Celery")
+        else:
+            logger.warning("[SCHEDULER] Celery unavailable — running trial expiry check synchronously")
+            _run_trial_expiry_check_sync()
     except Exception as e:
         logger.warning(f"[SCHEDULER] Failed to trigger trial expiry check: {e}")
+
+
+def _run_trial_expiry_check_sync():
+    """Synchronous fallback for trial expiry check when Celery unavailable."""
+    try:
+        from app import delivery_agent_send
+        import datetime
+        tomorrow = (datetime.date.today() + datetime.timedelta(days=1)).isoformat()
+        expiring = execute_sql("""
+            SELECT email, topic_preference, trial_expires_at
+            FROM subscribers
+            WHERE status = 'trial'
+              AND date(trial_expires_at) = date(?)
+              AND last_newsletter_sent_at IS NOT NULL
+        """, (tomorrow,)) or []
+        
+        for sub in expiring:
+            subject = f"Your Silvius Trial Expires Tomorrow ({sub['topic_preference'] or 'General'})"
+            html_body = f"""
+            <html><body style="margin:0;padding:0;background:#0b0f19;font-family:Arial,sans-serif;color:#e2e8f0;">
+            <table width="100%" cellpadding="0" cellspacing="0"><tr><td align="center" style="padding:20px;">
+            <table width="100%" style="max-width:600px;background:#0f172a;border:1px solid #1e293b;border-radius:12px;">
+                <tr><td style="padding:30px 20px;background:#111827;border-bottom:2px solid #d97706;text-align:center;">
+                    <div style="font-size:11px;text-transform:uppercase;letter-spacing:3px;color:#fbbf24;font-weight:bold;margin-bottom:5px;">The Silvius Empire</div>
+                    <span style="font-size:20px;font-weight:800;letter-spacing:1px;color:#fff;text-transform:uppercase;">Intelligence Briefing</span>
+                </td></tr>
+                <tr><td style="padding:30px 25px;color:#e2e8f0;font-size:15px;line-height:1.6;">
+                    <h3 style="color:#f59e0b;">Trial Expiring Tomorrow</h3>
+                    <p>Your 3-day trial for <strong>{sub['topic_preference'] or 'General'}</strong> expires tomorrow.</p>
+                    <p style="margin-top:20px;"><a href="https://silvius.world/api/unlock-edition?token=EXPIRY" style="display:inline-block;background:#d97706;color:#fff;padding:14px 20px;text-decoration:none;font-weight:bold;border-radius:6px;">Unlock VIP Edition</a></p>
+                </td></tr>
+                <tr><td style="padding:20px 25px;background:#0a0f1e;border-top:1px solid #1e293b;font-size:11px;color:#64748b;text-align:center;">
+                    Delivered by Silvius — intelligent briefing for modern teams.
+                </td></tr>
+            </table></td></tr></table>
+            </body></html>
+            """
+            delivery_agent_send(sub['email'], subject, html_body)
+        logger.info(f"[SCHEDULER] Sync trial expiry check sent {len(expiring)} emails")
+    except Exception as e:
+        logger.error(f"[SCHEDULER] Sync trial expiry check failed: {e}")
 
 
 def _scheduled_trial_drip_safety_net():
@@ -6467,14 +6579,22 @@ def _scheduled_trial_drip_safety_net():
                 # If they have fewer issues than expected day, trigger the drip
                 expected_issues = day_offset  # Day 1 = 1 issue, Day 2 = 2 issues, etc.
                 if sub['last_issue'] < expected_issues:
-                    from celery_app import send_trial_day_email
-                    send_trial_day_email.delay(
-                        sub['email'], 
-                        sub['topic_preference'] or 'General', 
-                        day_offset, 
-                        sub['trial_expires_at']
-                    )
-                    logger.info(f"[SCHEDULER] Safety net: Triggered Day {day_offset} drip for {sub['email']}")
+                    try:
+                        from celery_app import _get_task
+                        send_trial_day_email = _get_task('send_trial_day_email')
+                        if send_trial_day_email:
+                            send_trial_day_email.delay(
+                                sub['email'], 
+                                sub['topic_preference'] or 'General', 
+                                day_offset, 
+                                sub['trial_expires_at']
+                            )
+                            logger.info(f"[SCHEDULER] Safety net: Triggered Day {day_offset} drip for {sub['email']} via Celery")
+                        else:
+                            # Synchronous fallback
+                            _send_trial_day_fallback(sub['email'], sub['topic_preference'] or 'General', day_offset, sub['trial_expires_at'])
+                    except Exception as e:
+                        logger.error(f"[SCHEDULER] Safety net failed for {sub['email']} Day {day_offset}: {e}")
     except Exception as e:
         logger.error(f"[SCHEDULER] Trial drip safety net failed: {e}")
 
