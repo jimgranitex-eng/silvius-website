@@ -2,11 +2,11 @@ NEWSLETTER EMPIRE - SYSTEM DOCUMENTATION
 ===========================================
 Version: v11.0.5-A++ | 2026-07-16 | PIPELINE_FIX: TEMPLATE_WRAP_RESTORED + EMAIL_TEMPLATE_RECOVERY + MIME_FIX + PREMIUM_LAYOUT_BLUEPRINT + DELIVERABILITY_IMPROVEMENTS
 Forensic Stamp: A++-INTEL-v11.0.5 | 2026-07-16 | TEMPLATE_WRAP_RESTORED + EMAIL_TEMPLATE_RECOVERY + MIME_MULTIPART_ALTERNATIVE + PREMIUM_LAYOUT_BLUEPRINT + LIST_UNSUBSCRIBE + PRECEDENCE_BULK + A++_HIGH_DENSITY_ENGINE + QUALITY_GATE + RECOVERY_LOOP
-Audit Timestamp: 2026-07-16T03:45:00-04:00
+Audit Timestamp: 2026-07-16T04:15:00-04:00
 
 Generated: 2026-07-16
 Branch: feat/v6.9-premium-facelift
-Commit: 63376601
+Commit: 7b02aee3
 
 ================================================================================
 1. SYSTEM OVERVIEW
@@ -453,11 +453,12 @@ e538a71e - docs: update newsletter1920.txt with latest commits (2087d8b4, 2087d8
   - 600px container, gold header band, token-gated VIP unlock CTA, clean footer
   - Committed and pushed; Render auto-deploy triggered
 
-63376601-fix (followup) - fix: restore template wrapping in _enqueue_trial_activation (PIPELINE FIX)
+7b02aee3 - fix: restore template wrapping in _enqueue_trial_activation (PIPELINE FIX)
   - BUG: ed04355e bypassed newsletter_premium.html entirely; sent raw generate_premium_newsletter_v11_0_5() output
   - EFFECT: Gmail rendered white bg, serif fonts, blue links — no dark theme, no gold header, no container
   - FIX: Wrap raw intelligence content in render_template('newsletter_premium.html', main_content=...)
-  - LOCATION: app.py _enqueue_trial_activation() ~lines 3044-3065
+  - LOCATION: app.py _enqueue_trial_activation() ~lines 3044-3077
+  - ADDED: timedelta import for trial_expires_at calculation
   - VERIFY: Test fire via /api/office/test-fire or trial signup → confirm dark theme in Gmail
 
 7e2578e7 - docs: update newsletter1920.txt with latest commit history - MIME fixes, UTF-8 encoding, template UTF-8 reading
