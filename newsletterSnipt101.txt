@@ -1,0 +1,418 @@
+NEWSLETTER EMPIRE - NEWSLETTER SYSTEM SNIPPETS & EXPLANATIONS
+==============================================================
+Report: newsletterSnipt101.txt
+Generated: 2026-07-15
+Version: v11.0.5-A++
+Branch: feat/v6.9-premium-facelift
+
+================================================================================
+NEWSLETTER SYSTEM - FULL LAY OF THE LAND
+================================================================================
+
+The newsletter system is a 3-tier pipeline:
+1. CONTENT GENERATION -> 2. RESERVOIR STORAGE -> 3. DELIVERY
+
+================================================================================
+TIER 1: CONTENT GENERATION (smart_pipeline_router)
+================================================================================
+
+CODE SNIPPET:
+```python
+def smart_pipeline_router(topic):
+    """
+    Traffic Cop: Routes content generation based on Master AI Switch.
+    AI ON  -> V2 Deep Synthesis
+    AI OFF -> V1 Autonomous Scraper (Classic)
+    """
+    # Normal behavior: respect the switch
+    if is_ai_enabled():
+        logger.info(f"ROUTER: AI ON -> Routing to V2 Deep Synthesis for topic '{topic}'")
+        return generate_article_batch_v2(topic)
+    else:
+        logger.info(f"ROUTER: AI OFF -> Routing to V1 Autonomous Pipeline for topic '{topic}'")
+        return generate_article_batch(topic)
+```
+
+EXPLANATION:
+- Single entry point for all content generation
+- Reads AI state from DB (app_settings.ai_enabled)
+- AI ON -> V2 Deep Synthesis (AI-powered)
+- AI OFF -> V1 Autonomous Pipeline (scraper-based)
+- Both return list of article dicts with html, title, image_url
+
+================================================================================
+V1 AUTONOMOUS PIPELINE (generate_article_batch)
+================================================================================
+
+CODE SNIPPET:
+```python
+def generate_article_batch(topic="General"):
+    logger_local = logging.getLogger('silvius')
+    
+    # A++ SECURITY GATE: Check Kill Switch and Division status
+    if get_app_setting('system_killed') == '1':
+        logger_local.warning(f"[HALT] Article generation blocked: System Kill Switch is ACTIVE.")
+        return []
+    if get_app_setting('division_active_intelligence', '1') == '0':
+        logger_local.warning(f"[HALT] Article generation blocked: Intelligence Division is INACTIVE.")
+        return []
+    
+    # Generate 5 articles per topic
+    articles = []
+    for i in range(5):
+        article = generate_article_v1(topic, i)
+        if article:
+            articles.append(article)
+    return articles
+```
+
+EXPLANATION:
+- Checks kill switch and division status before generating
+- Generates 5 articles per topic
+- Each article: title, html content, image_url, source_url, compliance_score
+- Stores in content_reservoir with is_used=0
+
+================================================================================
+V2 DEEP SYNTHESIS (generate_article_batch_v2)
+================================================================================
+
+CODE SNIPPET:
+```python
+def generate_article_batch_v2(topic="General"):
+    """V2 Batch Generator: Bypasses the shallow sieve, feeds deep context to AI."""
+    logger.info(f"Starting V2 Article Generation for topic: {topic}")
+    try:
+        # Uses AI (Gemini) for deep synthesis
+        # Requires GEMINI_KEY and HAS_GENAI=True
+        # Falls back to V1 if AI fails
+    except Exception as e:
+        logger.error(f"V2 generation failed, falling back to V1: {e}")
+        return generate_article_batch(topic)
+```
+
+EXPLANATION:
+- AI-powered generation (Gemini)
+- Requires GEMINI_KEY and HAS_GENAI=True
+- Falls back to V1 if AI unavailable
+- Higher quality, deeper synthesis
+
+================================================================================
+TIER 2: RESERVOIR STORAGE (content_reservoir table)
+================================================================================
+
+TABLE SCHEMA:
+```sql
+CREATE TABLE content_reservoir (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    niche_topic TEXT,
+    finished_newsletter TEXT,      -- Full HTML newsletter
+    is_used INTEGER DEFAULT 0,     -- 0=available, 1=sent
+    raw_newsletter TEXT,           -- Raw article content
+    created_at TEXT DEFAULT CURRENT_TIMESTAMP
+)
+```
+
+SEEDING (seed_reservoir_if_empty):
+```python
+def seed_reservoir_if_empty(topic):
+    logger.info(f"Checking reservoir for topic: {topic}")
+    try:
+        # PURGE old unused content BEFORE seeding
+        execute_sql(
+            "DELETE FROM content_reservoir WHERE niche_topic = ? AND is_used = 0",
+            (topic,), commit=True
+        )
+        logger.info(f"Purged stale reservoir entries for {topic}.")
+        
+        articles = smart_pipeline_router(topic)
+        if not articles:
+            return False
+        
+        full_newsletter_html = ""
+        for art in articles:
+            full_newsletter_html += art.get('html', '')
+        
+        execute_sql(
+            "INSERT INTO content_reservoir (niche_topic, finished_newsletter, is_used, created_at) VALUES (?, ?, 0, CURRENT_TIMESTAMP)",
+            (topic, full_newsletter_html),
+            commit=True,
+        )
+        return True
+```
+
+EXPLANATION:
+- Purges old unused content before seeding
+- Routes through smart_pipeline_router
+- Concatenates all 5 articles into single newsletter HTML
+- Stores as single reservoir entry with is_used=0
+
+================================================================================
+TIER 3: DELIVERY (_enqueue_trial_activation)
+================================================================================
+
+FULL FLOW (_enqueue_trial_activation):
+```python
+def _enqueue_trial_activation(payload):
+    em = payload.get('email').strip()
+    tp = payload.get('topic', 'general')
+    
+    # 1. Persist to delivery_logs for auditing
+    execute_sql(
+        "INSERT INTO delivery_logs (email, topic, source, referrer, timestamp, created_at) VALUES (?, ?, ?, ?, ?, CURRENT_TIMESTAMP)",
+        (em, tp, src, rf, int(time.time())), commit=True
+    )
+    
+    # 2. Force-refresh reservoir
+    seeded = seed_reservoir_if_empty(tp)
+    if seeded:
+        row = fetch_one("SELECT id, finished_newsletter FROM content_reservoir WHERE niche_topic = ? AND is_used = 0 ORDER BY id DESC LIMIT 1", (tp,))
+        article_id = row.get('id')
+        content_html = row.get('finished_newsletter')
+    
+    # 3. Mark as used & prepare HTML
+    execute_sql("UPDATE content_reservoir SET is_used = 1 WHERE id = ?", (article_id,), commit=True)
+    
+    # Replace placeholders
+    final_body_content = content_html
+        .replace('{{ article_id }}', str(article_id))
+        .replace('{{ engine_version }}', CURRENT_ENGINE_VERSION)
+        .replace('{{ audit_stamp }}', FORENSIC_AUDIT_STAMP)
+        .replace('{{ issue_date }}', datetime.datetime.now().strftime('%B %d, %Y'))
+        .replace('[[ARTICLE_ID]]', str(article_id))
+    
+    # Generate HMAC token for unlock link
+    token = _sign_token(em, str(article_id))
+    
+    # Render template
+    html_body = render_template(
+        'newsletter_premium.html',
+        topic=tp,
+        user_email=em,
+        main_content=final_body_content,
+        token=token,
+        plan='trial',
+        article_id=article_id,
+        engine_version=CURRENT_ENGINE_VERSION,
+        audit_stamp=FORENSIC_AUDIT_STAMP,
+        issue_date=datetime.datetime.now().strftime('%B %d, %Y'),
+        trial_expires_at=payload.get('trial_expires_at')
+    )
+    
+    # Send email
+    delivery_agent_send(em, subject, html_body)
+```
+
+EXPLANATION:
+- Called in background thread from /start-trial
+- Forces fresh content generation
+- Reserves article (marks is_used=1)
+- Replaces placeholders in HTML
+- Generates HMAC token for unlock link
+- Renders newsletter_premium.html template
+- Sends via delivery_agent_send
+
+================================================================================
+NEWSLETTER TEMPLATE (newsletter_premium.html)
+================================================================================
+
+TEMPLATE STRUCTURE:
+```html
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Silvius Intel Briefing</title>
+  <style>
+    body { background:#111111; color:#e2e8f0; font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif; }
+    .glass-panel { background:rgba(17,24,39,0.7); border:1px solid rgba(255,255,255,0.05); border-radius:12px; padding:32px; margin:24px auto; max-width:800px; }
+    a { color:#10b981; }
+  </style>
+</head>
+<body style="margin:0;padding:0;background:#111111;color:#e2e8f0;">
+  <table width="100%" cellpadding="0" cellspacing="0" role="presentation" style="background:#111111;padding:30px 0;">
+    <tr>
+      <td align="center">
+        <table width="600" cellpadding="0" cellspacing="0" role="presentation" style="max-width:600px;margin:0 auto;">
+          <tr>
+            <td style="padding:28px 24px 12px 24px;color:#FFFFFF;">
+              <h1 style="margin:0;font-size:22px;font-weight:600;letter-spacing:0.2px;">Silvius Intel Briefing: {{ topic }}</h1>
+            </td>
+          </tr>
+          <tr>
+            <td style="padding:12px 24px 20px 24px;background:#0E0E0E;border-radius:8px;">
+              <p style="margin:0 0 12px 0;color:#FFFFFF;font-size:14px;">Hello, {{ user_email }}</p>
+              <div class="glass-panel" style="color:#E6E6E6;font-size:15px;line-height:1.5;">
+                {{ main_content | safe }}
+                
+                {% if token %}
+                <div style="margin-top:20px;text-align:center;">
+                  <a href="https://silvius.world/api/unlock-edition?token={{ token }}&accepted_terms=true" 
+                     style="display:block;width:100%;text-align:center;background-color:#10b981;color:#ffffff;padding:15px;text-decoration:none;font-weight:bold;border-radius:5px;margin-top:20px;">
+                    Unlock VIP Edition (Butler Reader & Audio)
+                  </a>
+                </div>
+                {% endif %}
+              </div>
+            </td>
+          </tr>
+          <tr>
+            <td style="padding:18px 24px 28px 24px;color:#BBBBBB;font-size:12px;">
+              <p style="margin:0;">Delivered by Silvius — intelligent briefing for modern teams.<br>
+              <span style="color:#9AA7B2;">If you did not request this, you may safely ignore this message.</span></p>
+            </td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>
+```
+
+KEY VARIABLES:
+- {{ topic }} - Newsletter topic (Travel, Health, etc.)
+- {{ user_email }} - Subscriber email
+- {{ main_content | safe }} - Full HTML newsletter content (5 articles)
+- {{ token }} - HMAC-signed unlock token (24hr expiry)
+- {{ token }} used in unlock link: /api/unlock-edition?token=...
+
+================================================================================
+DELIVERY (delivery_agent_send)
+================================================================================
+
+```python
+def delivery_agent_send(target_email, subject, html_content):
+    sender = os.environ.get('SENDER_EMAIL', 'onboarding@resend.dev')
+    display = os.environ.get('SENDER_DISPLAY_NAME', 'Silvius Empire')
+    api_key = os.environ.get('RESEND_API_KEY', '')
+    
+    # Kill switch checks
+    if get_app_setting('system_killed') == '1':
+        return False
+    if get_app_setting('division_active_delivery', '1') == '0':
+        return False
+    
+    # Log to delivery_logs
+    log_id = execute_sql(
+        "INSERT INTO delivery_logs (target_email, subject, status, provider_response, created_at) VALUES (?, ?, 'pending', ?, CURRENT_TIMESTAMP)",
+        (target_email, subject, 'queued'), commit=True, fetch_lastrowid=True
+    )
+    
+    # Try Resend SDK
+    if resend_client:
+        try:
+            resp = resend_client.emails.send({
+                'from': f"{display} <{sender}>",
+                'to': target_email,
+                'subject': subject,
+                'html': html_content,
+            })
+            execute_sql("UPDATE delivery_logs SET status = ?, provider_response = ? WHERE id = ?",
+                       ('sent', str(resp)[:400], log_id), commit=True)
+            return True
+        except Exception as e:
+            logger.warning('Resend SDK send failed, falling back to HTTP: %s', e)
+    
+    # HTTP fallback
+    if api_key and api_key.lower() != 'change-me':
+        try:
+            payload = {'from': f"{display} <{sender}>", 'to': target_email, 'subject': subject, 'html': html_content}
+            headers = {'Authorization': f'Bearer {api_key}', 'Content-Type': 'application/json'}
+            r = requests.post('https://api.resend.com/emails', json=payload, headers=headers, timeout=15)
+            execute_sql("UPDATE delivery_logs SET status = ?, provider_response = ? WHERE id = ?",
+                       ('sent' if r.ok else 'failed', f"{r.status_code}:{r.text[:400]}", log_id), commit=True)
+            return r.ok
+        except Exception as e:
+            logger.error('HTTP send to Resend failed: %s', e)
+    
+    # Simulation mode
+    if os.environ.get('ALLOW_SIMULATE_DELIVERY', '0') == '1':
+        execute_sql("UPDATE delivery_logs SET status = ?, provider_response = ? WHERE id = ?",
+                   ('simulated', f"SIMULATED - {datetime.datetime.utcnow().isoformat()}", log_id), commit=True)
+        return True
+    
+    return False
+```
+
+EXPLANATION:
+- Checks kill switch and division status
+- Logs to delivery_logs with pending status
+- Tries Resend SDK first
+- Falls back to HTTP POST
+- Simulation mode if ALLOW_SIMULATE_DELIVERY=1
+- Updates delivery_logs with status/response
+
+================================================================================
+TRIAL FLOW
+================================================================================
+
+1. USER SIGNUP (POST /start-trial):
+```json
+POST /start-trial
+{
+  "email": "user@example.com",
+  "topic": "Travel",
+  "preferred_delivery_time": "07:30",
+  "preferred_frequency": "daily",
+  "theme": "light"
+}
+```
+
+2. SERVER RESPONSE:
+```json
+{
+  "ok": true,
+  "email": "user@example.com",
+  "plan": "trial"
+}
+```
+
+3. BACKGROUND (async):
+- seed_reservoir_if_empty("Travel") -> generates 5 articles
+- _enqueue_trial_activation(payload) -> reserves article, sends email
+- trial_expires_at = now + 3 days
+
+4. EMAIL SENT:
+- Subject: "Your 3-Day Silvius Trial (Travel): Travel"
+- Body: newsletter_premium.html with 5 articles
+- Unlock link: https://silvius.world/api/unlock-edition?token=HMAC_TOKEN&accepted_terms=true
+
+5. CELERY TRIAL DRIP (optional):
+- Day 0: Welcome (immediate)
+- Day 1: Deep Dive (+24h)
+- Day 2: Signals (+48h)
+- Day 3: Expiry Warning (+72h)
+
+================================================================================
+KEY FILES
+================================================================================
+
+app.py (6300+ lines):
+- generate_article_batch() - V1 generation
+- generate_article_batch_v2() - V2 AI generation
+- smart_pipeline_router() - Routes between V1/V2
+- seed_reservoir_if_empty() - Seeds reservoir
+- _enqueue_trial_activation() - Trial email flow
+- delivery_agent_send() - Email delivery
+- delivery_agent_send() - Email delivery
+
+templates/
+  newsletter_premium.html - Main newsletter template
+  trial_day_0_welcome.html - Trial day 0
+  trial_day_1_deepdive.html - Trial day 1
+  trial_day_2_signals.html - Trial day 2
+  trial_day_3_expiry.html - Trial day 3
+
+dashboard_routes.py:
+- /api/admin/reservoir/status
+- /api/admin/force-fill-reservoir
+- /api/admin/legal/reviews
+
+templates/admin.html:
+- Content Studio tab -> Legal Reviews
+- Force Fill Reservoir button -> /api/admin/force-fill-reservoir
+
+================================================================================
+END OF NEWSLETTER SYSTEM SNIPPETS
+================================================================================

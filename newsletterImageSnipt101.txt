@@ -1,0 +1,575 @@
+NEWSLETTER EMPIRE - IMAGE PROCESSING SYSTEM SNIPPETS & EXPLANATIONS
+=====================================================================
+Report: newsletterImageSnipt101.txt
+Generated: 2026-07-15
+Version: v11.0.5-A++
+Branch: feat/v6.9-premium-facelift
+
+================================================================================
+IMAGE PROCESSING SYSTEM - FULL LAY OF THE LAND
+================================================================================
+
+The newsletter image system is a 4-stage pipeline:
+1. SCRAPED IMAGES -> 2. VALIDATION -> 3. VAULT FALLBACK -> 4. NEWSLETTER PLACEMENT
+
+================================================================================
+STAGE 1: GLOBAL IMAGE VAULT (GLOBAL_IMAGE_MAP)
+================================================================================
+
+CODE SNIPPET:
+```python
+# A++ GLOBAL IMAGE MAP (v11.0.4: 5 unique images per topic + IMAGE_ID tracking)
+# Each image has a unique ?img_id=TOPIC-NUM query param for deduplication tracking
+GLOBAL_IMAGE_MAP = {
+    'luxury': [
+        'https://images.unsplash.com/photo-1613490493576-7fde63acd811?q=80&w=600&img_id=LUX-1',
+        'https://images.unsplash.com/photo-1520250497591-112f2f40a3f4?q=80&w=600&img_id=LUX-2',
+        ...
+    ],
+    'health': [...],
+    'golf': [...],
+    'default': [...],
+    'travel': [...],
+    'lifestyle': [...],
+    'food': [...],
+    'fashion': [...],
+    'home': [...],
+    'productivity': [...],
+    'tech': [...],
+}
+```
+
+EXPLANATION:
+- 11 topic categories with 5 images each = 55 total images
+- Images from Unsplash with w=600 (600px width for email)
+- Each URL has unique ?img_id=TOPIC-NUM query param for tracking
+- Topics: luxury, health, golf, travel, lifestyle, food, fashion, home, productivity, tech, default
+- Used as Vault fallback when scraped images fail validation
+
+================================================================================
+STAGE 2: LOGO ASSASSIN (is_likely_logo_or_junk)
+================================================================================
+
+CODE SNIPPET:
+```python
+# v11.0.1 IMAGE-FIX: Removed aggressive 'svg'/'gif' substring matching from kill list.
+# The previous kill list blocked ANY URL containing "svg" or "gif" as a substring,
+# killing valid CDN image URLs (e.g., Unsplash, Cloudinary) that contain these chars.
+# Now we only block:
+#   - data:image URIs (inline base64 placeholders)
+#   - blob: URIs (temporary browser-local objects)
+#   - Known CDN proxy hosts (googleusercontent.com, gstatic.com)
+# File extension checks for .ico/.svg are handled separately in path heuristics.
+
+LOGO_KILL_LIST_HOSTS = (
+    'googleusercontent.com',
+    'gstatic.com',
+)
+
+LOGO_KILL_SCHEMES = ('data:image/', 'blob:',)
+
+def is_likely_logo_or_junk(url: str) -> bool:
+    """Heuristic to detect tiny favicons, proxy-served logo images, or known CDN proxies.
+    This does not make network calls and should be cheap to run inline.
+    
+    v11.0.1 IMAGE-FIX: Removed substring matching for 'svg'/'gif' that was blocking
+    valid CDN image URLs. Now uses precise host and scheme checks only.
+    """
+    if not url:
+        return False
+    try:
+        u = url.lower()
+        
+        # Fast block: data:image/ or blob: schemes (inline placeholders, never valid)
+        if any(u.startswith(s) for s in LOGO_KILL_SCHEMES):
+            return True
+        
+        # Block known CDN proxy hosts (Google CDN serves only tiny/logos)
+        if any(h in u for h in LOGO_KILL_LIST_HOSTS):
+            return True
+        
+        # Block obvious logo/icon keywords in URL path
+        if 'logo' in u or 'icon' in u or 'favicon' in u:
+            return True
+        
+        # Path-based heuristics (.ico, .svg file extensions, favicon paths, size tokens)
+        path = urlparse(u).path if '://' in u else u
+        if path:
+            if path.endswith('.ico') or path.endswith('.svg'):
+                return True
+            if '/favicon' in path.lower():
+                return True
+            if re.search(r'/\d{1,4}x\d{1,4}/', str(path)):
+                return True
+        return False
+    except Exception:
+        return False
+```
+
+EXPLANATION:
+- Fast, synchronous heuristic (no network calls)
+- Blocks: data:image/ URIs, blob: URIs, Google CDN proxies
+- Blocks obvious logo/icon/favicon keywords
+- Blocks .ico/.svg file extensions, favicon paths, size tokens (e.g., /100x100/)
+- v11.0.1 fix: Removed substring matching that was blocking valid CDN URLs
+- Returns True if likely logo/junk, False if potentially valid
+
+================================================================================
+STAGE 3: IMAGE VALIDATION (is_valid_image)
+================================================================================
+
+CODE SNIPPET:
+```python
+def is_valid_image(url: str, timeout: int = 3) -> bool:
+    """Perform a lightweight HEAD (with small GET fallback) to verify the URL
+    points to a real image and meets minimum size thresholds (15KB).
+    Returns True when the URL looks like a usable hero image.
+    """
+    if not url or not str(url).lower().startswith('http'):
+        return False
+    try:
+        headers = {'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)'}
+        head = requests.head(url, timeout=timeout, allow_redirects=True, headers=headers)
+
+        # If HEAD fails, try a small GET as a fallback
+        if not head or not getattr(head, 'ok', False):
+            try:
+                g = requests.get(url, timeout=timeout, stream=True, headers=headers, allow_redirects=True)
+                if not g or not getattr(g, 'ok', False):
+                    return False
+                content_type = (g.headers.get('Content-Type') or g.headers.get('content-type') or '').lower()
+                content_length = g.headers.get('Content-Length') or g.headers.get('content-length')
+                if content_length:
+                    try:
+                        if int(content_length) < 15000:
+                            return False
+                    except Exception:
+                        pass
+                if content_type and 'image' in content_type:
+                    return True
+                return url.lower().endswith(('.jpg', '.jpeg', '.png', '.gif', '.webp', '.bmp'))
+            except Exception:
+                return False
+
+        # Examine HEAD response headers
+        content_length = head.headers.get('Content-Length') or head.headers.get('content-length')
+        if content_length:
+            try:
+                if int(content_length) < 15000:  # 15KB minimum
+                    return False
+            except Exception:
+                pass
+
+        content_type = (head.headers.get('Content-Type') or head.headers.get('content-type') or '').lower()
+        if content_type and 'image' in content_type:
+            return True
+
+        # As a last-ditch effort, fetch a small portion and inspect the headers
+        try:
+            g = requests.get(url, timeout=timeout, stream=True, headers=headers, allow_redirects=True)
+            if getattr(g, 'ok', False):
+                ctype = (g.headers.get('Content-Type') or g.headers.get('content-type') or '').lower()
+                if ctype and 'image' in ctype:
+                    return True
+        except Exception:
+            pass
+
+        # Finally fallback to extension heuristic
+        return url.lower().endswith(('.jpg', '.jpeg', '.png', '.gif', '.webp', '.bmp'))
+    except Exception:
+        return False
+```
+
+EXPLANATION:
+- Performs lightweight HEAD request (3s timeout)
+- Falls back to small GET if HEAD fails
+- Minimum size threshold: 15KB (filters out tiny images/thumbnails)
+- Checks Content-Type header for 'image/'
+- Falls back to extension heuristic (.jpg, .jpeg, .png, .gif, .webp, .bmp)
+- Network call but with short timeout
+
+================================================================================
+STAGE 4: VALIDATE AND SELECT (validate_and_select_image)
+================================================================================
+
+CODE SNIPPET:
+```python
+def validate_and_select_image(url, topic='default'):
+    """
+    Validates an image URL using Logo Assassin and size checks.
+    Falls back to the Vault Matrix if the image is unsuitable.
+    Returns (selected_url, source_type).
+    """
+    if url and not is_likely_logo_or_junk(url) and is_valid_image(url):
+        return url, 'scraped'
+
+    # Vault Fallback
+    safe_topic = str(topic).lower()
+    vault_key = "default"
+    for key in GLOBAL_IMAGE_MAP:
+        if key in safe_topic:
+            vault_key = key
+            break
+
+    # Ensure the vault key exists in GLOBAL_IMAGE_MAP — return a single URL string, not a list
+    vault_list = GLOBAL_IMAGE_MAP.get(vault_key, GLOBAL_IMAGE_MAP['default'])
+    return random.choice(vault_list) if vault_list else GLOBAL_IMAGE_MAP['default'][0], 'vault'
+```
+
+EXPLANATION:
+- Primary validation: logo check + image validation
+- If valid: returns (url, 'scraped')
+- If invalid: falls back to Vault Matrix
+- Topic matching: finds best vault key from topic string
+- Returns random image from matching vault category
+- Returns (url, source_type) where source_type is 'scraped' or 'vault'
+
+================================================================================
+NEWSLETTER IMAGE PLACEMENT (in generate_article_batch / generate_premium_newsletter_v9_2_9)
+================================================================================
+
+CODE SNIPPET:
+```python
+# In generate_article_batch (V1) - SMART HERO SELECTION
+# Prefer vetted hero candidates discovered above,
+# falling back to the Vault Matrix when no suitable candidate exists.
+
+# Smart Hero Selection for A++ Quality
+if not master_hero_image and newsletter_sections and newsletter_sections[0].get('title'):
+    first_title = newsletter_sections[0].get('title', '').lower()
+    keyword = next((k for k in GLOBAL_IMAGE_MAP if k in first_title), 'default')
+    master_hero_image = random.choice(GLOBAL_IMAGE_MAP[keyword])
+
+if not master_hero_image:
+    selected = None
+    try:
+        # Try to pick a non-junk, validated candidate first
+        for c in hero_candidates:
+            try:
+                if c and not is_likely_logo_or_junk(c) and is_valid_image(c):
+                    selected = c
+                    break
+            except Exception:
+                continue
+
+        # If none validated, accept any non-junk candidate
+        if not selected:
+            for c in hero_candidates:
+                try:
+                    if c and not is_likely_logo_or_junk(c):
+                        selected = c
+                        break
+                except Exception:
+                    continue
+    except Exception:
+        selected = None
+
+    # Last resort: accept any candidate that passes an image HEAD check
+    if not selected:
+        for c in hero_candidates:
+            try:
+                if c and is_valid_image(c):
+                    selected = c
+                    break
+            except Exception:
+                continue
+
+        # If still no image, fall back to the Vault Matrix
+        if not selected:
+            safe_topic = str(topic).lower()
+            vault_key = 'default'
+            for key in GLOBAL_IMAGE_MAP:
+                if key in safe_topic:
+                    vault_key = key
+                    break
+            vault_list = GLOBAL_IMAGE_MAP.get(vault_key, GLOBAL_IMAGE_MAP['default'])
+            master_hero_image = random.choice(vault_list) if vault_list else GLOBAL_IMAGE_MAP['default'][0]
+            logger.info(f"[IMAGE] v11.0.2 Vault fallback selected for topic '{topic}': {master_hero_image[:60]}...")
+            FINAL_IMAGE_VALID = True
+
+if FINAL_IMAGE_VALID and hero_image:
+    html_parts.append(
+        "<div style='margin-bottom:35px; text-align:center;'>"
+        f"<img src='{hero_image.strip()}' style='width:100%; max-width:600px; height:auto; "
+        f"border-radius:8px; margin-bottom:16px; display:block;' alt='Hero Image'>"
+        "</div>"
+    )
+```
+
+EXPLANATION:
+- Multi-stage hero image selection with progressive fallback
+- Stage 1: Try validated candidates (not junk + valid)
+- Stage 2: Try non-junk candidates (logo filter only)
+- Stage 3: Try any candidate that passes HEAD check
+- Stage 4: Vault Matrix fallback (guaranteed valid image)
+- Renders as centered <img> with max-width:600px, border-radius:8px
+
+================================================================================
+FINAL IMAGE VALIDATION GATE (v11.0.2+)
+================================================================================
+
+CODE SNIPPET:
+```python
+# FINAL IMAGE VALIDATION GATE
+# Only validate scraped images (not overrides which are pre-selected)
+if hero_image and is_likely_logo_or_junk(hero_image):
+    hero_image = ''
+
+# ... gather hero_candidates from various sources ...
+
+# FINAL IMAGE VALIDATION GATE
+# Previous fix (v11.0.1) added vault fallback, but scraped URLs that pass
+# is_likely_logo_or_junk can still be empty strings, relative paths,
+# or Google CDN proxy URLs that fail to load in email clients.
+# This final gate ensures ONLY valid, absolute, non-junk image URLs render.
+FINAL_IMAGE_VALID = False
+if hero_image and isinstance(hero_image, str) and hero_image.strip():
+    if hero_image.startswith(('http://', 'https://')):
+        if not is_likely_logo_or_junk(hero_image) and is_valid_image(hero_image):
+            FINAL_IMAGE_VALID = True
+        elif hero_image.startswith(('https://images.unsplash.com/', 'https://images.pexels.com/')):
+            # Trust known good CDNs
+            FINAL_IMAGE_VALID = True
+
+# Fall back to Vault Matrix if scraped/override image is invalid
+if not FINAL_IMAGE_VALID:
+    safe_topic = str(topic).lower()
+    vault_key = 'default'
+    for key in GLOBAL_IMAGE_MAP:
+        if key in safe_topic:
+            vault_key = key
+            break
+        vault_list = GLOBAL_IMAGE_MAP.get(vault_key, GLOBAL_IMAGE_MAP['default'])
+        hero_image = random.choice(vault_list) if vault_list else GLOBAL_IMAGE_MAP['default'][0]
+        logger.info(f"[IMAGE] v11.0.2 Vault fallback selected for topic '{topic}': {hero_image[:60]}...")
+        FINAL_IMAGE_VALID = True
+
+if FINAL_IMAGE_VALID and hero_image:
+    html_parts.append(
+        "<div style='margin-bottom:35px; text-align:center;'>"
+        f"<img src='{hero_image.strip()}' style='width:100%; max-width:700px; height:auto; "
+        f"border:2px solid #2d3748; padding:4px; background:#0f172a;' alt='Silvius Intelligence Briefing - {_html.escape(topic)}'>"
+        "<div style='font-size:10px; color:#475569; margin-top:6px; font-style:italic; letter-spacing:1px;'>"
+        "&#8212; Intelligence Asset &mdash; Source Imagery &#8212;</div>"
+        "</div>"
+    )
+```
+
+EXPLANATION:
+- Final validation gate before rendering
+- Checks: not empty, absolute URL (http/https), not logo/junk, valid image
+- Trusts known good CDNs (Unsplash, Pexels) without HEAD check
+- Falls back to Vault Matrix if validation fails
+- Logs vault fallback for monitoring
+- Renders as centered responsive image with styled caption
+
+================================================================================
+NEWSLETTER TEMPLATE IMAGE PLACEMENT (newsletter_premium.html)
+================================================================================
+
+CODE SNIPPET:
+```html
+<!-- In newsletter_premium.html - Hero image injection point -->
+<div class="glass-panel" style="color:#E6E6E6;font-size:15px;line-height:1.5;">
+  {{ main_content | safe }}
+  
+  {% if token %}
+  <div style="margin-top:20px;text-align:center;">
+    <a href="https://silvius.world/api/unlock-edition?token={{ token }}&accepted_terms=true" 
+       style="display: block; width: 100%; text-align: center; background-color: #10b981; color: #ffffff; padding: 15px; text-decoration: none; font-weight: bold; border-radius: 5px; margin-top: 20px;">
+      Unlock VIP Edition (Butler Reader & Audio)
+    </a>
+  </div>
+  {% endif %}
+</div>
+```
+
+EXPLANATION:
+- Hero image injected via {{ main_content | safe }} from _enqueue_trial_activation
+- The hero_image HTML is pre-rendered in _enqueue_trial_activation and injected into main_content
+- Template renders the pre-built HTML including the hero <img> tag
+- Template also handles unlock token CTA button
+
+================================================================================
+DELIVERY (delivery_agent_send)
+================================================================================
+
+CODE SNIPPET:
+```python
+def delivery_agent_send(target_email, subject, html_content):
+    """Send email via Resend SDK if available, otherwise fall back to HTTP.
+    Always record an entry in `delivery_logs`.
+    """
+    sender = os.environ.get('SENDER_EMAIL', 'onboarding@resend.dev')
+    display = os.environ.get('SENDER_DISPLAY_NAME', 'Silvius Empire')
+    api_key = os.environ.get('RESEND_API_KEY', '')
+
+    # A++ SECURITY GATE: Check Kill Switch and Delivery Division
+    if get_app_setting('system_killed') == '1':
+        logger.warning(f"[HALT] Delivery to {target_email} blocked: System Kill Switch is ACTIVE.")
+        return False
+    if get_app_setting('division_active_delivery', '1') == '0':
+        logger.warning(f"[HALT] Delivery to {target_email} blocked: Delivery Division is INACTIVE.")
+        return False
+
+    # Create an initial audit row (best-effort)
+    log_id = None
+    try:
+        log_id = execute_sql(
+            """
+            INSERT INTO delivery_logs (target_email, subject, status, provider_response, created_at)
+            VALUES (?, ?, 'pending', ?, CURRENT_TIMESTAMP)
+            """,
+            (target_email, subject, 'queued'),
+            commit=True,
+            fetch_lastrowid=True,
+        )
+    except Exception as e:
+        logger.debug('Failed to insert initial delivery log: %s', e)
+
+    # Attempt Resend SDK first if available
+    if resend_client:
+        try:
+            if hasattr(resend_client, 'emails') and hasattr(resend_client.emails, 'send'):
+                resp = resend_client.emails.send({
+                    'from': f"{display} <{sender}>",
+                    'to': target_email,
+                    'subject': subject,
+                    'html': html_content,
+                })
+                provider_response = str(resp)
+                try:
+                    execute_sql(
+                        "UPDATE delivery_logs SET status = ?, provider_response = ? WHERE id = ?",
+                        ('sent', provider_response[:400], log_id),
+                        commit=True,
+                    )
+                except Exception:
+                    pass
+                return True
+        except Exception as e:
+            logger.warning('Resend SDK send failed, falling back to HTTP: %s', e)
+
+    # Fallback to HTTP POST to Resend API
+    if api_key and api_key.lower() != 'change-me':
+        try:
+            payload = {
+                'from': f"{display} <{sender}>",
+                'to': target_email,
+                'subject': subject,
+                'html': html_content,
+            }
+            headers = {'Authorization': f'Bearer {api_key}', 'Content-Type': 'application/json'}
+            r = requests.post('https://api.resend.com/emails', json=payload, headers=headers, timeout=15)
+            status = 'sent' if r.ok else 'failed'
+            prov = f"{r.status_code}:{(r.text or '')[:400]}"
+            try:
+                execute_sql(
+                    "UPDATE delivery_logs SET status = ?, provider_response = ? WHERE id = ?",
+                    (status, prov, log_id),
+                    commit=True,
+                )
+            except Exception:
+                pass
+            return r.ok
+        except Exception as e:
+            logger.error('HTTP send to Resend failed: %s', e)
+            try:
+                execute_sql(
+                    "UPDATE delivery_logs SET status = ?, provider_response = ? WHERE id = ?",
+                    ('failed', str(e)[:400], log_id),
+                    commit=True,
+                )
+            except Exception:
+                pass
+            return False
+
+    # Simulation / no key — v9.2.11 FIX: Only simulate if ALLOW_SIMULATE_DELIVERY is explicitly set
+    if os.environ.get('ALLOW_SIMULATE_DELIVERY', '0') == '1':
+        try:
+            sim_resp = f"SIMULATED - {datetime.datetime.utcnow().isoformat()}"
+            execute_sql(
+                "UPDATE delivery_logs SET status = ?, provider_response = ? WHERE id = ?",
+                ('simulated', sim_resp[:400], log_id),
+                commit=True,
+            )
+        except Exception:
+            pass
+        logger.info('[SIMULATION] Would have sent email to %s', target_email)
+        return True
+    logger.warning('[BLOCKED] Delivery to %s blocked: No RESEND_API_KEY configured and ALLOW_SIMULATE_DELIVERY not set.', target_email)
+    return False
+```
+
+EXPLANATION:
+- Checks kill switch and delivery division status
+- Logs to delivery_logs with pending status
+- Tries Resend SDK first
+- Falls back to HTTP POST to Resend API
+- Simulation mode only if ALLOW_SIMULATE_DELIVERY=1
+- Updates delivery_logs with status/response
+
+================================================================================
+IMAGE PROCESSING SUMMARY
+================================================================================
+
+FLOW SUMMARY:
+```
+SCRAPED IMAGES
+      |
+      v
+[LOGO ASSASSIN] --junk?--> YES --> REJECT
+      |
+      NO
+      |
+      v
+[VALIDATE IMAGE (HEAD/GET)] --invalid/small?--> NO --> REJECT
+      |
+      YES
+      |
+      v
+[VALID SCRAPED IMAGE] --> USE AS HERO
+      |
+      NO (fallback)
+      v
+[VAULT MATRIX] --> RANDOM TOPIC-MATCHED IMAGE
+      |
+      v
+[RENDER IN NEWSLETTER] --> <img src="..." style="width:100%; max-width:600px; height:auto; border-radius:8px;">
+```
+
+KEY CONSTANTS:
+- Minimum image size: 15KB
+- Timeout: 3 seconds
+- Image width: max-width:600px (email-safe)
+- Border radius: 8px
+- Alignment: center
+- Alt text: "Hero Image"
+
+VAULT STATS:
+- 11 topics × 5 images = 55 unique images
+- Each with unique ?img_id=TOPIC-NUM for tracking
+- Hosted on Unsplash CDN (images.unsplash.com)
+- Width: 600px (w=600 parameter)
+- Quality: 80% (q=80 parameter)
+
+================================================================================
+KEY FILES & FUNCTIONS
+================================================================================
+
+app.py:
+- GLOBAL_IMAGE_MAP (lines ~347-426)
+- LOGO_KILL_LIST_HOSTS, LOGO_KILL_SCHEMES (lines ~523-529)
+- is_likely_logo_or_junk() (lines ~531-566)
+- is_valid_image() (lines ~568-626)
+- validate_and_select_image() (lines ~628-647)
+- Hero image selection in generate_article_batch (lines ~5600-5750)
+- Final validation gate in generate_article_batch (lines ~5750-5850)
+- Hero image rendering in generate_article_batch (lines ~5850-5870)
+
+templates/newsletter_premium.html:
+- Hero image injection via {{ main_content | safe }}
+
+================================================================================
+END OF IMAGE PROCESSING SYSTEM SNIPPETS
+================================================================================
