@@ -6,7 +6,7 @@ Audit Timestamp: 2026-07-15T16:55:00-07:00
 
 Generated: 2026-07-15
 Branch: feat/v6.9-premium-facelift
-Commit: 2087d8b4
+Commit: 7d4f931d
 
 ================================================================================
 1. SYSTEM OVERVIEW
@@ -348,8 +348,48 @@ Tailwind CDN Warning:
 - "generate_article_batch failed: table X has no column Y" - Schema mismatch
 
 ================================================================================
+8. ================================================================================
 8. RECENT FIXES (July 2026)
 ================================================================================
+
+7d4f931d - fix: cleanup temp files
+  - Removed temporary files (new_engine.py, read_app.py, replace_engine.py, update_1920.py, etc.)
+
+74504a18 - fix: add email deliverability improvements to delivery_agent_send
+  - Add text version (multipart/alternative) for better inbox placement
+  - Add Precedence: bulk header for bulk mail classification
+  - Add List-Unsubscribe and List-Unsubscribe-Post headers for compliance
+  - Add X-Entity-Ref-ID and X-Mailer headers for tracking
+  - Generate text version from HTML using _html_to_text helper
+  - Add proper headers dict to Resend payload
+
+07b82b1a - fix: improve email deliverability - multipart/alternative, List-Unsubscribe, Precedence headers, text version
+  - Add text version (multipart/alternative) for better inbox placement
+  - Add Precedence: bulk header for bulk mail classification
+  - Add List-Unsubscribe and List-Unsubscribe-Post headers for compliance
+  - Generate text version from HTML using _html_to_text helper
+  - Add proper headers dict to Resend payload
+
+90214657 - feat: A++ High-Density Content Engine v1.0 + Footer Contrast Fix
+  - Replaced generate_premium_newsletter_v9_2_9 with A++ High-Density Content Engine v1.0
+  - Multi-section briefing: Hero + Executive Summary + Primary Signals + Key Insights + Takeaway + Source Ledger
+  - Signal card grid layout with metric pills
+  - Intelligent source ledger auto-generation
+  - Clean footer metadata signature block
+  - Footer table contrast fix in newsletter_premium.html (intelligence-ledger-table CSS)
+  - Updated .silvius.agent.md with HIGH_DENSITY_ENGINE + CSS_FOOTER_FIX tags
+  - Updated engine version to include HIGH_DENSITY_ENGINE + CSS_FOOTER_FIX
+
+e88beaf5 - feat: A++ High-Density Content Engine + CSS Footer Table Contrast Fix + Memory Sync
+  - Replaced generate_premium_newsletter_v9_2_9 with A++ High-Density Content Engine v1.0
+  - Multi-section briefing: Hero + Executive Summary + Primary Signals + Key Insights + Takeaway + Source Ledger
+  - Signal card grid layout with metric pills
+  - Intelligent source ledger auto-generation
+  - Clean footer metadata signature block
+  - Footer table contrast fix in newsletter_premium.html (intelligence-ledger-table CSS)
+  - Memory sync: updated .silvius.agent.md with full change log
+
+e538a71e - docs: update newsletter1920.txt with latest commits (2087d8b4, 2087d8b4, 4380675c) - Memory Sync, Image Vault, Quality Gate, Recovery Loop, Delivery System
 
 2087d8b4 - docs: update memory file with latest A++ Quality Gate, Image Vault, and Delivery System state
   - Updated .silvius.agent.md with A++ Quality Gate, Image Vault, Recovery Loop, and Delivery System state
@@ -391,7 +431,7 @@ Tailwind CDN Warning:
   - Wrapped data-call delegation handler in proper <script> tag
 
 860beb1f - fix: escapeReportHtml single quote escape
-  - Changed `'''` to `'\''` in object literal
+  - Changed `'''` to `'''` in object literal
 
 aaa619fb - fix: escapeReportHtml string literal, ensure setAdminKey exposed
   - Fixed unescaped line break in template literal
@@ -424,7 +464,10 @@ f888f738 - fix: resolve trial activation 500, Tailwind CDN, Font Awesome warning
 
 1149867b - fix: wrap data-call handler in script tag, fix HTML structure
   - Fixed orphaned data-call handler code outside script tag
+  - Wrapped data-call delegation handler in proper <script> tag
 
+================================================================================
+9. FILE STRUCTURE
 ================================================================================
 9. FILE STRUCTURE
 ================================================================================
