@@ -89,12 +89,17 @@ fc46cb58 feat: growth schedule board with 3-day delivery & service type selector
 
 ### Git Status
 - Branch: `feat/v6.9-premium-facelift`
-- Latest commit: `3c1b6265`
+- Latest commit: `554cffa1`
 - Pushed to: `origin/feat/v6.9-premium-facelift`
+- Render deploy: `dep-d9cof2qhil2s73aht0n0` live at 2026-07-16 21:30 UTC
+- Production health: `v11.0.6-1920s` confirmed via `/api/health`
 
 ---
 
 ## Next Steps (if needed)
-1. Fix remaining dashboard_routes registration issues
-2. Add missing columns for article generation (agent_audit.task, agent_audit.source)
-3. Complete dashboard_routes endpoint registration
+1. ✅ Render deploy completed and verified
+2. ⏳ Test fire: POST /api/office/test-fire → confirm dark theme / 1920s masthead in Gmail
+3. ⏳ Trial signup → confirm HMAC token generated (not TRIAL_FALLBACK) → VIP unlock works
+4. Fix remaining dashboard_routes registration issues
+5. Add missing columns for article generation (agent_audit.task, agent_audit.source)
+6. Complete dashboard_routes endpoint registration
