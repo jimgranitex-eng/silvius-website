@@ -3062,6 +3062,9 @@ def _enqueue_trial_activation(payload):
                 issue_date = datetime.datetime.now().strftime('%B %d, %Y')
                 trial_expires_at = (datetime.datetime.now() + timedelta(days=3)).strftime('%B %d, %Y')
                 
+                # Resolve absolute base URL for email links (background threads have no request context)
+                base_url = (os.environ.get('BASE_URL') or 'https://silvius.world').rstrip('/')
+
                 html_body = render_template(
                     'newsletter_premium.html',
                     main_content=raw_intelligence_content,
@@ -3073,7 +3076,8 @@ def _enqueue_trial_activation(payload):
                     engine_version=CURRENT_ENGINE_VERSION,
                     audit_stamp=FORENSIC_AUDIT_STAMP,
                     issue_date=issue_date,
-                    trial_expires_at=trial_expires_at
+                    trial_expires_at=trial_expires_at,
+                    base_url=base_url
                 )
         except Exception as e:
             logger.warning('High-density engine render failed, falling back to simple HTML: %s', e)
