@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Silvius Intel Briefing</title>
+</head>
+<body style="margin:0;padding:0;background-color:#0b0f19;font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;color:#e6e8f0;line-height:1.6;">
+  <table border="0" cellpadding="0" cellspacing="0" width="100%" style="background-color:#0b0f19;font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;">
+    <tr>
+      <td align="center" style="padding: 20px 10px;">
+        <!-- Email Container (600px safe width) -->
+        <table border="0" cellpadding="0" cellspacing="0" width="100%" style="max-width:600px;background-color:#0f172a;border:1px solid #1e293b;border-radius:12px;overflow:hidden;margin:0 auto;">
+          
+          <!-- Premium Gold Header Band -->
+          <tr>
+            <td style="padding: 30px 20px; background-color:#111827; border-bottom: 2px solid #d97706;">
+              <div style="font-size: 11px; text-transform: uppercase; letter-spacing: 3px; color: #fbbf24; font-weight: bold; display: block; margin-bottom: 5px;">The Silvius Empire</span>
+              <span style="font-size: 20px; font-weight: 800; letter-spacing: 1px; color: #ffffff; text-transform: uppercase;">Intelligence Briefing</span>
+            </td>
+          </tr>
+
+          <!-- Main Content Body -->
+          <tr>
+            <td style="padding: 30px 25px; color:#e2e8f0; font-size:15px; line-height:1.6;">
+              
+              <!-- Content injected here -->
+              {{ main_content | safe }}
+              
+              {% if token %}
+              <div style="margin-top:35px; text-align:center;">
+                <a href="https://silvius.world/api/unlock-edition?token={{ token }}&accepted_terms=true" style="display: inline-block; width: 90%; background-color: #d97706; color: #ffffff; padding: 14px; text-decoration: none; font-weight: bold; border-radius: 6px; letter-spacing: 1px; text-transform: uppercase; font-size: 13px;">Unlock VIP Edition (Audio & Butler)</a>
+              </div>
+              {% endif %}
+            </td>
+          </tr>
+
+          <!-- Clean Footer Metadata -->
+          <tr>
+            <td style="padding: 20px 25px; background-color:#0A0F1E; border-top: 1px solid #1E293B; font-size: 11px; color: #64748B; text-align:center;">
+              <p style="margin: 0 0 5px 0; color: #E2E8F0;">Delivered by Silvius — intelligent briefing for modern teams.<br>
+              <span style="color:#64748B;">If you did not request this, you may safely ignore this message.</span></p>
+            </td>
+          </tr>
+
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>
