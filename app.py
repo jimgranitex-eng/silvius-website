@@ -6270,7 +6270,8 @@ def generate_premium_newsletter_v11_0_5(newsletter_sections, topic="General", bo
         img_url = hero_image.strip()
         html_parts.append(
             f"<div style='margin-bottom:32px; text-align:center;'>"
-            f"  <img src='{img_url}' style='width:100%; max-width:700px; height:auto; "
+            f"  <img src='{img_url}' crossorigin='anonymous' referrerpolicy='no-referrer' decoding='async' "
+            f"  style='width:100%; max-width:700px; height:auto; "
             f"  border:2px solid #2d3748; padding:4px; background:#0f172a;' alt='Silvius Intelligence Briefing &mdash; {topic}'>"
             f"  <div style='font-size:10px; color:#64748b; margin-top:8px; font-style:italic; letter-spacing:1px; text-transform:uppercase;'>"
             f"    &mdash; Intelligence Asset &mdash; Source Imagery &mdash;"
@@ -6405,7 +6406,8 @@ def generate_premium_newsletter_1920s_v11_0_6(newsletter_sections, topic="Genera
     if hero_image:
         html_parts.append(
             "<div style='margin-bottom:35px; text-align:center;'>"
-            f"<img src='{hero_image}' style='width:100%; max-width:700px; height:auto; "
+            f"<img src='{hero_image}' crossorigin='anonymous' referrerpolicy='no-referrer' decoding='async' "
+            f"style='width:100%; max-width:700px; height:auto; "
             f"border:2px solid #2d3748; padding:4px; background:#0f172a;' "
             f"alt='Silvius Intelligence Briefing &mdash; {topic_title}'>"
             "<div style='font-size:10px; color:#475569; margin-top:6px; font-style:italic; letter-spacing:1px;'>"
