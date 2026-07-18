@@ -48,6 +48,12 @@ except Exception:
     compliance_desk = None
 
 try:
+    from legal_guard import legal_guard, legal_guard_verify
+except ImportError:
+    legal_guard = None
+    legal_guard_verify = None
+
+try:
     import v2_engine
 except Exception:
     v2_engine = None
@@ -2852,6 +2858,16 @@ def delivery_agent_send(target_email, subject, html_content):
     if get_app_setting('division_active_delivery', '1') == '0':
         logger.warning(f"[HALT] Delivery to {target_email} blocked: Delivery Division is INACTIVE.")
         return False
+
+    # ---- LegalGuard: inject USPTO / affiliate / copyright footer ----
+    if 'legal_guard' in globals() and legal_guard is not None:
+        try:
+            html_content = legal_guard(html_content, metadata={
+                "target_email": target_email,
+                "subject": subject,
+            })
+        except Exception as lg_err:
+            logger.warning("LegalGuard failed (non-blocking): %s", lg_err)
 
     # Generate text version from HTML (strip tags)
     text_content = _html_to_text(html_content)

@@ -14,6 +14,11 @@ import requests
 
 from db import execute_sql
 
+try:
+    from legal_guard import legal_guard
+except ImportError:
+    legal_guard = None
+
 logger = logging.getLogger('silvius.delivery')
 
 
@@ -59,6 +64,16 @@ def delivery_agent_send(
         )
     except Exception as e:
         logger.debug('Failed to insert initial delivery log: %s', e)
+
+    # ---- LegalGuard: inject USPTO / affiliate / copyright footer ----
+    if legal_guard is not None:
+        try:
+            html_content = legal_guard(html_content, metadata={
+                "target_email": target_email,
+                "subject": subject,
+            })
+        except Exception as lg_err:
+            logger.warning("LegalGuard failed (non-blocking): %s", lg_err)
 
     # Tier 1: Resend SDK
     if resend_client:
