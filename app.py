@@ -2966,14 +2966,25 @@ def delivery_agent_send(target_email, subject, html_content):
 
 
 # --- Trial activation (durable fallback) -------------------------
-# Phase 2 fix: Thread-safe sentinel to prevent double-send when Celery is down
-_trial_activation_sent: set = set()  # Track emails that already received a full briefing
+# Phase 2 fix: Thread-safe sentinel sets to prevent double-dispatch
+_trial_activation_sent: set = set()       # Emails that already received a full briefing
+_trial_generation_in_progress: set = set() # Emails currently being generated (race guard)
 
 def _enqueue_trial_activation(payload):
     em = (payload.get('email') or '').strip()
     tp = (payload.get('topic') or 'general')
     src = payload.get('source', 'legacy')
     rf = payload.get('referrer', '')
+    
+    # ---- Step 1: Pre-generation early exit ----
+    # If a full briefing was already sent, skip ALL heavy work immediately.
+    if em in _trial_activation_sent:
+        logger.info("[TRIAL] Sentinel hit pre-generation for %s — full briefing already sent. Aborting redundant pipeline.", em)
+        return
+    if em in _trial_generation_in_progress:
+        logger.info("[TRIAL] Generation already in progress for %s — skipping duplicate request.", em)
+        return
+    _trial_generation_in_progress.add(em)  # Lock this email against concurrent generation
     
     # Resolve plan type for email targeting
     raw_plan = payload.get('plan') or 'trial'
@@ -3110,6 +3121,9 @@ def _enqueue_trial_activation(payload):
             logger.info("[TRIAL] Full briefing sent to %s — sentinel set for dedup", em)
         except Exception as e:
             logger.warning('delivery_agent_send failed: %s', e)
+        finally:
+            # Always release the in-progress lock, even on failure
+            _trial_generation_in_progress.discard(em)
     except Exception as ex:
         logger.exception('_enqueue_trial_activation final send failed: %s', ex)
 
@@ -3685,19 +3699,27 @@ def start_trial():
                     logger.info(f"[TRIAL_DRIP] Scheduled 4-email sequence for {email} ({preferred_topic}) via Celery")
                 else:
                     logger.warning("[TRIAL_DRIP] Celery is inactive (no Redis).")
-                    # Phase 2: Check sentinel — if _enqueue_trial_activation already sent a full
-                    # briefing (via background thread), do NOT send a duplicate Day-0 fallback.
+                    # Phase 2 Fix: Mutually exclusive paths — wait for full A++ generation
+                    # (which can take 10-15s) to complete before deciding whether to fallback.
+                    # The background thread is already running _enqueue_trial_activation.
+                    # We sleep long enough for it to finish, then check the sentinel.
                     import time as _time
-                    _time.sleep(2.0)  # Give the background thread a moment to finish
+                    _time.sleep(15.0)  # Allow full A++ 1920s pipeline to complete (10-15s typical)
                     if email in _trial_activation_sent:
-                        logger.info("[TRIAL_DRIP] Full briefing already sent to %s (sentinel hit). Skipping fallback.", email)
-                    else:
-                        logger.warning("[TRIAL_DRIP] No briefing sent yet — falling back to synchronous Day 0 welcome.")
+                        logger.info("[TRIAL_DRIP] Full briefing already sent to %s (sentinel hit after 15s wait). Skipping fallback.", email)
+                    elif email in _trial_generation_in_progress:
+                        logger.warning("[TRIAL_DRIP] Generation still in progress for %s after 15s — firing Day 0 fallback as safety net.", email)
                         send_trial_day_email = _get_task('send_trial_day_email')
                         if send_trial_day_email:
                             send_trial_day_email.delay(email, preferred_topic, 0, trial_expires_at)
                         else:
-                            # Last resort: call delivery directly
+                            _send_trial_day_fallback(email, preferred_topic, 0, trial_expires_at)
+                    else:
+                        logger.warning("[TRIAL_DRIP] No briefing sent and no generation in progress — falling back to synchronous Day 0 welcome.")
+                        send_trial_day_email = _get_task('send_trial_day_email')
+                        if send_trial_day_email:
+                            send_trial_day_email.delay(email, preferred_topic, 0, trial_expires_at)
+                        else:
                             _send_trial_day_fallback(email, preferred_topic, 0, trial_expires_at)
             except Exception as e:
                 logger.error(f"[TRIAL_DRIP] Unexpected error during scheduling: {e}")
