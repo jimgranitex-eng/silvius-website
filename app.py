@@ -2966,6 +2966,9 @@ def delivery_agent_send(target_email, subject, html_content):
 
 
 # --- Trial activation (durable fallback) -------------------------
+# Phase 2 fix: Thread-safe sentinel to prevent double-send when Celery is down
+_trial_activation_sent: set = set()  # Track emails that already received a full briefing
+
 def _enqueue_trial_activation(payload):
     em = (payload.get('email') or '').strip()
     tp = (payload.get('topic') or 'general')
@@ -3102,6 +3105,9 @@ def _enqueue_trial_activation(payload):
         # subject already set with plan-specific prefix above; do not override
         try:
             delivery_agent_send(em, subject, html_body)
+            # Phase 2: Record successful send in sentinel set to prevent double-dispatch
+            _trial_activation_sent.add(em)
+            logger.info("[TRIAL] Full briefing sent to %s — sentinel set for dedup", em)
         except Exception as e:
             logger.warning('delivery_agent_send failed: %s', e)
     except Exception as ex:
@@ -3678,15 +3684,21 @@ def start_trial():
                     schedule_trial_sequence.delay(email, preferred_topic, trial_expires_at)
                     logger.info(f"[TRIAL_DRIP] Scheduled 4-email sequence for {email} ({preferred_topic}) via Celery")
                 else:
-                    logger.warning("[TRIAL_DRIP] Celery is inactive (no Redis). Falling back to synchronous Day 0 welcome only.")
-                    # Synchronous fallback: send Day 0 welcome immediately
-                    send_trial_day_email = _get_task('send_trial_day_email')
-                    if send_trial_day_email:
-                        send_trial_day_email.delay(email, preferred_topic, 0, trial_expires_at)
+                    logger.warning("[TRIAL_DRIP] Celery is inactive (no Redis).")
+                    # Phase 2: Check sentinel — if _enqueue_trial_activation already sent a full
+                    # briefing (via background thread), do NOT send a duplicate Day-0 fallback.
+                    import time as _time
+                    _time.sleep(2.0)  # Give the background thread a moment to finish
+                    if email in _trial_activation_sent:
+                        logger.info("[TRIAL_DRIP] Full briefing already sent to %s (sentinel hit). Skipping fallback.", email)
                     else:
-                        # Last resort: call delivery directly in background thread
-                        import threading
-                        threading.Thread(target=_send_trial_day_fallback, args=(email, preferred_topic, 0, trial_expires_at), daemon=True).start()
+                        logger.warning("[TRIAL_DRIP] No briefing sent yet — falling back to synchronous Day 0 welcome.")
+                        send_trial_day_email = _get_task('send_trial_day_email')
+                        if send_trial_day_email:
+                            send_trial_day_email.delay(email, preferred_topic, 0, trial_expires_at)
+                        else:
+                            # Last resort: call delivery directly
+                            _send_trial_day_fallback(email, preferred_topic, 0, trial_expires_at)
             except Exception as e:
                 logger.error(f"[TRIAL_DRIP] Unexpected error during scheduling: {e}")
 
@@ -4387,18 +4399,43 @@ def api_unlock_edition():
         topic = row['niche_topic']
         created_at = row['created_at']
         
-        # Bug 3 Fix: Replace placeholders for VIP portal view (Option A)
-        content = (content
-            .replace('{{ article_id }}', str(article_id))
-            .replace('{{ engine_version }}', CURRENT_ENGINE_VERSION)
-            .replace('{{ audit_stamp }}', FORENSIC_AUDIT_STAMP)
-            .replace('{{ issue_date }}', created_at or '')
-        )
+        # Phase 2: Re-run the 1920s vintage engine for web rendering so the portal
+        # matches the email's visual identity (no Tailwind, no hardcoded Unsplash).
+        try:
+            # Parse the raw content back through the 1920s engine
+            raw_html = content or "<p>Welcome to Silvius Intelligence.</p>"
+            # Strip any existing template wrappers to avoid double-nesting
+            raw_html = re.sub(r'<div[^>]*class="briefing-document"[^>]*>.*?</div>\s*$', '', raw_html, flags=re.DOTALL)
+            
+            web_content = generate_premium_newsletter_1920s_v11_0_6(
+                newsletter_sections=[{
+                    'title': topic,
+                    'html': raw_html,
+                    'raw_text': raw_html,
+                    'image': '',
+                    'link': ''
+                }],
+                topic=topic,
+                body_override=None,
+                hero_image_override=None,
+                source_ledger_override=None
+            )
+            # Replace placeholder
+            web_content = web_content.replace('{{ article_id }}', str(article_id))
+        except Exception as ve:
+            logger.warning("1920s web render failed, using raw content: %s", ve)
+            web_content = (content
+                .replace('{{ article_id }}', str(article_id))
+                .replace('{{ engine_version }}', CURRENT_ENGINE_VERSION)
+                .replace('{{ audit_stamp }}', FORENSIC_AUDIT_STAMP)
+                .replace('{{ issue_date }}', created_at or '')
+            )
 
+        # Phase 2: Render through vip_portal.html wrapper (now vintage-styled)
         archive_rows = db.execute("SELECT id, niche_topic, created_at FROM content_reservoir ORDER BY id DESC LIMIT 5").fetchall()
         archive_list = [{"id": r["id"], "title": f"Intelligence: {r['niche_topic']}", "created_at": r["created_at"]} for r in archive_rows]
 
-        return render_template('vip_portal.html', article_id=article_id, topic=topic, current_date=created_at, article_content=content, archive=archive_list)
+        return render_template('vip_portal.html', article_id=article_id, topic=topic, current_date=created_at, article_content=web_content, archive=archive_list)
     except Exception as e:
         logger.exception(f"Error rendering VIP portal: {e}")
         return jsonify({"error": "Internal server error."}), 500
