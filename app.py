@@ -6399,10 +6399,12 @@ def generate_premium_newsletter_1920s_v11_0_6(newsletter_sections, topic="Genera
             title = art.get('title', '') or ''
             link = art.get('link', '') or ''
             raw = art.get('raw_text', '') or ''
-            # Strip HTML tags from reservoir content so old bullet lists don't leak through
+            # Strip HTML tags and decode entities from reservoir content
+            # Phase 2: unescape before re-escaping to prevent &nbsp; double-escaping
             try:
                 raw_clean = re.sub(r'<[^>]+>', ' ', str(raw)).strip()
                 raw_clean = re.sub(r'\s+', ' ', raw_clean)
+                raw_clean = _html.unescape(raw_clean)  # Fix: &nbsp; → normal space
             except Exception:
                 raw_clean = str(raw)
             domain = urlparse(link).netloc.replace('www.', '').upper() if link else 'NEWS.GOOGLE.COM'
@@ -6427,8 +6429,9 @@ def generate_premium_newsletter_1920s_v11_0_6(newsletter_sections, topic="Genera
         for i, para in enumerate(paras):
             if content_added >= 200 and i > 0:
                 break
+            safe_para = _html.escape(_html.unescape(para[:300]))  # Phase 2: decode entities before re-escaping
             narrative += ("<p style='margin-bottom:22px; line-height:1.9; font-size:16.5px; color:#e2e8f0; "
-                         "text-align:justify; text-indent:35px;'>" + _html.escape(para[:300]) + "</p>")
+                         "text-align:justify; text-indent:35px;'>" + safe_para + "</p>")
             content_added += len(para.split())
     
     # Ensure minimum 200 words
