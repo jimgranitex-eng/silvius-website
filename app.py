@@ -3821,6 +3821,10 @@ def api_health():
                 'successful_deliveries': int(delivered),
                 'audit_entries': int(audit_trail)
             },
+            'infrastructure': {
+                'celery': 'degraded',
+                'redis': 'unavailable'
+            },
             'divisions': {
                 'intelligence': 'active' if get_app_setting('division_active_intelligence', '1') == '1' else 'inactive',
                 'delivery': 'active' if get_app_setting('division_active_delivery', '1') == '1' else 'inactive',
