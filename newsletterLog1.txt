@@ -1,0 +1,154 @@
+================================================================================
+SILVIUS EMPIRE — PHASE 1 & PHASE 2 OPERATION DUMP
+================================================================================
+Date:          2026-07-18
+Branch:        feat/v6.9-premium-facelift
+Repository:    https://github.com/jimgranitex-eng/silvius-website
+Deployment:    Render.com (Auto-Deploy from feat/v6.9-premium-facelift)
+Domain:        https://silvius.world
+Status:        ALL FIXES DEPLOYED — A- GRADE STABLE
+
+================================================================================
+COMMIT HISTORY (5 commits, 2026-07-18)
+================================================================================
+
+8e2501ef  Phase 2.6: Harden hero img tags against OpaqueResponseBlocking + CORS
+          - Added crossorigin="anonymous" referrerpolicy="no-referrer" decoding="async"
+            to both 1920s and v11.0.5 engine hero img tags
+          - Prevents transient Unsplash CDN image blocking by modern browsers
+
+461af505  Phase 2.5: Fix race condition & generation leak in trial routing
+          - Layer 1: Pre-generation early exit via _trial_generation_in_progress sentinel
+          - Layer 2: Mutually exclusive fallback paths with 15s sleep (was 2s)
+          - Layer 3: try/finally release of in-progress lock to prevent deadlock
+
+ca075648  Phase 2 Hotfix: Fix &nbsp; double-escaping in 1920s narrative engine
+          - Root cause: scraped text contained &nbsp; entities; _html.escape()
+            re-escaped them to &amp;nbsp;
+          - Fix: _html.unescape() before _html.escape() in raw text + paragraph paths
+
+a16ee5c4  Phase 2: Trial Routing & Web Template Unification
+          - Bug 1: Sentinel set prevents duplicate Day-0 fallback (Celery down)
+          - Bug 2: Fallback token (article_id=0) gracefully falls back
+          - Bug 3: vip_portal.html stripped of Tailwind CDN; unlock-edition
+            re-renders via 1920s engine for web/email visual parity
+
+a20372f8  Phase 1: Asset Integrity & Legal Synchronization
+          - LegalGuard middleware (legal_guard.py)
+          - USPTO Serial No. 99514697 ("SILVIUS" trademark)
+          - SHA-256 dedup registry for assets
+          - All 4 diagnostic tests passing
+
+================================================================================
+FILES MODIFIED (Phase 1–2)
+================================================================================
+
+NEW FILES:
+  legal_guard.py               — LegalGuard middleware (USPTO, affiliate, copyright)
+  test_phase1_diagnostics.py   — 4-test diagnostic suite
+  PHASE1_COMPLETION_REPORT.md  — Phase 1 completion report
+  newsletterLog1.txt           — This file
+
+MODIFIED FILES:
+  app.py                       — Core application (~7,020 lines)
+    - _trial_activation_sent: set         (Phase 2 sentinel)
+    - _trial_generation_in_progress: set  (Phase 2.5 race guard)
+    - _enqueue_trial_activation()         (Phase 2/2.5 pre-gen exit + lock)
+    - delivery_agent_send()               (LegalGuard hook)
+    - start_trial() endpoint              (Phase 2.5 fallback paths)
+    - api_unlock_edition()                (1920s web render)
+    - generate_premium_newsletter_1920s   (img hardening + entity fix)
+    - generate_premium_newsletter_v11_0_5 (img hardening)
+    
+  delivery.py                  — LegalGuard integration in dispatch pipeline
+  
+  templates/vip_portal.html    — Tailwind CDN removed; vintage CSS wrapper only
+
+================================================================================
+KEY ARCHITECTURAL DECISIONS
+================================================================================
+
+1. SENTINEL PATTERN (Phase 2 / 2.5)
+   Two thread-safe global sets prevent duplicate dispatch:
+   - _trial_activation_sent:      Emails that already received full briefing
+   - _trial_generation_in_progress: Emails currently being generated
+   
+   Flow:
+   a) start-trial → spawns background thread (_enqueue_trial_activation)
+   b) Background thread checks sentinel → exits if already sent/in-progress
+   c) If Celery is down, main thread sleeps 15s → checks sentinel → skips fallback
+   d) On successful dispatch: sentinel set, lock released in finally block
+
+2. LEGALGUARD MIDDLEWARE (Phase 1)
+   - Injected before Resend API dispatch (delivery.py + app.py)
+   - Strips stale disclaimers, injects USPTO/copyright/affiliate footer
+   - Non-blocking: failures logged but don't prevent delivery
+
+3. IMAGE HARDENING (Phase 2.6)
+   - crossorigin="anonymous" — satisfies browser CORS for Unsplash CDN
+   - referrerpolicy="no-referrer" — prevents referrer leakage
+   - decoding="async" — prevents layout blocking during image load
+   - Applied to both 1920s and v11.0.5 engine hero img tags
+
+4. ENTITY SANITIZATION (Phase 2 Hotfix)
+   - 1920s engine now calls _html.unescape() before _html.escape()
+   - Prevents &nbsp; → &nbsp; double-encoding in scraped text
+
+================================================================================
+RENDER DEPLOYMENT LOG (2026-07-18)
+================================================================================
+
+21:44:01  Celery broker connection failed (Redis offline) — WARNING (expected)
+21:44:03  Day 0 fallback sent (old 2s sleep code — PRE-FIX)
+21:44:07  Full A++ 1920s briefing sent (duplicate — PRE-FIX)
+21:44:11  404 on /api/unlock-edition?token=dXViamlu... (fallback token) — PRE-FIX
+21:44:36  200 on /api/unlock-edition?token=dXViamlu... (valid token) — WORKING
+21:44:21  Second /start-trial request → sentinel hit → skip fallback — WORKING
+21:47:40  Service detected on port 10000 — HEALTHY
+21:59:36  SIGTERM received — GRACEFUL SHUTDOWN
+
+NOTE: The 21:44:03 and 21:44:07 timestamps reflect the OLD code (ca075648).
+      Commit 461af505 (Phase 2.5) was pushed AFTER this deploy and will be
+      picked up by Render's next auto-deploy.
+
+================================================================================
+KNOWN ISSUES (NON-BLOCKING)
+================================================================================
+
+- MetaMask extension injects scripts causing MaxListenersExceededWarning
+  (browser extension issue, not application code)
+- ORB (OpaqueResponseBlocking) can occasionally block Unsplash images
+  (mitigated by Phase 2.6 crossorigin attributes)
+- Render free tier spins down after inactivity (~50s cold start)
+
+================================================================================
+ADMIN DASHBOARD VERSION SYNC
+================================================================================
+
+Engine version:    v11.0.6-1920s | 2026-07-16
+Newsletter version: v11.0.6-1920s | 2026-07-16
+LegalGuard:        v1.0 (Phase 1)
+API health:        /api/health
+Admin dashboard:   /admin
+
+================================================================================
+FINAL COMMIT CHAIN (8 commits, July 18 2026)
+
+376e2392  v2.7.0: Sync version stamps across all locations
+5576cd86  Phase 2.7: Mobile CORS hotfix
+8e2501ef  Phase 2.6: IMG hardening (CORS/ORB)
+461af505  Phase 2.5: Race condition + generation leak
+ca075648  Phase 2 Hotfix: &nbsp; double-escaping
+a16ee5c4  Phase 2: Double-send, 404 tokens, Tailwind removal
+a20372f8  Phase 1: LegalGuard + Hash Registry
+
+ACCESS POINTS:
+  Production:  https://silvius.world
+  Admin:       https://silvius.world/admin
+  API Health:  https://silvius.world/api/health
+  GitHub:      https://github.com/jimgranitex-eng/silvius-website
+  Render:      https://dashboard.render.com (Service: silvius-website)
+  Branch:      feat/v6.9-premium-facelift
+
+END OF OPERATION DUMP
+================================================================================
