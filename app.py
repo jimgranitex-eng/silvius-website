@@ -306,10 +306,10 @@ def require_csrf(func):
 
 
 # A++ GLOBAL CONSTANTS (Timestamped for Forensic Audit)
-CURRENT_ENGINE_VERSION = "v3.0.0-1920s | 2026-07-19 | PHASE3_HYDRAMETRIC + INFRA_TELEMETRY + PHASE2_ALL_COMPLETE"
-CURRENT_NEWSLETTER_VERSION = "v3.0.0-1920s | 2026-07-19 | PHASE3_HYDRAMETRIC + INFRA_TELEMETRY + PHASE2_ALL_COMPLETE"
-FORENSIC_AUDIT_STAMP = "A++-INTEL-v3.0.0-1920s | 2026-07-19 | PHASE1_LEGALGUARD_USPTO_99514697 + PHASE2_SENTINEL_DEDUP + PHASE2.5_RACE_GUARD + PHASE2.6_IMG_ORB_HARDEN + PHASE2.7_MOBILE_CORS_HOTFIX + PHASE2.8_DB_MIGRATION + PHASE3_HYDRAMETRIC"
-FORENSIC_AUDIT_DATE = "2026-07-19T18:20:00-04:00"
+CURRENT_ENGINE_VERSION = "v3.1.0-1920s | 2026-07-19 | PHASE3.1_INTERNAL_WORKER + HYDRAMETRIC + INFRA_TELEMETRY + PHASE2_ALL_COMPLETE"
+CURRENT_NEWSLETTER_VERSION = "v3.1.0-1920s | 2026-07-19 | PHASE3.1_INTERNAL_WORKER + HYDRAMETRIC + INFRA_TELEMETRY + PHASE2_ALL_COMPLETE"
+FORENSIC_AUDIT_STAMP = "A++-INTEL-v3.1.0-1920s | 2026-07-19 | PHASE1_LEGALGUARD_USPTO_99514697 + PHASE2_SENTINEL_DEDUP + PHASE2.5_RACE_GUARD + PHASE2.6_IMG_ORB_HARDEN + PHASE2.7_MOBILE_CORS_HOTFIX + PHASE2.8_DB_MIGRATION + PHASE3_HYDRAMETRIC + PHASE3.1_INTERNAL_WORKER_ZERO_COST"
+FORENSIC_AUDIT_DATE = "2026-07-19T18:45:00-04:00"
 
 # A++ TOKEN SECRET: Used for HMAC-signed unlock tokens (tamper-proof)
 TOKEN_SECRET = os.environ.get('TOKEN_SECRET', app.secret_key)
@@ -7038,6 +7038,16 @@ try:
     _init_scheduler()
 except Exception as _sched_err:
     logger.warning(f"[SCHEDULER] Startup init failed (non-fatal): {_sched_err}")
+
+# ==========================================
+# Phase 3.1 — Internal Redis Worker Thread
+# Zero-cost background worker (no Celery)
+# ==========================================
+try:
+    from internal_worker import start_internal_worker
+    start_internal_worker()
+except Exception as _worker_err:
+    logger.warning(f"[WORKER] Internal worker startup failed (non-fatal): {_worker_err}")
 
 if __name__ == '__main__':
     port = int(os.environ.get('PORT', '5000'))
