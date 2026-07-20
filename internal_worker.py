@@ -40,10 +40,11 @@ REDIS_WORKER_FAILED_AT: str = ""
 REDIS_WORKER_FAILED_REASON: str = ""
 
 # ── Retry configuration ──────────────────────────────────────────────────────
-MAX_NORMAL_ATTEMPTS: int = 10      # 10 connection/polling attempts
-FINAL_RETRY_ATTEMPTS: int = 3      # 3 last-ditch attempts
+MAX_NORMAL_ATTEMPTS: int = 10      # 10 initial connection attempts
+FINAL_RETRY_ATTEMPTS: int = 3      # 3 last-ditch connection attempts
 NORMAL_RETRY_DELAY: float = 3.0    # seconds between normal attempts
 FINAL_RETRY_DELAY: float = 5.0     # seconds between final attempts
+MAX_POLLING_FAILURES: int = 20     # Phase 3: stop after 20 consecutive polling errors
 # Max total time: (10 × 3s) + (3 × 5s) = 45s + connection timeouts ≈ 85–90s
 
 
@@ -181,7 +182,7 @@ def _process_redis_tasks():
         REDIS_WORKER_FAILED_REASON = "Failed to create Redis client after all retries"
         return
     
-    # ── Phase 3: Normal operation ────────────────────────────────────────────
+    # ── Phase 3: Normal operation (with polling failure guard) ────────────────
     # Register that the worker is alive
     try:
         r.set("internal_worker:status", "alive")
@@ -189,10 +190,13 @@ def _process_redis_tasks():
     except Exception:
         pass
     
+    consecutive_failures = 0  # v3.1.1 hotfix: stop after MAX_POLLING_FAILURES
+    
     while True:
         try:
             # BLPOP blocks for up to 5 seconds, then returns None if no tasks
             task = r.blpop("silvius_task_queue", timeout=5)
+            consecutive_failures = 0  # Reset on any successful connection
             
             if task:
                 queue_name_bytes, task_bytes = task
@@ -225,7 +229,17 @@ def _process_redis_tasks():
                 pass
                 
         except Exception as exc:
-            logger.error(f"[WORKER] Redis polling error (will retry): {exc}")
+            consecutive_failures += 1
+            if consecutive_failures <= 3:
+                logger.warning(f"[WORKER] Redis polling error ({consecutive_failures}/{MAX_POLLING_FAILURES}): {exc}")
+            elif consecutive_failures == MAX_POLLING_FAILURES:
+                logger.critical(f"[WORKER] Polling failures exceeded {MAX_POLLING_FAILURES}. Stopping worker permanently.")
+                REDIS_WORKER_FAILED = True
+                REDIS_WORKER_FAILED_AT = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+                REDIS_WORKER_FAILED_REASON = f"Redis polling timeout after {MAX_POLLING_FAILURES} consecutive failures"
+                return
+            elif consecutive_failures % 10 == 0:
+                logger.error(f"[WORKER] Redis polling error ({consecutive_failures}/{MAX_POLLING_FAILURES} consecutive): {exc}")
             time.sleep(10)  # Back off on connection errors
 
 
