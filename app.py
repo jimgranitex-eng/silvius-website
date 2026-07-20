@@ -306,10 +306,10 @@ def require_csrf(func):
 
 
 # A++ GLOBAL CONSTANTS (Timestamped for Forensic Audit)
-CURRENT_ENGINE_VERSION = "v3.1.0-1920s | 2026-07-19 | PHASE3.1_INTERNAL_WORKER + HYDRAMETRIC + INFRA_TELEMETRY + PHASE2_ALL_COMPLETE"
-CURRENT_NEWSLETTER_VERSION = "v3.1.0-1920s | 2026-07-19 | PHASE3.1_INTERNAL_WORKER + HYDRAMETRIC + INFRA_TELEMETRY + PHASE2_ALL_COMPLETE"
-FORENSIC_AUDIT_STAMP = "A++-INTEL-v3.1.0-1920s | 2026-07-19 | PHASE1_LEGALGUARD_USPTO_99514697 + PHASE2_SENTINEL_DEDUP + PHASE2.5_RACE_GUARD + PHASE2.6_IMG_ORB_HARDEN + PHASE2.7_MOBILE_CORS_HOTFIX + PHASE2.8_DB_MIGRATION + PHASE3_HYDRAMETRIC + PHASE3.1_INTERNAL_WORKER_ZERO_COST"
-FORENSIC_AUDIT_DATE = "2026-07-19T18:45:00-04:00"
+CURRENT_ENGINE_VERSION = "v3.1.1-1920s | 2026-07-19 | PHASE3.1.1_CONTROLLED_RETRY + INTERNAL_WORKER + HYDRAMETRIC + PHASE2_ALL_COMPLETE"
+CURRENT_NEWSLETTER_VERSION = "v3.1.1-1920s | 2026-07-19 | PHASE3.1.1_CONTROLLED_RETRY + INTERNAL_WORKER + HYDRAMETRIC + PHASE2_ALL_COMPLETE"
+FORENSIC_AUDIT_STAMP = "A++-INTEL-v3.1.1-1920s | 2026-07-19 | PHASE1_LEGALGUARD_USPTO_99514697 + PHASE2_SENTINEL_DEDUP + PHASE2.5_RACE_GUARD + PHASE2.6_IMG_ORB_HARDEN + PHASE2.7_MOBILE_CORS_HOTFIX + PHASE2.8_DB_MIGRATION + PHASE3_HYDRAMETRIC + PHASE3.1_INTERNAL_WORKER_ZERO_COST + PHASE3.1.1_CONTROLLED_RETRY_90S"
+FORENSIC_AUDIT_DATE = "2026-07-19T20:46:00-04:00"
 
 # A++ TOKEN SECRET: Used for HMAC-signed unlock tokens (tamper-proof)
 TOKEN_SECRET = os.environ.get('TOKEN_SECRET', app.secret_key)
@@ -3742,7 +3742,20 @@ def start_trial():
             except Exception as e:
                 logger.error(f"[TRIAL_DRIP] Unexpected error during scheduling: {e}")
 
-        return jsonify({'ok': True, 'email': email, 'plan': plan}), 200
+        # Phase 3.1.1: Include worker status in trial response
+        worker_failed = False
+        try:
+            from internal_worker import REDIS_WORKER_FAILED
+            worker_failed = REDIS_WORKER_FAILED
+        except ImportError:
+            pass
+
+        return jsonify({
+            'ok': True,
+            'email': email,
+            'plan': plan,
+            'worker_status': 'fallback' if worker_failed else 'normal'
+        }), 200
     except Exception as e:
         # Auto-recover from missing tables (cold-start race)
         err_str = str(e).lower()

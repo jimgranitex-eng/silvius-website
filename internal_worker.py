@@ -1,12 +1,13 @@
 """
-internal_worker.py — Silvius Phase 3.1 Zero-Cost Internal Redis Worker
-=====================================================================
+internal_worker.py — Silvius Phase 3.1.1 Zero-Cost Internal Redis Worker
+======================================================================
 Replaces the external Celery worker requirement with an in-process
 background thread that polls the Render Redis Key Value instance.
 
 Architecture:
   - Runs as a daemon thread inside the Gunicorn/Flask process
-  - Blocks on Redis BLPOP → sleeps 5s between checks
+  - Controlled retry: 10 normal attempts + 3 final attempts (~90s max)
+  - Sets REDIS_WORKER_FAILED flag when exhausted (prevents infinite loops)
   - Zero infrastructure cost (no separate Celery worker)
   - Respects existing sentinel sets (_trial_activation_sent, etc.)
   - Gracefully degrades if REDIS_URL is not set or connection fails
@@ -31,6 +32,21 @@ import time
 logger = logging.getLogger("internal_worker")
 logging.basicConfig(level=logging.INFO)
 
+# ── Global failure flag (v3.1.1) ─────────────────────────────────────────────
+# Set to True when the worker exhausts all retry attempts.
+# /start-trial and other endpoints check this to show fallback UI.
+REDIS_WORKER_FAILED: bool = False
+REDIS_WORKER_FAILED_AT: str = ""
+REDIS_WORKER_FAILED_REASON: str = ""
+
+# ── Retry configuration ──────────────────────────────────────────────────────
+MAX_NORMAL_ATTEMPTS: int = 10      # 10 connection/polling attempts
+FINAL_RETRY_ATTEMPTS: int = 3      # 3 last-ditch attempts
+NORMAL_RETRY_DELAY: float = 3.0    # seconds between normal attempts
+FINAL_RETRY_DELAY: float = 5.0     # seconds between final attempts
+# Max total time: (10 × 3s) + (3 × 5s) = 45s + connection timeouts ≈ 85–90s
+
+
 # ── Task router: maps task_name → callable ───────────────────────────────────
 
 def _route_task(task_name: str, data: dict):
@@ -54,10 +70,8 @@ def _route_task(task_name: str, data: dict):
         
         elif task_name == "schedule_trial_sequence":
             from app import start_trial
-            # Re-triggers the trial workflow for the given email
             email = data.get("email", "")
             topic = data.get("topic", "General")
-            # Schedule via existing trial drip logic
             from app import _enqueue_trial_activation
             _enqueue_trial_activation({
                 "email": email,
@@ -100,29 +114,74 @@ def _route_task(task_name: str, data: dict):
         return {"status": "error", "task": task_name, "error": str(exc)[:200]}
 
 
-# ── Main worker loop ─────────────────────────────────────────────────────────
+# ── Main worker loop (v3.1.1 — controlled retry) ────────────────────────────
 
 def _process_redis_tasks():
-    """Background loop: continuously poll Redis for new tasks.
+    """Background loop: poll Redis with controlled retry limits.
     
-    Uses BLPOP with 5-second timeout so the loop yields between checks.
-    This keeps the background thread from consuming CPU when idle.
+    Phase 3.1.1 Upgrade:
+    - 10 normal attempts (3s apart)
+    - 3 final attempts (5s apart)
+    - Sets global REDIS_WORKER_FAILED flag on exhaustion
+    - Total runtime capped at ~85–90 seconds
+    
+    This prevents infinite loops and log spam while giving the trial
+    page a clear signal to display fallback mode.
     """
+    global REDIS_WORKER_FAILED, REDIS_WORKER_FAILED_AT, REDIS_WORKER_FAILED_REASON
+    
     redis_url = os.environ.get("REDIS_URL")
     
     if not redis_url:
         logger.warning("[WORKER] REDIS_URL not set — internal worker is inactive. Set REDIS_URL env var to enable.")
+        REDIS_WORKER_FAILED = True
+        REDIS_WORKER_FAILED_AT = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+        REDIS_WORKER_FAILED_REASON = "REDIS_URL not configured"
         return
     
-    try:
-        import redis
-        r = redis.Redis.from_url(redis_url, socket_connect_timeout=3, socket_timeout=3)
-        r.ping()
-        logger.info(f"[WORKER] Connected to Redis. Polling 'silvius_task_queue'...")
-    except Exception as exc:
-        logger.warning(f"[WORKER] Redis connection failed ({exc}). Worker inactive — tasks will use sentinel fallbacks.")
+    # ── Phase 1: Normal attempts (10 retries) ────────────────────────────────
+    r = None
+    for attempt in range(1, MAX_NORMAL_ATTEMPTS + 1):
+        try:
+            import redis
+            r = redis.Redis.from_url(redis_url, socket_connect_timeout=3, socket_timeout=3)
+            r.ping()
+            logger.info(f"[WORKER] Connected to Redis on attempt {attempt}. Polling 'silvius_task_queue'...")
+            break  # Success — exit retry loop
+        except Exception as exc:
+            logger.warning(f"[WORKER] Redis connection attempt {attempt}/{MAX_NORMAL_ATTEMPTS} failed: {exc}")
+            if attempt == MAX_NORMAL_ATTEMPTS:
+                logger.error(f"[WORKER] All {MAX_NORMAL_ATTEMPTS} normal attempts exhausted. Entering final retry phase...")
+            time.sleep(NORMAL_RETRY_DELAY)
+    
+    # ── Phase 2: Final attempts ──────────────────────────────────────────────
+    if r is None:
+        for final_attempt in range(1, FINAL_RETRY_ATTEMPTS + 1):
+            try:
+                import redis
+                r = redis.Redis.from_url(redis_url, socket_connect_timeout=5, socket_timeout=5)
+                r.ping()
+                logger.info(f"[WORKER] Redis recovered on final attempt {final_attempt}/{FINAL_RETRY_ATTEMPTS}.")
+                break
+            except Exception as exc:
+                logger.warning(f"[WORKER] Final Redis attempt {final_attempt}/{FINAL_RETRY_ATTEMPTS} failed: {exc}")
+                if final_attempt == FINAL_RETRY_ATTEMPTS:
+                    # ── Permanent failure ────────────────────────────────────
+                    REDIS_WORKER_FAILED = True
+                    REDIS_WORKER_FAILED_AT = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+                    REDIS_WORKER_FAILED_REASON = f"Redis unreachable after {MAX_NORMAL_ATTEMPTS}+{FINAL_RETRY_ATTEMPTS} attempts"
+                    logger.critical(f"[WORKER] PERMANENT FAILURE: {REDIS_WORKER_FAILED_REASON}. Worker stopped. Fallback mode will be used.")
+                    return
+                time.sleep(FINAL_RETRY_DELAY)
+    
+    # If we got here with no connection, bail out
+    if r is None:
+        REDIS_WORKER_FAILED = True
+        REDIS_WORKER_FAILED_AT = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+        REDIS_WORKER_FAILED_REASON = "Failed to create Redis client after all retries"
         return
     
+    # ── Phase 3: Normal operation ────────────────────────────────────────────
     # Register that the worker is alive
     try:
         r.set("internal_worker:status", "alive")
@@ -190,4 +249,4 @@ def start_internal_worker():
         name="SilviusInternalWorker"
     )
     worker_thread.start()
-    logger.info("[WORKER] Silvius Internal Worker thread started (Phase 3.1).")
+    logger.info("[WORKER] Silvius Internal Worker thread started (Phase 3.1.1 — controlled retry).")
