@@ -31,13 +31,10 @@ def _h():
 
 
 def require_csrf(func):
-    """Decorator: validate CSRF token on state-changing requests."""
-    @functools.wraps(func)
-    def wrapper(*args, **kwargs):
-        if not _g().validate_csrf_token(request):
-            return jsonify({'error': 'CSRF token missing or invalid'}), 403
-        return func(*args, **kwargs)
-    return wrapper
+    """Decorator: validate CSRF token on state-changing requests.
+    Delegates to app.require_csrf (single source of truth -> security.validate_csrf_token).
+    """
+    return _g().require_csrf(func)
 
 
 def register_dashboard_routes(app):

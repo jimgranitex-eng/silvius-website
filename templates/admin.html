@@ -255,6 +255,20 @@
         window.api = window.api || async function(path, opts, needsAdmin){
           var options = Object.assign({method:'GET'}, opts || {});
           var headers = Object.assign({}, needsAdmin ? window.adminHeaders() : {'Content-Type':'application/json'}, options.headers || {});
+          // Attach CSRF token to state-changing requests (server validates via security.validate_csrf_token)
+          var method = String(options.method || 'GET').toUpperCase();
+          if(method !== 'GET' && method !== 'HEAD' && method !== 'OPTIONS'){
+            try{
+              var tok = window.__csrfToken;
+              if(!tok){
+                var r = await fetch((typeof BACKEND_URL !== 'undefined' && BACKEND_URL ? BACKEND_URL : '') + '/api/csrf-token', {credentials:'include'});
+                var d = await r.json().catch(function(){ return {}; });
+                tok = d.csrf_token || '';
+                window.__csrfToken = tok;
+              }
+              if(tok) headers['X-CSRF-Token'] = tok;
+            }catch(e){}
+          }
           options.headers = headers;
           options.credentials = options.credentials || 'include';
           var base = (typeof getBackendBase === 'function' ? getBackendBase() : ((typeof BACKEND_URL !== 'undefined' && BACKEND_URL) ? BACKEND_URL : '')) || '';

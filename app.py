@@ -282,24 +282,18 @@ def require_admin_key(func):
 
 
 def require_csrf(func):
-    """CSRF validation decorator - validates token on state-changing requests."""
+    """CSRF validation decorator - validates token on state-changing requests.
+    Delegates to security.validate_csrf_token (safe methods exempt; header/form/JSON token).
+    """
     @functools.wraps(func)
     def wrapper(*args, **kwargs):
-        if request.method in ('POST', 'PUT', 'PATCH', 'DELETE'):
-            # Check for CSRF token in header or form data
-            csrf_token = request.headers.get('X-CSRF-Token') or request.form.get('csrf_token')
-            session_token = session.get('csrf_token')
-            if not csrf_token or not session_token or csrf_token != session_token:
-                return jsonify({'error': 'CSRF token missing or invalid'}), 403
-        return func(*args, **kwargs)
-    return wrapper
-
-
-def require_csrf(func):
-    """Decorator: validate CSRF token on state-changing requests."""
-    @functools.wraps(func)
-    def wrapper(*args, **kwargs):
-        if not validate_csrf_token(request):
+        try:
+            from security import validate_csrf_token as _v
+        except Exception:
+            _v = None
+        if _v is None:
+            return jsonify({'error': 'CSRF validation unavailable'}), 503
+        if not _v(request):
             return jsonify({'error': 'CSRF token missing or invalid'}), 403
         return func(*args, **kwargs)
     return wrapper
@@ -3216,12 +3210,7 @@ def set_ai_state(state):
 
 
 # --- Routes (subset pulled from the full backup to restore Admin UI) ---
-# --- Admin helpers / auth -----------------------------------------
-def current_admin_api_key():
-    # Use ADMIN_API_KEY environment variable exclusively for admin API key
-    return (os.environ.get('ADMIN_API_KEY') or '').strip()
-
-
+# --- Admin helpers / auth (single source: current_admin_api_key defined above) ---
 @app.route('/legal')
 def route_legal():
     return "<div style='font-family: sans-serif; max-width: 800px; margin: 40px auto; padding: 20px; color: #333;'><h1>Legal Overview</h1><p>Silvius Empire operates as a curated intelligence aggregator under Fair Use guidelines. We do not claim ownership of linked publisher content.</p></div>"
@@ -3270,9 +3259,11 @@ def serve_admin_dashboard():
         pass  # authenticated via header
     else:
         # Fallback: check query param for browser HTML access
+        # Security: no hardcoded default master key. Accept either the configured
+        # ADMIN_API_KEY or an explicitly-set ADMIN_MASTER_KEY (env-only).
         query_key = (request.args.get('key') or '').strip()
-        master_key = os.environ.get('ADMIN_MASTER_KEY', 'empire_master_key_2026')
-        if query_key and (query_key == configured or query_key == master_key):
+        master_key = os.environ.get('ADMIN_MASTER_KEY', '').strip()
+        if query_key and (query_key == configured or (master_key and query_key == master_key)):
             logger.warning("Admin auth via ?key= query parameter (browser access)")
         else:
             return "Unauthorized. Invalid Admin Key.", 403
@@ -5630,6 +5621,7 @@ def api_coo_command():
 
 @app.route('/api/admin/engine/toggle', methods=['POST'])
 @require_admin_key
+@require_csrf
 def api_admin_engine_toggle():
     """Toggle the engine online/offline state via app_settings."""
     try:

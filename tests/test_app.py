@@ -259,7 +259,7 @@ class AppTests(unittest.TestCase):
             commit=True,
         )
 
-        public_paths = ['/admin?key=empire_master_key_2026', '/command-center?key=empire_master_key_2026', '/api/health', '/api/system-status']
+        public_paths = ['/admin?key=ci-admin-key', '/command-center?key=ci-admin-key', '/api/health', '/api/system-status']
         for path in public_paths:
             with self.subTest(path=path):
                 response = self.client.get(path)
