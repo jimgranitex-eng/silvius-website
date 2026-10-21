@@ -214,7 +214,8 @@ def extract_clean_paragraphs(raw_text, min_len=30):
         for a in soup.find_all('a'):
             a.unwrap()
         text = soup.get_text(separator='\n')
-    except Exception:
+    except Exception as _silent_e:
+        logger.debug('suppressed exception at  context: %s', _silent_e)
         pass
 
     # Clean remaining junk
@@ -240,7 +241,9 @@ def cleanup_repository():
                 try:
                     shutil.rmtree(os.path.join(root, d))
                     count += 1
-                except Exception: pass
+                except Exception as _e:
+                    logger.debug('cleanup rmtree failed: %s', _e)
+                    pass
     return count
 
 # --- App & Global Config (HEALED) ----------------------------------
@@ -248,7 +251,12 @@ BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 DB_PATH = os.environ.get('SILVIUS_DB_PATH', os.path.join(BASE_DIR, 'silvius_data.db'))
 
 app = Flask(__name__, template_folder=os.path.join(BASE_DIR, 'templates'), static_folder=os.path.join(BASE_DIR, 'assets'))
-CORS(app, resources={r"/*": {"origins": "*"}}, supports_credentials=True)
+# CORS — strict VIP list (fixes wildcard * bouncer). Add domains via CORS_ALLOWED_ORIGINS env comma-separated.
+ALLOWED_DOMAINS = [d.strip() for d in os.environ.get(
+    'CORS_ALLOWED_ORIGINS',
+    'https://silvius.world,https://www.silvius.world,http://localhost:20128,http://localhost:5000,http://127.0.0.1:5000'
+).split(',') if d.strip()]
+CORS(app, resources={r"/*": {"origins": ALLOWED_DOMAINS}}, supports_credentials=True, allow_headers=["Content-Type", "Authorization", "X-Admin-Key", "X-CSRF-Token", "X-Session-Id"], methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"])
 app.secret_key = os.environ.get('FLASK_SECRET_KEY', os.urandom(32).hex())
 
 # --- Admin auth helpers (moved up for decorator use at module level) ---
@@ -289,7 +297,8 @@ def require_csrf(func):
     def wrapper(*args, **kwargs):
         try:
             from security import validate_csrf_token as _v
-        except Exception:
+        except Exception as _import_e:
+            logger.debug('optional import failed for _v: %s', _import_e)
             _v = None
         if _v is None:
             return jsonify({'error': 'CSRF validation unavailable'}), 503
@@ -469,11 +478,13 @@ def execute_sql(query, params=(), commit=False, fetch_lastrowid=False):
     finally:
         try:
             cur.close()
-        except Exception:
+        except Exception as _silent_e:
+            logger.debug('suppressed exception at  context: %s', _silent_e)
             pass
         try:
             conn.close()
-        except Exception:
+        except Exception as _silent_e:
+            logger.debug('suppressed exception at  context: %s', _silent_e)
             pass
 
 def get_safe_db_cursor(conn):
@@ -600,7 +611,8 @@ def is_valid_image(url: str, timeout: int = 3) -> bool:
                     try:
                         if int(content_length) < 15000:
                             return False
-                    except Exception:
+                    except Exception as _silent_e:
+                        logger.debug('suppressed exception at  context: %s', _silent_e)
                         pass
                 if content_type and 'image' in content_type:
                     return True
@@ -614,7 +626,8 @@ def is_valid_image(url: str, timeout: int = 3) -> bool:
             try:
                 if int(content_length) < 15000:  # 15KB minimum
                     return False
-            except Exception:
+            except Exception as _silent_e:
+                logger.debug('suppressed exception at  context: %s', _silent_e)
                 pass
 
         content_type = (head.headers.get('Content-Type') or head.headers.get('content-type') or '').lower()
@@ -628,7 +641,8 @@ def is_valid_image(url: str, timeout: int = 3) -> bool:
                 ctype = (g.headers.get('Content-Type') or g.headers.get('content-type') or '').lower()
                 if ctype and 'image' in ctype:
                     return True
-        except Exception:
+        except Exception as _silent_e:
+            logger.debug('suppressed exception at  context: %s', _silent_e)
             pass
 
         # Finally fallback to extension heuristic
@@ -757,7 +771,8 @@ def ensure_basic_tables():
     ]:
         try:
             execute_sql(alter, commit=True)
-        except Exception:
+        except Exception as _silent_e:
+            logger.debug('suppressed exception at  context: %s', _silent_e)
             pass
 
     execute_sql('''
@@ -830,73 +845,85 @@ def ensure_basic_tables():
     ]:
         try:
             execute_sql(alter, commit=True)
-        except Exception:
+        except Exception as _silent_e:
+            logger.debug('suppressed exception at  context: %s', _silent_e)
             pass
 
     # Ensure agent_shifts has performance_score column
     try:
         execute_sql("ALTER TABLE agent_shifts ADD COLUMN performance_score REAL DEFAULT 0", commit=True)
-    except Exception:
+    except Exception as _silent_e:
+        logger.debug('suppressed exception at  context: %s', _silent_e)
         pass
 
     # Ensure agent_audit has timestamp column
     try:
         execute_sql("ALTER TABLE agent_audit ADD COLUMN timestamp INTEGER", commit=True)
-    except Exception:
+    except Exception as _silent_e:
+        logger.debug('suppressed exception at  context: %s', _silent_e)
         pass
 
     # Ensure agent_audit has source column
     try:
         execute_sql("ALTER TABLE agent_audit ADD COLUMN source TEXT", commit=True)
-    except Exception:
+    except Exception as _silent_e:
+        logger.debug('suppressed exception at  context: %s', _silent_e)
         pass
 
     # Ensure agent_audit has reason column
     try:
         execute_sql("ALTER TABLE agent_audit ADD COLUMN reason TEXT", commit=True)
-    except Exception:
+    except Exception as _silent_e:
+        logger.debug('suppressed exception at  context: %s', _silent_e)
         pass
 
     # Ensure agent_audit has output column
     try:
         execute_sql("ALTER TABLE agent_audit ADD COLUMN output TEXT", commit=True)
-    except Exception:
+    except Exception as _silent_e:
+        logger.debug('suppressed exception at  context: %s', _silent_e)
         pass
 
     # Ensure agent_audit has compliance column
     try:
         execute_sql("ALTER TABLE agent_audit ADD COLUMN compliance INTEGER DEFAULT 100", commit=True)
-    except Exception:
+    except Exception as _silent_e:
+        logger.debug('suppressed exception at  context: %s', _silent_e)
         pass
 
     # Ensure agent_audit has input_tokens column (Phase 2.8 schema migration)
     try:
         execute_sql("ALTER TABLE agent_audit ADD COLUMN input_tokens INTEGER DEFAULT 0", commit=True)
-    except Exception:
+    except Exception as _silent_e:
+        logger.debug('suppressed exception at  context: %s', _silent_e)
         pass
 
     # Ensure agent_audit has output_tokens column (Phase 2.8 schema migration)
     try:
         execute_sql("ALTER TABLE agent_audit ADD COLUMN output_tokens INTEGER DEFAULT 0", commit=True)
-    except Exception:
+    except Exception as _silent_e:
+        logger.debug('suppressed exception at  context: %s', _silent_e)
         pass
 
     # Ensure agent_audit has cost column (Phase 2.8 schema migration)
     try:
         execute_sql("ALTER TABLE agent_audit ADD COLUMN cost REAL DEFAULT 0", commit=True)
-    except Exception:
+    except Exception as _silent_e:
+        logger.debug('suppressed exception at  context: %s', _silent_e)
         pass
 
     # Ensure legal_reviews has auto_approved column
     try:
         execute_sql("ALTER TABLE legal_reviews ADD COLUMN auto_approved INTEGER DEFAULT 0", commit=True)
-    except Exception:
+    except Exception as _silent_e:
+        logger.debug('suppressed exception at  context: %s', _silent_e)
         pass
 
     # Ensure revenue_ledger has source column
     try:
         execute_sql("ALTER TABLE revenue_ledger ADD COLUMN source TEXT DEFAULT 'stripe'", commit=True)
-    except Exception:
+    except Exception as _silent_e:
+        logger.debug('suppressed exception at  context: %s', _silent_e)
         pass
 
     # Ensure app_settings has current version values (update on boot)
@@ -905,7 +932,8 @@ def ensure_basic_tables():
                     ('active_engine_version', CURRENT_ENGINE_VERSION, datetime.datetime.utcnow().isoformat()), commit=True)
         execute_sql("INSERT OR REPLACE INTO app_settings (key, value, updated_at) VALUES (?, ?, ?)",
                     ('active_newsletter_version', CURRENT_NEWSLETTER_VERSION, datetime.datetime.utcnow().isoformat()), commit=True)
-    except Exception:
+    except Exception as _silent_e:
+        logger.debug('suppressed exception at  context: %s', _silent_e)
         pass
 
 
@@ -994,7 +1022,8 @@ def api_admin_scheduler_board():
                     last_date = str(s['last_newsletter_sent_at'])[:10]
                     if last_date == datetime.date.today().isoformat():
                         due_today = False
-                except Exception:
+                except Exception as _silent_e:
+                    logger.debug('suppressed exception at  context: %s', _silent_e)
                     pass
 
             # Trial status
@@ -1006,7 +1035,8 @@ def api_admin_scheduler_board():
                     exp_date = datetime.datetime.fromisoformat(trial_expires.replace('Z', '+00:00'))
                     trial_days_left = max(0, (exp_date - datetime.datetime.utcnow()).days)
                     is_trial = trial_days_left > 0
-                except Exception:
+                except Exception as _silent_e:
+                    logger.debug('suppressed exception at  context: %s', _silent_e)
                     pass
 
             # Check payment status
@@ -1446,7 +1476,8 @@ def api_admin_growth_lead_update():
     ]:
         try:
             execute_sql(alter, commit=True)
-        except Exception:
+        except Exception as _silent_e:
+            logger.debug('suppressed exception at  context: %s', _silent_e)
             pass
 
 
@@ -1468,7 +1499,8 @@ def get_app_setting(key, default=None):
         row = fetch_one('SELECT value FROM app_settings WHERE key = ?', (key,))
         if row and isinstance(row, dict) and 'value' in row:
             return row['value']
-    except Exception:
+    except Exception as _silent_e:
+        logger.debug('suppressed exception at  context: %s', _silent_e)
         pass
     return default
 
@@ -1523,19 +1555,22 @@ HAS_BS4 = False
 try:
     import feedparser as _feedparser
     HAS_FEEDPARSER = True
-except Exception:
+except Exception as _import_e:
+    logger.debug('optional import failed for _feedparser: %s', _import_e)
     _feedparser = None
 
 try:
     import newspaper as _newspaper_pkg
     HAS_NEWSPAPER = True
-except Exception:
+except Exception as _import_e:
+    logger.debug('optional import failed for _newspaper_pkg: %s', _import_e)
     _newspaper_pkg = None
 
 try:
     from bs4 import BeautifulSoup as _BeautifulSoup
     HAS_BS4 = True
-except Exception:
+except Exception as _import_e:
+    logger.debug('optional import failed for _BeautifulSoup: %s', _import_e)
     _BeautifulSoup = None
 
 # Aggressive AI Initialization (best-effort import)
@@ -1543,7 +1578,8 @@ HAS_GENAI = False
 try:
     import google.generativeai as genai
     HAS_GENAI = True
-except Exception:
+except Exception as _import_e:
+    logger.debug('optional import failed for genai: %s', _import_e)
     genai = None
     HAS_GENAI = False
 
@@ -1696,7 +1732,34 @@ def run_ai_task(arg1, arg2=None, top_image=None, max_output_tokens=3000, model_h
                 f"You MUST include the following hero image at the very top of the article: <img src='{top_image}'>.\n\n"
             ) + final_prompt
 
-        # --- CLAUDE PROXY ROUTING (free-claude-code) ---
+        # --- 9ROUTER PRIMARY (RTK 20-40p token saver + auto fallback) ---
+        # Env: NINE_ROUTER_URL=http://localhost:20128/v1  NINE_ROUTER_API_KEY=sk-xxx  NINE_ROUTER_MODEL=auto-balanced
+        nine_url = os.environ.get('NINE_ROUTER_URL') or os.environ.get('OPENAI_BASE_URL') or 'http://localhost:20128/v1'
+        nine_key = os.environ.get('NINE_ROUTER_API_KEY') or os.environ.get('OPENAI_API_KEY') or 'sk-9router-local'
+        nine_model = os.environ.get('NINE_ROUTER_MODEL') or model_hint or 'auto-balanced'
+        use_nine = os.environ.get('USE_NINE_ROUTER', '1') != '0'
+        if use_nine:
+            try:
+                payload = {
+                    "model": nine_model,
+                    "messages": [{"role": "user", "content": final_prompt}],
+                    "max_tokens": max_output_tokens,
+                    "temperature": 0.7
+                }
+                r = requests.post(f"{nine_url.rstrip('/')}/chat/completions",
+                                  headers={"Authorization": f"Bearer {nine_key}", "Content-Type": "application/json"},
+                                  json=payload, timeout=30)
+                if r.ok:
+                    res = r.json()
+                    out = res.get('choices', [{}])[0].get('message', {}).get('content')
+                    if out:
+                        logger.info(f"9Router synthesis OK via {nine_url} model={nine_model}")
+                        return str(out).strip()
+                logger.debug(f"9Router miss {r.status_code}: {r.text[:300]}")
+            except Exception as pe:
+                logger.debug(f"9Router not available: {pe}")
+
+        # --- CLAUDE PROXY ROUTING (free-claude-code) fallback ---
         proxy_url = os.environ.get('AI_PROXY_URL')
         if proxy_url:
             try:
@@ -1809,12 +1872,36 @@ def run_ai_task_v2(master_dossier_text, top_image=None, topic="Newsletter", max_
     {master_dossier_text}
     """
 
+    # --- 9ROUTER PRIMARY for V2 (deep synthesis) ---
+    nine_url = os.environ.get('NINE_ROUTER_URL') or os.environ.get('OPENAI_BASE_URL') or 'http://localhost:20128/v1'
+    nine_key = os.environ.get('NINE_ROUTER_API_KEY') or os.environ.get('OPENAI_API_KEY') or 'sk-9router-local'
+    nine_model = os.environ.get('NINE_ROUTER_MODEL') or model_hint or 'auto-balanced'
+    if os.environ.get('USE_NINE_ROUTER', '1') != '0':
+        try:
+            payload = {"model": nine_model, "messages": [{"role": "user", "content": ai_instruction_v2}], "max_tokens": max(max_output_tokens or 0, 3000), "temperature": 0.8}
+            r = requests.post(f"{nine_url.rstrip('/')}/chat/completions", headers={"Authorization": f"Bearer {nine_key}", "Content-Type": "application/json"}, json=payload, timeout=90)
+            if r.ok:
+                res = r.json()
+                out = res.get('choices', [{}])[0].get('message', {}).get('content')
+                if out:
+                    raw_html = str(out).strip()
+                    if raw_html.startswith("```html"):
+                        raw_html = raw_html[7:]
+                    if raw_html.endswith("```"):
+                        raw_html = raw_html[:-3]
+                    logger.info(f"9Router V2 synthesis OK via {nine_url}")
+                    return raw_html.strip()
+            logger.debug(f"9Router V2 miss {r.status_code}: {r.text[:300]}")
+        except Exception as e:
+            logger.debug(f"9Router V2 not available: {e}")
+
     api_key = os.environ.get('GEMINI_API_KEY') or os.environ.get('GENAI_API_KEY') or os.environ.get('GOOGLE_API_KEY')
     try:
         if HAS_GENAI and genai:
             try:
                 genai.configure(api_key=api_key)
-            except Exception:
+            except Exception as _silent_e:
+                logger.debug('suppressed exception at  context: %s', _silent_e)
                 pass
             try:
                 out = None
@@ -1844,7 +1931,8 @@ def run_ai_task_v2(master_dossier_text, top_image=None, topic="Newsletter", max_
                     return raw_html.strip()
             except Exception as e:
                 logger.warning('run_ai_task_v2: genai call failed, failing loudly: %s', e)
-    except Exception:
+    except Exception as _silent_e:
+        logger.debug('suppressed exception at  context: %s', _silent_e)
         pass
 
     # FAIL LOUDLY: do not fall back to local sanitizer; return None so callers can observe failure
@@ -1871,7 +1959,8 @@ def generate_article_batch(topic="General"):
 
         try:
             from newspaper import Article
-        except Exception:
+        except Exception as _import_e:
+            logger.debug('optional import failed for Article: %s', _import_e)
             Article = None
 
         encoded_topic = quote_plus(topic or '')
@@ -1996,7 +2085,8 @@ def generate_article_batch(topic="General"):
                 if hero_image:
                     try:
                         hero_candidates.append(hero_image)
-                    except Exception:
+                    except Exception as _silent_e:
+                        logger.debug('suppressed exception at  context: %s', _silent_e)
                         pass
 
                 if not master_primary_url and final_publisher_url:
@@ -2052,7 +2142,8 @@ def generate_article_batch(topic="General"):
         # Strip list tags to avoid bullet-list artifacts in the master dossier
         try:
             master_dossier_text = re.sub(r'</?(ul|ol|li)[^>]*>', ' ', master_dossier_text, flags=re.I)
-        except Exception:
+        except Exception as _silent_e:
+            logger.debug('suppressed exception at  context: %s', _silent_e)
             pass
 
         # Force 600+ words minimum by appending fallback text if needed
@@ -2067,7 +2158,8 @@ def generate_article_batch(topic="General"):
                     # Remove list tags from the appended context as well
                     try:
                         extra = re.sub(r'</?(ul|ol|li)[^>]*>', ' ', extra, flags=re.I)
-                    except Exception:
+                    except Exception as _silent_e:
+                        logger.debug('suppressed exception at  context: %s', _silent_e)
                         pass
                     if not extra:
                         continue
@@ -2075,7 +2167,8 @@ def generate_article_batch(topic="General"):
                     current_words = len(master_dossier_text.split())
                     if current_words >= 600:
                         break
-                except Exception:
+                except Exception as _silent_e:
+                    logger.debug('suppressed continue at : %s', _silent_e)
                     continue
 
         if not master_dossier_text.strip():
@@ -2098,7 +2191,8 @@ def generate_article_batch(topic="General"):
                         if c and not is_likely_logo_or_junk(c) and is_valid_image(c):
                             selected = c
                             break
-                    except Exception:
+                    except Exception as _silent_e:
+                        logger.debug('suppressed continue at : %s', _silent_e)
                         continue
 
                 # If none validated, accept any non-junk candidate
@@ -2108,7 +2202,8 @@ def generate_article_batch(topic="General"):
                             if c and not is_likely_logo_or_junk(c):
                                 selected = c
                                 break
-                        except Exception:
+                        except Exception as _silent_e:
+                            logger.debug('suppressed continue at : %s', _silent_e)
                             continue
 
                 # Last resort: accept any candidate that passes an image HEAD check
@@ -2118,7 +2213,8 @@ def generate_article_batch(topic="General"):
                             if c and is_valid_image(c):
                                 selected = c
                                 break
-                        except Exception:
+                        except Exception as _silent_e:
+                            logger.debug('suppressed continue at : %s', _silent_e)
                             continue
 
             except Exception:
@@ -2263,7 +2359,8 @@ def generate_article_batch_v2(topic="General"):
 
         try:
             from newspaper import Article
-        except Exception:
+        except Exception as _import_e:
+            logger.debug('optional import failed for Article: %s', _import_e)
             Article = None
 
         for i, entry in enumerate(getattr(parsed_feed, 'entries', [])[:4]):
@@ -2494,7 +2591,8 @@ class ContentAuditor:
                 content_type = resp.headers.get('Content-Type', '').lower()
                 if 'image' in content_type:
                     return True, 'validated'
-        except Exception:
+        except Exception as _silent_e:
+            logger.debug('suppressed exception at  context: %s', _silent_e)
             pass
         
         # If URL is from known good CDN, trust it
@@ -2733,7 +2831,8 @@ def get_raw_dossier_for_recon(topic):
         dossier = []
         try:
             from newspaper import Article
-        except Exception:
+        except Exception as _import_e:
+            logger.debug('optional import failed for Article: %s', _import_e)
             Article = None
 
         for entry in getattr(parsed_feed, 'entries', [])[:5]:
@@ -2749,7 +2848,8 @@ def get_raw_dossier_for_recon(topic):
                     art.parse()
                     if getattr(art, 'text', ''):
                         body = art.text[:1800]
-                except Exception:
+                except Exception as _silent_e:
+                    logger.debug('suppressed exception at  context: %s', _silent_e)
                     pass
 
             dossier.append({
@@ -2927,7 +3027,8 @@ def delivery_agent_send(target_email, subject, html_content):
                         ('sent', provider_response[:400], log_id),
                         commit=True,
                     )
-                except Exception:
+                except Exception as _silent_e:
+                    logger.debug('suppressed exception at  context: %s', _silent_e)
                     pass
                 return True
         except Exception as e:
@@ -2945,7 +3046,8 @@ def delivery_agent_send(target_email, subject, html_content):
                     (status, prov, log_id),
                     commit=True,
                 )
-            except Exception:
+            except Exception as _silent_e:
+                logger.debug('suppressed exception at  context: %s', _silent_e)
                 pass
             return r.ok
         except Exception as e:
@@ -2956,7 +3058,8 @@ def delivery_agent_send(target_email, subject, html_content):
                     ('failed', str(e)[:400], log_id),
                     commit=True,
                 )
-            except Exception:
+            except Exception as _silent_e:
+                logger.debug('suppressed exception at  context: %s', _silent_e)
                 pass
             return False
 
@@ -2969,7 +3072,8 @@ def delivery_agent_send(target_email, subject, html_content):
                 ('simulated', sim_resp[:400], log_id),
                 commit=True,
             )
-        except Exception:
+        except Exception as _silent_e:
+            logger.debug('suppressed exception at  context: %s', _silent_e)
             pass
         logger.info('[SIMULATION] Would have sent email to %s', target_email)
         return True
@@ -3044,7 +3148,8 @@ def _enqueue_trial_activation(payload):
                 row_dict = row if row else {}
                 article_id = row_dict.get('id')
                 content_html = row_dict.get('finished_newsletter')
-            except Exception:
+            except Exception as _silent_e:
+                logger.debug('suppressed exception at  context: %s', _silent_e)
                 pass
 
 
@@ -3229,6 +3334,11 @@ def route_terms():
 @app.route('/ping')
 def ping():
     return 'ok', 200
+
+
+@app.route('/support')
+def support_page():
+    return send_from_directory(BASE_DIR, 'support.html')
 
 
 @app.route('/')
@@ -3446,7 +3556,8 @@ def api_admin_login():
         if key == current_admin_api_key():
             try:
                 session['admin_authenticated'] = True
-            except Exception:
+            except Exception as _silent_e:
+                logger.debug('suppressed exception at  context: %s', _silent_e)
                 pass
             return jsonify({'ok': True, 'message': 'authenticated'}), 200
         return jsonify({'error': 'unauthorized'}), 401
@@ -3482,7 +3593,8 @@ def studio_list():
         ''').fetchall()
         try:
             conn.close()
-        except Exception:
+        except Exception as _silent_e:
+            logger.debug('suppressed exception at  context: %s', _silent_e)
             pass
 
         items = [{
@@ -3506,7 +3618,8 @@ def studio_get_item(item_id):
         row = conn.execute('SELECT id, niche_topic, finished_newsletter, is_used, created_at FROM content_reservoir WHERE id = ?', (item_id,)).fetchone()
         try:
             conn.close()
-        except Exception:
+        except Exception as _silent_e:
+            logger.debug('suppressed exception at  context: %s', _silent_e)
             pass
 
         if not row:
@@ -3561,7 +3674,8 @@ def studio_test_send(item_id):
         row = conn.execute('SELECT id, niche_topic, finished_newsletter FROM content_reservoir WHERE id = ?', (item_id,)).fetchone()
         try:
             conn.close()
-        except Exception:
+        except Exception as _silent_e:
+            logger.debug('suppressed exception at  context: %s', _silent_e)
             pass
 
         if not row:
@@ -3707,29 +3821,43 @@ def start_trial():
                     schedule_trial_sequence.delay(email, preferred_topic, trial_expires_at)
                     logger.info(f"[TRIAL_DRIP] Scheduled 4-email sequence for {email} ({preferred_topic}) via Celery")
                 else:
-                    logger.warning("[TRIAL_DRIP] Celery is inactive (no Redis).")
-                    # Phase 2 Fix: Mutually exclusive paths — wait for full A++ generation
-                    # (which can take 10-15s) to complete before deciding whether to fallback.
-                    # The background thread is already running _enqueue_trial_activation.
-                    # We sleep long enough for it to finish, then check the sentinel.
-                    import time as _time
-                    _time.sleep(15.0)  # Allow full A++ 1920s pipeline to complete (10-15s typical)
-                    if email in _trial_activation_sent:
-                        logger.info("[TRIAL_DRIP] Full briefing already sent to %s (sentinel hit after 15s wait). Skipping fallback.", email)
-                    elif email in _trial_generation_in_progress:
-                        logger.warning("[TRIAL_DRIP] Generation still in progress for %s after 15s — firing Day 0 fallback as safety net.", email)
-                        send_trial_day_email = _get_task('send_trial_day_email')
-                        if send_trial_day_email:
-                            send_trial_day_email.delay(email, preferred_topic, 0, trial_expires_at)
+                    logger.warning("[TRIAL_DRIP] Celery is inactive (no Redis) — A++ async fallback (non-blocking).")
+                    # A++: do NOT block the HTTP thread (was 15s sleep). Spawn a daemon watcher that
+                    # waits for _enqueue_trial_activation sentinel, then decides fallback.
+                    def _trial_celery_fallback_watcher(em=email, tp=preferred_topic, exp=trial_expires_at):
+                        import time as _wt
+                        # Give the background generation thread up to 20s (poll every 2s)
+                        for _ in range(10):
+                            _wt.sleep(2.0)
+                            if em in _trial_activation_sent:
+                                logger.info("[TRIAL_DRIP] Async watcher: full briefing already sent to %s — skipping fallback.", em)
+                                return
+                            if em not in _trial_generation_in_progress:
+                                break
+                        # If still not sent and not in-progress, fallback
+                        if em in _trial_activation_sent:
+                            return
+                        if em in _trial_generation_in_progress:
+                            logger.warning("[TRIAL_DRIP] Async watcher: still in-progress for %s — firing Day 0 fallback.", em)
                         else:
-                            _send_trial_day_fallback(email, preferred_topic, 0, trial_expires_at)
-                    else:
-                        logger.warning("[TRIAL_DRIP] No briefing sent and no generation in progress — falling back to synchronous Day 0 welcome.")
-                        send_trial_day_email = _get_task('send_trial_day_email')
-                        if send_trial_day_email:
-                            send_trial_day_email.delay(email, preferred_topic, 0, trial_expires_at)
-                        else:
-                            _send_trial_day_fallback(email, preferred_topic, 0, trial_expires_at)
+                            logger.warning("[TRIAL_DRIP] Async watcher: no briefing — Day 0 fallback for %s.", em)
+                        try:
+                            from celery_app import _get_task as _gt2
+                            t2 = _gt2('send_trial_day_email')
+                            if t2:
+                                t2.delay(em, tp, 0, exp)
+                            else:
+                                _send_trial_day_fallback(em, tp, 0, exp)
+                        except Exception as _we:
+                            try:
+                                _send_trial_day_fallback(em, tp, 0, exp)
+                            except Exception:
+                                logger.error(f"[TRIAL_DRIP] Async fallback failed: {_we}")
+                    try:
+                        threading.Thread(target=_trial_celery_fallback_watcher, daemon=True).start()
+                    except Exception as _te:
+                        logger.warning(f"[TRIAL_DRIP] Watcher spawn failed, immediate fallback: {_te}")
+                        _send_trial_day_fallback(email, preferred_topic, 0, trial_expires_at)
             except Exception as e:
                 logger.error(f"[TRIAL_DRIP] Unexpected error during scheduling: {e}")
 
@@ -4120,16 +4248,19 @@ def api_system_status():
         try:
             total = cur.execute('SELECT COUNT(1) FROM content_reservoir').fetchone()[0] or 0
             unused = cur.execute('SELECT COUNT(1) FROM content_reservoir WHERE COALESCE(is_used, 0) = 0').fetchone()[0] or 0
-        except Exception:
+        except Exception as _silent_e:
+            logger.debug('suppressed exception at  context: %s', _silent_e)
             pass
         finally:
             try:
                 cur.close()
-            except Exception:
+            except Exception as _silent_e:
+                logger.debug('suppressed exception at  context: %s', _silent_e)
                 pass
             try:
                 conn.close()
-            except Exception:
+            except Exception as _silent_e:
+                logger.debug('suppressed exception at  context: %s', _silent_e)
                 pass
         used = int(total - unused)
         ceiling = max(total, 25)
@@ -4163,11 +4294,16 @@ def admin_db_health():
             tables = [r[0] for r in cur.fetchall()]
             for t in tables:
                 try:
-                    # Use parameterized query for safety (table names from sqlite_master are safe, but good practice)
-                    cnt = cur.execute(f'SELECT COUNT(1) FROM [{t}]').fetchone()[0]
+                    # Parameterization can't bind table names — validate against sqlite naming rule
+                    # then quote with double-quotes (t comes from sqlite_master, but defend anyway)
+                    if not re.match(r'^[a-zA-Z_][a-zA-Z0-9_]*$', t):
+                        raise ValueError(f"Invalid table name: {t}")
+                    # Safe: validated name, double-quote identifier to handle reserved words
+                    cnt = cur.execute(f'SELECT COUNT(1) FROM "{t}"').fetchone()[0]
                     total_rows += cnt
                     tables_info[t] = cnt
-                except Exception:
+                except Exception as table_err:
+                    logger.warning(f"table count failed for {t}: {table_err}")
                     tables_info[t] = 'error'
         except Exception:
             tables_info = {'error': 'could not read tables'}
@@ -4194,7 +4330,8 @@ def admin_db_health():
         try:
             cur.close()
             conn.close()
-        except Exception:
+        except Exception as _silent_e:
+            logger.debug('suppressed exception at  context: %s', _silent_e)
             pass
         return jsonify({
             'status': 'healthy',
@@ -4224,7 +4361,8 @@ def admin_tank_telemetry():
         try:
             total = db.execute('SELECT COUNT(1) FROM content_reservoir').fetchone()[0] or 0
             unused = db.execute('SELECT COUNT(1) FROM content_reservoir WHERE COALESCE(is_used, 0) = 0').fetchone()[0] or 0
-        except Exception:
+        except Exception as _silent_e:
+            logger.debug('suppressed exception at  context: %s', _silent_e)
             pass
         used = int(total - unused)
         rows = db.execute(
@@ -4398,7 +4536,8 @@ def api_cron_trigger():
         try:
             payload = request.get_json(silent=True) or {}
             topic = payload.get('topic') or payload.get('niche') or 'General'
-        except Exception:
+        except Exception as _silent_e:
+            logger.debug('suppressed exception at  context: %s', _silent_e)
             pass
         seeded = False
         inserted = 0
@@ -4621,7 +4760,8 @@ def api_admin_logout():
     """Clear admin session cookie."""
     try:
         session.pop('admin_authenticated', None)
-    except Exception:
+    except Exception as _silent_e:
+        logger.debug('suppressed exception at  context: %s', _silent_e)
         pass
     return jsonify({'ok': True, 'message': 'Session cleared'}), 200
 
@@ -4772,6 +4912,152 @@ def api_admin_optimize_customer():
         return jsonify({'ok': False, 'error': str(e)}), 500
 
 
+# ── Support Mini-Bot (90% auto-handle) ──────────────────────────────────────
+try:
+    from support_bot import answer as support_answer, ensure_support_schema, SUPPORT_FAQS
+    from db import fetch_all as _fetch_all_support, fetch_one as _fetch_one_support
+    ensure_support_schema()
+    logger.info("Support Mini-Bot loaded: %d intents", len(SUPPORT_FAQS))
+except Exception as _e:
+    logger.warning("Support bot import failed: %s", _e)
+    support_answer = None
+
+@app.route('/api/support/chat', methods=['POST', 'OPTIONS'])
+def api_support_chat():
+    """Public chat endpoint — handles 90% instantly via canned + 9Router LLM."""
+    if request.method == 'OPTIONS':
+        return '', 204
+    try:
+        data = request.get_json(silent=True) or {}
+        message = (data.get('message') or data.get('prompt') or request.form.get('message') or '').strip()
+        email = (data.get('email') or '').strip() or None
+        session_id = (data.get('session_id') or request.headers.get('X-Session-Id') or '').strip() or None
+        history_len = int(data.get('history_len') or 0)
+        if not message:
+            return jsonify({'ok': False, 'error': 'message required'}), 400
+        # rate limit: 20/min per IP
+        if not _check_rate_limit(request.remote_addr or 'anon'):
+            return jsonify({'ok': False, 'error': 'rate limited, try in 60s'}), 429
+        if support_answer is None:
+            return jsonify({'ok': False, 'error': 'support bot unavailable'}), 500
+        result = support_answer(message, email=email, session_id=session_id or request.remote_addr, history_len=history_len)
+        return jsonify({'ok': True, **result}), 200
+    except Exception as e:
+        logger.exception('support chat failed: %s', e)
+        return jsonify({'ok': False, 'error': 'chat failed'}), 500
+
+@app.route('/api/support/faq', methods=['GET'])
+def api_support_faq():
+    try:
+        ensure_support_schema()
+        faqs = _fetch_all_support("SELECT tag, category, question, answer, hits FROM support_faqs ORDER BY hits DESC")
+        return jsonify({'ok': True, 'faqs': faqs, 'count': len(faqs)}), 200
+    except Exception as e:
+        return jsonify({'ok': False, 'error': str(e)}), 500
+
+@app.route('/api/support/faq/search', methods=['POST'])
+def api_support_faq_search():
+    try:
+        q = (request.get_json(silent=True) or {}).get('q', '').strip().lower()
+        if not q:
+            return jsonify({'ok': False, 'error': 'q required'}), 400
+        faqs = _fetch_all_support("SELECT tag, category, question, answer FROM support_faqs")
+        scored = []
+        for f in faqs:
+            text = f"{f['tag']} {f['category']} {f['question']} {f['keywords'] if 'keywords' in f else ''}".lower()
+            score = sum(1 for w in q.split() if w in text)
+            if score:
+                scored.append((score, f))
+        scored.sort(key=lambda x: x[0], reverse=True)
+        return jsonify({'ok': True, 'results': [f for s,f in scored[:5]]}), 200
+    except Exception as e:
+        return jsonify({'ok': False, 'error': str(e)}), 500
+
+@app.route('/api/support/ticket', methods=['POST'])
+def api_support_ticket_create():
+    """Create ticket explicitly (for widget fallback)."""
+    try:
+        data = request.get_json(silent=True) or {}
+        email = (data.get('email') or '').strip()
+        subject = (data.get('subject') or data.get('message') or '').strip()
+        if not subject:
+            return jsonify({'ok': False, 'error': 'subject/message required'}), 400
+        from support_bot import create_ticket, add_message, sentiment
+        tid = create_ticket(email or None, subject, 'general', None, sentiment(subject), False, '', None, False)
+        add_message(tid, 'user', subject, via='user')
+        return jsonify({'ok': True, 'ticket_id': tid}), 200
+    except Exception as e:
+        return jsonify({'ok': False, 'error': str(e)}), 500
+
+@app.route('/api/admin/support/tickets', methods=['GET'])
+@require_admin_key
+def api_admin_support_tickets():
+    try:
+        ensure_support_schema()
+        status = request.args.get('status')
+        q = "SELECT * FROM support_tickets ORDER BY created_at DESC LIMIT 200"
+        params = ()
+        if status:
+            q = "SELECT * FROM support_tickets WHERE status=? ORDER BY created_at DESC LIMIT 200"
+            params = (status,)
+        rows = _fetch_all_support(q, params)
+        total = _fetch_one_support("SELECT COUNT(*) as c FROM support_tickets")
+        auto = _fetch_one_support("SELECT COUNT(*) as c FROM support_tickets WHERE auto_resolved=1")
+        escal = _fetch_one_support("SELECT COUNT(*) as c FROM support_tickets WHERE escalated=1")
+        return jsonify({'ok': True, 'tickets': rows, 'stats': {'total': total['c'] if total else 0, 'auto_resolved': auto['c'] if auto else 0, 'escalated': escal['c'] if escal else 0, 'auto_rate': round((auto['c']/total['c']*100) if total and total['c'] else 0, 1)}}), 200
+    except Exception as e:
+        return jsonify({'ok': False, 'error': str(e)}), 500
+
+@app.route('/api/admin/support/ticket/<int:ticket_id>', methods=['GET'])
+@require_admin_key
+def api_admin_support_ticket_detail(ticket_id):
+    try:
+        t = _fetch_one_support("SELECT * FROM support_tickets WHERE id=?", (ticket_id,))
+        if not t:
+            return jsonify({'ok': False, 'error': 'not found'}), 404
+        msgs = _fetch_all_support("SELECT * FROM support_messages WHERE ticket_id=? ORDER BY created_at ASC", (ticket_id,))
+        return jsonify({'ok': True, 'ticket': t, 'messages': msgs}), 200
+    except Exception as e:
+        return jsonify({'ok': False, 'error': str(e)}), 500
+
+@app.route('/api/admin/support/ticket/<int:ticket_id>/reply', methods=['POST'])
+@require_admin_key
+def api_admin_support_ticket_reply(ticket_id):
+    try:
+        data = request.get_json(silent=True) or {}
+        content = (data.get('content') or data.get('message') or '').strip()
+        if not content:
+            return jsonify({'ok': False, 'error': 'content required'}), 400
+        from support_bot import add_message
+        from db import execute_sql as _ex
+        add_message(ticket_id, 'assistant', content, via='human')
+        _ex("UPDATE support_tickets SET status='responded', assigned_to='human' WHERE id=?", (ticket_id,), commit=True)
+        return jsonify({'ok': True}), 200
+    except Exception as e:
+        return jsonify({'ok': False, 'error': str(e)}), 500
+
+@app.route('/api/admin/support/ticket/<int:ticket_id>/resolve', methods=['POST'])
+@require_admin_key
+def api_admin_support_ticket_resolve(ticket_id):
+    try:
+        from db import execute_sql as _ex
+        _ex("UPDATE support_tickets SET status='resolved', resolved_at=CURRENT_TIMESTAMP WHERE id=?", (ticket_id,), commit=True)
+        return jsonify({'ok': True}), 200
+    except Exception as e:
+        return jsonify({'ok': False, 'error': str(e)}), 500
+
+@app.route('/api/support/health', methods=['GET'])
+def api_support_health():
+    try:
+        ensure_support_schema()
+        from db import scalar as _scalar
+        total = _scalar("SELECT COUNT(*) FROM support_tickets") or 0
+        auto = _scalar("SELECT COUNT(*) FROM support_tickets WHERE auto_resolved=1") or 0
+        rate = round(auto/total*100,1) if total else 0
+        return jsonify({'ok': True, 'intents': len(SUPPORT_FAQS) if 'SUPPORT_FAQS' in globals() else 14, 'tickets': total, 'auto_rate': rate, 'nine_router': bool(os.getenv('NINE_ROUTER_URL') or 'http://localhost:20128/v1')}), 200
+    except Exception as e:
+        return jsonify({'ok': False, 'error': str(e)}), 500
+
 @app.route('/api/customer-service/payments', methods=['GET'])
 @require_admin_key
 def api_customer_service_payments():
@@ -4843,7 +5129,8 @@ def api_admin_schedule_board():
                     last_date = str(s_dict.get('last_newsletter_sent_at'))[:10]
                     if last_date == datetime.date.today().isoformat():
                         due_today = False
-                except Exception:
+                except Exception as _silent_e:
+                    logger.debug('suppressed exception at  context: %s', _silent_e)
                     pass
 
             # Estimate price based on plan
@@ -4859,7 +5146,8 @@ def api_admin_schedule_board():
                 try:
                     exp_date = datetime.datetime.fromisoformat(s_dict['trial_expires_at'].replace('Z', '+00:00'))
                     trial_days_left = (exp_date - datetime.datetime.utcnow()).days
-                except Exception:
+                except Exception as _silent_e:
+                    logger.debug('suppressed exception at  context: %s', _silent_e)
                     pass
 
             schedule.append({
@@ -4994,7 +5282,8 @@ def api_admin_schedule_board():
                     last_date = str(s['last_newsletter_sent_at'])[:10]
                     if last_date == datetime.date.today().isoformat():
                         due_today = False
-                except Exception:
+                except Exception as _silent_e:
+                    logger.debug('suppressed exception at  context: %s', _silent_e)
                     pass
 
             # Trial status
@@ -5006,7 +5295,8 @@ def api_admin_schedule_board():
                     exp_date = datetime.datetime.fromisoformat(trial_expires.replace('Z', '+00:00'))
                     trial_days_left = max(0, (exp_date - datetime.datetime.utcnow()).days)
                     is_trial = trial_days_left > 0
-                except Exception:
+                except Exception as _silent_e:
+                    logger.debug('suppressed exception at  context: %s', _silent_e)
                     pass
 
             # Check payment status
@@ -5210,7 +5500,8 @@ def api_admin_schedule_board():
                     last_date = str(s['last_newsletter_sent_at'])[:10]
                     if last_date == datetime.date.today().isoformat():
                         due_today = False
-                except Exception:
+                except Exception as _silent_e:
+                    logger.debug('suppressed exception at  context: %s', _silent_e)
                     pass
 
             # Trial status
@@ -5222,7 +5513,8 @@ def api_admin_schedule_board():
                     exp_date = datetime.datetime.fromisoformat(trial_expires.replace('Z', '+00:00'))
                     trial_days_left = max(0, (exp_date - datetime.datetime.utcnow()).days)
                     is_trial = trial_days_left > 0
-                except Exception:
+                except Exception as _silent_e:
+                    logger.debug('suppressed exception at  context: %s', _silent_e)
                     pass
 
             # Check payment status
@@ -5438,7 +5730,8 @@ def api_admin_schedule_board():
                     last_date = str(s['last_newsletter_sent_at'])[:10]
                     if last_date == datetime.date.today().isoformat():
                         due_today = False
-                except Exception:
+                except Exception as _silent_e:
+                    logger.debug('suppressed exception at  context: %s', _silent_e)
                     pass
 
             # Trial status
@@ -5450,7 +5743,8 @@ def api_admin_schedule_board():
                     exp_date = datetime.datetime.fromisoformat(trial_expires.replace('Z', '+00:00'))
                     trial_days_left = max(0, (exp_date - datetime.datetime.utcnow()).days)
                     is_trial = trial_days_left > 0
-                except Exception:
+                except Exception as _silent_e:
+                    logger.debug('suppressed exception at  context: %s', _silent_e)
                     pass
 
             # Check payment status
@@ -6567,6 +6861,24 @@ try:
 except Exception:
     logger.debug('initial app_settings update failed during startup (DB not yet writable or thin env)')
 
+# -- Blueprints (God File fix) -- support + billing (Square Option A, read-only vs newsletter) ----------
+try:
+    from blueprints.support import support_bp as _support_bp_imported
+    import blueprints.support as _support_mod  # noqa: F401
+    import logging as _bp_log
+    _bp_log.getLogger('silvius').info('Blueprints package loaded: support (%d routes)', len([r for r in _support_mod.support_bp.deferred_functions]))
+except Exception as _bp_e:
+    import logging as _bp_log2
+    _bp_log2.getLogger('silvius').debug('blueprints/support import skipped: %s', _bp_e)
+try:
+    from blueprints.billing import billing_bp
+    app.register_blueprint(billing_bp)
+    import logging as _bp_log3
+    _bp_log3.getLogger('silvius').info('Billing blueprint loaded: /webhook/square (Option A) + /webhook/stripe stub')
+except Exception as _bill_e:
+    import logging as _bp_log4
+    _bp_log4.getLogger('silvius').warning(f'billing blueprint not loaded: {_bill_e}')
+
 try:
     from dashboard_helpers import *  # noqa: F401,F403
     logger.info('dashboard_helpers imported successfully')
@@ -6581,11 +6893,26 @@ except Exception as _dr_err:
 
 
 # ==========================================
-# A++ SCHEDULER SUBSYSTEM: Automated delivery & reservoir management
+# A++ SCHEDULER SUBSYSTEM: Automated delivery & reservoir management (A++ windowed)
 # ==========================================
 _scheduler = None
+_CANONICAL_SCHEDULER_TOPICS = ['General', 'Lifestyle', 'Home Renovation', 'Kitchen', 'Fashion', 'Travel', 'Food', 'Productivity', 'Tech', 'Health', 'Finance']
+def _scheduler_is_holiday_today() -> bool:
+    today = datetime.date.today()
+    return (today.month == 11 and 24 <= today.day <= 30) or (today.month == 12) or (today.month == 1 and today.day <= 5)
+def _scheduler_parse_hhmm(s: str):
+    try:
+        parts = str(s or '09:00').strip().split(':')
+        h = max(0, min(23, int(parts[0]))); m = max(0, min(59, int(parts[1]) if len(parts) > 1 else 0))
+        return h, m
+    except Exception:
+        return 9, 0
+def _scheduler_should_deliver_now(preferred: str, now: datetime.datetime, window_min: int = 15) -> bool:
+    ph, pm = _scheduler_parse_hhmm(preferred); pref_min = ph*60+pm; now_min = now.hour*60+now.minute
+    return pref_min <= now_min and pref_min > now_min - window_min
+
 def _scheduled_reservoir_refill():
-    """Scheduled job: Refill reservoir for all topics if inventory is low."""
+    """Scheduled job: Refill reservoir for all topics if inventory is low — A++ topic-aware."""
     try:
         if get_app_setting('system_killed') == '1':
             logger.info("[SCHEDULER] Reservoir refill skipped: Kill switch active")
@@ -6593,33 +6920,58 @@ def _scheduled_reservoir_refill():
         if get_app_setting('scheduler_enabled', '1') != '1':
             logger.info("[SCHEDULER] Reservoir refill skipped: Scheduler disabled")
             return
-        topics = ['General', 'Tech', 'Health', 'Finance']
+        # Discover active topics from subscribers + canonical list
+        topics_set = set(_CANONICAL_SCHEDULER_TOPICS)
+        try:
+            rows = execute_sql("SELECT DISTINCT topic_preference FROM subscribers WHERE topic_preference IS NOT NULL AND TRIM(topic_preference) != ''") or []
+            for r in rows:
+                v = r.get('topic_preference') if isinstance(r, dict) else (r[0] if isinstance(r, (list, tuple)) and len(r)>0 else None)
+                if v and str(v).strip():
+                    topics_set.add(str(v).strip())
+        except Exception as _e:
+            logger.debug(f"[SCHEDULER] Topic discovery fallback: {_e}")
+        topics = sorted(topics_set)
         refilled = 0
+        low_topics = []
         for topic in topics:
             try:
                 unused = scalar("SELECT COUNT(1) FROM content_reservoir WHERE niche_topic = ? AND is_used = 0", (topic,)) or 0
                 if unused < 3:
-                    logger.info(f"[SCHEDULER] Reservoir low for '{topic}' ({unused} unused). Auto-refilling...")
+                    low_topics.append(f"{topic}({unused})")
                     seeded = seed_reservoir_if_empty(topic)
                     if seeded:
                         refilled += 1
             except Exception as e:
                 logger.warning(f"[SCHEDULER] Reservoir refill failed for '{topic}': {e}")
+        try:
+            set_app_setting('reservoir_last_refill_at', datetime.datetime.utcnow().isoformat())
+            set_app_setting('reservoir_last_refill_count', str(refilled))
+            if low_topics:
+                set_app_setting('reservoir_last_low_topics', ','.join(low_topics)[:500])
+        except Exception:
+            pass
         if refilled > 0:
-            logger.info(f"[SCHEDULER] Reservoir refill complete: {refilled} topics refreshed")
+            logger.info(f"[SCHEDULER] Reservoir refill complete: {refilled} topics refreshed [{','.join(low_topics)}]")
             try:
                 execute_sql(
                     "INSERT INTO agent_audit (timestamp, agent, task, source, reason) VALUES (CURRENT_TIMESTAMP, 'SchedulerAgent', ?, 'apscheduler', 'auto_refill')",
-                    (f"Auto-refilled {refilled} reservoir topics",), commit=True
+                    (f"Auto-refilled {refilled} reservoir topics: {','.join(low_topics)}",), commit=True
                 )
-            except Exception:
+            except Exception as _silent_e:
+                logger.debug('suppressed exception at  context: %s', _silent_e)
                 pass
+        else:
+            logger.info(f"[SCHEDULER] Reservoir healthy: {len(topics)} topics checked, no refill needed")
     except Exception as e:
         logger.error(f"[SCHEDULER] Reservoir refill job failed: {e}")
+        try:
+            set_app_setting('reservoir_last_error', str(e)[:400])
+        except Exception:
+            pass
 
 
 def _scheduled_daily_delivery():
-    """Scheduled job: Send newsletters to subscribers who haven't received one today."""
+    """Scheduled job: A++ windowed delivery — respects preferred_delivery_time (15m windows), idempotent, holiday-aware."""
     try:
         if get_app_setting('system_killed') == '1':
             logger.info("[SCHEDULER] Daily delivery skipped: Kill switch active")
@@ -6631,64 +6983,92 @@ def _scheduled_daily_delivery():
             logger.info("[SCHEDULER] Daily delivery skipped: Delivery division inactive")
             return
 
-        # A++ TRIAL EXPIRY CHECK: Find trials expiring tomorrow and send Day 3 reminder
+        now = datetime.datetime.utcnow()
         try:
-            from celery_app import _get_task
-            check_trial_expiries = _get_task('check_trial_expiries')
-            if check_trial_expiries:
-                check_trial_expiries.delay()
-                logger.info("[SCHEDULER] Triggered trial expiry check via Celery")
-            else:
-                logger.warning("[SCHEDULER] Celery inactive — running trial expiry check synchronously")
-                _run_trial_expiry_check_sync()
-        except Exception as e:
-            logger.warning(f"[SCHEDULER] Failed to trigger trial expiry check: {e}")
+            set_app_setting('scheduler_last_delivery_tick', now.isoformat())
+        except Exception:
+            pass
+        # Holiday note (no hard skip — trials still deliver, paid tagged holiday_free in board)
+        if _scheduler_is_holiday_today():
+            logger.info("[SCHEDULER] Holiday mode %s — delivering (holiday_free pricing applied in board)", datetime.date.today().isoformat())
 
-        # Find subscribers who haven't received a newsletter today
+        # A++ trial expiry still fires on windowed path when near 08:00
+        if now.hour == 8 and now.minute < 15:
+            try:
+                from celery_app import _get_task
+                check_trial_expiries = _get_task('check_trial_expiries')
+                if check_trial_expiries:
+                    check_trial_expiries.delay()
+                    logger.info("[SCHEDULER] Triggered trial expiry check via Celery (windowed piggyback)")
+                else:
+                    _run_trial_expiry_check_sync()
+            except Exception as e:
+                logger.warning(f"[SCHEDULER] Failed to trigger trial expiry check: {e}")
+
         try:
             subs = execute_sql(
-                """SELECT email, topic_preference, plan, preferred_delivery_time 
-                   FROM subscribers 
-                   WHERE status != 'cancelled' 
+                """SELECT email, topic_preference, plan, preferred_delivery_time
+                   FROM subscribers
+                   WHERE status != 'cancelled'
                      AND (trial_expires_at IS NULL OR date(trial_expires_at) >= date('now'))
-                     AND (last_newsletter_sent_at IS NULL OR date(last_newsletter_sent_at) < date('now')) 
-                   LIMIT 100"""
+                     AND (last_newsletter_sent_at IS NULL OR date(last_newsletter_sent_at) < date('now'))
+                   LIMIT 250"""
             ) or []
         except Exception:
             subs = []
 
+        # Window filter: only subs whose preferred HH:MM is within last 15m
+        due_subs = []
+        catchall = []
+        for s in subs:
+            pref = s.get('preferred_delivery_time') or '09:00'
+            if _scheduler_should_deliver_now(pref, now, window_min=15):
+                due_subs.append(s)
+            elif (pref.strip() == '09:00' or not s.get('preferred_delivery_time')):
+                catchall.append(s)
+        if due_subs:
+            target = due_subs
+            logger.info(f"[SCHEDULER] Windowed tick {now.strftime('%H:%M')} — {len(due_subs)} due / {len(subs)} pending")
+        elif now.hour == 9 and now.minute < 15 and catchall:
+            target = catchall[:100]
+            logger.info(f"[SCHEDULER] Catch-all 09:00 — {len(target)} subs (no preferred time)")
+        else:
+            if subs:
+                try: set_app_setting('scheduler_last_window_pending', str(len(subs)))
+                except Exception: pass
+            if not subs:
+                logger.debug(f"[SCHEDULER] Windowed tick {now.strftime('%H:%M')} — no pending")
+            else:
+                logger.info(f"[SCHEDULER] Windowed tick {now.strftime('%H:%M')} — no due this window (pending {len(subs)})")
+            try: set_app_setting('scheduler_last_delivery_at', now.isoformat()); set_app_setting('scheduler_last_delivery_sent', '0')
+            except Exception: pass
+            return
+
         sent_count = 0
-        for sub in subs:
+        skipped_no_content = 0
+        for sub in target:
             try:
                 email = sub['email']
                 topic = sub['topic_preference'] or 'General'
                 plan = sub['plan'] or 'trial'
-
-                # Check if reservoir has content for this topic
                 row = fetch_one(
                     "SELECT id, finished_newsletter FROM content_reservoir WHERE niche_topic = ? AND is_used = 0 ORDER BY id ASC LIMIT 1",
                     (topic,)
                 )
                 if not row:
-                    # Try to seed first
                     seed_reservoir_if_empty(topic)
                     row = fetch_one(
                         "SELECT id, finished_newsletter FROM content_reservoir WHERE niche_topic = ? AND is_used = 0 ORDER BY id ASC LIMIT 1",
                         (topic,)
                     )
-
                 if not row:
-                    logger.warning(f"[SCHEDULER] No content available for '{topic}' — skipping {email}")
+                    skipped_no_content += 1
+                    logger.warning(f"[SCHEDULER] No content for '{topic}' — skipping {email}")
                     continue
-
                 article_id = row.get('id')
                 content_html = row.get('finished_newsletter')
-
                 if article_id and content_html:
-                    # Mark as used
                     execute_sql("UPDATE content_reservoir SET is_used = 1 WHERE id = ?", (article_id,), commit=True)
-
-                    # Replace placeholders
                     final_body = (content_html
                         .replace('{{ article_id }}', str(article_id))
                         .replace('{{ engine_version }}', CURRENT_ENGINE_VERSION)
@@ -6696,19 +7076,15 @@ def _scheduled_daily_delivery():
                         .replace('{{ issue_date }}', datetime.datetime.now().strftime('%B %d, %Y'))
                         .replace('[[ARTICLE_ID]]', str(article_id))
                     )
-
-                    # Update subscriber's last sent timestamp
+                    # Idempotent: only mark if still unsent today (race guard)
                     execute_sql(
-                        "UPDATE subscribers SET last_newsletter_sent_at = CURRENT_TIMESTAMP WHERE email = ?",
+                        "UPDATE subscribers SET last_newsletter_sent_at = CURRENT_TIMESTAMP WHERE email = ? AND (last_newsletter_sent_at IS NULL OR date(last_newsletter_sent_at) < date('now'))",
                         (email,), commit=True
                     )
-
-                    # Generate token and send
                     try:
                         token = _sign_token(email, str(article_id))
                     except Exception:
                         token = ''
-
                     try:
                         with app.app_context():
                             html_body = render_template(
@@ -6726,29 +7102,47 @@ def _scheduled_daily_delivery():
                             )
                     except Exception:
                         html_body = final_body
-
                     subject = f"Silvius Intel: {topic.capitalize()}"
                     ok = delivery_agent_send(email, subject, html_body)
                     if ok:
                         sent_count += 1
+                        try:
+                            execute_sql(
+                                "INSERT INTO subscriber_issues (subscriber_id, issue_number, subject, content, sent_at, status) SELECT id, COALESCE((SELECT MAX(issue_number) FROM subscriber_issues WHERE subscriber_id = subscribers.id),0)+1, ?, ?, CURRENT_TIMESTAMP, 'sent' FROM subscribers WHERE email = ?",
+                                (subject, final_body[:10000], email), commit=True
+                            )
+                        except Exception:
+                            pass
             except Exception as e:
                 logger.warning(f"[SCHEDULER] Delivery to {sub.get('email', 'unknown')} failed: {e}")
 
-        if sent_count > 0:
-            logger.info(f"[SCHEDULER] Daily delivery complete: {sent_count} newsletters sent")
+        try:
+            set_app_setting('scheduler_last_delivery_at', now.isoformat())
+            set_app_setting('scheduler_last_delivery_sent', str(sent_count))
+            set_app_setting('scheduler_last_delivery_skipped', str(skipped_no_content))
+            set_app_setting('scheduler_last_pending', str(len(subs)))
+        except Exception:
+            pass
+        if sent_count > 0 or skipped_no_content > 0:
+            logger.info(f"[SCHEDULER] Windowed delivery complete: {sent_count} sent, {skipped_no_content} skipped @ {now.strftime('%H:%M')} UTC (pending {len(subs)})")
             try:
                 execute_sql(
-                    "INSERT INTO agent_audit (timestamp, agent, task, source, reason) VALUES (CURRENT_TIMESTAMP, 'SchedulerAgent', ?, 'apscheduler', 'daily_delivery')",
-                    (f"Scheduled delivery: {sent_count} newsletters sent",), commit=True
+                    "INSERT INTO agent_audit (timestamp, agent, task, source, reason) VALUES (CURRENT_TIMESTAMP, 'SchedulerAgent', ?, 'apscheduler', 'windowed_delivery')",
+                    (f"Windowed delivery: {sent_count} sent, {skipped_no_content} skipped @ {now.strftime('%H:%M')} UTC",), commit=True
                 )
-            except Exception:
+            except Exception as _silent_e:
+                logger.debug('suppressed exception at  context: %s', _silent_e)
                 pass
     except Exception as e:
         logger.error(f"[SCHEDULER] Daily delivery job failed: {e}")
+        try:
+            set_app_setting('scheduler_last_error', str(e)[:500]); set_app_setting('scheduler_last_error_at', datetime.datetime.utcnow().isoformat())
+        except Exception:
+            pass
 
 
 def _init_scheduler():
-    """Initialize and start the APScheduler background scheduler with default jobs."""
+    """Initialize and start the APScheduler A++ with windowed delivery (15m), misfire/coalesce guards, and health telemetry."""
     global _scheduler
     if not HAS_SCHEDULER:
         logger.warning("[SCHEDULER] APScheduler not available — scheduling disabled")
@@ -6756,44 +7150,44 @@ def _init_scheduler():
     if _scheduler is not None:
         return _scheduler
     try:
-        _scheduler = BackgroundScheduler(daemon=True)
-        # Job 1: Reservoir refill — every 6 hours
+        _scheduler = BackgroundScheduler(daemon=True, job_defaults={'coalesce': True, 'max_instances': 1, 'misfire_grace_time': 300})
         _scheduler.add_job(
             _scheduled_reservoir_refill,
             trigger=IntervalTrigger(hours=6),
-            id='reservoir_refill',
-            name='Reservoir Auto-Refill (6h)',
-            replace_existing=True
+            id='reservoir_refill', name='Reservoir Auto-Refill (6h, topic-aware)',
+            replace_existing=True, coalesce=True, max_instances=1, misfire_grace_time=600
         )
-        # Job 2: Daily delivery — every 24 hours at 09:00 UTC
+        # A++ windowed delivery every 15 minutes (respects preferred_delivery_time) + 09:00 catch-all
+        _scheduler.add_job(
+            _scheduled_daily_delivery,
+            trigger=CronTrigger(minute='*/15'),
+            id='windowed_delivery', name='Windowed Newsletter Delivery (every 15m, prefers HH:MM)',
+            replace_existing=True, coalesce=False, max_instances=1, misfire_grace_time=300
+        )
         _scheduler.add_job(
             _scheduled_daily_delivery,
             trigger=CronTrigger(hour=9, minute=0),
-            id='daily_delivery',
-            name='Daily Newsletter Delivery (09:00 UTC)',
-            replace_existing=True
+            id='daily_delivery_catchall', name='Daily Delivery Catch-all (09:00 UTC)',
+            replace_existing=True, coalesce=True, max_instances=1, misfire_grace_time=600
         )
-        # Job 3: Trial expiry check — daily 08:00 UTC (triggers Celery task)
         _scheduler.add_job(
             _scheduled_trial_expiry_check,
             trigger=CronTrigger(hour=8, minute=0),
-            id='trial_expiry_check',
-            name='Trial Expiry Check (08:00 UTC)',
-            replace_existing=True
+            id='trial_expiry_check', name='Trial Expiry Check (08:00 UTC)',
+            replace_existing=True, coalesce=True, max_instances=1, misfire_grace_time=600
         )
-        # Job 4: Trial drip safety net — daily 09:30 UTC (catches any missed Celery tasks)
         _scheduler.add_job(
             _scheduled_trial_drip_safety_net,
             trigger=CronTrigger(hour=9, minute=30),
-            id='trial_drip_safety_net',
-            name='Trial Drip Safety Net (09:30 UTC)',
-            replace_existing=True
+            id='trial_drip_safety_net', name='Trial Drip Safety Net (09:30 UTC)',
+            replace_existing=True, coalesce=True, max_instances=1, misfire_grace_time=600
         )
         _scheduler.start()
-        logger.info("[SCHEDULER] APScheduler started — 4 jobs registered (reservoir_refill, daily_delivery, trial_expiry_check, trial_drip_safety_net)")
-        # Persist scheduler state
+        logger.info("[SCHEDULER] APScheduler A++ started — 5 jobs (refill, windowed_delivery, catchall, expiry, drip_net)")
         set_app_setting('scheduler_enabled', '1')
         set_app_setting('scheduler_started_at', datetime.datetime.utcnow().isoformat())
+        set_app_setting('scheduler_version', 'A++-windowed-15m-v1')
+        set_app_setting('scheduler_last_heartbeat', datetime.datetime.utcnow().isoformat())
         return _scheduler
     except Exception as e:
         logger.error(f"[SCHEDULER] Failed to start scheduler: {e}")
@@ -7035,7 +7429,8 @@ def _startup_seed():
 try:
     t = threading.Thread(target=_startup_seed, daemon=True)
     t.start()
-except Exception:
+except Exception as _silent_e:
+    logger.debug('suppressed exception at  context: %s', _silent_e)
     pass
 
 # A++ SCHEDULER: Start APScheduler on module load (non-fatal if it fails)

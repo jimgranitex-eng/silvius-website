@@ -1,0 +1,11 @@
+{
+  "version": "1.0",
+  "source": "Silvius Empire + GitHub patterns (irfanbob26/AI-Chatbot intents.json + ConvoStack widget)",
+  "updated": "2026-08-28",
+  "faqs": [
+    {"tag": "newsletter_not_received", "category": "delivery", "patterns": ["not received", "missing newsletter", "where is my email"], "responses": ["Your newsletter is daily at your timezone. Check Spam/Promotions, add hello@silvius.world to contacts, vault: https://silvius.world/vault"], "auto_resolve": true},
+    {"tag": "unsubscribe", "category": "subscription", "patterns": ["unsubscribe", "stop emails", "opt out"], "responses": ["Click Unsubscribe in any newsletter footer, or reply UNSUBSCRIBE + your email. Paused via PAUSE 7 days."], "auto_resolve": true},
+    {"tag": "refund", "category": "billing", "patterns": ["refund", "money back"], "responses": ["14-day refund per /terms. Reply email+transaction ID. <14d auto, else human in 4h."], "auto_resolve": false}
+  ],
+  "notes": "Full knowledge lives in support_bot.py SUPPORT_FAQS (≈14 intents). This JSON is for widget FAQ search and backup."
+}

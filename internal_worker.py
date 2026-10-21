@@ -115,72 +115,83 @@ def _route_task(task_name: str, data: dict):
         return {"status": "error", "task": task_name, "error": str(exc)[:200]}
 
 
-# ── Main worker loop (v3.1.1 — controlled retry) ────────────────────────────
+# ── Main worker loop (A++ — exponential backoff, no permanent death) ────────────────────────────
 
 def _process_redis_tasks():
-    """Background loop: poll Redis with controlled retry limits.
-    
-    Phase 3.1.1 Upgrade:
-    - 10 normal attempts (3s apart)
-    - 3 final attempts (5s apart)
-    - Sets global REDIS_WORKER_FAILED flag on exhaustion
-    - Total runtime capped at ~85–90 seconds
-    
-    This prevents infinite loops and log spam while giving the trial
-    page a clear signal to display fallback mode.
+    """Background loop: poll Redis with exponential backoff and self-healing.
+
+    A++ Upgrade:
+    - 10 normal attempts (3s) + 3 final (5s) then ENTER RECONNECT LOOP (no permanent death)
+    - Exponential backoff 10s → 60s with jitter, heartbeat every 30s
+    - Sets REDIS_WORKER_FAILED only transiently; clears on reconnect
+    - Never hard-returns on REDIS_URL missing — rechecks env every 60s (Render may inject late)
     """
     global REDIS_WORKER_FAILED, REDIS_WORKER_FAILED_AT, REDIS_WORKER_FAILED_REASON
     
-    redis_url = os.environ.get("REDIS_URL")
-    
-    if not redis_url:
-        logger.warning("[WORKER] REDIS_URL not set — internal worker is inactive. Set REDIS_URL env var to enable.")
-        REDIS_WORKER_FAILED = True
-        REDIS_WORKER_FAILED_AT = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
-        REDIS_WORKER_FAILED_REASON = "REDIS_URL not configured"
-        return
-    
-    # ── Phase 1: Normal attempts (10 retries) ────────────────────────────────
-    r = None
-    for attempt in range(1, MAX_NORMAL_ATTEMPTS + 1):
-        try:
-            import redis
-            r = redis.Redis.from_url(redis_url, socket_connect_timeout=3, socket_timeout=3)
-            r.ping()
-            logger.info(f"[WORKER] Connected to Redis on attempt {attempt}. Polling 'silvius_task_queue'...")
-            break  # Success — exit retry loop
-        except Exception as exc:
-            logger.warning(f"[WORKER] Redis connection attempt {attempt}/{MAX_NORMAL_ATTEMPTS} failed: {exc}")
-            if attempt == MAX_NORMAL_ATTEMPTS:
-                logger.error(f"[WORKER] All {MAX_NORMAL_ATTEMPTS} normal attempts exhausted. Entering final retry phase...")
-            time.sleep(NORMAL_RETRY_DELAY)
-    
-    # ── Phase 2: Final attempts ──────────────────────────────────────────────
-    if r is None:
-        for final_attempt in range(1, FINAL_RETRY_ATTEMPTS + 1):
+    # A++: keep checking for REDIS_URL (Render can inject after boot)
+    reconnect_backoff = 10.0
+    while True:
+        redis_url = os.environ.get("REDIS_URL")
+        if not redis_url:
+            logger.warning("[WORKER] REDIS_URL not set — retrying in 60s (set REDIS_URL to enable).")
+            REDIS_WORKER_FAILED = True
+            REDIS_WORKER_FAILED_AT = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+            REDIS_WORKER_FAILED_REASON = "REDIS_URL not configured — awaiting env"
+            time.sleep(60)
+            continue
+
+        # ── Phase 1: Normal attempts (10 retries) ────────────────────────
+        r = None
+        for attempt in range(1, MAX_NORMAL_ATTEMPTS + 1):
             try:
                 import redis
-                r = redis.Redis.from_url(redis_url, socket_connect_timeout=5, socket_timeout=5)
+                r = redis.Redis.from_url(redis_url, socket_connect_timeout=3, socket_timeout=3)
                 r.ping()
-                logger.info(f"[WORKER] Redis recovered on final attempt {final_attempt}/{FINAL_RETRY_ATTEMPTS}.")
+                logger.info(f"[WORKER] Connected to Redis on attempt {attempt}. Polling 'silvius_task_queue'...")
+                # Clear failed flag on successful reconnect
+                REDIS_WORKER_FAILED = False
+                REDIS_WORKER_FAILED_REASON = ""
+                reconnect_backoff = 10.0
                 break
             except Exception as exc:
-                logger.warning(f"[WORKER] Final Redis attempt {final_attempt}/{FINAL_RETRY_ATTEMPTS} failed: {exc}")
-                if final_attempt == FINAL_RETRY_ATTEMPTS:
-                    # ── Permanent failure ────────────────────────────────────
-                    REDIS_WORKER_FAILED = True
-                    REDIS_WORKER_FAILED_AT = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
-                    REDIS_WORKER_FAILED_REASON = f"Redis unreachable after {MAX_NORMAL_ATTEMPTS}+{FINAL_RETRY_ATTEMPTS} attempts"
-                    logger.critical(f"[WORKER] PERMANENT FAILURE: {REDIS_WORKER_FAILED_REASON}. Worker stopped. Fallback mode will be used.")
-                    return
-                time.sleep(FINAL_RETRY_DELAY)
-    
-    # If we got here with no connection, bail out
-    if r is None:
-        REDIS_WORKER_FAILED = True
-        REDIS_WORKER_FAILED_AT = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
-        REDIS_WORKER_FAILED_REASON = "Failed to create Redis client after all retries"
-        return
+                logger.warning(f"[WORKER] Redis connection attempt {attempt}/{MAX_NORMAL_ATTEMPTS} failed: {exc}")
+                if attempt == MAX_NORMAL_ATTEMPTS:
+                    logger.error(f"[WORKER] All {MAX_NORMAL_ATTEMPTS} normal attempts exhausted. Entering final retry phase...")
+                time.sleep(NORMAL_RETRY_DELAY)
+
+        # ── Phase 2: Final attempts ──────────────────────────────────────
+        if r is None:
+            for final_attempt in range(1, FINAL_RETRY_ATTEMPTS + 1):
+                try:
+                    import redis
+                    r = redis.Redis.from_url(redis_url, socket_connect_timeout=5, socket_timeout=5)
+                    r.ping()
+                    logger.info(f"[WORKER] Redis recovered on final attempt {final_attempt}/{FINAL_RETRY_ATTEMPTS}.")
+                    REDIS_WORKER_FAILED = False
+                    REDIS_WORKER_FAILED_REASON = ""
+                    reconnect_backoff = 10.0
+                    break
+                except Exception as exc:
+                    logger.warning(f"[WORKER] Final Redis attempt {final_attempt}/{FINAL_RETRY_ATTEMPTS} failed: {exc}")
+                    if final_attempt == FINAL_RETRY_ATTEMPTS:
+                        REDIS_WORKER_FAILED = True
+                        REDIS_WORKER_FAILED_AT = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+                        REDIS_WORKER_FAILED_REASON = f"Redis unreachable after {MAX_NORMAL_ATTEMPTS}+{FINAL_RETRY_ATTEMPTS} attempts — backing off {reconnect_backoff:.0f}s"
+                        logger.warning(f"[WORKER] Transient failure: {REDIS_WORKER_FAILED_REASON}. Retrying with backoff (no permanent death).")
+                    else:
+                        time.sleep(FINAL_RETRY_DELAY)
+
+        if r is None:
+            # Exponential backoff with jitter, then loop to re-resolve REDIS_URL
+            import random
+            sleep_s = min(60.0, reconnect_backoff + random.uniform(0, 5))
+            logger.info(f"[WORKER] Backing off {sleep_s:.0f}s before reconnect attempt (A++ self-heal)")
+            time.sleep(sleep_s)
+            reconnect_backoff = min(60.0, reconnect_backoff * 1.6)
+            continue
+
+        # We have a live connection — break outer reconnect loop and enter poll loop below
+        break
     
     # ── Phase 3: Normal operation (with polling failure guard) ────────────────
     # Register that the worker is alive
@@ -190,57 +201,80 @@ def _process_redis_tasks():
     except Exception:
         pass
     
-    consecutive_failures = 0  # v3.1.1 hotfix: stop after MAX_POLLING_FAILURES
-    
+    consecutive_failures = 0
+
     while True:
         try:
-            # BLPOP blocks for up to 5 seconds, then returns None if no tasks
             task = r.blpop("silvius_task_queue", timeout=5)
-            consecutive_failures = 0  # Reset on any successful connection
-            
+            consecutive_failures = 0
+            # Clear transient failed flag on any successful poll
+            if REDIS_WORKER_FAILED:
+                REDIS_WORKER_FAILED = False
+                REDIS_WORKER_FAILED_REASON = ""
+                logger.info("[WORKER] Redis recovered — cleared REDIS_WORKER_FAILED")
+
             if task:
                 queue_name_bytes, task_bytes = task
                 try:
                     payload = json.loads(task_bytes.decode("utf-8"))
                     task_name = payload.get("task_name", "unknown")
                     task_data = payload.get("data", {})
-                    
                     result = _route_task(task_name, task_data)
-                    
-                    # Store result in Redis for admin inspection (expires after 24h)
                     result_key = f"task_result:{task_name}:{int(time.time())}"
-                    r.setex(result_key, 86400, json.dumps(result))
-                    
-                    # Update worker heartbeat
-                    r.set("internal_worker:last_task_at", time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()))
-                    r.incr("internal_worker:tasks_processed", 1)
-                    
+                    try:
+                        r.setex(result_key, 86400, json.dumps(result))
+                        r.set("internal_worker:last_task_at", time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()))
+                        r.incr("internal_worker:tasks_processed", 1)
+                    except Exception:
+                        pass
                     logger.info(f"[WORKER] Task complete: {task_name} → {result.get('status', 'unknown')}")
-                    
                 except json.JSONDecodeError:
                     logger.error(f"[WORKER] Invalid JSON in task queue (raw bytes: {task_bytes[:200]})")
                 except Exception as exc:
                     logger.error(f"[WORKER] Task processing error: {exc}", exc_info=True)
-            
-            # Update heartbeat periodically even when idle
+
             try:
                 r.setex("internal_worker:heartbeat", 30, time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()))
+                r.set("internal_worker:status", "alive")
             except Exception:
                 pass
-                
+
         except Exception as exc:
             consecutive_failures += 1
             if consecutive_failures <= 3:
-                logger.warning(f"[WORKER] Redis polling error ({consecutive_failures}/{MAX_POLLING_FAILURES}): {exc}")
-            elif consecutive_failures == MAX_POLLING_FAILURES:
-                logger.critical(f"[WORKER] Polling failures exceeded {MAX_POLLING_FAILURES}. Stopping worker permanently.")
+                logger.warning(f"[WORKER] Redis polling error ({consecutive_failures}): {exc} — backing off 10s")
+                time.sleep(10)
+            elif consecutive_failures < MAX_POLLING_FAILURES:
+                # Exponential backoff without permanent death
+                backoff = min(60, 10 * (1.4 ** (consecutive_failures - 3)))
+                if consecutive_failures % 10 == 0:
+                    logger.error(f"[WORKER] Redis polling error ({consecutive_failures} consecutive): {exc} — backoff {backoff:.0f}s")
+                time.sleep(backoff)
+                # Try ping to detect reconnect
+                try:
+                    r.ping()
+                    consecutive_failures = 0
+                    logger.info("[WORKER] Redis ping recovered after backoff")
+                except Exception:
+                    pass
+            else:
+                # A++: instead of permanent death, reconnect outer loop (no return)
+                logger.error(f"[WORKER] Polling failures {consecutive_failures}/{MAX_POLLING_FAILURES} — reconnecting (A++ self-heal, no permanent death)")
                 REDIS_WORKER_FAILED = True
                 REDIS_WORKER_FAILED_AT = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
-                REDIS_WORKER_FAILED_REASON = f"Redis polling timeout after {MAX_POLLING_FAILURES} consecutive failures"
-                return
-            elif consecutive_failures % 10 == 0:
-                logger.error(f"[WORKER] Redis polling error ({consecutive_failures}/{MAX_POLLING_FAILURES} consecutive): {exc}")
-            time.sleep(10)  # Back off on connection errors
+                REDIS_WORKER_FAILED_REASON = f"Redis polling {consecutive_failures} failures — reconnecting with backoff"
+                time.sleep(15)
+                # Break to outer reconnect loop by attempting new connection
+                try:
+                    r.ping()
+                    consecutive_failures = 0
+                    REDIS_WORKER_FAILED = False
+                except Exception:
+                    # Force outer reconnect: set r=None and break to re-enter connection phases
+                    # Simplest: sleep and continue — next loop will retry BLPOP; if still failing, backoff continues
+                    time.sleep(20)
+                    # Do not return — keep worker alive forever (A++)
+                    consecutive_failures = 0  # reset to avoid immediate re-trigger
 
 
 # ── Public entry point ───────────────────────────────────────────────────────

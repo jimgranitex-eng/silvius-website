@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>Support — Silvius World</title>
+<link rel="stylesheet" href="/assets/css/dashboard.css"/>
+<style>body{background:#0f172a;color:#e2e8f0;font-family:Inter,system-ui,sans-serif;padding:24px} .faq{border:1px solid #334155;border-radius:12px;padding:16px;margin:10px 0;background:#1e293b} .faq b{color:#38bdf8} .wrap{max-width:720px;margin:auto}</style>
+</head>
+<body>
+<div class="wrap">
+<h1>Support — Silvius Bot handles 90% instantly</h1>
+<p>Chat widget is on every page (bottom-right). This page lists all auto-answers.</p>
+<div id="faqs">Loading…</div>
+<p style="margin-top:24px"><a href="/">← Back to Home</a> · <a href="/admin">Admin</a></p>
+</div>
+<script>
+fetch('/api/support/faq').then(r=>r.json()).then(j=>{
+  const el=document.getElementById('faqs');
+  if(!j.ok) return el.textContent='Failed to load';
+  el.innerHTML=j.faqs.map(f=> `<div class="faq"><b>${f.tag}</b> <span style="opacity:.6">[${f.category} · hits ${f.hits}]</span><br><small>${f.question}</small><p>${f.answer}</p></div>`).join('');
+});
+</script>
+<script src="/assets/js/support-widget.js" data-api="/api"></script>
+</body>
+</html>

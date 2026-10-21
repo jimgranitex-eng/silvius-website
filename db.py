@@ -15,7 +15,7 @@ logger = logging.getLogger('silvius.db')
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 DB_PATH: str = os.environ.get('SILVIUS_DB_PATH', os.environ.get('DB_PATH', os.path.join(BASE_DIR, 'silvius_data.db')))
 
-SCHEMA_VERSION: int = 2
+SCHEMA_VERSION: int = 3  # v3 adds support_* tables for Mini-Bot (90% auto-handle)
 
 # =============================================================================
 # CANONICAL SCHEMA — Single source of truth (superset of all previous versions)
@@ -174,6 +174,50 @@ CANONICAL_TABLES: Dict[str, str] = {
             version INTEGER PRIMARY KEY,
             applied_at TEXT DEFAULT CURRENT_TIMESTAMP,
             description TEXT
+        )
+    ''',
+    # --- Support Mini-Bot (90% auto-handle) ---
+    'support_faqs': '''
+        CREATE TABLE IF NOT EXISTS support_faqs (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            tag TEXT UNIQUE,
+            category TEXT,
+            question TEXT,
+            answer TEXT,
+            keywords TEXT,
+            hits INTEGER DEFAULT 0,
+            auto_resolve INTEGER DEFAULT 1,
+            created_at TEXT DEFAULT CURRENT_TIMESTAMP
+        )
+    ''',
+    'support_tickets': '''
+        CREATE TABLE IF NOT EXISTS support_tickets (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            email TEXT,
+            subject TEXT,
+            category TEXT,
+            intent TEXT,
+            priority TEXT DEFAULT 'normal',
+            status TEXT DEFAULT 'open',
+            sentiment TEXT,
+            auto_resolved INTEGER DEFAULT 0,
+            escalated INTEGER DEFAULT 0,
+            escalate_reason TEXT,
+            session_id TEXT,
+            created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+            resolved_at TEXT,
+            assigned_to TEXT DEFAULT 'bot'
+        )
+    ''',
+    'support_messages': '''
+        CREATE TABLE IF NOT EXISTS support_messages (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            ticket_id INTEGER,
+            role TEXT,
+            content TEXT,
+            via TEXT DEFAULT 'bot',
+            created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+            FOREIGN KEY(ticket_id) REFERENCES support_tickets(id)
         )
     ''',
 }

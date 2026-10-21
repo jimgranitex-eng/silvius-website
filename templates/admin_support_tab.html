@@ -1,0 +1,56 @@
+<!-- Admin Support Queue — include in admin.html via fetch or as standalone iframe -->
+<div id="support-admin" style="font-family:Inter,system-ui,sans-serif">
+<h2>Support Queue · Mini-Bot (90% auto)</h2>
+<div id="support-stats" style="display:flex;gap:16px;margin:12px 0">
+  <span id="s-total">total 0</span> <span id="s-auto">auto 0</span> <span id="s-esc">escalated 0</span> <span id="s-rate">rate 0%</span>
+  <button onclick="loadTickets()">Refresh</button>
+  <select id="s-filter" onchange="loadTickets()"><option value="">all</option><option value="open">open</option><option value="escalated">escalated</option><option value="resolved">resolved</option></select>
+</div>
+<table id="s-table" border="1" cellpadding="6" style="width:100%;border-collapse:collapse;background:#1e293b;color:#e2e8f0">
+  <thead><tr><th>#</th><th>Email</th><th>Intent</th><th>Category</th><th>Priority</th><th>Status</th><th>Auto?</th><th>Esc?</th><th>Time</th><th>Action</th></tr></thead>
+  <tbody></tbody>
+</table>
+<div id="s-detail" style="margin-top:16px;border:1px solid #334155;padding:12px;display:none"></div>
+</div>
+<script>
+async function loadTickets(){
+  const status=document.getElementById('s-filter').value;
+  const key=prompt('ADMIN_API_KEY')||localStorage.getItem('ADMIN_API_KEY')||'';
+  if(key) localStorage.setItem('ADMIN_API_KEY',key);
+  const url='/api/admin/support/tickets'+(status?'?status='+status:'');
+  const r=await fetch(url,{headers:{'X-Admin-Key':key, 'Authorization':'Bearer '+key}});
+  const j=await r.json();
+  if(!j.ok) return alert(j.error);
+  const sum=j.stats||{};
+  document.getElementById('s-total').textContent='total '+sum.total;
+  document.getElementById('s-auto').textContent='auto '+sum.auto_resolved;
+  document.getElementById('s-esc').textContent='escalated '+sum.escalated;
+  document.getElementById('s-rate').textContent='rate '+(sum.auto_rate||0)+'%';
+  const tb=document.querySelector('#s-table tbody');
+  tb.innerHTML=j.tickets.map(t=> `<tr><td>${t.id}</td><td>${t.email||'anon'}</td><td>${t.intent||'-'}</td><td>${t.category}</td><td>${t.priority}</td><td>${t.status}</td><td>${t.auto_resolved?'✓':''}</td><td>${t.escalated?'⚑':''}</td><td>${(t.created_at||'').slice(0,19)}</td><td><button onclick="openTicket(${t.id})">Open</button></td></tr>`).join('');
+}
+async function openTicket(id){
+  const key=localStorage.getItem('ADMIN_API_KEY')||'';
+  const r=await fetch('/api/admin/support/ticket/'+id,{headers:{'X-Admin-Key':key, 'Authorization':'Bearer '+key}});
+  const j=await r.json();
+  if(!j.ok) return alert(j.error);
+  const d=document.getElementById('s-detail');
+  d.style.display='block';
+  d.innerHTML=`<b>Ticket #${j.ticket.id} — ${j.ticket.subject}</b><br>${j.ticket.email||'anon'} · ${j.ticket.sentiment} · ${j.ticket.priority} · ${j.ticket.status}<br><hr>`+j.messages.map(m=> `<div style="margin:6px 0"><b>${m.role}</b> (${m.via}): ${m.content}</div>`).join('')+`<hr><textarea id="reply-box" rows="3" style="width:100%" placeholder="Human reply…"></textarea><br><button onclick="replyTicket(${id})">Reply</button> <button onclick="resolveTicket(${id})">Resolve</button>`;
+}
+async function replyTicket(id){
+  const key=localStorage.getItem('ADMIN_API_KEY')||'';
+  const content=document.getElementById('reply-box').value.trim();
+  if(!content) return;
+  const r=await fetch('/api/admin/support/ticket/'+id+'/reply',{method:'POST',headers:{'Content-Type':'application/json','X-Admin-Key':key, 'Authorization':'Bearer '+key},body:JSON.stringify({content})});
+  const j=await r.json();
+  if(j.ok) { alert('Replied'); openTicket(id); } else alert(j.error);
+}
+async function resolveTicket(id){
+  const key=localStorage.getItem('ADMIN_API_KEY')||'';
+  const r=await fetch('/api/admin/support/ticket/'+id+'/resolve',{method:'POST',headers:{'X-Admin-Key':key, 'Authorization':'Bearer '+key}});
+  const j=await r.json();
+  if(j.ok) { alert('Resolved'); loadTickets(); } else alert(j.error);
+}
+loadTickets();
+</script>
