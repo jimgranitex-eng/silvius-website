@@ -297,6 +297,8 @@ def webhook_square():
         # --- FAILED PAYMENT branch (the inversion fix: failure is never 'paid') ---
         if payment is not None and payment_status == "FAILED":
             _write_ledger(sub_id, sub_email, amount, "failed", payment_id or event_id)
+            if sub_id:
+                _link_square_ids(sub_id, square_customer_id, square_subscription_id)
             if sub and (sub["status"] if isinstance(sub, dict) else None) != 'cancelled':
                 execute_sql("UPDATE subscribers SET status='past_due', past_due_since=COALESCE(past_due_since, datetime('now')) WHERE id = ?", (sub_id,), commit=True)
             logger.info(f"[BILLING] Square payment FAILED payment={payment_id} email={sub_email} — marked past_due")
