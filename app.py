@@ -3102,17 +3102,44 @@ def _asset_gate_for_send(target_email, subject, html_content):
         conn = _get_conn()
         try:
             _ar.ensure_tables(conn)
-            scan_t = _ar.text_scan(html_content)
+            # This tree's data shape embeds the hero <img> inside the edition
+            # HTML (the lab keeps it in a separate hero_image_url field). Text
+            # identity must therefore be scanned with image tags stripped, or
+            # changing the hero would mint a new text key and launder a
+            # duplicate — the exact trick the law kills. The image scan runs
+            # separately on the hero ref, as designed.
+            text_identity_html = re.sub(r"<img[^>]*>", "", html_content or "")
+            scan_t = _ar.text_scan(text_identity_html)
             existing = conn.execute(
                 "SELECT asset_id FROM asset_registry WHERE text_key = ? ORDER BY created_at ASC LIMIT 1",
                 (scan_t["key"],)).fetchone()
             img_srcs = _ar._IMG_SRC_RE.findall(html_content or '')
             hero = img_srcs[0] if img_srcs else None
+            asset_id = None
             if existing:
-                asset_id = existing[0]
-            else:
+                # Pair discipline: the asset is text+image together. Same text
+                # with a DIFFERENT hero is not this asset — it goes through
+                # registration, where the text collision blocks it.
+                stored = _ar.get_asset(conn, existing[0])
+                cur_scan = _ar.image_scan(hero) if hero else {"sha256": None, "dhash": None, "scan_kind": "none", "photo_id": None}
+                stored_scan = {"sha256": stored.get("image_sha256"), "dhash": stored.get("image_dhash"),
+                               "scan_kind": stored.get("image_scan_kind"), "photo_id": None}
+                _m = re.search(r"(photo-[0-9a-zA-Z\-]+)", stored.get("image_ref") or "")
+                if _m:
+                    stored_scan["photo_id"] = _m.group(1)
+                same_image = (not hero and not stored.get("image_ref")) or \
+                    _ar.image_scans_match(cur_scan, stored_scan) is not None
+                if same_image:
+                    asset_id = existing[0]
+                else:
+                    reg = _ar.register_asset(
+                        conn, kind='issue', title=subject, text_html=text_identity_html,
+                        image_ref=hero, source_kind='house-synthesis',
+                        source_ref='delivery_agent_send', actor='asset-gate')
+                    return (False, reg['reason'] or 'text/image pair does not match the registered asset', reg['asset_id'])
+            if asset_id is None:
                 reg = _ar.register_asset(
-                    conn, kind='issue', title=subject, text_html=html_content,
+                    conn, kind='issue', title=subject, text_html=text_identity_html,
                     image_ref=hero, source_kind='house-synthesis',
                     source_ref='delivery_agent_send', actor='asset-gate')
                 asset_id = reg['asset_id']
@@ -3165,17 +3192,11 @@ def delivery_agent_send(target_email, subject, html_content):
         logger.warning(f"[HALT] Delivery to {target_email} blocked: Delivery Division is INACTIVE.")
         return False
 
-    # ---- Legal footer: inject affiliate / copyright footer ----
-    if 'legal_guard' in globals() and legal_guard is not None:
-        try:
-            html_content = legal_guard(html_content, metadata={
-                "target_email": target_email,
-                "subject": subject,
-            })
-        except Exception as lg_err:
-            logger.warning("Legal footer failed (non-blocking): %s", lg_err)
-
     # ---- Asset gate (step 2.5): Asset-ID + Similarity Law + legal policy ----
+    # Runs on the edition HTML BEFORE the footer injection: the asset's identity
+    # is the edition as authored. The injected footer carries a per-recipient
+    # metadata comment, which would otherwise mint a "new" asset per subscriber
+    # and defeat the similarity scan (caught in verification, 2026-12-08).
     _asset_ok, _asset_reason, _asset_id = _asset_gate_for_send(target_email, subject, html_content)
     if not _asset_ok:
         logger.warning("[ASSET-GATE] Delivery to %s refused: %s", target_email, _asset_reason)
@@ -3188,6 +3209,16 @@ def delivery_agent_send(target_email, subject, html_content):
         except Exception as e:
             logger.debug('Failed to insert asset-gate refusal log: %s', e)
         return False
+
+    # ---- Legal footer: inject affiliate / copyright footer ----
+    if 'legal_guard' in globals() and legal_guard is not None:
+        try:
+            html_content = legal_guard(html_content, metadata={
+                "target_email": target_email,
+                "subject": subject,
+            })
+        except Exception as lg_err:
+            logger.warning("Legal footer failed (non-blocking): %s", lg_err)
 
     # Generate text version from HTML (strip tags)
     text_content = _html_to_text(html_content)
