@@ -5,11 +5,11 @@ Two jobs, both idempotent:
   1. Seed asset_rights from asset_rights_seed.json (the house rights record:
      RIGHTS-MANIFEST-2026-12-08 — 54 distinct Unsplash photos of the deployed
      GLOBAL_IMAGE_MAP pool + the barred publisher class).
-  2. Register the deployed SEND HISTORY (subscriber_issues joined to
-     content_reservoir) as ISSUED assets, so the issue gate's memory covers
-     everything already sent before its first live decision. Each historical
-     send is registered with its real text/image scans and marked issued
-     with a delivery activity row per subscriber_issues record.
+  2. Register the deployed SEND HISTORY (subscriber_issues — this tree's
+     table carries the sent content inline) as ISSUED assets, so the issue
+     gate's memory covers everything already sent before its first live
+     decision. Each historical send is registered with its real text scan
+     and marked issued with a delivery activity row per record.
 
 Usage:
     python scripts/backfill_asset_registry.py [db_path]
@@ -47,35 +47,40 @@ def main():
         n_rights += 1
     print(f"rights seeded: {n_rights}")
 
-    # 2) Send-history backfill
+    # 2) Send-history backfill. This tree's subscriber_issues shape (app.py's
+    # canonical table — the one the scheduler writes) carries the sent content
+    # inline: (subscriber_id, issue_number, subject, content, sent_at, status).
     tables = {r[0] for r in conn.execute(
         "SELECT name FROM sqlite_master WHERE type='table'")}
     registered = skipped = deliveries = 0
-    if "subscriber_issues" in tables and "content_reservoir" in tables:
+    if "subscriber_issues" in tables:
         rows = conn.execute(
-            "SELECT si.id AS si_id, si.email, si.article_id, si.sent_at, "
-            "cr.niche_topic, cr.finished_newsletter "
+            "SELECT si.id AS si_id, si.issue_number, si.subject, si.content, "
+            "si.sent_at, s.email "
             "FROM subscriber_issues si "
-            "LEFT JOIN content_reservoir cr ON cr.id = si.article_id "
+            "LEFT JOIN subscribers s ON s.id = si.subscriber_id "
             "ORDER BY si.id").fetchall()
-        seen_reservoir = {}
+        seen_text = {}
         for row in rows:
-            rid = row["article_id"]
-            if rid is None:
+            text = row["content"] or ""
+            if not text:
                 continue
-            if rid in seen_reservoir:
-                asset_id = seen_reservoir[rid]
+            tkey = ar.text_scan(text)["key"]
+            if tkey in seen_text:
+                asset_id = seen_text[tkey]
                 skipped += 1
             else:
-                existing = ar.get_asset_by_reservoir(conn, rid)
+                existing = conn.execute(
+                    "SELECT asset_id FROM asset_registry WHERE text_key = ? ORDER BY created_at ASC LIMIT 1",
+                    (tkey,)).fetchone()
                 if existing:
-                    asset_id = existing["asset_id"]
+                    asset_id = existing[0]
                     skipped += 1
                 else:
-                    text = row["finished_newsletter"] or ""
                     reg = ar.register_asset(
-                        conn, kind="issue", reservoir_id=rid,
-                        topic=row["niche_topic"], title=None, text_html=text,
+                        conn, kind="issue", reservoir_id=None,
+                        issue_no=row["issue_number"],
+                        topic=None, title=row["subject"], text_html=text,
                         image_ref=None, source_kind="house-synthesis",
                         source_ref="backfill:subscriber_issues",
                         actor="backfill", near_exact=False,
@@ -87,7 +92,7 @@ def main():
                         (row["sent_at"] or ar._now(), asset_id))
                     conn.commit()
                     registered += 1
-                seen_reservoir[rid] = asset_id
+                seen_text[tkey] = asset_id
             # Idempotent delivery record: one per subscriber_issues row, ever.
             marker = f"backfill send si_id={row['si_id']}"
             already = conn.execute(
@@ -99,7 +104,7 @@ def main():
                 conn.commit()
                 deliveries += 1
     else:
-        print("subscriber_issues/content_reservoir not present — send-history backfill skipped")
+        print("subscriber_issues not present — send-history backfill skipped")
 
     print(f"send history: {registered} assets registered as issued, "
           f"{skipped} repeat sends of known assets, {deliveries} deliveries recorded")

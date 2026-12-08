@@ -5166,9 +5166,10 @@ def api_admin_subscriber_resend():
     the support desk's recovery move for 'where is my email?'. Acts only when
     an operator calls it; nothing automatic changes. Auth is the build's own
     admin mechanism (@require_admin_key, X-Admin-Key vs ADMIN_API_KEY).
-    Body: {email, article_id?} — without article_id, the subscriber's most
-    recent issue is re-sent. The re-send passes through the same asset gate
-    as a first send (an already-issued asset re-delivers; it is recorded)."""
+    Body: {email, issue_number?} — without issue_number, the subscriber's most
+    recent issue is re-sent, with the exact content and subject recorded for
+    that send. The re-send passes through the same asset gate as a first send
+    (an already-issued asset re-delivers; it is recorded)."""
     try:
         data = request.get_json(silent=True) or {}
         email = (data.get('email') or '').strip().lower()
@@ -5177,29 +5178,29 @@ def api_admin_subscriber_resend():
         sub = fetch_one("SELECT * FROM subscribers WHERE email = ?", (email,))
         if not sub:
             return jsonify({'ok': False, 'error': 'subscriber not found'}), 404
-        article_id = data.get('article_id')
-        if not article_id:
+        issue_number = data.get('issue_number')
+        if issue_number:
             last = fetch_one(
-                "SELECT article_id FROM subscriber_issues WHERE email = ? ORDER BY id DESC LIMIT 1",
-                (email,))
-            article_id = last.get('article_id') if last else None
-        if not article_id:
+                "SELECT * FROM subscriber_issues WHERE subscriber_id = ? AND issue_number = ?",
+                (sub.get('id'), int(issue_number)))
+        else:
+            last = fetch_one(
+                "SELECT * FROM subscriber_issues WHERE subscriber_id = ? ORDER BY issue_number DESC LIMIT 1",
+                (sub.get('id'),))
+        if not last or not last.get('content'):
             return jsonify({'ok': False, 'error': 'no issue on record for this subscriber'}), 404
-        art = fetch_one("SELECT * FROM content_reservoir WHERE id = ?", (int(article_id),))
-        if not art or not art.get('finished_newsletter'):
-            return jsonify({'ok': False, 'error': 'issue content not found'}), 404
-        topic = art.get('niche_topic') or 'General'
-        subject = f"Silvius Intel: {str(topic).capitalize()} (resend)"
-        ok = delivery_agent_send(email, subject, art['finished_newsletter'])
+        subject = (last.get('subject') or 'Silvius Intel') + ' (resend)'
+        ok = delivery_agent_send(email, subject, last['content'])
         if ok:
             try:
                 execute_sql(
-                    "INSERT INTO subscriber_issues (email, article_id, sent_at) VALUES (?, ?, datetime('now'))",
-                    (email, int(article_id)), commit=True)
+                    "INSERT INTO subscriber_issues (subscriber_id, issue_number, subject, content, sent_at, status) "
+                    "VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP, 'resent')",
+                    (sub.get('id'), int(last.get('issue_number') or 0), subject, last['content']), commit=True)
             except Exception:
                 pass
-            logger.info('api_admin_subscriber_resend: resent article %s to %s', article_id, email)
-            return jsonify({'ok': True, 'email': email, 'article_id': int(article_id), 'resent': True}), 200
+            logger.info('api_admin_subscriber_resend: resent issue %s to %s', last.get('issue_number'), email)
+            return jsonify({'ok': True, 'email': email, 'issue_number': int(last.get('issue_number') or 0), 'resent': True}), 200
         return jsonify({'ok': False, 'error': 'resend failed at the delivery gate'}), 502
     except Exception as e:
         logger.exception('api_admin_subscriber_resend failed: %s', e)
@@ -7400,14 +7401,40 @@ def _scheduled_daily_delivery():
                 logger.warning(f"[SCHEDULER] Failed to trigger trial expiry check: {e}")
 
         try:
+            # Sync fix B4 + Phase 5 §1.3 (2026-12-08), applied to the OPERATIVE
+            # selection (this function is what _init_scheduler registers):
+            # 'cancelled'/'unsubscribed' hard-excluded; 'past_due' served only
+            # inside the grace window; Starter cadence enforced below.
+            try:
+                _grace = int(os.environ.get('PAST_DUE_GRACE_DAYS', '7') or 7)
+            except Exception:
+                _grace = 7
             subs = execute_sql(
-                """SELECT email, topic_preference, plan, preferred_delivery_time
+                """SELECT email, topic_preference, plan, preferred_delivery_time, last_newsletter_sent_at, past_due_since
                    FROM subscribers
-                   WHERE status != 'cancelled'
+                   WHERE status NOT IN ('cancelled', 'unsubscribed')
+                     AND (status != 'past_due' OR past_due_since IS NULL OR date(past_due_since) >= date('now', '-%d days'))
                      AND (trial_expires_at IS NULL OR date(trial_expires_at) >= date('now'))
                      AND (last_newsletter_sent_at IS NULL OR date(last_newsletter_sent_at) < date('now'))
-                   LIMIT 250"""
+                   LIMIT 250""" % _grace
             ) or []
+            # execute_sql returns sqlite3.Row objects; the filters below use
+            # .get() — normalize to dicts (the Rows made the window filter
+            # throw, one of the delivery dead-leg's quiet causes).
+            subs = [dict(s) for s in subs]
+            # Plan cadence gate (§1.3): Starter weekly — not due under 7 days.
+            def _cadence_due_app(s):
+                if str(s.get('plan') or '').strip().lower() != 'starter':
+                    return True
+                last = s.get('last_newsletter_sent_at')
+                if not last:
+                    return True
+                try:
+                    last_dt = datetime.datetime.fromisoformat(str(last).replace('Z', '')[:19])
+                except Exception:
+                    return True
+                return (datetime.datetime.utcnow() - last_dt).days >= 7
+            subs = [s for s in subs if _cadence_due_app(s)]
         except Exception:
             subs = []
 
