@@ -1,0 +1,393 @@
+{
+ "source": "RIGHTS-MANIFEST-2026-12-08.md (house record, 2026-12-08)",
+ "note": "DEF-1 and TECH-5 are the same photograph (photo-1451187580459-43490279c0fa) under two slot IDs \u2014 one photo, one rights record.",
+ "rights": [
+  {
+   "ref_key": "photo-1414235077428-338989a2e8c0",
+   "kind": "unsplash",
+   "licence": "Unsplash License \u2014 free commercial use, no permission or attribution required",
+   "basis": "Deployed GLOBAL_IMAGE_MAP slot FOOD-2, recorded in full by the house rights manifest",
+   "manifest_ref": "RIGHTS-MANIFEST-2026-12-08.md"
+  },
+  {
+   "ref_key": "photo-1434030216411-0b793f4b4173",
+   "kind": "unsplash",
+   "licence": "Unsplash License \u2014 free commercial use, no permission or attribution required",
+   "basis": "Deployed GLOBAL_IMAGE_MAP slot PROD-2, recorded in full by the house rights manifest",
+   "manifest_ref": "RIGHTS-MANIFEST-2026-12-08.md"
+  },
+  {
+   "ref_key": "photo-1445205170230-053b83016050",
+   "kind": "unsplash",
+   "licence": "Unsplash License \u2014 free commercial use, no permission or attribution required",
+   "basis": "Deployed GLOBAL_IMAGE_MAP slot FASH-1, recorded in full by the house rights manifest",
+   "manifest_ref": "RIGHTS-MANIFEST-2026-12-08.md"
+  },
+  {
+   "ref_key": "photo-1449505099880-e2eae2a5e3e3",
+   "kind": "unsplash",
+   "licence": "Unsplash License \u2014 free commercial use, no permission or attribution required",
+   "basis": "Deployed GLOBAL_IMAGE_MAP slot GOLF-5, recorded in full by the house rights manifest",
+   "manifest_ref": "RIGHTS-MANIFEST-2026-12-08.md"
+  },
+  {
+   "ref_key": "photo-1451187580459-43490279c0fa",
+   "kind": "unsplash",
+   "licence": "Unsplash License \u2014 free commercial use, no permission or attribution required",
+   "basis": "Deployed GLOBAL_IMAGE_MAP slot DEF-1/TECH-5, recorded in full by the house rights manifest",
+   "manifest_ref": "RIGHTS-MANIFEST-2026-12-08.md"
+  },
+  {
+   "ref_key": "photo-1454165804606-c3d57bc86b40",
+   "kind": "unsplash",
+   "licence": "Unsplash License \u2014 free commercial use, no permission or attribution required",
+   "basis": "Deployed GLOBAL_IMAGE_MAP slot DEF-3, recorded in full by the house rights manifest",
+   "manifest_ref": "RIGHTS-MANIFEST-2026-12-08.md"
+  },
+  {
+   "ref_key": "photo-1456406644174-8ddd41cd7931",
+   "kind": "unsplash",
+   "licence": "Unsplash License \u2014 free commercial use, no permission or attribution required",
+   "basis": "Deployed GLOBAL_IMAGE_MAP slot PROD-5, recorded in full by the house rights manifest",
+   "manifest_ref": "RIGHTS-MANIFEST-2026-12-08.md"
+  },
+  {
+   "ref_key": "photo-1460925895917-afdab827c52f",
+   "kind": "unsplash",
+   "licence": "Unsplash License \u2014 free commercial use, no permission or attribution required",
+   "basis": "Deployed GLOBAL_IMAGE_MAP slot DEF-5, recorded in full by the house rights manifest",
+   "manifest_ref": "RIGHTS-MANIFEST-2026-12-08.md"
+  },
+  {
+   "ref_key": "photo-1466978913421-dad2ebd01d17",
+   "kind": "unsplash",
+   "licence": "Unsplash License \u2014 free commercial use, no permission or attribution required",
+   "basis": "Deployed GLOBAL_IMAGE_MAP slot GOLF-4, recorded in full by the house rights manifest",
+   "manifest_ref": "RIGHTS-MANIFEST-2026-12-08.md"
+  },
+  {
+   "ref_key": "photo-1469334031218-e382a71b716b",
+   "kind": "unsplash",
+   "licence": "Unsplash License \u2014 free commercial use, no permission or attribution required",
+   "basis": "Deployed GLOBAL_IMAGE_MAP slot FASH-3, recorded in full by the house rights manifest",
+   "manifest_ref": "RIGHTS-MANIFEST-2026-12-08.md"
+  },
+  {
+   "ref_key": "photo-1476224203421-9ac39bcb3327",
+   "kind": "unsplash",
+   "licence": "Unsplash License \u2014 free commercial use, no permission or attribution required",
+   "basis": "Deployed GLOBAL_IMAGE_MAP slot FOOD-3, recorded in full by the house rights manifest",
+   "manifest_ref": "RIGHTS-MANIFEST-2026-12-08.md"
+  },
+  {
+   "ref_key": "photo-1476514525535-07fb3b10ae50",
+   "kind": "unsplash",
+   "licence": "Unsplash License \u2014 free commercial use, no permission or attribution required",
+   "basis": "Deployed GLOBAL_IMAGE_MAP slot TRVL-3, recorded in full by the house rights manifest",
+   "manifest_ref": "RIGHTS-MANIFEST-2026-12-08.md"
+  },
+  {
+   "ref_key": "photo-1476703993599-0035a21b17a9",
+   "kind": "unsplash",
+   "licence": "Unsplash License \u2014 free commercial use, no permission or attribution required",
+   "basis": "Deployed GLOBAL_IMAGE_MAP slot LIFE-4, recorded in full by the house rights manifest",
+   "manifest_ref": "RIGHTS-MANIFEST-2026-12-08.md"
+  },
+  {
+   "ref_key": "photo-1477332552946-cfb384aeaf1c",
+   "kind": "unsplash",
+   "licence": "Unsplash License \u2014 free commercial use, no permission or attribution required",
+   "basis": "Deployed GLOBAL_IMAGE_MAP slot HLTH-4, recorded in full by the house rights manifest",
+   "manifest_ref": "RIGHTS-MANIFEST-2026-12-08.md"
+  },
+  {
+   "ref_key": "photo-1482049016688-2d3e1b311543",
+   "kind": "unsplash",
+   "licence": "Unsplash License \u2014 free commercial use, no permission or attribution required",
+   "basis": "Deployed GLOBAL_IMAGE_MAP slot FOOD-4, recorded in full by the house rights manifest",
+   "manifest_ref": "RIGHTS-MANIFEST-2026-12-08.md"
+  },
+  {
+   "ref_key": "photo-1484101403633-562f891dc89a",
+   "kind": "unsplash",
+   "licence": "Unsplash License \u2014 free commercial use, no permission or attribution required",
+   "basis": "Deployed GLOBAL_IMAGE_MAP slot HOME-4, recorded in full by the house rights manifest",
+   "manifest_ref": "RIGHTS-MANIFEST-2026-12-08.md"
+  },
+  {
+   "ref_key": "photo-1488190211105-8b0e65b80b4e",
+   "kind": "unsplash",
+   "licence": "Unsplash License \u2014 free commercial use, no permission or attribution required",
+   "basis": "Deployed GLOBAL_IMAGE_MAP slot PROD-4, recorded in full by the house rights manifest",
+   "manifest_ref": "RIGHTS-MANIFEST-2026-12-08.md"
+  },
+  {
+   "ref_key": "photo-1488590528505-98d2b5aba1b8",
+   "kind": "unsplash",
+   "licence": "Unsplash License \u2014 free commercial use, no permission or attribution required",
+   "basis": "Deployed GLOBAL_IMAGE_MAP slot TECH-2, recorded in full by the house rights manifest",
+   "manifest_ref": "RIGHTS-MANIFEST-2026-12-08.md"
+  },
+  {
+   "ref_key": "photo-1488646953014-85cb44e25828",
+   "kind": "unsplash",
+   "licence": "Unsplash License \u2014 free commercial use, no permission or attribution required",
+   "basis": "Deployed GLOBAL_IMAGE_MAP slot TRVL-1, recorded in full by the house rights manifest",
+   "manifest_ref": "RIGHTS-MANIFEST-2026-12-08.md"
+  },
+  {
+   "ref_key": "photo-1490481651871-ab68de25d43d",
+   "kind": "unsplash",
+   "licence": "Unsplash License \u2014 free commercial use, no permission or attribution required",
+   "basis": "Deployed GLOBAL_IMAGE_MAP slot FASH-4, recorded in full by the house rights manifest",
+   "manifest_ref": "RIGHTS-MANIFEST-2026-12-08.md"
+  },
+  {
+   "ref_key": "photo-1494935362342-566c6d6e75b5",
+   "kind": "unsplash",
+   "licence": "Unsplash License \u2014 free commercial use, no permission or attribution required",
+   "basis": "Deployed GLOBAL_IMAGE_MAP slot GOLF-2, recorded in full by the house rights manifest",
+   "manifest_ref": "RIGHTS-MANIFEST-2026-12-08.md"
+  },
+  {
+   "ref_key": "photo-1495214783159-3503fd1b572d",
+   "kind": "unsplash",
+   "licence": "Unsplash License \u2014 free commercial use, no permission or attribution required",
+   "basis": "Deployed GLOBAL_IMAGE_MAP slot LIFE-3, recorded in full by the house rights manifest",
+   "manifest_ref": "RIGHTS-MANIFEST-2026-12-08.md"
+  },
+  {
+   "ref_key": "photo-1499750310107-5fef28a66643",
+   "kind": "unsplash",
+   "licence": "Unsplash License \u2014 free commercial use, no permission or attribution required",
+   "basis": "Deployed GLOBAL_IMAGE_MAP slot PROD-1, recorded in full by the house rights manifest",
+   "manifest_ref": "RIGHTS-MANIFEST-2026-12-08.md"
+  },
+  {
+   "ref_key": "photo-1500835556837-99ac94a94552",
+   "kind": "unsplash",
+   "licence": "Unsplash License \u2014 free commercial use, no permission or attribution required",
+   "basis": "Deployed GLOBAL_IMAGE_MAP slot TRVL-2, recorded in full by the house rights manifest",
+   "manifest_ref": "RIGHTS-MANIFEST-2026-12-08.md"
+  },
+  {
+   "ref_key": "photo-1501183638710-841dd1904471",
+   "kind": "unsplash",
+   "licence": "Unsplash License \u2014 free commercial use, no permission or attribution required",
+   "basis": "Deployed GLOBAL_IMAGE_MAP slot HOME-5, recorded in full by the house rights manifest",
+   "manifest_ref": "RIGHTS-MANIFEST-2026-12-08.md"
+  },
+  {
+   "ref_key": "photo-1503220317375-aaad61436b1b",
+   "kind": "unsplash",
+   "licence": "Unsplash License \u2014 free commercial use, no permission or attribution required",
+   "basis": "Deployed GLOBAL_IMAGE_MAP slot TRVL-5, recorded in full by the house rights manifest",
+   "manifest_ref": "RIGHTS-MANIFEST-2026-12-08.md"
+  },
+  {
+   "ref_key": "photo-1504384308090-c894fdcc538d",
+   "kind": "unsplash",
+   "licence": "Unsplash License \u2014 free commercial use, no permission or attribution required",
+   "basis": "Deployed GLOBAL_IMAGE_MAP slot DEF-2, recorded in full by the house rights manifest",
+   "manifest_ref": "RIGHTS-MANIFEST-2026-12-08.md"
+  },
+  {
+   "ref_key": "photo-1504639725590-34d0984388bd",
+   "kind": "unsplash",
+   "licence": "Unsplash License \u2014 free commercial use, no permission or attribution required",
+   "basis": "Deployed GLOBAL_IMAGE_MAP slot TECH-3, recorded in full by the house rights manifest",
+   "manifest_ref": "RIGHTS-MANIFEST-2026-12-08.md"
+  },
+  {
+   "ref_key": "photo-1504674900247-0877df9cc836",
+   "kind": "unsplash",
+   "licence": "Unsplash License \u2014 free commercial use, no permission or attribution required",
+   "basis": "Deployed GLOBAL_IMAGE_MAP slot FOOD-1, recorded in full by the house rights manifest",
+   "manifest_ref": "RIGHTS-MANIFEST-2026-12-08.md"
+  },
+  {
+   "ref_key": "photo-1505751172107-573220a7f12e",
+   "kind": "unsplash",
+   "licence": "Unsplash License \u2014 free commercial use, no permission or attribution required",
+   "basis": "Deployed GLOBAL_IMAGE_MAP slot HLTH-1, recorded in full by the house rights manifest",
+   "manifest_ref": "RIGHTS-MANIFEST-2026-12-08.md"
+  },
+  {
+   "ref_key": "photo-1507925921958-8a62f3d1a50d",
+   "kind": "unsplash",
+   "licence": "Unsplash License \u2014 free commercial use, no permission or attribution required",
+   "basis": "Deployed GLOBAL_IMAGE_MAP slot PROD-3, recorded in full by the house rights manifest",
+   "manifest_ref": "RIGHTS-MANIFEST-2026-12-08.md"
+  },
+  {
+   "ref_key": "photo-1509631179647-0177331693ae",
+   "kind": "unsplash",
+   "licence": "Unsplash License \u2014 free commercial use, no permission or attribution required",
+   "basis": "Deployed GLOBAL_IMAGE_MAP slot FASH-2, recorded in full by the house rights manifest",
+   "manifest_ref": "RIGHTS-MANIFEST-2026-12-08.md"
+  },
+  {
+   "ref_key": "photo-1511688878353-3a2f5be94cd7",
+   "kind": "unsplash",
+   "licence": "Unsplash License \u2014 free commercial use, no permission or attribution required",
+   "basis": "Deployed GLOBAL_IMAGE_MAP slot HLTH-5, recorded in full by the house rights manifest",
+   "manifest_ref": "RIGHTS-MANIFEST-2026-12-08.md"
+  },
+  {
+   "ref_key": "photo-1511988617509-a57c8a288659",
+   "kind": "unsplash",
+   "licence": "Unsplash License \u2014 free commercial use, no permission or attribution required",
+   "basis": "Deployed GLOBAL_IMAGE_MAP slot LIFE-1, recorded in full by the house rights manifest",
+   "manifest_ref": "RIGHTS-MANIFEST-2026-12-08.md"
+  },
+  {
+   "ref_key": "photo-1516483638261-f4dbd03600e3",
+   "kind": "unsplash",
+   "licence": "Unsplash License \u2014 free commercial use, no permission or attribution required",
+   "basis": "Deployed GLOBAL_IMAGE_MAP slot TRVL-4, recorded in full by the house rights manifest",
+   "manifest_ref": "RIGHTS-MANIFEST-2026-12-08.md"
+  },
+  {
+   "ref_key": "photo-1518770660439-4636190af475",
+   "kind": "unsplash",
+   "licence": "Unsplash License \u2014 free commercial use, no permission or attribution required",
+   "basis": "Deployed GLOBAL_IMAGE_MAP slot TECH-1, recorded in full by the house rights manifest",
+   "manifest_ref": "RIGHTS-MANIFEST-2026-12-08.md"
+  },
+  {
+   "ref_key": "photo-1520250497591-112f2f40a3f4",
+   "kind": "unsplash",
+   "licence": "Unsplash License \u2014 free commercial use, no permission or attribution required",
+   "basis": "Deployed GLOBAL_IMAGE_MAP slot LUX-2, recorded in full by the house rights manifest",
+   "manifest_ref": "RIGHTS-MANIFEST-2026-12-08.md"
+  },
+  {
+   "ref_key": "photo-1522202176988-66273c2fd55f",
+   "kind": "unsplash",
+   "licence": "Unsplash License \u2014 free commercial use, no permission or attribution required",
+   "basis": "Deployed GLOBAL_IMAGE_MAP slot LIFE-5, recorded in full by the house rights manifest",
+   "manifest_ref": "RIGHTS-MANIFEST-2026-12-08.md"
+  },
+  {
+   "ref_key": "photo-1523381210434-271e8be1e9c3",
+   "kind": "unsplash",
+   "licence": "Unsplash License \u2014 free commercial use, no permission or attribution required",
+   "basis": "Deployed GLOBAL_IMAGE_MAP slot FASH-5, recorded in full by the house rights manifest",
+   "manifest_ref": "RIGHTS-MANIFEST-2026-12-08.md"
+  },
+  {
+   "ref_key": "photo-1529156069898-49953e39b3ac",
+   "kind": "unsplash",
+   "licence": "Unsplash License \u2014 free commercial use, no permission or attribution required",
+   "basis": "Deployed GLOBAL_IMAGE_MAP slot LIFE-2, recorded in full by the house rights manifest",
+   "manifest_ref": "RIGHTS-MANIFEST-2026-12-08.md"
+  },
+  {
+   "ref_key": "photo-1532938911079-1b06ac7ceec7",
+   "kind": "unsplash",
+   "licence": "Unsplash License \u2014 free commercial use, no permission or attribution required",
+   "basis": "Deployed GLOBAL_IMAGE_MAP slot HLTH-3, recorded in full by the house rights manifest",
+   "manifest_ref": "RIGHTS-MANIFEST-2026-12-08.md"
+  },
+  {
+   "ref_key": "photo-1540962351504-03099e0a754b",
+   "kind": "unsplash",
+   "licence": "Unsplash License \u2014 free commercial use, no permission or attribution required",
+   "basis": "Deployed GLOBAL_IMAGE_MAP slot LUX-4, recorded in full by the house rights manifest",
+   "manifest_ref": "RIGHTS-MANIFEST-2026-12-08.md"
+  },
+  {
+   "ref_key": "photo-1550751827-4bd374c3f58b",
+   "kind": "unsplash",
+   "licence": "Unsplash License \u2014 free commercial use, no permission or attribution required",
+   "basis": "Deployed GLOBAL_IMAGE_MAP slot TECH-4, recorded in full by the house rights manifest",
+   "manifest_ref": "RIGHTS-MANIFEST-2026-12-08.md"
+  },
+  {
+   "ref_key": "photo-1553877522-43269d4ea984",
+   "kind": "unsplash",
+   "licence": "Unsplash License \u2014 free commercial use, no permission or attribution required",
+   "basis": "Deployed GLOBAL_IMAGE_MAP slot DEF-4, recorded in full by the house rights manifest",
+   "manifest_ref": "RIGHTS-MANIFEST-2026-12-08.md"
+  },
+  {
+   "ref_key": "photo-1558618666-fcd25c8575f2",
+   "kind": "unsplash",
+   "licence": "Unsplash License \u2014 free commercial use, no permission or attribution required",
+   "basis": "Deployed GLOBAL_IMAGE_MAP slot HOME-3, recorded in full by the house rights manifest",
+   "manifest_ref": "RIGHTS-MANIFEST-2026-12-08.md"
+  },
+  {
+   "ref_key": "photo-1560448204-e02f11c3d0e2",
+   "kind": "unsplash",
+   "licence": "Unsplash License \u2014 free commercial use, no permission or attribution required",
+   "basis": "Deployed GLOBAL_IMAGE_MAP slot HOME-1, recorded in full by the house rights manifest",
+   "manifest_ref": "RIGHTS-MANIFEST-2026-12-08.md"
+  },
+  {
+   "ref_key": "photo-1565299624946-b28f40a0ae38",
+   "kind": "unsplash",
+   "licence": "Unsplash License \u2014 free commercial use, no permission or attribution required",
+   "basis": "Deployed GLOBAL_IMAGE_MAP slot FOOD-5, recorded in full by the house rights manifest",
+   "manifest_ref": "RIGHTS-MANIFEST-2026-12-08.md"
+  },
+  {
+   "ref_key": "photo-1566073771259-6a8506099945",
+   "kind": "unsplash",
+   "licence": "Unsplash License \u2014 free commercial use, no permission or attribution required",
+   "basis": "Deployed GLOBAL_IMAGE_MAP slot LUX-5, recorded in full by the house rights manifest",
+   "manifest_ref": "RIGHTS-MANIFEST-2026-12-08.md"
+  },
+  {
+   "ref_key": "photo-1571019613454-1cb2f99b2d8b",
+   "kind": "unsplash",
+   "licence": "Unsplash License \u2014 free commercial use, no permission or attribution required",
+   "basis": "Deployed GLOBAL_IMAGE_MAP slot HLTH-2, recorded in full by the house rights manifest",
+   "manifest_ref": "RIGHTS-MANIFEST-2026-12-08.md"
+  },
+  {
+   "ref_key": "photo-1578683010236-d716f9a3f461",
+   "kind": "unsplash",
+   "licence": "Unsplash License \u2014 free commercial use, no permission or attribution required",
+   "basis": "Deployed GLOBAL_IMAGE_MAP slot LUX-3, recorded in full by the house rights manifest",
+   "manifest_ref": "RIGHTS-MANIFEST-2026-12-08.md"
+  },
+  {
+   "ref_key": "photo-1586105251261-72a756497a11",
+   "kind": "unsplash",
+   "licence": "Unsplash License \u2014 free commercial use, no permission or attribution required",
+   "basis": "Deployed GLOBAL_IMAGE_MAP slot HOME-2, recorded in full by the house rights manifest",
+   "manifest_ref": "RIGHTS-MANIFEST-2026-12-08.md"
+  },
+  {
+   "ref_key": "photo-1587174486073-ae5e5cff23aa",
+   "kind": "unsplash",
+   "licence": "Unsplash License \u2014 free commercial use, no permission or attribution required",
+   "basis": "Deployed GLOBAL_IMAGE_MAP slot GOLF-1, recorded in full by the house rights manifest",
+   "manifest_ref": "RIGHTS-MANIFEST-2026-12-08.md"
+  },
+  {
+   "ref_key": "photo-1592919505780-303950717480",
+   "kind": "unsplash",
+   "licence": "Unsplash License \u2014 free commercial use, no permission or attribution required",
+   "basis": "Deployed GLOBAL_IMAGE_MAP slot GOLF-3, recorded in full by the house rights manifest",
+   "manifest_ref": "RIGHTS-MANIFEST-2026-12-08.md"
+  },
+  {
+   "ref_key": "photo-1613490493576-7fde63acd811",
+   "kind": "unsplash",
+   "licence": "Unsplash License \u2014 free commercial use, no permission or attribution required",
+   "basis": "Deployed GLOBAL_IMAGE_MAP slot LUX-1, recorded in full by the house rights manifest",
+   "manifest_ref": "RIGHTS-MANIFEST-2026-12-08.md"
+  }
+ ],
+ "barred": [
+  {
+   "ref_key": "publisher-images",
+   "kind": "publisher",
+   "licence": "NONE \u2014 barred",
+   "basis": "Publisher lead images are never displayed or rehosted (legal policy gate)",
+   "manifest_ref": "RIGHTS-MANIFEST-2026-12-08.md"
+  }
+ ]
+}
