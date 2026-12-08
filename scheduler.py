@@ -276,7 +276,7 @@ def _scheduled_daily_delivery(seed_fn, get_setting_fn, scalar_fn, fetch_one_fn,
             except Exception:
                 _grace_days = 7
             subs = execute_sql_fn(
-                "SELECT email, topic_preference, plan, preferred_delivery_time FROM subscribers "
+                "SELECT email, topic_preference, plan, preferred_delivery_time, last_newsletter_sent_at FROM subscribers "
                 "WHERE status NOT IN ('cancelled', 'unsubscribed') "
                 "AND (status != 'past_due' OR past_due_since IS NULL OR date(past_due_since) >= date('now', '-" + str(_grace_days) + " days')) "
                 "AND (trial_expires_at IS NULL OR date(trial_expires_at) >= date('now')) "
@@ -284,6 +284,24 @@ def _scheduled_daily_delivery(seed_fn, get_setting_fn, scalar_fn, fetch_one_fn,
             ) or []
         except Exception:
             subs = []
+
+        # Phase 5 §1.3 — PLAN CADENCE GATE (the frequency defect): the selection
+        # above only knew "not sent today", so every tier was served daily.
+        # Cadence of record: Starter weekly · Standard daily · Premium daily.
+        # A Starter subscriber whose last send is under 7 days old is NOT due.
+        def _cadence_due(s):
+            plan = str(s.get('plan') or '').strip().lower()
+            if plan != 'starter':
+                return True
+            last = s.get('last_newsletter_sent_at')
+            if not last:
+                return True
+            try:
+                last_dt = datetime.datetime.fromisoformat(str(last).replace('Z', '')[:19])
+            except Exception:
+                return True
+            return (datetime.datetime.utcnow() - last_dt).days >= 7
+        subs = [s for s in subs if _cadence_due(s)]
 
         # Window filter: only subs whose preferred time is within last 15 min
         # Fallback: if job is the 09:00 catchall or window has no matches, deliver catchall subs whose time is 09:00 or has no time
