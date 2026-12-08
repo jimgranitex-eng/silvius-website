@@ -682,6 +682,18 @@ def ensure_basic_tables():
             topic_preference TEXT, trial_expires_at TEXT, verified_at TEXT,
             timezone TEXT, preferred_delivery_time TEXT,
             ab_version TEXT DEFAULT 'v1',
+            square_customer_id TEXT, square_subscription_id TEXT,
+            period_ends_at TEXT, past_due_since TEXT,
+            cancelled_at TEXT, cancel_reason TEXT,
+            created_at TEXT DEFAULT CURRENT_TIMESTAMP
+        )
+    ''', commit=True)
+
+    execute_sql('''
+        CREATE TABLE IF NOT EXISTS subscriber_cancellations (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            subscriber_id INTEGER, email TEXT, cancelled_by TEXT,
+            reason TEXT, source TEXT,
             created_at TEXT DEFAULT CURRENT_TIMESTAMP
         )
     ''', commit=True)
@@ -925,6 +937,16 @@ def ensure_basic_tables():
     except Exception as _silent_e:
         logger.debug('suppressed exception at  context: %s', _silent_e)
         pass
+
+    # Sync fix (2026-12-08): Square linkage IDs + entitlement state columns (additive only)
+    for _col in ('square_customer_id TEXT', 'square_subscription_id TEXT',
+                 'period_ends_at TEXT', 'past_due_since TEXT',
+                 'cancelled_at TEXT', 'cancel_reason TEXT'):
+        try:
+            execute_sql(f"ALTER TABLE subscribers ADD COLUMN {_col}", commit=True)
+        except Exception as _silent_e:
+            logger.debug('suppressed exception at  context: %s', _silent_e)
+            pass
 
     # Ensure app_settings has current version values (update on boot)
     try:

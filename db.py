@@ -43,6 +43,23 @@ CANONICAL_TABLES: Dict[str, str] = {
             timezone TEXT,
             preferred_delivery_time TEXT,
             ab_version TEXT DEFAULT 'v1',
+            square_customer_id TEXT,
+            square_subscription_id TEXT,
+            period_ends_at TEXT,
+            past_due_since TEXT,
+            cancelled_at TEXT,
+            cancel_reason TEXT,
+            created_at TEXT DEFAULT CURRENT_TIMESTAMP
+        )
+    ''',
+    'subscriber_cancellations': '''
+        CREATE TABLE IF NOT EXISTS subscriber_cancellations (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            subscriber_id INTEGER,
+            email TEXT,
+            cancelled_by TEXT,
+            reason TEXT,
+            source TEXT,
             created_at TEXT DEFAULT CURRENT_TIMESTAMP
         )
     ''',
@@ -228,6 +245,14 @@ _MIGRATION_ALTERS: List[str] = [
     "ALTER TABLE agent_audit ADD COLUMN output_tokens INTEGER DEFAULT 0",
     "ALTER TABLE agent_audit ADD COLUMN cost REAL DEFAULT 0",
     "ALTER TABLE legal_reviews ADD COLUMN compliance_score REAL DEFAULT 0",
+    # Sync fix (2026-12-08): Square linkage IDs + entitlement state on subscribers.
+    # Additive only — Square-Collects posture: IDs/status the rule permits, never card data.
+    "ALTER TABLE subscribers ADD COLUMN square_customer_id TEXT",
+    "ALTER TABLE subscribers ADD COLUMN square_subscription_id TEXT",
+    "ALTER TABLE subscribers ADD COLUMN period_ends_at TEXT",
+    "ALTER TABLE subscribers ADD COLUMN past_due_since TEXT",
+    "ALTER TABLE subscribers ADD COLUMN cancelled_at TEXT",
+    "ALTER TABLE subscribers ADD COLUMN cancel_reason TEXT",
 ]
 
 
