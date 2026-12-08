@@ -704,16 +704,61 @@ def is_valid_image(url: str, timeout: int = 3) -> bool:
     except Exception:
         return False
 
+def _rights_recorded_photo_ids():
+    """Unsplash photo IDs on the asset-rights record, or None when the
+    record has not been seeded on this database yet (deploy precondition:
+    scripts/backfill_asset_registry.py seeds it from asset_rights_seed.json)."""
+    try:
+        import asset_registry as _ar
+        from db import get_connection as _get_conn
+        conn = _get_conn()
+        try:
+            _ar.ensure_tables(conn)
+            rows = conn.execute("SELECT ref_key FROM asset_rights WHERE kind = 'unsplash'").fetchall()
+            return {r[0] for r in rows} or None
+        finally:
+            conn.close()
+    except Exception:
+        return None
+
+
 def validate_and_select_image(url, topic='default'):
     """
     Validates an image URL using Logo Assassin and size checks.
     Falls back to the Vault Matrix if the image is unsuitable.
     Returns (selected_url, source_type).
+
+    Legal policy at intake (curation port, 2026-12-08 — CURATION-FIX §6.4):
+    a scraped PUBLISHER lead image is never selected — an external
+    non-Unsplash image fails the policy and the Vault serves instead;
+    an Unsplash image is selected only when its photo is on the rights
+    record (once the record is seeded). Intake material is scanned in
+    under an SLV-IN ID either way (inventory law).
     """
     if url and not is_likely_logo_or_junk(url) and is_valid_image(url):
-        return url, 'scraped'
+        try:
+            import asset_registry as _ar
+            cls = _ar.classify_image_ref(url)
+            if cls == 'external':
+                logger.warning("[LEGAL-POLICY] Publisher/external lead image barred at intake: %s", str(url)[:120])
+            elif cls == 'unsplash':
+                recorded = _rights_recorded_photo_ids()
+                m = re.search(r"(photo-[0-9a-zA-Z\-]+)", url)
+                pid = m.group(1) if m else None
+                if recorded is None:
+                    logger.warning("[LEGAL-POLICY] Rights record not seeded — Unsplash intake unverified: %s", pid)
+                    return url, 'scraped'
+                if pid in recorded:
+                    return url, 'scraped'
+                logger.warning("[LEGAL-POLICY] Unsplash photo %s not on the rights record — barred at intake", pid)
+            elif cls == 'house':
+                return url, 'scraped'
+        except Exception as _pe:
+            logger.debug('legal policy intake check failed: %s', _pe)
 
-    # Vault Fallback
+    # Vault Fallback — gated on the rights record (CURATION-FIX §6.5): once the
+    # record is seeded, only recorded photos may be selected; the DEF-1/TECH-5
+    # double-slot is one photo with one record, so it can only ever be one asset.
     safe_topic = str(topic).lower()
     vault_key = "default"
     for key in GLOBAL_IMAGE_MAP: # Use GLOBAL_IMAGE_MAP
@@ -723,6 +768,21 @@ def validate_and_select_image(url, topic='default'):
 
     # Ensure the vault key exists in GLOBAL_IMAGE_MAP — return a single URL string, not a list
     vault_list = GLOBAL_IMAGE_MAP.get(vault_key, GLOBAL_IMAGE_MAP['default'])
+    recorded = _rights_recorded_photo_ids()
+    if recorded:
+        def _pid(u):
+            m = re.search(r"(photo-[0-9a-zA-Z\-]+)", u or '')
+            return m.group(1) if m else None
+        gated = [u for u in vault_list if _pid(u) in recorded]
+        if not gated:
+            for _k, _lst in GLOBAL_IMAGE_MAP.items():
+                gated = [u for u in _lst if _pid(u) in recorded]
+                if gated:
+                    break
+        if gated:
+            vault_list = gated
+        else:
+            logger.error("[LEGAL-POLICY] Rights record seeded but no GLOBAL_IMAGE_MAP photo is on it — selection unrecorded-blocked")
     return random.choice(vault_list) if vault_list else GLOBAL_IMAGE_MAP['default'][0], 'vault'
 
 def ensure_basic_tables():
@@ -3030,6 +3090,64 @@ def _html_to_text(html: str) -> str:
 
 
 # --- Delivery helper ----------------------------------------------
+def _asset_gate_for_send(target_email, subject, html_content):
+    """Asset-ID + Similarity gate for one outgoing edition (curation port,
+    2026-12-08 — CURATION-FIX §6.1 adapted to this tree's choke point).
+    Find-or-register the asset behind the exact HTML being sent, run the
+    legal policy check, then the issue gate. Returns (ok, reason, asset_id).
+    Any registry error = refusal (fail-closed, the legal gate's discipline)."""
+    try:
+        import asset_registry as _ar
+        from db import get_connection as _get_conn
+        conn = _get_conn()
+        try:
+            _ar.ensure_tables(conn)
+            scan_t = _ar.text_scan(html_content)
+            existing = conn.execute(
+                "SELECT asset_id FROM asset_registry WHERE text_key = ? ORDER BY created_at ASC LIMIT 1",
+                (scan_t["key"],)).fetchone()
+            img_srcs = _ar._IMG_SRC_RE.findall(html_content or '')
+            hero = img_srcs[0] if img_srcs else None
+            if existing:
+                asset_id = existing[0]
+            else:
+                reg = _ar.register_asset(
+                    conn, kind='issue', title=subject, text_html=html_content,
+                    image_ref=hero, source_kind='house-synthesis',
+                    source_ref='delivery_agent_send', actor='asset-gate')
+                asset_id = reg['asset_id']
+                if reg['status'] == 'blocked':
+                    return (False, reg['reason'], asset_id)
+            ok, reason = _ar.legal_policy_check(html_content, conn=conn)
+            if not ok:
+                return (False, reason, asset_id)
+            allowed, greason = _ar.gate_issue(conn, asset_id, actor='asset-gate')
+            if not allowed:
+                return (False, greason, asset_id)
+            return (True, greason, asset_id)
+        finally:
+            conn.close()
+    except Exception as e:
+        return (False, f'asset gate error (fail-closed): {e}', None)
+
+
+def _record_asset_delivery(asset_id, target_email, log_id):
+    """Record a completed delivery under its asset ID (best-effort)."""
+    if not asset_id:
+        return
+    try:
+        import asset_registry as _ar
+        from db import get_connection as _get_conn
+        conn = _get_conn()
+        try:
+            _ar.record_delivery(conn, asset_id, subscriber=target_email,
+                                delivery_log_id=log_id, actor='delivery')
+        finally:
+            conn.close()
+    except Exception as e:
+        logger.debug('asset delivery record failed: %s', e)
+
+
 def delivery_agent_send(target_email, subject, html_content):
     """Send email via Resend SDK if available, otherwise fall back to HTTP.
     Always record an entry in `delivery_logs`.
@@ -3047,7 +3165,7 @@ def delivery_agent_send(target_email, subject, html_content):
         logger.warning(f"[HALT] Delivery to {target_email} blocked: Delivery Division is INACTIVE.")
         return False
 
-    # ---- LegalGuard: inject USPTO / affiliate / copyright footer ----
+    # ---- Legal footer: inject affiliate / copyright footer ----
     if 'legal_guard' in globals() and legal_guard is not None:
         try:
             html_content = legal_guard(html_content, metadata={
@@ -3055,7 +3173,21 @@ def delivery_agent_send(target_email, subject, html_content):
                 "subject": subject,
             })
         except Exception as lg_err:
-            logger.warning("LegalGuard failed (non-blocking): %s", lg_err)
+            logger.warning("Legal footer failed (non-blocking): %s", lg_err)
+
+    # ---- Asset gate (step 2.5): Asset-ID + Similarity Law + legal policy ----
+    _asset_ok, _asset_reason, _asset_id = _asset_gate_for_send(target_email, subject, html_content)
+    if not _asset_ok:
+        logger.warning("[ASSET-GATE] Delivery to %s refused: %s", target_email, _asset_reason)
+        try:
+            execute_sql(
+                "INSERT INTO delivery_logs (target_email, subject, status, provider_response, created_at) VALUES (?, ?, 'refused_asset_gate', ?, CURRENT_TIMESTAMP)",
+                (target_email, subject, str(_asset_reason)[:400]),
+                commit=True,
+            )
+        except Exception as e:
+            logger.debug('Failed to insert asset-gate refusal log: %s', e)
+        return False
 
     # Generate text version from HTML (strip tags)
     text_content = _html_to_text(html_content)
@@ -3106,6 +3238,7 @@ def delivery_agent_send(target_email, subject, html_content):
                 except Exception as _silent_e:
                     logger.debug('suppressed exception at  context: %s', _silent_e)
                     pass
+                _record_asset_delivery(_asset_id, target_email, log_id)
                 return True
         except Exception as e:
             logger.warning('Resend SDK send failed, falling back to HTTP: %s', e)
@@ -3125,6 +3258,8 @@ def delivery_agent_send(target_email, subject, html_content):
             except Exception as _silent_e:
                 logger.debug('suppressed exception at  context: %s', _silent_e)
                 pass
+            if r.ok:
+                _record_asset_delivery(_asset_id, target_email, log_id)
             return r.ok
         except Exception as e:
             logger.error('HTTP send to Resend failed: %s', e)
@@ -3152,6 +3287,7 @@ def delivery_agent_send(target_email, subject, html_content):
             logger.debug('suppressed exception at  context: %s', _silent_e)
             pass
         logger.info('[SIMULATION] Would have sent email to %s', target_email)
+        _record_asset_delivery(_asset_id, target_email, log_id)
         return True
     logger.warning('[BLOCKED] Delivery to %s blocked: No RESEND_API_KEY configured and ALLOW_SIMULATE_DELIVERY not set.', target_email)
     return False
