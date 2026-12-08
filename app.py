@@ -4885,6 +4885,79 @@ def api_subscriber_delete_by_id(sub_id):
         return jsonify({'ok': False, 'error': str(e)}), 500
 
 
+@app.route('/api/admin/subscriber/cancel', methods=['POST'])
+@require_admin_key
+def api_admin_subscriber_cancel():
+    """INTERNAL CANCEL MECHANISM (James's rule, 2026-12-08): cancel a member on the
+    internal side — stop sending + mark cancelled + record who/when/why.
+    Unlike delete, the member's history is preserved. This is the house-side half;
+    ending the Square subscription itself stays a Square-side act."""
+    try:
+        data = request.get_json(silent=True) or {}
+        email = (data.get('email') or '').strip().lower()
+        sub_id = data.get('id')
+        reason = (data.get('reason') or 'admin_cancel').strip()[:200]
+        cancelled_by = (data.get('cancelled_by') or 'admin').strip()[:100]
+        sub = None
+        if sub_id:
+            sub = fetch_one("SELECT * FROM subscribers WHERE id = ?", (int(sub_id),))
+        elif email:
+            sub = fetch_one("SELECT * FROM subscribers WHERE email = ?", (email,))
+        if not sub:
+            return jsonify({'ok': False, 'error': 'subscriber not found'}), 404
+        if sub.get('status') == 'cancelled':
+            return jsonify({'ok': True, 'message': 'already cancelled', 'subscriber_id': sub.get('id')}), 200
+        execute_sql(
+            "UPDATE subscribers SET status='cancelled', cancelled_at=datetime('now'), cancel_reason=? WHERE id = ?",
+            (reason, sub.get('id')), commit=True)
+        execute_sql(
+            "INSERT INTO subscriber_cancellations (subscriber_id, email, cancelled_by, reason, source) VALUES (?, ?, ?, ?, 'admin')",
+            (sub.get('id'), sub.get('email'), cancelled_by, reason), commit=True)
+        logger.info('api_admin_subscriber_cancel: %s cancelled by %s (%s)', sub.get('email'), cancelled_by, reason)
+        return jsonify({'ok': True, 'subscriber_id': sub.get('id'), 'email': sub.get('email'),
+                        'status': 'cancelled', 'reason': reason, 'cancelled_by': cancelled_by}), 200
+    except Exception as e:
+        logger.exception('api_admin_subscriber_cancel failed: %s', e)
+        return jsonify({'ok': False, 'error': str(e)}), 500
+
+
+@app.route('/api/admin/subscriber/cancellations', methods=['GET'])
+@require_admin_key
+def api_admin_subscriber_cancellations():
+    """Cancellation audit trail — who cancelled whom, when, and why."""
+    try:
+        rows = execute_sql(
+            "SELECT * FROM subscriber_cancellations ORDER BY id DESC LIMIT 100"
+        ) or []
+        return jsonify({'ok': True, 'cancellations': [dict(r) for r in rows]}), 200
+    except Exception as e:
+        logger.exception('api_admin_subscriber_cancellations failed: %s', e)
+        return jsonify({'ok': False, 'error': str(e)}), 500
+
+
+@app.route('/api/admin/payments/issues', methods=['GET'])
+@require_admin_key
+def api_admin_payments_issues():
+    """Sync fix B7: the failure window beside the payments list — ledger rows the
+    sync layer wrote for failed payments, refunds, and disputes, so 'this one's
+    card failed' is seeable without opening Square."""
+    try:
+        rows = execute_sql(
+            "SELECT r.id, r.created_at as date, r.amount, r.status, r.transaction_id, "
+            "COALESCE(r.customer_email, s.email) as customer_email "
+            "FROM revenue_ledger r LEFT JOIN subscribers s ON r.subscriber_id = s.id "
+            "WHERE r.status IN ('failed', 'refunded', 'dispute_open', 'dispute_won', 'dispute_lost') "
+            "ORDER BY r.id DESC LIMIT 100"
+        ) or []
+        counts = {}
+        for st in ('failed', 'refunded', 'dispute_open', 'dispute_won', 'dispute_lost'):
+            counts[st] = scalar("SELECT COUNT(*) FROM revenue_ledger WHERE status = ?", (st,)) or 0
+        return jsonify({'ok': True, 'counts': counts, 'issues': [dict(r) for r in rows]}), 200
+    except Exception as e:
+        logger.exception('api_admin_payments_issues failed: %s', e)
+        return jsonify({'ok': False, 'error': str(e)}), 500
+
+
 @app.route('/api/admin/customer/<path:email>', methods=['GET'])
 @require_admin_key
 def api_admin_customer(email):
@@ -4901,11 +4974,39 @@ def api_admin_customer(email):
             (safe_email,)
         ) or []
         total_paid = sum(float(p['amount'] or 0) for p in payments)
+        # Per-member payment yes/no (James's rule, 2026-12-08): did this member's
+        # payment go through — readable from the member screen, no Square trip needed.
+        _last_status = None
+        _has_paid = False
+        try:
+            if sub.get('id'):
+                _lr = fetch_one(
+                    "SELECT status FROM revenue_ledger WHERE subscriber_id = ? ORDER BY id DESC LIMIT 1",
+                    (sub.get('id'),))
+                _last_status = _lr.get('status') if _lr else None
+                _paid_count = scalar(
+                    "SELECT COUNT(*) FROM revenue_ledger WHERE subscriber_id = ? AND status = 'paid'",
+                    (sub.get('id'),)) or 0
+                _has_paid = int(_paid_count) > 0
+        except Exception:
+            _last_status = None
+        payment_yes_no = {
+            'has_paid': _has_paid,
+            'last_payment_status': _last_status,
+            'member_status': sub.get('status'),
+            'square_customer_id': sub.get('square_customer_id'),
+            'square_subscription_id': sub.get('square_subscription_id'),
+            'period_ends_at': sub.get('period_ends_at'),
+            'past_due_since': sub.get('past_due_since'),
+            'cancelled_at': sub.get('cancelled_at'),
+            'cancel_reason': sub.get('cancel_reason'),
+        }
         return jsonify({
             'ok': True,
             'email': safe_email,
             'plan': sub.get('plan', 'Standard'),
             'tier': sub.get('plan', 'Standard'),
+            'payment': payment_yes_no,
             'lifetime_value': total_paid,
             'rating_average': None,
             'rating_grade': 'Unrated',
