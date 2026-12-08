@@ -29,11 +29,32 @@ Usage (inside delivery.py or app.py):
 """
 
 import logging
+import os
 import re
 from datetime import datetime
 from typing import Dict, Optional
 
 logger = logging.getLogger("silvius.legal_guard")
+
+# ---------------------------------------------------------------------------
+# Footer branding (Phase 5 §2, 2026-12-08) — config values, never hard-coded
+# ---------------------------------------------------------------------------
+# Legal form — SETTLED (James, 2026-12-08 02:16 ET, the Farland signature
+# standard of record). Ships as-is.
+SIGNATURE_LEGAL: str = os.environ.get(
+    'FOOTER_SIGNATURE_LEGAL',
+    'J. Farland, Authorized Representative — FARLAND AND SON INC.')
+# Public layer of the same standard.
+SIGNATURE_PUBLIC: str = os.environ.get('FOOTER_SIGNATURE_PUBLIC', 'Silvius Editorial')
+# Display line — SWITCHABLE (§2.3): (A) 'J. Farland — Silvius World' is live;
+# (B) 'Farland' is Hydra MSG-11's display refinement, prepared. Flip with the
+# FOOTER_DISPLAY_NAME env value when the display ruling lands; nothing else moves.
+DISPLAY_NAME: str = os.environ.get('FOOTER_DISPLAY_NAME', 'J. Farland — Silvius World')
+# CAN-SPAM postal address (§2.2): a single named config value. The address text
+# is JAMES-SUPPLIED (sitting item J-1) — until FOOTER_POSTAL_ADDRESS is set the
+# footer carries the honest pending token, never a placeholder street address.
+POSTAL_ADDRESS: str = os.environ.get(
+    'FOOTER_POSTAL_ADDRESS', '[[POSTAL-ADDRESS-PENDING-JAMES]]')
 
 # ---------------------------------------------------------------------------
 # Constants – legal boilerplate that ships on every newsletter
@@ -72,6 +93,13 @@ LEGAL_FOOTER_HTML: str = f"""
                 </p>
                 <p style="font-size:10px;color:#64748b;line-height:1.6;margin:0 0 8px 0;">
                     {COPYRIGHT_LINE}
+                </p>
+                <p style="font-size:9px;color:#475569;line-height:1.5;margin:0 0 8px 0;">
+                    {SIGNATURE_PUBLIC} · {DISPLAY_NAME}<br>
+                    {SIGNATURE_LEGAL}
+                </p>
+                <p style="font-size:9px;color:#475569;line-height:1.5;margin:0 0 8px 0;">
+                    {POSTAL_ADDRESS}
                 </p>
                 <p style="font-size:9px;color:#475569;line-height:1.5;margin:0;">
                     {UNSUBSCRIBE_BLURB}

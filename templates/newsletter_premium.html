@@ -28,6 +28,9 @@
             <td style="padding: 30px 20px; background-color:#111827; border-bottom: 2px solid #d97706;">
               <div style="font-size: 11px; text-transform: uppercase; letter-spacing: 3px; color: #fbbf24; font-weight: bold; display: block; margin-bottom: 5px;">The Silvius Empire</div>
               <span style="font-size: 20px; font-weight: 800; letter-spacing: 1px; color: #ffffff; text-transform: uppercase;">Intelligence Briefing</span>
+              {% if issue_date or issue_number %}
+              <div style="font-size: 11px; color: #94a3b8; margin-top: 6px;">{% if issue_date %}{{ issue_date }}{% endif %}{% if issue_number %} &middot; Issue No. {{ issue_number }}{% endif %}</div>
+              {% endif %}
             </td>
           </tr>
 

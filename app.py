@@ -362,6 +362,30 @@ def _verify_token(token):
     except Exception:
         return None, None
 
+def _issue_dateline(email):
+    """Issue dateline in the SUBSCRIBER's timezone (Phase 5 §1.4c) — the date
+    the reader sees is the reader's date, never a bare server/UTC date.
+    Falls back to America/New_York (the house timezone), then UTC."""
+    tzname = None
+    try:
+        row = fetch_one("SELECT timezone FROM subscribers WHERE email = ?",
+                        ((email or '').strip().lower(),))
+        tzname = (row or {}).get('timezone')
+    except Exception:
+        tzname = None
+    try:
+        from zoneinfo import ZoneInfo
+    except Exception:
+        return datetime.datetime.utcnow().strftime('%B %d, %Y')
+    for cand in (tzname, 'America/New_York', 'UTC'):
+        if not cand:
+            continue
+        try:
+            return datetime.datetime.now(ZoneInfo(cand)).strftime('%B %d, %Y')
+        except Exception:
+            continue
+    return datetime.datetime.utcnow().strftime('%B %d, %Y')
+
 # --- Unsubscribe tokens (sync fix A3, 2026-12-08) ---
 # The List-Unsubscribe header used to point at /unsubscribe?email=... — a route that
 # did not exist on this lineage, with an unauthenticated email parameter. The working
@@ -3449,7 +3473,7 @@ def _enqueue_trial_activation(payload):
                 )
                 
                 # PIPELINE FIX: Wrap raw content in email-safe envelope template
-                issue_date = datetime.datetime.now().strftime('%B %d, %Y')
+                issue_date = _issue_dateline(em)
                 trial_expires_at = (datetime.datetime.now() + timedelta(days=3)).strftime('%B %d, %Y')
                 
                 # Resolve absolute base URL for email links (background threads have no request context)
@@ -3466,6 +3490,7 @@ def _enqueue_trial_activation(payload):
                     engine_version=CURRENT_ENGINE_VERSION,
                     audit_stamp=FORENSIC_AUDIT_STAMP,
                     issue_date=issue_date,
+                    issue_number=article_id,
                     trial_expires_at=trial_expires_at,
                     base_url=base_url
                 )
@@ -5131,6 +5156,53 @@ def api_admin_subscriber_cancellations():
         return jsonify({'ok': True, 'cancellations': [dict(r) for r in rows]}), 200
     except Exception as e:
         logger.exception('api_admin_subscriber_cancellations failed: %s', e)
+        return jsonify({'ok': False, 'error': str(e)}), 500
+
+
+@app.route('/api/admin/subscriber/resend', methods=['POST'])
+@require_admin_key
+def api_admin_subscriber_resend():
+    """Phase 5 §4 (Care Review Fix 3): re-send an issue to a named subscriber —
+    the support desk's recovery move for 'where is my email?'. Acts only when
+    an operator calls it; nothing automatic changes. Auth is the build's own
+    admin mechanism (@require_admin_key, X-Admin-Key vs ADMIN_API_KEY).
+    Body: {email, article_id?} — without article_id, the subscriber's most
+    recent issue is re-sent. The re-send passes through the same asset gate
+    as a first send (an already-issued asset re-delivers; it is recorded)."""
+    try:
+        data = request.get_json(silent=True) or {}
+        email = (data.get('email') or '').strip().lower()
+        if not email:
+            return jsonify({'ok': False, 'error': 'email required'}), 400
+        sub = fetch_one("SELECT * FROM subscribers WHERE email = ?", (email,))
+        if not sub:
+            return jsonify({'ok': False, 'error': 'subscriber not found'}), 404
+        article_id = data.get('article_id')
+        if not article_id:
+            last = fetch_one(
+                "SELECT article_id FROM subscriber_issues WHERE email = ? ORDER BY id DESC LIMIT 1",
+                (email,))
+            article_id = last.get('article_id') if last else None
+        if not article_id:
+            return jsonify({'ok': False, 'error': 'no issue on record for this subscriber'}), 404
+        art = fetch_one("SELECT * FROM content_reservoir WHERE id = ?", (int(article_id),))
+        if not art or not art.get('finished_newsletter'):
+            return jsonify({'ok': False, 'error': 'issue content not found'}), 404
+        topic = art.get('niche_topic') or 'General'
+        subject = f"Silvius Intel: {str(topic).capitalize()} (resend)"
+        ok = delivery_agent_send(email, subject, art['finished_newsletter'])
+        if ok:
+            try:
+                execute_sql(
+                    "INSERT INTO subscriber_issues (email, article_id, sent_at) VALUES (?, ?, datetime('now'))",
+                    (email, int(article_id)), commit=True)
+            except Exception:
+                pass
+            logger.info('api_admin_subscriber_resend: resent article %s to %s', article_id, email)
+            return jsonify({'ok': True, 'email': email, 'article_id': int(article_id), 'resent': True}), 200
+        return jsonify({'ok': False, 'error': 'resend failed at the delivery gate'}), 502
+    except Exception as e:
+        logger.exception('api_admin_subscriber_resend failed: %s', e)
         return jsonify({'ok': False, 'error': str(e)}), 500
 
 
@@ -7419,7 +7491,8 @@ def _scheduled_daily_delivery():
                                 article_id=article_id,
                                 engine_version=CURRENT_ENGINE_VERSION,
                                 audit_stamp=FORENSIC_AUDIT_STAMP,
-                                issue_date=datetime.datetime.now().strftime('%B %d, %Y'),
+                                issue_date=_issue_dateline(email),
+                                issue_number=article_id,
                                 trial_expires_at=None
                             )
                     except Exception:
