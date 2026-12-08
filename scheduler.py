@@ -10,6 +10,7 @@ A++ guarantees: misfire_grace_time, coalesce/max_instances, health telemetry in 
 """
 import datetime
 import logging
+import os
 import threading
 from typing import Optional
 
@@ -266,8 +267,20 @@ def _scheduled_daily_delivery(seed_fn, get_setting_fn, scalar_fn, fetch_one_fn,
             logger.info("[SCHEDULER] Holiday mode: %s — delivering with holiday_free pricing (no skip)", datetime.date.today().isoformat())
 
         try:
+            # Sync fix B4 (2026-12-08): gate vocabulary matches the webhook's writes —
+            # 'cancelled' and 'unsubscribed' are hard stops; 'past_due' is served only
+            # inside the grace window (PAST_DUE_GRACE_DAYS, default 7) from past_due_since.
+            _grace_days = 7
+            try:
+                _grace_days = int(os.environ.get('PAST_DUE_GRACE_DAYS', '7') or 7)
+            except Exception:
+                _grace_days = 7
             subs = execute_sql_fn(
-                "SELECT email, topic_preference, plan, preferred_delivery_time FROM subscribers WHERE status != 'cancelled' AND (trial_expires_at IS NULL OR date(trial_expires_at) >= date('now')) AND (last_newsletter_sent_at IS NULL OR date(last_newsletter_sent_at) < date('now')) LIMIT 250"
+                "SELECT email, topic_preference, plan, preferred_delivery_time FROM subscribers "
+                "WHERE status NOT IN ('cancelled', 'unsubscribed') "
+                "AND (status != 'past_due' OR past_due_since IS NULL OR date(past_due_since) >= date('now', '-" + str(_grace_days) + " days')) "
+                "AND (trial_expires_at IS NULL OR date(trial_expires_at) >= date('now')) "
+                "AND (last_newsletter_sent_at IS NULL OR date(last_newsletter_sent_at) < date('now')) LIMIT 250"
             ) or []
         except Exception:
             subs = []
