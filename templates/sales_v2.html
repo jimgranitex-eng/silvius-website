@@ -256,46 +256,10 @@ async function handleTrialSubmit(e){
 
 <script>
 document.addEventListener('DOMContentLoaded', () => {
-    const links = document.querySelectorAll('a');
-
-    links.forEach(link => {
-        const linkText = link.innerText.toLowerCase();
-        if (linkText.includes('starter') || linkText.includes('standard') || linkText.includes('premium')) {
-
-            link.addEventListener('click', async (e) => {
-                e.preventDefault();
-                const originalText = link.innerText;
-                link.innerText = 'Encrypting...';
-                link.style.pointerEvents = 'none';
-
-                let selectedTier = 'starter';
-                if (linkText.includes('standard')) selectedTier = 'standard';
-                if (linkText.includes('premium')) selectedTier = 'premium';
-
-                try {
-                    const response = await fetch('/api/create-checkout-session', {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({ tier: selectedTier })
-                    });
-
-                    const data = await response.json();
-                    if (data.checkout_url) {
-                        window.location.href = data.checkout_url;
-                    } else {
-                        alert('Checkout offline. ' + (data.error || ''));
-                        link.innerText = originalText;
-                        link.style.pointerEvents = 'auto';
-                    }
-                } catch (err) {
-                    console.error('Stripe error:', err);
-                    link.innerText = 'Error';
-                    link.style.pointerEvents = 'auto';
-                }
-            });
-        }
-    });
-
+    // Sync fix A2 (2026-12-08): the Stripe click-intercept that hijacked the tier
+    // buttons away from their Square hosted-checkout hrefs is RETIRED. Square is
+    // the only payment rail (Square-Collects rule); the tier links now go straight
+    // to Square exactly as their hrefs say.
     const urlParams = new URLSearchParams(window.location.search);
     if (urlParams.get('success')) {
         alert('Payment Successful! Welcome to the Empire.');

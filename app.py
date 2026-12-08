@@ -362,6 +362,60 @@ def _verify_token(token):
     except Exception:
         return None, None
 
+# --- Unsubscribe tokens (sync fix A3, 2026-12-08) ---
+# The List-Unsubscribe header used to point at /unsubscribe?email=... — a route that
+# did not exist on this lineage, with an unauthenticated email parameter. The working
+# shape (the lab build's): a signed token that cannot expire (unsubscribe links must
+# keep working) and carries no editable identity.
+def _unsub_token(email):
+    payload = f"unsub|{(email or '').strip().lower()}"
+    sig = hmac.new(TOKEN_SECRET.encode('utf-8'), payload.encode('utf-8'), hashlib.sha256).hexdigest()[:32]
+    return base64.urlsafe_b64encode(f"{payload}|{sig}".encode('utf-8')).decode('utf-8')
+
+def _verify_unsub_token(token):
+    try:
+        decoded = base64.urlsafe_b64decode(token).decode('utf-8')
+        payload, sig = decoded.rsplit('|', 1)
+        if not payload.startswith('unsub|'):
+            return None
+        expected = hmac.new(TOKEN_SECRET.encode('utf-8'), payload.encode('utf-8'), hashlib.sha256).hexdigest()[:32]
+        if not hmac.compare_digest(sig, expected):
+            return None
+        return payload.split('|', 1)[1]
+    except Exception:
+        return None
+
+@app.route('/unsubscribe', methods=['GET', 'POST'])
+def unsubscribe_route():
+    """One-click unsubscribe (RFC 8058): signed token only, fail-closed.
+    Sets status='unsubscribed' — the scheduler gate (B4) excludes it explicitly.
+    A paying member is told plainly that this stops the emails, and how billing
+    ends (exam B5 copy, applied here since this route is new on this lineage)."""
+    token = request.args.get('token') or (request.form.get('token') if request.form else None) or ''
+    email = _verify_unsub_token(token)
+    if not email:
+        return jsonify({'ok': False, 'error': 'invalid or missing token'}), 400
+    try:
+        sub = fetch_one("SELECT * FROM subscribers WHERE email = ?", (email,))
+        if sub:
+            execute_sql("UPDATE subscribers SET status='unsubscribed' WHERE id = ?", (sub.get('id'),), commit=True)
+            execute_sql(
+                "INSERT INTO subscriber_cancellations (subscriber_id, email, cancelled_by, reason, source) VALUES (?, ?, 'subscriber', 'unsubscribe', 'unsubscribe')",
+                (sub.get('id'), email), commit=True)
+        logger.info('unsubscribe_route: %s unsubscribed', email)
+    except Exception as e:
+        logger.exception('unsubscribe_route failed: %s', e)
+        return jsonify({'ok': False, 'error': 'unsubscribe failed'}), 500
+    if request.method == 'POST':
+        return jsonify({'ok': True, 'unsubscribed': email}), 200
+    return ("<html><body style='font-family:sans-serif;max-width:560px;margin:40px auto'>"
+            "<h2>You are unsubscribed.</h2>"
+            f"<p>{email} will receive no further Silvius newsletters.</p>"
+            "<p>If you have a paid plan, this stops the emails only. To end billing, "
+            "cancel your subscription in Square or open a ticket at "
+            "<a href='https://silvius.world/support'>silvius.world/support</a> and the desk will end it.</p>"
+            "</body></html>"), 200
+
 # A++ GLOBAL IMAGE MAP (v11.0.4: 5 unique images per topic + IMAGE_ID tracking)
 # Each image has a unique ?img_id=TOPIC-NUM query param for deduplication tracking
 GLOBAL_IMAGE_MAP = {
@@ -3030,7 +3084,7 @@ def delivery_agent_send(target_email, subject, html_content):
         'text': text_content,
         'headers': {
             'Precedence': 'bulk',
-            'List-Unsubscribe': f'<mailto:unsubscribe@silvius.world?email={target_email}>, <https://silvius.world/unsubscribe?email={target_email}>',
+            'List-Unsubscribe': f'<mailto:unsubscribe@silvius.world>, <https://silvius.world/unsubscribe?token={_unsub_token(target_email)}>',
             'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click',
             'X-Entity-Ref-ID': f"silvius-{int(time.time())}",
             'X-Mailer': 'Silvius Empire Intelligence',
@@ -4658,37 +4712,15 @@ def sales_v2():
 
 @app.route('/api/create-checkout-session', methods=['POST'])
 def create_checkout_session():
-    if not HAS_STRIPE:
-        return jsonify({'error': 'Stripe SDK not installed or loaded.'}), 500
-
-    try:
-        # Crash-proof no-body guard
-        data = request.get_json(silent=True) or {}
-        tier = data.get('tier', 'starter')
-
-        # Define pricing tiers (Test Mode Pricing - One-Time Charge)
-        prices = {
-            'starter': {'price_data': {'currency': 'usd', 'product_data': {'name': 'Silvius Empire - Starter Intel'}, 'unit_amount': 299}},
-            'standard': {'price_data': {'currency': 'usd', 'product_data': {'name': 'Silvius Empire - Standard Briefing'}, 'unit_amount': 999}},
-            'premium': {'price_data': {'currency': 'usd', 'product_data': {'name': 'Silvius Empire - Premium VIP'}, 'unit_amount': 1999}}
-        }
-
-        selected_price = prices.get(tier.lower(), prices['starter'])
-
-        # Create Stripe Checkout Session
-        session = stripe.checkout.Session.create(
-            payment_method_types=['card'],
-            line_items=[{'price_data': selected_price['price_data'], 'quantity': 1}],
-            mode='payment',
-            success_url=request.host_url + 'sales-v2?session_id={CHECKOUT_SESSION_ID}&success=true',
-            cancel_url=request.host_url + 'sales-v2?canceled=true',
-            metadata={'tier_purchased': tier}
-        )
-
-        return jsonify({'checkout_url': session.url})
-    except Exception as e:
-        logger.error(f"Stripe Checkout Error: {str(e)}")
-        return jsonify({'error': str(e)}), 400
+    # Sync fix A2 (2026-12-08): RETIRED from the paid path. Square is the only
+    # payment rail (Square-Collects rule, 2026-12-08): card data is collected by
+    # Square on its hosted checkout pages, which the sales surfaces already link
+    # to directly. This endpoint stays only to answer honestly that it is gone.
+    return jsonify({
+        'error': 'Stripe checkout retired — Square is the only payment rail.',
+        'rail': 'square',
+        'checkout': 'https://silvius.world/sales-v2',
+    }), 410
 
 
 # ====================== ADMIN VERSION MANAGER v9.2.0-FBI-FORENSIC-AUDIT (synced) ======================

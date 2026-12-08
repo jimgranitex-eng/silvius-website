@@ -51,7 +51,7 @@ SUPPORT_FAQS = [
         "tag": "payment_failed",
         "category": "billing",
         "patterns": ["payment failed", "card declined", "charge failed", "invoice", "billing", "payment", "charge", "stripe"],
-        "responses": ["Billing help: Check `https://silvius.world/api/customer-service/payments` for your transaction. Most fails are: expired card or 3D Secure needed. Update card at checkout, or reply with last 4 digits + email for manual invoice. Refunds within 14 days per ` /terms`."],
+        "responses": ["Billing help: Check `https://silvius.world/api/customer-service/payments` for your transaction. Most fails are: expired card or 3D Secure needed. Update your card on Square's own checkout page — for your security we never ask for card details, not even the last digits, by email or chat. Refunds within 14 days per ` /terms`."],
         "auto_resolve": True,
     },
     {
