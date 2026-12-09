@@ -58,6 +58,15 @@ try:
 except Exception:
     v2_engine = None
 
+try:
+    import support_fleet
+except Exception:
+    # Sector-split support config (ported from the lab build,
+    # 2026-12-09). If the module is ever missing, support intake
+    # falls back to the legacy single-queue behaviour rather than
+    # failing the boot.
+    support_fleet = None
+
 # A++ Quality Gate: Content Auditor integration
 try:
     import content_auditor
@@ -5452,6 +5461,224 @@ def api_support_health():
         return jsonify({'ok': True, 'intents': len(SUPPORT_FAQS) if 'SUPPORT_FAQS' in globals() else 14, 'tickets': total, 'auto_rate': rate, 'nine_router': bool(os.getenv('NINE_ROUTER_URL') or 'http://localhost:20128/v1')}), 200
     except Exception as e:
         return jsonify({'ok': False, 'error': str(e)}), 500
+
+# =====================================================================
+# SUPPORT FLEET — sector-split email intake (ported from the lab build
+# silvius-a++/src/app.py + support_fleet.py, 2026-12-09; behaviour of
+# record: EMAIL-FLEET-STANDUP-2026-12-08.md). Resend Inbound mail
+# (email.received) lands as a ticket in the sector queue its To:
+# address names — billing / customer_service / technical / signup —
+# each queue with its own #SIL-### numbering series and Hydra-roster
+# seat. Refund-class items draw a #SIL-REF-* number into the Owner's
+# Refund Queue (James clicks; no AI performs refunds). The port is
+# additive: this tree's support_tickets / support_messages tables keep
+# their shape and gain the fleet columns; existing rows are never
+# rewritten. Adaptations to this tree are marked PORT-NOTE inline.
+# =====================================================================
+
+_FLEET_TICKET_COLUMNS = ('queue', 'ticket_ref', 'language', 'source',
+                         'escalation', 'assigned_seat')
+_fleet_schema_ready = False
+
+
+def _fleet_ensure_schema():
+    """Additive fleet schema, applied in this tree's own idiom
+    (guarded ALTERs, cf. db.py's _MIGRATION_ALTERS): the six fleet
+    columns on support_tickets + the per-series counters table."""
+    global _fleet_schema_ready
+    if _fleet_schema_ready:
+        return
+    try:
+        from support_bot import ensure_support_schema
+        ensure_support_schema()
+    except Exception as e:
+        logger.debug('fleet: base support schema ensure failed: %s', e)
+    for col in _FLEET_TICKET_COLUMNS:
+        try:
+            execute_sql(f"ALTER TABLE support_tickets ADD COLUMN {col} TEXT", commit=True)
+        except Exception:
+            pass  # column already exists
+    try:
+        execute_sql('''
+            CREATE TABLE IF NOT EXISTS support_ticket_counters (
+                queue TEXT PRIMARY KEY,
+                last_seq INTEGER NOT NULL DEFAULT 0
+            )''', commit=True)
+        execute_sql("CREATE INDEX IF NOT EXISTS idx_tickets_queue ON support_tickets(queue, status)", commit=True)
+    except Exception as e:
+        logger.warning('fleet schema ensure failed: %s', e)
+    _fleet_schema_ready = True
+
+
+def _fleet_alloc_seq(prefix):
+    """Next number in a per-queue SIL series (support_ticket_counters)."""
+    row = fetch_one("SELECT last_seq FROM support_ticket_counters WHERE queue = ?", (prefix,))
+    seq = (int(row.get('last_seq') or 0) + 1) if row else 1
+    execute_sql(
+        "INSERT OR REPLACE INTO support_ticket_counters (queue, last_seq) VALUES (?, ?)",
+        (prefix, seq), commit=True)
+    return seq
+
+
+def _fleet_open_ticket(contact_email, subject, body, raw_category='other',
+                       source='form', author='customer', to_address=None,
+                       assigned_seat=None):
+    """Support Fleet intake (2026-12-08, James's sector-split order):
+    the ONE door every fleet ticket enters through, so queue
+    assignment, per-queue SIL numbering, and Hydra-roster seat routing
+    can never diverge between doors. Category stored on the ticket is
+    the queue itself (billing / customer_service / technical /
+    signup); refund and legal ride as the escalation class,
+    refund-class items drawing a #SIL-REF-* number into the Owner's
+    Refund Queue. Returns (ticket_id, ticket_ref, queue).
+
+    PORT-NOTE: this tree's subscribers table carries no language
+    column (the lab's does), so language defaults to English and
+    seats resolve on the EN desk; this tree's ticket store is
+    support_tickets(email, ...) + support_messages(role, content,
+    via), so the sender lands in `email`, the roster seat in the
+    additive `assigned_seat` column, and the first message as a
+    role='user' support_messages row.
+    """
+    contact = (contact_email or '').strip().lower()
+    sub = fetch_one("SELECT email FROM subscribers WHERE email = ?", (contact,))
+    language = 'en'
+    if support_fleet is not None:
+        queue, escalation = support_fleet.normalize_category(
+            raw_category, to_address=to_address, subject=subject, body=body)
+        prefix = support_fleet.counter_key(queue, escalation)
+        _fleet_ensure_schema()
+        ticket_ref = support_fleet.format_ref(prefix, _fleet_alloc_seq(prefix))
+        seat, _pool = support_fleet.seat_for(queue, language, escalation)
+    else:
+        queue, escalation, ticket_ref, seat = 'customer_service', None, None, None
+        _fleet_ensure_schema()
+    if assigned_seat:
+        seat = assigned_seat
+    tid = execute_sql(
+        "INSERT INTO support_tickets (email, subject, category, priority, status, "
+        "escalated, escalate_reason, assigned_to, queue, ticket_ref, language, "
+        "source, escalation, assigned_seat) VALUES (?, ?, ?, ?, 'open', ?, ?, "
+        "'bot', ?, ?, ?, ?, ?, ?)",
+        (contact, (subject or '(no subject)')[:300], queue,
+         'high' if escalation else 'normal',
+         1 if escalation else 0, escalation,
+         queue, ticket_ref, language, source, escalation, seat),
+        commit=True, fetch_lastrowid=True)
+    if ticket_ref is None:
+        ticket_ref = f'#SIL-{tid:06d}'
+        execute_sql("UPDATE support_tickets SET ticket_ref = ? WHERE id = ?",
+                    (ticket_ref, tid), commit=True)
+    execute_sql(
+        "INSERT INTO support_messages (ticket_id, role, content, via)"
+        " VALUES (?, 'user', ?, ?)",
+        (tid, body, 'email' if source == 'email' else source), commit=True)
+    return tid, ticket_ref, queue
+
+
+# =====================================================================
+# Q-794 surface 4: bounce/complaint intake (A-9). Resend signs its
+# webhooks via Svix: HMAC-SHA256 over '{svix-id}.{svix-timestamp}.
+# {body}' keyed by the base64-decoded whsec_ secret. The intake is
+# fail-closed: no secret configured -> 503; bad signature -> 403.
+
+def _resend_signature_valid(raw_body):
+    secret = os.environ.get('RESEND_WEBHOOK_SECRET', '')
+    if not secret:
+        return None
+    try:
+        import base64 as _b64
+        import hashlib as _hl
+        import hmac as _hmac
+        key = _b64.b64decode(secret[len('whsec_'):] if secret.startswith('whsec_') else secret)
+        msg_id = request.headers.get('svix-id', '')
+        ts = request.headers.get('svix-timestamp', '')
+        sig_header = request.headers.get('svix-signature', '')
+        if not msg_id or not ts or not sig_header:
+            return False
+        if abs(int(time.time()) - int(ts)) > 300:
+            return False
+        signed = f"{msg_id}.{ts}.".encode() + raw_body
+        expected = _b64.b64encode(_hmac.new(key, signed, _hl.sha256).digest()).decode()
+        for part in sig_header.split():
+            if part.startswith('v1,') and _hmac.compare_digest(part[len('v1,'):], expected):
+                return True
+        return False
+    except Exception:
+        return False
+
+
+def _fleet_handle_inbound_email(data):
+    """Support Fleet (2026-12-08): Resend Inbound (email.received)
+    lands as a ticket in the sector queue matching its To: address.
+    The calling route has already verified the Svix signature. The
+    body is taken from the payload when the provider includes it;
+    otherwise the ticket records the subject + provider email_id and
+    the desk retrieves the full body from the Resend receiving API at
+    triage — the ticket exists either way; nothing waits on the body.
+    """
+    import html as _html_mod
+    frm = data.get('from') or ''
+    if isinstance(frm, dict):
+        frm = frm.get('email') or ''
+    m = re.search(r'[\w.+-]+@[\w-]+\.[\w.]+', str(frm))
+    contact = m.group(0).lower() if m else ''
+    to = data.get('to') or data.get('recipient') or ''
+    if isinstance(to, list):
+        to = to[0] if to else ''
+    to = str(to).strip().lower()
+    subject = str(data.get('subject') or '').strip() or 'Support request via email'
+    body = str(data.get('text') or data.get('body') or '').strip()
+    if not body and data.get('html'):
+        body = re.sub(r'<[^>]+>', ' ', str(data.get('html')))
+        body = _html_mod.unescape(re.sub(r'\s+', ' ', body)).strip()
+    if not contact or '@' not in contact:
+        return jsonify({'ok': True, 'ignored': 'no_sender'}), 200
+    if not body:
+        body = (f'(Inbound email received via Resend, provider id '
+                f'{data.get("email_id") or "unknown"}; the full body is '
+                f'retrieved from the Resend receiving API at triage.)')
+    try:
+        tid, ticket_ref, queue = _fleet_open_ticket(
+            contact, subject, body, source='email', author=contact,
+            to_address=to)
+    except Exception as e:
+        logger.exception('inbound email ticket create failed: %s', e)
+        return jsonify({'error': 'ticket_failed'}), 500
+    logger.info('[SUPPORT-FLEET] inbound %s -> %s %s', to or '(no to)', queue, ticket_ref)
+    return jsonify({'ok': True, 'ticket_id': tid, 'ticket_ref': ticket_ref,
+                    'queue': queue}), 200
+
+
+@app.route('/api/webhooks/resend', methods=['POST'])
+def api_webhooks_resend():
+    raw = request.get_data(cache=True) or b''
+    valid = _resend_signature_valid(raw)
+    if valid is None:
+        return jsonify({'error': 'webhook_not_configured'}), 503
+    if not valid:
+        return jsonify({'error': 'invalid_signature'}), 403
+    try:
+        payload = json.loads(raw.decode('utf-8') or '{}')
+    except Exception:
+        return jsonify({'error': 'invalid_json'}), 400
+    etype = payload.get('type') or ''
+    data = payload.get('data') or {}
+    # Support Fleet (2026-12-08): inbound mail becomes a ticket in the
+    # sector queue its To: address names. Signature already verified
+    # above — an unsigned or forged payload never reaches this branch.
+    if etype == 'email.received':
+        return _fleet_handle_inbound_email(data)
+    # PORT-NOTE: the lab build also records receipt events
+    # (delivered/opened/clicked) on a delivery-events timeline and
+    # writes bounce/complaint suppressions from this route. This tree
+    # has neither a delivery_events table, a suppressions table, nor a
+    # provider_message_id column on delivery_logs, so those branches
+    # were not ported (see PORT-RECORD.md); every other signed event
+    # type is acknowledged exactly as the lab acknowledges types it
+    # does not handle.
+    return jsonify({'ok': True, 'ignored': etype}), 200
+
 
 @app.route('/api/customer-service/payments', methods=['GET'])
 @require_admin_key
