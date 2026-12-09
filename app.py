@@ -5239,6 +5239,175 @@ def api_admin_payments_issues():
         return jsonify({'ok': False, 'error': str(e)}), 500
 
 
+@app.route('/api/admin/stats/square', methods=['GET'])
+@require_admin_key
+def api_admin_stats_square():
+    """Receipt Window LIVE SOURCE (triple-check gate (e), 2026-12-09).
+
+    The deployed half of the Square Receipt Window: serves the tallies the
+    house watcher (receipt_window.py, SOURCE=live) reads — signups and
+    payment outcomes derived from the Square sync state this app itself
+    holds: the subscribers book (the sync layer's mirror) plus the
+    revenue_ledger rows the Square webhook writes (source='square').
+
+    Square-Collects rule (James, 2026-12-08): the house holds name + email
+    only; Square holds all card/billing data on its side. This endpoint
+    therefore serves name/email/country/plan/amount + payment STATUS only.
+    No card data exists in this system and none is served here; Square
+    linkage IDs are internal sync keys, not payment instruments, and are
+    carried only so receipts reconcile against the Bridge's records.
+
+    Counting rules (JAMES-ROLLUP-SPEC, stated never silent): a paid member
+    counts once as a signup and once as a processed payment; the
+    processing/failed classes are named even at zero; 'refunded' carries
+    its recorded state. Optional ?since=YYYY-MM-DD (or full ISO datetime)
+    restricts both the member book and the payment tallies to that window;
+    without it the full sync state is served. Auth is the build's own
+    admin mechanism (@require_admin_key, X-Admin-Key vs ADMIN_API_KEY),
+    same as every neighbouring /api/admin route.
+    """
+    try:
+        since_raw = (request.args.get('since') or '').strip()
+        since = None
+        if since_raw:
+            try:
+                since = datetime.datetime.fromisoformat(
+                    since_raw.replace('Z', '+00:00')).replace(tzinfo=None).strftime('%Y-%m-%d %H:%M:%S')
+            except ValueError:
+                return jsonify({'ok': False, 'error': 'since must be an ISO date or datetime'}), 400
+
+        # Column presence is probed, never assumed: name/country/language
+        # exist only where a lineage added them (the lab book has country;
+        # this tree's base schema does not). Absent columns serve as blank,
+        # exactly as the Receipt Window's rehearsal receipts carry them.
+        sub_cols = {r['name'] for r in (execute_sql("PRAGMA table_info(subscribers)") or [])}
+
+        def _col(name):
+            return f"s.{name}" if name in sub_cols else f"'' AS {name}"
+
+        sub_sql = (
+            "SELECT s.id, s.email, s.plan, s.status, s.join_date, s.created_at, "
+            f"{_col('name')}, {_col('country')}, {_col('language')}, "
+            "s.square_customer_id, s.square_subscription_id, "
+            "s.period_ends_at, s.past_due_since, s.cancelled_at "
+            "FROM subscribers s"
+        )
+        sub_params = ()
+        if since:
+            sub_sql += " WHERE COALESCE(s.join_date, s.created_at) >= ?"
+            sub_params = (since,)
+        sub_sql += " ORDER BY s.id"
+        subs = [dict(r) for r in (execute_sql(sub_sql, sub_params) or [])]
+
+        led_cols = {r['name'] for r in (execute_sql("PRAGMA table_info(revenue_ledger)") or [])}
+        led_where = ["source = 'square'"] if 'source' in led_cols else []
+        led_params = []
+        if since:
+            led_where.append("created_at >= ?")
+            led_params.append(since)
+        led_sql = "SELECT * FROM revenue_ledger"
+        if led_where:
+            led_sql += " WHERE " + " AND ".join(led_where)
+        led_sql += " ORDER BY id"
+        ledger = [dict(r) for r in (execute_sql(led_sql, tuple(led_params)) or [])]
+
+        latest_by_sub = {}
+        paid_subs = set()
+        for row in ledger:
+            sid = row.get('subscriber_id')
+            if sid is None:
+                continue
+            latest_by_sub[sid] = row  # rows are id-ordered: last write wins
+            if row.get('status') == 'paid':
+                paid_subs.add(sid)
+
+        members = []
+        by_plan = {}
+        by_status = {}
+        by_country = {}
+        payment_yes = 0
+        for s in subs:
+            latest = latest_by_sub.get(s.get('id'))
+            has_paid = s.get('id') in paid_subs
+            if has_paid:
+                payment_yes += 1
+            amount = None
+            amount_cents = None
+            if latest is not None and latest.get('amount') is not None:
+                amount = float(latest.get('amount') or 0)
+                amount_cents = int(round(amount * 100))
+            plan = s.get('plan') or 'unknown'
+            status = s.get('status') or 'unknown'
+            country = s.get('country') or ''
+            by_plan[plan] = by_plan.get(plan, 0) + 1
+            by_status[status] = by_status.get(status, 0) + 1
+            by_country[country if country else 'not recorded'] = \
+                by_country.get(country if country else 'not recorded', 0) + 1
+            members.append({
+                'subscriber_id': s.get('id'),
+                'name': s.get('name') or '',
+                'email': s.get('email'),
+                'country': country,
+                'language': s.get('language') or '',
+                'plan': plan,
+                'signup_status': status,
+                'joined_at': s.get('join_date') or s.get('created_at'),
+                'payment_yes_no': 'yes' if has_paid else 'no',
+                'payment_status': (latest.get('status') if latest else 'none'),
+                'amount': amount,
+                'amount_cents': amount_cents,
+                'currency': 'USD',
+                'last_payment_at': (latest.get('created_at') if latest else None),
+                'square_customer_id': s.get('square_customer_id'),
+                'square_subscription_id': s.get('square_subscription_id'),
+                'period_ends_at': s.get('period_ends_at'),
+                'past_due_since': s.get('past_due_since'),
+                'cancelled_at': s.get('cancelled_at'),
+            })
+
+        def _led_count(status):
+            return sum(1 for r in ledger if r.get('status') == status)
+
+        processed = _led_count('paid')
+        tallies = {
+            'signups': {
+                'total': len(members),
+                'by_plan': by_plan,
+                'by_status': by_status,
+                'by_country': by_country,
+            },
+            'payments': {
+                'processed': processed,
+                'processing': _led_count('processing') + _led_count('pending'),
+                'failed': _led_count('failed'),
+                'past_due': _led_count('past_due'),
+                'refunded': _led_count('refunded'),
+                'dispute_open': _led_count('dispute_open'),
+                'dispute_won': _led_count('dispute_won'),
+                'dispute_lost': _led_count('dispute_lost'),
+                'amount_processed': round(sum(
+                    float(r.get('amount') or 0) for r in ledger
+                    if r.get('status') == 'paid'), 2),
+                'currency': 'USD',
+            },
+            'members_payment_yes': payment_yes,
+            'members_payment_no': len(members) - payment_yes,
+            'cancelled': by_status.get('cancelled', 0),
+            'unsubscribed': by_status.get('unsubscribed', 0),
+        }
+        return jsonify({
+            'ok': True,
+            'source': 'square_sync',
+            'generated_at': datetime.datetime.utcnow().isoformat() + 'Z',
+            'window': {'since': since_raw or None},
+            'tallies': tallies,
+            'members': members,
+        }), 200
+    except Exception as e:
+        logger.exception('api_admin_stats_square failed: %s', e)
+        return jsonify({'ok': False, 'error': str(e)}), 500
+
+
 @app.route('/api/admin/customer/<path:email>', methods=['GET'])
 @require_admin_key
 def api_admin_customer(email):
