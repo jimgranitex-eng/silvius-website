@@ -4123,7 +4123,7 @@ def route_robots():
 
 @app.route('/sitemap.xml')
 def route_sitemap():
-    pages = ['', 'support', 'terms', 'privacy', 'legal', 'reviews']
+    pages = ['', 'support', 'terms', 'privacy', 'legal', 'reviews', 'sales']
     urls = ''.join(
         f"<url><loc>https://silvius.world/{p}</loc></url>" for p in pages)
     return ('<?xml version="1.0" encoding="UTF-8"?>'
@@ -4136,6 +4136,31 @@ def route_sitemap():
 def route_pricing():
     from flask import redirect as _redirect
     return _redirect('/#pricing')
+
+
+@app.route('/sales')
+def sales_page():
+    """The dedicated sales landing page (2026-12-10, James's order:
+    "a landing sales page for sales and traffic management"). Static
+    file, same postal-token pattern as the homepage — the footer
+    address stays config-sourced from FOOTER_POSTAL_ADDRESS, never
+    hard-coded. The page's trial form posts to the existing
+    /start-trial flow (no parallel signup) and carries the arrival
+    attribution (utm/ref/lane) into the signup record. This route is
+    the destination the Fix Wave 2 cleanup pointed at when it removed
+    the dead /sales.html links."""
+    try:
+        target_file = os.path.join(BASE_DIR, 'sales-landing.html')
+        if os.path.exists(target_file):
+            with open(target_file, encoding='utf-8') as f:
+                page = f.read()
+            page = page.replace('[[POSTAL-ADDRESS]]',
+                                os.environ.get('FOOTER_POSTAL_ADDRESS', ''))
+            return Response(page, mimetype='text/html')
+        return jsonify({"error": "System online. UI currently unavailable."}), 200
+    except Exception as e:
+        logger.error(f"Error serving /sales: {e}")
+        return jsonify({"error": "System online. UI currently unavailable."}), 200
 
 
 @app.route('/support')
@@ -4602,6 +4627,47 @@ CLEARANCE_PENDING_COUNTRIES = {
 }
 
 
+def _record_signup_attribution(email, data):
+    """Traffic management (2026-12-10, James's order — the sales
+    landing page build): a signup's origin lands on the customer's
+    record. Attribution or it didn't happen; lane tags are the
+    blueprints. Writes ONE customer_events row ('signup_attribution')
+    carrying the utm/ref/lane tags the arrival URL carried, plus the
+    landing page the signup came through. Best-effort by design, the
+    same rule as the delivery-path CRM writes: an attribution failure
+    never touches the signup itself, the receipt window, or the
+    numbering records."""
+    try:
+        keys = ('utm_source', 'utm_medium', 'utm_campaign', 'ref',
+                'lane', 'landing_page')
+        tags = {}
+        for k in keys:
+            v = data.get(k)
+            if isinstance(v, str) and v.strip():
+                tags[k] = v.strip()[:120]
+        if not tags:
+            return
+        conn = get_db()
+        try:
+            row = conn.execute(
+                'SELECT id FROM subscribers WHERE email = ?',
+                (email,)).fetchone()
+            if not row:
+                return
+            import customer_crm as _crm
+            note = ' '.join(
+                f'{k}={v}' for k, v in sorted(tags.items()))
+            _crm.record_event(
+                conn, row[0], 'signup_attribution',
+                ref=(tags.get('landing_page')
+                     or tags.get('utm_source') or 'web'),
+                note=note)
+        finally:
+            conn.close()
+    except Exception as _attr_e:
+        logger.debug('signup attribution record failed: %s', _attr_e)
+
+
 @app.route('/start-trial', methods=['POST', 'OPTIONS'])
 def start_trial():
     if request.method == 'OPTIONS':
@@ -4670,6 +4736,15 @@ def start_trial():
             'timezone': timezone,
             'preferred_delivery_time': preferred_delivery_time
         }
+        # Traffic management (2026-12-10): the arrival's attribution
+        # rides the activation payload AND lands on the customer's
+        # record (customer_events) — see _record_signup_attribution.
+        for _ak in ('utm_source', 'utm_medium', 'utm_campaign', 'ref',
+                    'lane', 'landing_page'):
+            _av = data.get(_ak)
+            if isinstance(_av, str) and _av.strip():
+                payload[_ak] = _av.strip()[:120]
+        _record_signup_attribution(email, data)
         try:
             t = threading.Thread(target=_enqueue_trial_activation, args=(payload,))
             t.daemon = True
@@ -4770,6 +4845,7 @@ def start_trial():
                     t.start()
                 except Exception:
                     _enqueue_trial_activation(payload)
+                _record_signup_attribution(email, data)
                 return jsonify({'ok': True, 'email': email, 'plan': plan, 'recovered': True}), 200
             except Exception as e2:
                 logger.exception('start-trial retry failed after schema init')
