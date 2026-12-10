@@ -3300,6 +3300,42 @@ def delivery_agent_send(target_email, subject, html_content):
                 logger.debug('Failed to insert duplicate refusal log: %s', e)
             return False
 
+    # ---- Household gate (James's 360 order, 2026-12-10): the CC-1
+    # check's household extension. People in the same house (spouses,
+    # brothers) do not receive the same newsletter by default: if
+    # another member of this customer's household has already been
+    # delivered this asset, the serve is refused — unless the
+    # household explicitly requested shared delivery (household.
+    # set_shared_ok with the request's reference; support is the only
+    # road). Household membership is a certain signal only (same
+    # mailbox, or a support/operator link with its basis recorded);
+    # surname candidates are surfaced for review, never enforced.
+    # Fail-closed on error, the house discipline.
+    if _asset_id:
+        try:
+            import household as _hh
+            from db import get_connection as _get_conn_hh
+            _hconn = _get_conn_hh()
+            try:
+                _hh_hit = _hh.household_duplicate_check(
+                    _hconn, _asset_id, target_email, actor='asset-gate')
+            finally:
+                _hconn.close()
+        except Exception as _hh_e:
+            logger.warning("[HOUSEHOLD-GATE] Delivery to %s refused: household check error (fail-closed): %s", target_email, _hh_e)
+            return False
+        if _hh_hit:
+            logger.warning("[HOUSEHOLD-GATE] Delivery to %s refused: asset %s already delivered to household member %s (household %s)", target_email, _asset_id, _hh_hit.get('member'), _hh_hit.get('household_key'))
+            try:
+                execute_sql(
+                    "INSERT INTO delivery_logs (target_email, subject, status, provider_response, created_at) VALUES (?, ?, 'refused_duplicate_household', ?, CURRENT_TIMESTAMP)",
+                    (target_email, subject, f"asset={_asset_id} household={_hh_hit.get('household_key')} member={_hh_hit.get('member')} prior_delivery_log_id={_hh_hit.get('prior', {}).get('delivery_log_id')}"),
+                    commit=True,
+                )
+            except Exception as e:
+                logger.debug('Failed to insert household refusal log: %s', e)
+            return False
+
     # ---- Legal footer: inject affiliate / copyright footer ----
     if 'legal_guard' in globals() and legal_guard is not None:
         try:

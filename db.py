@@ -238,6 +238,31 @@ CANONICAL_TABLES: Dict[str, str] = {
             created_at TEXT DEFAULT CURRENT_TIMESTAMP
         )
     ''',
+    # --- Household rule (James's 360 order 2026-12-10 01:39 ET;
+    # module of record: household.py) ---
+    'household_counters': '''
+        CREATE TABLE IF NOT EXISTS household_counters (
+            name TEXT PRIMARY KEY,
+            value INTEGER NOT NULL DEFAULT 0
+        )
+    ''',
+    'household_groups': '''
+        CREATE TABLE IF NOT EXISTS household_groups (
+            household_key TEXT PRIMARY KEY,
+            shared_ok INTEGER NOT NULL DEFAULT 0,
+            shared_ok_ref TEXT,
+            shared_ok_at TEXT,
+            created_at TEXT DEFAULT CURRENT_TIMESTAMP
+        )
+    ''',
+    'household_members': '''
+        CREATE TABLE IF NOT EXISTS household_members (
+            email TEXT PRIMARY KEY,
+            household_key TEXT NOT NULL,
+            basis TEXT NOT NULL,
+            created_at TEXT DEFAULT CURRENT_TIMESTAMP
+        )
+    ''',
     # --- Reviews + referrals intake (James's order 2026-12-10 01:39 ET;
     # module of record: reviews.py). Submissions queue for moderation —
     # nothing displays unmoderated. Referrals hold names + emails ONLY
