@@ -45,6 +45,7 @@ CANONICAL_TABLES: Dict[str, str] = {
             ab_version TEXT DEFAULT 'v1',
             square_customer_id TEXT,
             square_subscription_id TEXT,
+            customer_no TEXT,
             period_ends_at TEXT,
             past_due_since TEXT,
             cancelled_at TEXT,
@@ -188,6 +189,55 @@ CANONICAL_TABLES: Dict[str, str] = {
             created_at TEXT DEFAULT CURRENT_TIMESTAMP
         )
     ''',
+    # --- Numbering + retention CRM (James's order 2026-12-10 01:06 ET;
+    # module of record: customer_crm.py) ---
+    'crm_counters': '''
+        CREATE TABLE IF NOT EXISTS crm_counters (
+            name TEXT PRIMARY KEY,
+            value INTEGER NOT NULL DEFAULT 0
+        )
+    ''',
+    'piece_issues': '''
+        CREATE TABLE IF NOT EXISTS piece_issues (
+            issue_no INTEGER PRIMARY KEY,
+            asset_id TEXT,
+            subject TEXT,
+            released_at TEXT,
+            release_channel TEXT DEFAULT 'email',
+            recipient_count INTEGER DEFAULT 0,
+            created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+            UNIQUE(asset_id)
+        )
+    ''',
+    'customer_cycles': '''
+        CREATE TABLE IF NOT EXISTS customer_cycles (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            subscriber_id INTEGER NOT NULL,
+            customer_no TEXT,
+            cycle_no INTEGER NOT NULL,
+            cycle_start TEXT NOT NULL,
+            cycle_due TEXT NOT NULL,
+            plan TEXT,
+            status TEXT DEFAULT 'open',
+            closed_at TEXT,
+            closing_tx TEXT,
+            created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+            UNIQUE(subscriber_id, cycle_no)
+        )
+    ''',
+    'customer_events': '''
+        CREATE TABLE IF NOT EXISTS customer_events (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            subscriber_id INTEGER,
+            customer_no TEXT,
+            event_type TEXT NOT NULL,
+            ref TEXT,
+            amount REAL,
+            currency TEXT DEFAULT 'USD',
+            note TEXT,
+            created_at TEXT DEFAULT CURRENT_TIMESTAMP
+        )
+    ''',
     'schema_migrations': '''
         CREATE TABLE IF NOT EXISTS schema_migrations (
             version INTEGER PRIMARY KEY,
@@ -262,6 +312,12 @@ _MIGRATION_ALTERS: List[str] = [
     # payment event ("no such column: status"). Additive only.
     "ALTER TABLE revenue_ledger ADD COLUMN customer_email TEXT",
     "ALTER TABLE revenue_ledger ADD COLUMN status TEXT",
+    # Numbering + CRM synchrony (2026-12-10, James's order 01:06 ET):
+    # the house customer number on the subscriber record, and the cycle
+    # a payment fact paid for on the ledger row. Additive only; card
+    # data is never a column anywhere (Square-Collects rule).
+    "ALTER TABLE subscribers ADD COLUMN customer_no TEXT",
+    "ALTER TABLE revenue_ledger ADD COLUMN cycle_no INTEGER",
 ]
 
 

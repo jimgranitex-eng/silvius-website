@@ -327,6 +327,23 @@ def webhook_square():
             if sub_id:
                 _link_square_ids(sub_id, square_customer_id, square_subscription_id)
                 _promote(sub_id, amount)
+                # Numbering + CRM synchrony (2026-12-10, James's order):
+                # the payment FACT turns the customer's 30-day cycle —
+                # open cycle closes 'renewed' under this tx, the next
+                # opens, the fact lands on the retention timeline, and
+                # the ledger row is stamped with the cycle it paid for.
+                # Best-effort: the ledger fact above is already written;
+                # a CRM failure never breaks the webhook.
+                try:
+                    import customer_crm as _crm
+                    from db import get_connection as _get_conn
+                    _conn = _get_conn()
+                    try:
+                        _crm.record_recharge(_conn, sub_id, amount, tx)
+                    finally:
+                        _conn.close()
+                except Exception as _crm_e:
+                    logger.warning(f"[BILLING] CRM cycle turn failed for sub={sub_id}: {_crm_e}")
             logger.info(f"[BILLING] Square paid {sub_email} ${amount if amount is not None else 0:.2f} tx={str(tx)[:12]}")
             return jsonify({"ok": True, "routed": "paid", "email": sub_email, "amount": amount, "tx": tx}), 200
 

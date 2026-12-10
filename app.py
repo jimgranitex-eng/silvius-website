@@ -847,6 +847,7 @@ def ensure_basic_tables():
             timezone TEXT, preferred_delivery_time TEXT,
             ab_version TEXT DEFAULT 'v1',
             square_customer_id TEXT, square_subscription_id TEXT,
+            customer_no TEXT,
             period_ends_at TEXT, past_due_since TEXT,
             cancelled_at TEXT, cancel_reason TEXT,
             created_at TEXT DEFAULT CURRENT_TIMESTAMP
@@ -1104,6 +1105,7 @@ def ensure_basic_tables():
 
     # Sync fix (2026-12-08): Square linkage IDs + entitlement state columns (additive only)
     for _col in ('square_customer_id TEXT', 'square_subscription_id TEXT',
+                 'customer_no TEXT',
                  'period_ends_at TEXT', 'past_due_since TEXT',
                  'cancelled_at TEXT', 'cancel_reason TEXT'):
         try:
@@ -3220,6 +3222,27 @@ def _record_asset_delivery(asset_id, target_email, log_id):
         try:
             _ar.record_delivery(conn, asset_id, subscriber=target_email,
                                 delivery_log_id=log_id, actor='delivery')
+            # Numbering + CRM synchrony (2026-12-10, James's order):
+            # register the piece's GLOBAL issue number (find-or-create
+            # by asset — the release stamp is the first send), count
+            # this recipient against it, and put the served issue on
+            # the customer's retention timeline. Best-effort inside the
+            # already best-effort delivery record: a CRM failure never
+            # touches the send.
+            try:
+                import customer_crm as _crm
+                _issue = _crm.register_piece_issue(conn, asset_id)
+                _crm.note_piece_recipient(conn, asset_id)
+                _sub = conn.execute(
+                    "SELECT id FROM subscribers WHERE email = ?",
+                    (target_email,)).fetchone()
+                if _sub:
+                    _crm.record_event(
+                        conn, _sub[0], 'issue_served',
+                        ref=_crm.format_issue_no(_issue['issue_no']),
+                        note=f'asset {asset_id}')
+            except Exception as _crm_e:
+                logger.debug('CRM issue record failed: %s', _crm_e)
         finally:
             conn.close()
     except Exception as e:
