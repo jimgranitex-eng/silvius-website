@@ -66,6 +66,34 @@ def delivery_agent_send(
         logger.warning("[SUPPRESSION-GATE] Delivery to %s refused: subscriber status=%s", target_email, _sub_row.get('status'))
         return False
 
+    # Provider suppression list (Assurance A-1, 2026-12-10 — mirrors
+    # app.py): a bounce/complaint suppression recorded by the Resend
+    # webhook is honoured directly, so a later subscriber-status write
+    # cannot resurrect the address. Lookup failure refuses (fail-closed).
+    try:
+        import send_integrity as _si_sup
+        from db import get_connection as _gc_sup
+        _sup_conn = _gc_sup()
+        try:
+            _si_sup.ensure_schema(_sup_conn)
+            _sup_row = _si_sup.is_suppressed(_sup_conn, target_email)
+        finally:
+            _sup_conn.close()
+    except Exception as _sup_e:
+        logger.warning("[SUPPRESSION-GATE] Delivery to %s refused: suppression lookup failed: %s", target_email, _sup_e)
+        return False
+    if _sup_row:
+        logger.warning("[SUPPRESSION-GATE] Delivery to %s refused: suppression kind=%s since %s", target_email, _sup_row.get('kind'), _sup_row.get('created_at'))
+        try:
+            execute_sql(
+                "INSERT INTO delivery_logs (target_email, subject, status, provider_response, created_at) VALUES (?, ?, 'refused_suppressed', ?, CURRENT_TIMESTAMP)",
+                (target_email, subject, f"suppression kind={_sup_row.get('kind')}"),
+                commit=True,
+            )
+        except Exception as e:
+            logger.debug('Failed to insert suppression refusal log: %s', e)
+        return False
+
     # ---- Asset gate + per-customer duplicate gate (CC-5/CC-1,
     # 2026-12-10): this parallel send copy previously ran with NO asset
     # gate at all — a caller on it bypassed the whole code-binding
@@ -143,13 +171,32 @@ def delivery_agent_send(
                 logger.debug('Failed to insert household refusal log: %s', e)
             return False
 
+    # Provider linkage (Assurance A-5, 2026-12-10 — mirrors app.py):
+    # the reservoir article behind the asset the gate resolved, stamped
+    # on the log row at send time; the Resend message id joins it on
+    # success in _update_log below.
+    _article_id = None
+    if _asset_id:
+        try:
+            import asset_registry as _ar5
+            from db import get_connection as _gc5
+            _c5 = _gc5()
+            try:
+                _asset_row = _ar5.get_asset(_c5, _asset_id)
+            finally:
+                _c5.close()
+            if _asset_row and _asset_row.get('reservoir_id') is not None:
+                _article_id = int(_asset_row['reservoir_id'])
+        except Exception as _a5_e:
+            logger.debug('article_id resolve failed: %s', _a5_e)
+
     # Create audit row
     log_id = None
     try:
         log_id = execute_sql(
-            """INSERT INTO delivery_logs (target_email, subject, status, provider_response, created_at)
-               VALUES (?, ?, 'pending', ?, CURRENT_TIMESTAMP)""",
-            (target_email, subject, 'queued'),
+            """INSERT INTO delivery_logs (target_email, subject, status, provider_response, article_id, created_at)
+               VALUES (?, ?, 'pending', ?, ?, CURRENT_TIMESTAMP)""",
+            (target_email, subject, 'queued', _article_id),
             commit=True,
             fetch_lastrowid=True,
         )
@@ -219,7 +266,12 @@ def delivery_agent_send(
                     'subject': subject,
                     'html': html_content,
                 })
-                _update_log(log_id, 'sent', str(resp))
+                try:
+                    import send_integrity as _si5
+                    _pmid = _si5.extract_provider_message_id(resp)
+                except Exception:
+                    _pmid = None
+                _update_log(log_id, 'sent', str(resp), provider_message_id=_pmid)
                 _record_asset_delivery(_asset_id, target_email, log_id, _send_key)
                 return True
         except Exception as e:
@@ -244,7 +296,14 @@ def delivery_agent_send(
             headers = {'Authorization': f'Bearer {api_key}', 'Content-Type': 'application/json', 'Idempotency-Key': _idem_key}
             r = requests.post('https://api.resend.com/emails', json=payload, headers=headers, timeout=15)
             status = 'sent' if r.ok else 'failed'
-            _update_log(log_id, status, f"{r.status_code}:{(r.text or '')[:400]}")
+            _pmid = None
+            if r.ok:
+                try:
+                    import send_integrity as _si5h
+                    _pmid = _si5h.extract_provider_message_id(r.text)
+                except Exception:
+                    _pmid = None
+            _update_log(log_id, status, f"{r.status_code}:{(r.text or '')[:400]}", provider_message_id=_pmid)
             if r.ok:
                 _record_asset_delivery(_asset_id, target_email, log_id, _send_key)
             return r.ok
@@ -287,15 +346,24 @@ def _record_asset_delivery(asset_id, target_email, log_id, send_key=None) -> Non
         logger.debug('asset delivery record failed: %s', e)
 
 
-def _update_log(log_id: Optional[int], status: str, response: str) -> None:
-    """Update a delivery log entry."""
+def _update_log(log_id: Optional[int], status: str, response: str,
+                provider_message_id: Optional[str] = None) -> None:
+    """Update a delivery log entry (A-5: with the provider message id
+    when the send produced one)."""
     if not log_id:
         return
     try:
         execute_sql(
-            "UPDATE delivery_logs SET status = ?, provider_response = ? WHERE id = ?",
-            (status, response[:400], log_id),
+            "UPDATE delivery_logs SET status = ?, provider_response = ?, provider_message_id = ? WHERE id = ?",
+            (status, response[:400], provider_message_id, log_id),
             commit=True,
         )
     except Exception:
-        pass
+        try:
+            execute_sql(
+                "UPDATE delivery_logs SET status = ?, provider_response = ? WHERE id = ?",
+                (status, response[:400], log_id),
+                commit=True,
+            )
+        except Exception:
+            pass

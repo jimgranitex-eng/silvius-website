@@ -189,6 +189,31 @@ CANONICAL_TABLES: Dict[str, str] = {
             created_at TEXT DEFAULT CURRENT_TIMESTAMP
         )
     ''',
+    # --- Send integrity (Fix-It-All Desk B, 2026-12-10; Assurance
+    # A-1/A-5): provider suppressions + the delivery-event timeline.
+    # Module of record: send_integrity.py (additive only).
+    'suppressions': '''
+        CREATE TABLE IF NOT EXISTS suppressions (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            email TEXT,
+            kind TEXT,
+            provider_id TEXT,
+            created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+            UNIQUE(email, kind)
+        )
+    ''',
+    'delivery_events': '''
+        CREATE TABLE IF NOT EXISTS delivery_events (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            delivery_log_id INTEGER,
+            provider_message_id TEXT,
+            email TEXT,
+            event_type TEXT,
+            event_at TEXT,
+            detail TEXT,
+            created_at TEXT DEFAULT CURRENT_TIMESTAMP
+        )
+    ''',
     # --- Numbering + retention CRM (James's order 2026-12-10 01:06 ET;
     # module of record: customer_crm.py) ---
     'crm_counters': '''
@@ -468,6 +493,9 @@ _MIGRATION_ALTERS: List[str] = [
     # data is never a column anywhere (Square-Collects rule).
     "ALTER TABLE subscribers ADD COLUMN customer_no TEXT",
     "ALTER TABLE revenue_ledger ADD COLUMN cycle_no INTEGER",
+    # Send integrity A-5 (2026-12-10): the Resend message id on the
+    # delivery ledger row — the join key for provider webhook events.
+    "ALTER TABLE delivery_logs ADD COLUMN provider_message_id TEXT",
 ]
 
 

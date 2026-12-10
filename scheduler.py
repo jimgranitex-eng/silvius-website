@@ -60,6 +60,63 @@ def _should_deliver_now(preferred: str, now: datetime.datetime, window_min: int 
     # If preferred is 09:00 and now is 09:14, pref_min=540 now_min=554 => 540>539 true => deliver
     return False
 
+def _book_integrity_gate(set_setting_fn, where):
+    """A-4 pre-send book-integrity gate (2026-12-10, mirrors app.py):
+    PRAGMA integrity_check on the live book; fail-closed with the
+    alarm setting set so the patrol sees why sends are held."""
+    try:
+        import send_integrity as _si
+        from db import get_connection as _gc
+        _conn = _gc()
+        try:
+            ok, detail = _si.book_integrity_ok(_conn)
+        finally:
+            _conn.close()
+    except Exception as e:
+        ok, detail = False, f'integrity gate error: {e}'
+    if not ok:
+        logger.error('[INTEGRITY-GATE] %s: book integrity_check FAILED: %s', where, detail)
+        if set_setting_fn:
+            try:
+                set_setting_fn('scheduler_integrity_alarm',
+                               f'{where}: integrity_check failed: {detail}')
+                set_setting_fn('scheduler_last_delivery_alarm',
+                               f'Book integrity_check failed at {where} — sends held (fail-closed)')
+            except Exception:
+                pass
+    return ok
+
+
+def _fire_monitoring_alert(set_setting_fn, execute_sql_fn):
+    """A-3 (2026-12-10, mirrors app.py): invoke monitoring.maybe_alert
+    with the house alert channel as send_fn — the alert lands on the
+    monitoring_last_alert_* settings the patrol reads, plus an
+    agent_audit row. Never raises."""
+    try:
+        import monitoring as _mon
+
+        def _send(subject, body):
+            if set_setting_fn:
+                try:
+                    set_setting_fn('monitoring_last_alert_at',
+                                   datetime.datetime.utcnow().isoformat())
+                    set_setting_fn('monitoring_last_alert_subject',
+                                   str(subject)[:200])
+                except Exception:
+                    pass
+            try:
+                execute_sql_fn(
+                    "INSERT INTO agent_audit (timestamp, agent, task, source, reason) VALUES (CURRENT_TIMESTAMP, 'MonitorAgent', ?, 'house-alert', ?)",
+                    (str(subject)[:200], str(body)[:500]), commit=True)
+            except Exception:
+                pass
+
+        return bool(_mon.maybe_alert(send_fn=_send))
+    except Exception as e:
+        logger.debug('monitoring alert invocation failed: %s', e)
+        return False
+
+
 def init_scheduler(app_context_fn, seed_fn, get_setting_fn, set_setting_fn,
                    scalar_fn, fetch_one_fn, execute_sql_fn, sign_token_fn,
                    render_template_fn, delivery_send_fn):
@@ -104,6 +161,10 @@ def init_scheduler(app_context_fn, seed_fn, get_setting_fn, set_setting_fn,
                 _app._scheduled_trial_drip_safety_net()
         except Exception as e:
             logger.warning(f"[SCHEDULER] Drip safety net failed: {e}")
+
+    # A-4: the scheduler does not start against a corrupt book.
+    if not _book_integrity_gate(set_setting_fn, 'scheduler start (scheduler.py)'):
+        return None
 
     def _support_housekeeping():
         try:
@@ -242,6 +303,9 @@ def _scheduled_daily_delivery(seed_fn, get_setting_fn, scalar_fn, fetch_one_fn,
                                execute_sql_fn, sign_token_fn, render_template_fn,
                                delivery_send_fn, app_context_fn, set_setting_fn=None):
     """Send newsletters — windowed by preferred_delivery_time, idempotent, holiday-aware."""
+    # A-4: no tick sends against a book that fails integrity_check.
+    if not _book_integrity_gate(set_setting_fn, 'beat start (scheduler.py)'):
+        return
     try:
         if get_setting_fn('system_killed') == '1':
             logger.info("[SCHEDULER] Daily delivery skipped: Kill switch active")
@@ -340,6 +404,7 @@ def _scheduled_daily_delivery(seed_fn, get_setting_fn, scalar_fn, fetch_one_fn,
 
         sent_count = 0
         skipped_no_content = 0
+        failed_count = 0
         for sub in target_subs:
             try:
                 email = sub['email']
@@ -399,6 +464,8 @@ def _scheduled_daily_delivery(seed_fn, get_setting_fn, scalar_fn, fetch_one_fn,
                         html_body = final_body
 
                     ok = delivery_send_fn(email, f"Silvius Intel: {topic.capitalize()}", html_body)
+                    if not ok:
+                        failed_count += 1
                     if ok:
                         sent_count += 1
                         # Served stamp — only on a proven send (Leg 2 note
@@ -419,6 +486,7 @@ def _scheduled_daily_delivery(seed_fn, get_setting_fn, scalar_fn, fetch_one_fn,
                         except Exception:
                             pass
             except Exception as e:
+                failed_count += 1
                 logger.warning("[SCHEDULER] Delivery failed: %s", e)
 
         # Health telemetry
@@ -428,8 +496,19 @@ def _scheduled_daily_delivery(seed_fn, get_setting_fn, scalar_fn, fetch_one_fn,
                 set_setting_fn('scheduler_last_delivery_sent', str(sent_count))
                 set_setting_fn('scheduler_last_delivery_skipped', str(skipped_no_content))
                 set_setting_fn('scheduler_last_pending', str(len(subs)))
+                # Assurance Leg 5/A-3: failed sends surface as the named
+                # alarm setting (patrol backup read) AND fire the
+                # monitoring alert through the house channel.
+                set_setting_fn('scheduler_last_delivery_failed', str(failed_count))
+                if failed_count > 0:
+                    set_setting_fn('scheduler_last_delivery_alarm',
+                                   f"{failed_count} send(s) failed in the {now.strftime('%H:%M')} UTC tick — see delivery_logs status='failed'")
+                else:
+                    set_setting_fn('scheduler_last_delivery_alarm', '')
             except Exception:
                 pass
+        if failed_count > 0:
+            _fire_monitoring_alert(set_setting_fn, execute_sql_fn)
         if sent_count > 0 or skipped_no_content > 0:
             logger.info("[SCHEDULER] Windowed delivery complete: %d sent, %d skipped(no content), pending %d", sent_count, skipped_no_content, len(subs))
             try:
