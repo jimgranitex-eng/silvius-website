@@ -1631,7 +1631,8 @@ def api_admin_growth_lead_update():
     execute_sql('''
         CREATE TABLE IF NOT EXISTS revenue_ledger (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
-            subscriber_id INTEGER, amount REAL, currency TEXT DEFAULT 'USD',
+            subscriber_id INTEGER, customer_email TEXT, amount REAL,
+            currency TEXT DEFAULT 'USD', status TEXT,
             transaction_id TEXT, source TEXT, created_at TEXT DEFAULT CURRENT_TIMESTAMP
         )
     ''', commit=True)

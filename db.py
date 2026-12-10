@@ -151,8 +151,10 @@ CANONICAL_TABLES: Dict[str, str] = {
         CREATE TABLE IF NOT EXISTS revenue_ledger (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             subscriber_id INTEGER,
+            customer_email TEXT,
             amount REAL,
             currency TEXT DEFAULT 'USD',
+            status TEXT,
             transaction_id TEXT,
             source TEXT,
             created_at TEXT DEFAULT CURRENT_TIMESTAMP
@@ -253,6 +255,13 @@ _MIGRATION_ALTERS: List[str] = [
     "ALTER TABLE subscribers ADD COLUMN past_due_since TEXT",
     "ALTER TABLE subscribers ADD COLUMN cancelled_at TEXT",
     "ALTER TABLE subscribers ADD COLUMN cancel_reason TEXT",
+    # Fix wave (2026-12-09, scale-sim D1): blueprints/billing.py and
+    # blueprints/bridge_rail.py write customer_email + status on every
+    # ledger row (insert AND the (transaction_id, status) idempotency
+    # select). A DB born from this schema alone 500'd the first signed
+    # payment event ("no such column: status"). Additive only.
+    "ALTER TABLE revenue_ledger ADD COLUMN customer_email TEXT",
+    "ALTER TABLE revenue_ledger ADD COLUMN status TEXT",
 ]
 
 
