@@ -7677,6 +7677,14 @@ try:
 except Exception as _bill_e:
     import logging as _bp_log4
     _bp_log4.getLogger('silvius').warning(f'billing blueprint not loaded: {_bill_e}')
+try:
+    from blueprints.bridge_rail import bridge_bp
+    app.register_blueprint(bridge_bp)
+    import logging as _bp_log5
+    _bp_log5.getLogger('silvius').info('Bridge rail blueprint loaded: /api/bridge/* + /webhook/stripe-bridge (DARK unless BRIDGE_RAIL=on)')
+except Exception as _bridge_e:
+    import logging as _bp_log6
+    _bp_log6.getLogger('silvius').warning(f'bridge rail blueprint not loaded: {_bridge_e}')
 
 try:
     from dashboard_helpers import *  # noqa: F401,F403
