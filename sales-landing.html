@@ -30,27 +30,45 @@
   .btn-em{background:var(--em)} .btn-em:hover{background:var(--em2)}
   .fine{color:var(--mut);font-size:12.5px;text-align:center;margin-top:10px}
   .grid{display:grid;gap:18px}
-  @media(min-width:820px){.grid-3{grid-template-columns:repeat(3,1fr)}.grid-4{grid-template-columns:repeat(4,1fr)}.grid-2{grid-template-columns:repeat(2,1fr)}}
+  @media(min-width:820px){.grid-3{grid-template-columns:repeat(3,1fr)}.grid-2{grid-template-columns:repeat(2,1fr)}}
   .card{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:22px}
   .card h3{margin:0 0 8px;font-size:18px}
   .card p,.card li{color:var(--mut);font-size:14.5px}
   .card ul{margin:8px 0 0;padding-left:18px}
-  .step-n{display:inline-block;background:var(--blue);color:#fff;font-weight:800;border-radius:999px;width:26px;height:26px;line-height:26px;text-align:center;font-size:14px;margin-bottom:8px}
   .price{font-size:36px;font-weight:800;color:#fff;margin:6px 0}
   .price span{font-size:14px;color:var(--mut);font-weight:400}
   .pop{border:2px solid var(--em2)}
   .pop-tag{background:var(--em);color:#fff;font-size:11px;font-weight:700;padding:3px 10px;border-radius:999px;display:inline-block;margin-bottom:8px}
+  /* Mechanism: the 3-step visual */
+  .mech{display:grid;gap:14px;align-items:stretch}
+  @media(min-width:820px){.mech{grid-template-columns:1fr auto 1fr auto 1fr}}
+  .mech .card{text-align:center}
+  .mech .arrow{align-self:center;text-align:center;color:var(--blue2);font-size:26px;font-weight:800}
+  .mech .step-n{display:inline-block;background:var(--blue);color:#fff;font-weight:800;border-radius:999px;padding:4px 14px;font-size:13px;letter-spacing:.08em;margin-bottom:10px}
+  /* Hero + trial forms */
+  .hero-form{max-width:520px;margin:0 auto;display:flex;gap:10px}
+  .hero-form input{flex:1}
   form .row{margin-bottom:12px;text-align:left}
   label{display:block;font-size:12.5px;color:var(--mut);margin-bottom:5px}
-  input,select{width:100%;background:#0b1220;border:1px solid var(--line);border-radius:10px;color:var(--ink);padding:11px 12px;font-size:14.5px}
+  input,select{width:100%;background:#0b1220;border:1px solid var(--line);border-radius:10px;color:var(--ink);padding:12px;font-size:15px}
   .form-shell{max-width:520px;margin:0 auto;background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:26px}
-  #trial-msg{font-size:13px;margin-top:12px;text-align:center;min-height:18px}
+  .form-msg{font-size:13px;margin-top:12px;text-align:center;min-height:18px}
   .ok{color:#34d399}.err{color:#f87171}
-  footer{border-top:1px solid var(--line);padding:26px 0 40px;color:var(--mut);font-size:13px;text-align:center}
-  footer .sig{color:var(--ink);font-size:14.5px}
   .promise{background:var(--panel2);border:1px solid var(--line);border-radius:16px;padding:24px;max-width:760px;margin:0 auto}
   .promise p{color:var(--mut);font-size:15px}
   .promise strong{color:var(--ink)}
+  details.faq{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px 18px;max-width:760px;margin:0 auto 10px}
+  details.faq summary{cursor:pointer;font-weight:700;font-size:15.5px}
+  details.faq p{color:var(--mut);font-size:14.5px;margin:8px 0 2px}
+  footer{border-top:1px solid var(--line);padding:26px 0 40px;color:var(--mut);font-size:13px;text-align:center}
+  footer .sig{color:var(--ink);font-size:14.5px}
+  /* Sticky mobile CTA — phones only; the footer stays fully reachable */
+  .sticky-cta{display:none}
+  @media(max-width:819px){
+    .sticky-cta{display:block;position:fixed;left:0;right:0;bottom:0;background:var(--panel2);border-top:1px solid var(--line);padding:10px 14px;z-index:50;text-align:center}
+    .sticky-cta a{display:block;background:var(--em);color:#fff;font-weight:700;padding:12px;border-radius:10px;text-decoration:none;font-size:15.5px}
+    body{padding-bottom:64px}
+  }
 </style>
 </head>
 <body>
@@ -62,46 +80,39 @@
 </header>
 
 <main>
-  <!-- HERO — one action: start the trial -->
+  <!-- 1 · RELEVANCE — hero: one email field, one dominant CTA -->
   <section>
     <div class="wrap">
       <h1>A briefing on the topic you choose —<br>that answers to you.</h1>
       <p class="lede">Silvius is an AI-curated briefing built from real-time information, delivered to your inbox at the time you pick. After every issue, you grade it — and your grades shape the briefings that follow: the length, the depth, the photos, the style.</p>
-      <div class="cta-row">
-        <a class="btn" href="#trial">Start my 3-day free trial</a>
-        <p class="fine">Free for 3 days. No credit card — the trial cannot charge you, because there is nothing to charge.</p>
-      </div>
+      <form class="hero-form" id="hero-form" novalidate>
+        <input type="email" id="hero-email" placeholder="Enter email" autocomplete="email" aria-label="Email">
+        <button type="submit" class="btn btn-em">Start free</button>
+      </form>
+      <p class="form-msg" id="hero-msg" role="status"></p>
+      <p class="fine">Free for 3 days. No credit card — the trial cannot charge you, because there is nothing to charge.</p>
     </div>
   </section>
 
-  <!-- HOW IT WORKS — one action: start the trial -->
+  <!-- 2 · MECHANISM — Curate → Analyze → Deliver -->
   <section>
     <div class="wrap">
       <h2>How it works</h2>
-      <div class="grid grid-4">
-        <div class="card"><span class="step-n">1</span><h3>Pick your topic</h3><p>Lifestyle, home renovation, kitchen ideas, fashion, travel, food, productivity — you choose the beat.</p></div>
-        <div class="card"><span class="step-n">2</span><h3>It arrives at your time</h3><p>Weekly on Starter, every day on Standard and Premium — at the delivery time you set.</p></div>
-        <div class="card"><span class="step-n">3</span><h3>You grade every issue</h3><p>A star rating and plain tags — too long, too technical, photo liked, style not for me. Thirty seconds, on the issue itself.</p></div>
-        <div class="card"><span class="step-n">4</span><h3>It adapts to you</h3><p>Your grading history shapes what you get next. And you never receive the same briefing twice — a piece 90% alike to one you already got is refused at the door.</p></div>
+      <div class="mech">
+        <div class="card"><span class="step-n">STEP 1</span><h3>Curate</h3><p>Live reporting on your chosen topic is gathered and read — newest first, never a recycled archive, never invented filler.</p></div>
+        <div class="arrow" aria-hidden="true">→</div>
+        <div class="card"><span class="step-n">STEP 2</span><h3>Analyze</h3><p>The reporting is weighed and shaped into one considered briefing — and tuned by the grades you gave the issues before it.</p></div>
+        <div class="arrow" aria-hidden="true">→</div>
+        <div class="card"><span class="step-n">STEP 3</span><h3>Deliver</h3><p>It lands in your inbox at your time — weekly on Starter, every day on Standard and Premium. You never receive the same briefing twice: a piece 90% alike to one you already got is refused at the door.</p></div>
       </div>
-      <div class="cta-row"><a class="btn" href="#trial">Try it free for 3 days</a></div>
+      <div class="grid grid-2" style="margin-top:18px">
+        <div class="card"><h3>You grade every issue</h3><p>A star rating and plain tags — too long, too technical, photo liked, style not for me. Thirty seconds, on the issue itself. Most newsletters never ask; Silvius keeps the record and writes the next one accordingly.</p></div>
+        <div class="card"><h3>Curation, not a firehose</h3><p>One briefing with room to read it — instead of forty tabs and an algorithm shouting for your attention.</p></div>
+      </div>
     </div>
   </section>
 
-  <!-- WHAT IT IS — one action: start the trial -->
-  <section>
-    <div class="wrap">
-      <h2>What you are actually getting</h2>
-      <div class="grid grid-3">
-        <div class="card"><h3>Real information, newest first</h3><p>Each briefing is drawn from live reporting on your topic and served newest-first — not a recycled archive, not invented filler.</p></div>
-        <div class="card"><h3>Curation, not a firehose</h3><p>One considered briefing, with room to read it — instead of forty tabs and an algorithm shouting for your attention.</p></div>
-        <div class="card"><h3>A letter that learns</h3><p>Most newsletters never ask. Silvius asks after every issue, keeps the record, and writes the next one accordingly.</p></div>
-      </div>
-      <div class="cta-row"><a class="btn" href="#trial">Start the free trial</a></div>
-    </div>
-  </section>
-
-  <!-- PRICING — one action per card: join that plan -->
+  <!-- 3 · CONFIDENCE — plans, the refund promise, the objections answered -->
   <section id="pricing">
     <div class="wrap">
       <h2>Plans</h2>
@@ -145,7 +156,6 @@
     </div>
   </section>
 
-  <!-- THE REFUND PROMISE — one action: start the trial -->
   <section>
     <div class="wrap">
       <h2>The refund promise, in plain words</h2>
@@ -154,11 +164,37 @@
         <p>That promise covers every charge — including a duplicate charge, a charge taken after you cancelled, a charge for a period whose briefings we did not deliver, a charge the cardholder says was unauthorized, and a charge taken under a defective disclosure.</p>
         <p>One condition, stated up front: a customer who takes a refund is closed to further service — we will not sell to that customer again. Cancelling is different from a refund: cancelling stops the next charge, you keep what you paid for, and the door stays open.</p>
       </div>
-      <div class="cta-row"><a class="btn" href="#trial">Start free — decide in 3 days</a></div>
+      <div class="grid grid-3" style="margin-top:18px">
+        <div class="card"><h3>No spam</h3><p>You receive the briefing you subscribed to, and the messages about your own account. Nothing else, no marketing blasts on the side.</p></div>
+        <div class="card"><h3>One-click unsubscribe</h3><p>Every briefing carries an unsubscribe link. One click stops the mail — immediately, no retention maze, no phone call.</p></div>
+        <div class="card"><h3>Your data stays yours</h3><p>Your contact data is used to deliver your briefing and is never sold to third-party data brokers. Card details are collected by Square — we never hold them.</p></div>
+      </div>
     </div>
   </section>
 
-  <!-- THE TRIAL FORM — the page's primary action -->
+  <section>
+    <div class="wrap">
+      <h2>Questions</h2>
+      <details class="faq">
+        <summary>How does the free trial work?</summary>
+        <p>Three days of full access, starting when you sign up. No credit card is taken, so the trial cannot turn into a charge — joining a paid plan afterwards is a separate step, taken only if you choose it.</p>
+      </details>
+      <details class="faq">
+        <summary>When am I charged, and how do I cancel?</summary>
+        <p>Paid plans are billed monthly through Square, on the 1st of the month. Cancel at any time by the same steps you used to sign up: cancelling stops the next charge, you keep access to the end of the period you paid for, and there is no cancellation fee.</p>
+      </details>
+      <details class="faq">
+        <summary>What if I want a refund?</summary>
+        <p>Ask, and we refund — in full, at once, any time within 3 months of the end of your last service, paid from our refund reserve through Square. One condition: a customer who takes a refund is closed to further service. The full policy is in the <a href="/terms">terms</a>.</p>
+      </details>
+      <details class="faq">
+        <summary>Where is Silvius available?</summary>
+        <p>To subscribers in the United States, Canada, the United Kingdom, Ireland, Spain, Australia, Japan, Switzerland, and Singapore.</p>
+      </details>
+    </div>
+  </section>
+
+  <!-- 4 · ACTION — the signup form: two fields -->
   <section id="trial">
     <div class="wrap">
       <h2>Start your 3-day free trial</h2>
@@ -178,27 +214,15 @@
             </select>
           </div>
           <div class="row">
-            <label for="t-time">Preferred delivery time</label>
-            <input type="time" id="t-time" value="07:30">
-          </div>
-          <div class="row">
-            <label for="t-frequency">Frequency</label>
-            <select id="t-frequency">
-              <option value="daily">Daily (Standard/Premium)</option>
-              <option value="weekly">Weekly (Starter-style)</option>
-            </select>
-          </div>
-          <div class="row">
             <label for="t-email">Email</label>
             <input type="email" id="t-email" placeholder="Enter email" autocomplete="email">
           </div>
           <div class="cta-row" style="margin-top:16px">
             <button type="submit" class="btn btn-em" style="width:100%">Start Trial</button>
           </div>
-          <p id="trial-msg" role="status"></p>
+          <p class="form-msg" id="trial-msg" role="status"></p>
         </form>
       </div>
-      <p class="fine">Available to subscribers in the United States, Canada, the United Kingdom, Ireland, Spain, Australia, Japan, Switzerland, and Singapore.</p>
     </div>
   </section>
 </main>
@@ -212,6 +236,8 @@
     <p>&copy; 2026 Silvius World. All rights reserved.</p>
   </div>
 </footer>
+
+<div class="sticky-cta"><a href="#trial">Start my 3-day free trial</a></div>
 
 <script>
 (function () {
@@ -231,23 +257,17 @@
     sessionStorage.setItem('silvius_attribution', JSON.stringify(tags));
   } catch (e) {}
 
-  var form = document.getElementById('trial-form');
-  var msg = document.getElementById('trial-msg');
-  form.addEventListener('submit', function (ev) {
-    ev.preventDefault();
-    var email = (document.getElementById('t-email').value || '').trim();
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-      msg.className = 'err';
-      msg.textContent = 'Please enter a valid email.';
+  function startTrial(email, topic, msgEl) {
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email || '')) {
+      msgEl.className = 'form-msg err';
+      msgEl.textContent = 'Please enter a valid email.';
       return;
     }
-    msg.className = '';
-    msg.textContent = 'Activating... (first launch may take up to 30s)';
+    msgEl.className = 'form-msg';
+    msgEl.textContent = 'Activating... (first launch may take up to 30s)';
     var body = {
       email: email,
-      topic: document.getElementById('t-topic').value,
-      preferred_delivery_time: document.getElementById('t-time').value || '07:30',
-      preferred_frequency: document.getElementById('t-frequency').value,
+      topic: topic || 'General',
       source: 'sales',
       landing_page: '/sales'
     };
@@ -259,13 +279,28 @@
     }).then(function (resp) {
       return resp.json().catch(function () { return {}; }).then(function (payload) {
         if (!resp.ok) throw new Error(payload.message || payload.error || 'Server Error');
-        msg.className = 'ok';
-        msg.textContent = 'Trial activated! Check your inbox.';
+        msgEl.className = 'form-msg ok';
+        msgEl.textContent = 'Trial activated! Check your inbox.';
       });
     }).catch(function (err) {
-      msg.className = 'err';
-      msg.textContent = 'System busy: ' + (err && err.message ? err.message : 'please try again in a moment.');
+      msgEl.className = 'form-msg err';
+      msgEl.textContent = 'System busy: ' + (err && err.message ? err.message : 'please try again in a moment.');
     });
+  }
+
+  var heroForm = document.getElementById('hero-form');
+  heroForm.addEventListener('submit', function (ev) {
+    ev.preventDefault();
+    startTrial((document.getElementById('hero-email').value || '').trim(),
+               'General', document.getElementById('hero-msg'));
+  });
+
+  var trialForm = document.getElementById('trial-form');
+  trialForm.addEventListener('submit', function (ev) {
+    ev.preventDefault();
+    startTrial((document.getElementById('t-email').value || '').trim(),
+               document.getElementById('t-topic').value,
+               document.getElementById('trial-msg'));
   });
 })();
 </script>

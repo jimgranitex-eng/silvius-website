@@ -184,6 +184,43 @@ class LandingPageTests(unittest.TestCase):
         self.assertEqual(events, [],
                          'no tags on arrival -> no attribution row')
 
+    def test_10_staging_input_blocks(self):
+        """STAGING-2026-12-10-AI-SALES-FORCE-ARCHITECTURE §2, adopted
+        where it strengthens the page: Relevance -> Mechanism ->
+        Confidence -> Action; hero = one email field + one CTA; the
+        3-step mechanism; the objection block; FAQ <= 4; sticky mobile
+        CTA; at most 2 form fields; NO social-proof numbers."""
+        p = self.page
+        # Block order on the page.
+        order = [p.index('id="hero-form"'), p.index('Curate'),
+                 p.index('id="pricing"'), p.index('id="trial"')]
+        self.assertEqual(order, sorted(order))
+        # Mechanism visual: Curate -> Analyze -> Deliver.
+        mech = [p.index(w) for w in ('Curate', 'Analyze', 'Deliver')]
+        self.assertEqual(mech, sorted(mech))
+        # Hero: exactly one field (the email), one dominant CTA.
+        hero = p[p.index('id="hero-form"'):p.index('</form>')]
+        self.assertEqual(hero.count('<input'), 1)
+        self.assertIn('id="hero-email"', hero)
+        # The signup form: at most 2 fields (topic + email).
+        form = p[p.index('id="trial-form"'):]
+        form = form[:form.index('</form>')]
+        self.assertEqual(form.count('<input') + form.count('<select'), 2)
+        # Objection block — all three true of the live product.
+        self.assertIn('No spam', p)
+        self.assertIn('One-click unsubscribe', p)
+        self.assertIn('never sold to third-party data brokers', p)
+        # FAQ: at most 4 questions.
+        self.assertLessEqual(p.count('class="faq"'), 4)
+        self.assertGreaterEqual(p.count('class="faq"'), 1)
+        # Sticky mobile CTA present.
+        self.assertIn('class="sticky-cta"', p)
+        # HARD EXCLUSIONS: no social-proof numbers, no featured-in
+        # logos, no invented operator counts.
+        self.assertNotIn('operators already inside', p)
+        self.assertNotIn('Featured in', p)
+        self.assertIsNone(re.search(r'Join [\d,]+\+? [Rr]eaders', p))
+
     # ---------- the neighbouring doors stay as verified ----------
 
     def test_09_neighbour_doors_unchanged(self):
