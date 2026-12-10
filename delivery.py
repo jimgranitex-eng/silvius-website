@@ -281,8 +281,13 @@ def delivery_agent_send(
                 _stamp = _crm2.piece_stamp(
                     _sconn, _asset_id,
                     subscriber_id=_ssub[0] if _ssub else None)
+                # CC-3 (Fix Wave 3): stamp line carries the scannable
+                # verify URL for this piece's SLV-ISSUE code.
+                import verify_code as _vc3
                 html_content = _ct2.inject_stamp_line(
-                    html_content, _crm2.render_stamp_line(_stamp))
+                    html_content, _vc3.stamp_line_with_verify(
+                        _stamp, os.environ.get('BASE_URL')
+                        or 'https://silvius.world'))
             finally:
                 _sconn.close()
         except Exception as _st_e:

@@ -3618,8 +3618,13 @@ def delivery_agent_send(target_email, subject, html_content, article_id=None):
                 _stamp = _crm2.piece_stamp(
                     _sconn, _asset_id,
                     subscriber_id=_ssub[0] if _ssub else None)
+                # CC-3 (Fix Wave 3): the stamp line carries the
+                # scannable verify URL for this piece's SLV-ISSUE code.
+                import verify_code as _vc3
                 html_content = _ct2.inject_stamp_line(
-                    html_content, _crm2.render_stamp_line(_stamp))
+                    html_content, _vc3.stamp_line_with_verify(
+                        _stamp, os.environ.get('BASE_URL')
+                        or 'https://silvius.world'))
             finally:
                 _sconn.close()
         except Exception as _st_e:
@@ -3889,18 +3894,45 @@ def _enqueue_trial_activation(payload):
                         _c2.close()
                 except Exception:
                     pass
+                # T360-4 (Fix Wave 3): per-subscriber hero rotation —
+                # when the caller supplied no hero, choose the topic
+                # pool photograph THIS subscriber has gone longest
+                # without (hero_rotation), instead of letting the
+                # renderer roll dice over a 5-photo pool. A supplied
+                # hero is never overridden. Best-effort: any failure
+                # leaves the renderer's own fallback in charge.
+                _hero_override = payload.get('hero_image')
+                if not _hero_override:
+                    try:
+                        import hero_rotation as _hr3
+                        from db import get_connection as _gc3
+                        _vk3 = 'default'
+                        for _k3 in GLOBAL_IMAGE_MAP:
+                            if _k3 in str(tp).lower():
+                                _vk3 = _k3
+                                break
+                        _pool3 = GLOBAL_IMAGE_MAP.get(
+                            _vk3, GLOBAL_IMAGE_MAP['default'])
+                        _c3 = _gc3()
+                        try:
+                            _hero_override = _hr3.hero_for_subscriber(
+                                _c3, _pool3, email=em)
+                        finally:
+                            _c3.close()
+                    except Exception:
+                        _hero_override = None
                 # v11.0.6-1920s: Use the Vintage Newsletter Engine
                 raw_intelligence_content = generate_premium_newsletter_1920s_v11_0_6(
                     newsletter_sections=[{
                         'title': tp,
                         'html': content_html or "<p>Welcome to Silvius.</p>",
-                        'image': payload.get('hero_image'),
+                        'image': _hero_override,
                         'raw_text': content_html or "",
                         'link': ''
                     }],
                     topic=tp,
                     body_override=None,
-                    hero_image_override=payload.get('hero_image'),
+                    hero_image_override=_hero_override,
                     source_ledger_override=None,
                     photo_count=_adj['photo_count'],
                     length_band=_adj['length_band']
@@ -8344,6 +8376,13 @@ def generate_premium_newsletter_v11_0_5(newsletter_sections, topic="General", bo
             vault_key = key
             break
     _photo_pool = GLOBAL_IMAGE_MAP.get(vault_key, GLOBAL_IMAGE_MAP['default'])
+    # T360-4 (Fix Wave 3): pool hygiene — distinct photographs only
+    # (the DEF-1/TECH-5 double slot is one photo, counted once).
+    try:
+        import hero_rotation as _hr_pool
+        _photo_pool = _hr_pool.dedupe_pool(_photo_pool)
+    except Exception:
+        pass
     hero_image = hero_image_override or None
     if not hero_image:
         # Vault fallback — pick random topic-appropriate image with IMAGE_ID tracking
@@ -8523,6 +8562,13 @@ def generate_premium_newsletter_1920s_v11_0_6(newsletter_sections, topic="Genera
             vault_key = k
             break
     _photo_pool = GLOBAL_IMAGE_MAP.get(vault_key, GLOBAL_IMAGE_MAP['default'])
+    # T360-4 (Fix Wave 3): pool hygiene — distinct photographs only
+    # (the DEF-1/TECH-5 double slot is one photo, counted once).
+    try:
+        import hero_rotation as _hr_pool
+        _photo_pool = _hr_pool.dedupe_pool(_photo_pool)
+    except Exception:
+        pass
     hero_image = hero_image_override or None
     if not hero_image:
         hero_image = random.choice(_photo_pool) if _photo_pool else GLOBAL_IMAGE_MAP['default'][0]
@@ -8755,6 +8801,14 @@ try:
 except Exception as _grd_e:
     import logging as _bp_log9g
     _bp_log9g.getLogger('silvius').warning(f'grading blueprint not loaded: {_grd_e}')
+try:
+    from blueprints.verify import verify_bp
+    app.register_blueprint(verify_bp)
+    import logging as _bp_log12v
+    _bp_log12v.getLogger('silvius').info('Verify blueprint loaded: /verify/<code> + /api/verify/<code> (CC-3 scannable verify code; Fix Wave 3, 2026-12-10)')
+except Exception as _ver_e:
+    import logging as _bp_log13v
+    _bp_log13v.getLogger('silvius').warning(f'verify blueprint not loaded: {_ver_e}')
 try:
     from blueprints.bridge_rail import bridge_bp
     app.register_blueprint(bridge_bp)
