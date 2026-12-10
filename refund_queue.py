@@ -14,6 +14,20 @@ THE LAW THIS IMPLEMENTS
     rail and logs every step.
   * A per-item remove control lets an item be struck from the list
     BEFORE the click; a struck item is never executed.
+  * THE REFUND POLICY THE QUEUE SERVES (James's LRH ruling,
+    2026-12-10 14:54 ET — HCO PL 23 Oct 1963 / 1 Aug 1966, Desk 2
+    of the Refund Economics Dossier): a refund demand is granted
+    IN FULL, at once — no fight, no delay, no changed-mind window.
+    The demand window is 3 months from the end of the customer's
+    last service; refunds are paid from the house reserve. The
+    owner's Approve-All click above remains the authorization
+    (his standing design, unchanged); 'at once' governs the
+    handling around it. The one consequence LRH attaches: a
+    customer who takes a refund is CLOSED to further service —
+    execution stamps the subscriber record (closed_to_service_at)
+    and writes the timeline event, so a later re-signup by that
+    customer is flagged by service_closure(), never silently
+    accepted. Flagging only: no sale is blocked by this module.
 
 WHAT ALREADY EXISTED (built on, not duplicated):
   * support_fleet.py — refund-class tickets draw #SIL-REF-#### from
@@ -124,6 +138,18 @@ def ensure_tables(conn):
     if cols and "executing_at" not in cols:
         cur.execute(
             "ALTER TABLE refund_requests ADD COLUMN executing_at TEXT")
+    # LRH form (James's ruling, 2026-12-10): the refundee-closed
+    # stamp lives on the subscriber record. Additive + best-effort:
+    # a bare book may have no subscribers table at all.
+    try:
+        sub_cols = [r[1] for r in cur.execute(
+            "PRAGMA table_info(subscribers)").fetchall()]
+        if sub_cols and "closed_to_service_at" not in sub_cols:
+            cur.execute(
+                "ALTER TABLE subscribers"
+                " ADD COLUMN closed_to_service_at TEXT")
+    except sqlite3.OperationalError:
+        pass
     conn.commit()
 
 
@@ -675,6 +701,29 @@ def _record_refund_effects(conn, item, square_refund_id, at):
             currency=item['currency'],
             note=f'refund executed via Square ({square_refund_id});'
                  f' batch-approved by the owner', at=at)
+    # 4b. The LRH consequence (James's ruling, 2026-12-10): a
+    #     customer who takes a refund is closed to further service.
+    #     Stamp the subscriber record and write the timeline event,
+    #     so a later re-signup by this customer is flagged (see
+    #     service_closure()), never silently accepted. Flagging
+    #     only — nothing here blocks a sale.
+    if item['subscriber_id'] is not None:
+        try:
+            cur.execute(
+                "UPDATE subscribers SET closed_to_service_at = ?"
+                " WHERE id = ? AND closed_to_service_at IS NULL",
+                (at, item['subscriber_id']))
+            conn.commit()
+        except sqlite3.OperationalError:
+            pass  # subscribers table/column absent in a bare book
+        crm.record_event(
+            conn, item['subscriber_id'], 'closed_to_further_service',
+            ref=item['ref_no'], amount=item['amount'],
+            currency=item['currency'],
+            note='refundee closed to further service (LRH refund'
+                 ' policy; no re-sale) — a re-signup by this'
+                 ' customer must be flagged, not silently accepted',
+            at=at)
     # 4. The linked ticket closes with the outcome (RJ-395: after the
     #    click, the desk confirms and closes with the reference).
     if item['ticket_id'] is not None:
@@ -693,6 +742,35 @@ def _record_refund_effects(conn, item, square_refund_id, at):
             conn.commit()
         except sqlite3.OperationalError:
             pass  # ticket store absent in a bare book
+
+
+def service_closure(conn, email=None, subscriber_id=None):
+    """The re-signup FLAG (LRH form, James's ruling 2026-12-10):
+    returns {'closed': True, 'closed_at': ..., 'subscriber_id': ...}
+    when this customer has taken a refund and is therefore closed
+    to further service, else {'closed': False}. Read-only — it
+    flags; it never blocks. Signup surfaces consult it so a
+    refundee's return is a named event, not a silent acceptance."""
+    ensure_tables(conn)
+    row = None
+    try:
+        if subscriber_id is not None:
+            row = conn.execute(
+                "SELECT id, closed_to_service_at FROM subscribers"
+                " WHERE id = ?", (subscriber_id,)).fetchone()
+        elif email:
+            sub = _subscriber_by_email(conn, email)
+            if sub is not None:
+                row = conn.execute(
+                    "SELECT id, closed_to_service_at FROM subscribers"
+                    " WHERE id = ?", (sub[0],)).fetchone()
+    except sqlite3.OperationalError:
+        row = None  # no subscribers table / no closure column yet
+    if row is not None and row[1]:
+        return {'closed': True, 'closed_at': row[1],
+                'subscriber_id': row[0]}
+    return {'closed': False, 'closed_at': None,
+            'subscriber_id': row[0] if row is not None else None}
 
 
 def list_batches(conn, limit=50):

@@ -51,14 +51,14 @@ SUPPORT_FAQS = [
         "tag": "payment_failed",
         "category": "billing",
         "patterns": ["payment failed", "card declined", "charge failed", "invoice", "billing", "payment", "charge", "stripe"],
-        "responses": ["Billing help: Check `https://silvius.world/api/customer-service/payments` for your transaction. Most fails are: expired card or 3D Secure needed. Update your card on Square's own checkout page — for your security we never ask for card details, not even the last digits, by email or chat. The refund policy lives at `/terms`: a changed-mind refund of the current period's charge within 7 days of that charge, and an always-refund list (duplicate, charged-after-cancel, charged-but-not-delivered, unauthorized) at any time."],
+        "responses": ["Billing help: Check `https://silvius.world/api/customer-service/payments` for your transaction. Most fails are: expired card or 3D Secure needed. Update your card on Square's own checkout page — for your security we never ask for card details, not even the last digits, by email or chat. The refund policy lives at `/terms`: ask for a refund and we refund in full, at once — any time within 3 months of the end of your last service, duplicates, charged-after-cancel, charged-but-not-delivered and unauthorized charges included. One condition: a customer who takes a refund is closed to further service."],
         "auto_resolve": True,
     },
     {
         "tag": "refund",
         "category": "billing",
         "patterns": ["refund", "money back", "return", "chargeback", "dispute"],
-        "responses": ["Refund policy (full text at `/terms`): changed your mind — a full refund of the current period's charge if you ask within 7 days of that charge and the period's briefings are substantially unconsumed. Always refunded at any time: a duplicate charge, a charge after you cancelled, a charge for briefings we didn't deliver, or a charge you say was unauthorized. To ask, open a ticket here or at https://silvius.world/support — your request is given a #SIL-REF number and placed in the Owner's Refund Queue. Every refund is decided personally by the owner (James); no bot or AI issues refunds, instantly or otherwise. You will be told the decision on your ticket."],
+        "responses": ["Refund policy (full text at `/terms`): ask for a refund and we refund in full, at once — no argument. You can ask at any time within 3 months of the end of your last service, and refunds are paid from our refund reserve. That covers every charge, including a duplicate charge, a charge after you cancelled, briefings we didn't deliver, or a charge you say was unauthorized. One condition: a customer who takes a refund is closed to further service — we won't sell to you again. To ask, open a ticket here or at https://silvius.world/support — your request is given a #SIL-REF number and placed in the Owner's Refund Queue. Every refund is decided personally by the owner (James); no bot or AI issues refunds. You will be told the outcome on your ticket."],
         "auto_resolve": False,  # refunds are owner-decided, always human
     },
     {

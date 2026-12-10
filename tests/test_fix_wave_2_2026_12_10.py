@@ -278,7 +278,12 @@ class Wave2AppTests(unittest.TestCase):
     def test_l14_terms_carry_the_refund_policy(self):
         body = self.client.get('/terms').get_data(as_text=True)
         self.assertIn('Refund policy', body)
-        self.assertIn('7 days', body)
+        # Contract updated 2026-12-10 (James's LRH ruling, 14:54
+        # ET): the MK 7-day changed-mind assertion that stood here
+        # is replaced by the LRH-form assertions in
+        # LRHRefundConformanceTests below — a policy supersession,
+        # not a weakened gate.
+        self.assertIn('3 months', body)
         self.assertIn('#SIL-REF', body)
         self.assertIn('$2.99', body)
         self.assertIn('3 days', body)
@@ -592,6 +597,152 @@ class Wave2UnitTests(unittest.TestCase):
             conn, 'SLV-TEST-1', 'sim@example.com', other))
         self.assertFalse(ar.already_recorded_for_send_key(
             conn, 'SLV-TEST-1', 'sim@example.com', None))
+        conn.close()
+
+
+class LRHRefundConformanceTests(unittest.TestCase):
+    """James's LRH ruling (2026-12-10 14:54 ET): "The answer to
+    this question is going to be what does LRH say to do."
+    The LRH form (Refund Economics Dossier, Desk 2 — HCO PL
+    23 Oct 1963 + HCO PL 1 Aug 1966): refund at once in full any
+    refund demanded · no refund after 3 months from the end of the
+    last service · refunds paid from the dedicated reserve · a
+    refundee is closed to further service. These tests pin the
+    public copy, the FAQ surfaces, the D-playbook default, and the
+    queue's refundee-closed marking to that form, and pin the MK
+    7-day changed-mind language OUT of public copy."""
+
+    @classmethod
+    def setUpClass(cls):
+        import app as app_module
+        cls.m = app_module
+        cls.client = app_module.app.test_client()
+
+    # ---------- public copy: /terms carries the LRH form --------
+    def test_terms_carry_lrh_form(self):
+        body = self.client.get('/terms').get_data(as_text=True)
+        self.assertIn('in full, at once', body)
+        self.assertIn('within 3 months of the end of your last'
+                      ' service', body)
+        self.assertIn('refund reserve', body)
+        self.assertIn('closed to further service', body)
+        # the always-refund classes ride inside "on demand"
+        self.assertIn('duplicate charge', body)
+        self.assertIn('unauthorized', body)
+        # truthful elements kept
+        self.assertIn('on the 1st of the month', body)
+        self.assertIn('$2.99', body)
+        self.assertIn('Cancelling stops the NEXT charge', body)
+
+    def test_terms_carry_no_mk_7day_language(self):
+        body = self.client.get('/terms').get_data(as_text=True)
+        self.assertNotIn('Changed your mind', body)
+        self.assertNotIn('changed-mind', body)
+        self.assertNotIn('7 days', body)
+        self.assertNotIn('substantially unconsumed', body)
+
+    # ---------- FAQ surfaces: support_bot + knowledge base ------
+    def test_faq_surfaces_carry_lrh_form(self):
+        import support_bot
+        by_tag = {f['tag']: f['responses'][0]
+                  for f in support_bot.SUPPORT_FAQS}
+        for tag in ('refund', 'payment_failed'):
+            text = by_tag[tag]
+            self.assertIn('3 months', text, tag)
+            self.assertIn('closed to further service', text, tag)
+            self.assertNotIn('7 days', text, tag)
+            self.assertNotIn('changed-mind', text, tag)
+            self.assertNotIn('substantially unconsumed', text, tag)
+        self.assertIn('in full, at once', by_tag['refund'])
+        with open(os.path.join(REPO_ROOT, 'support_knowledge.json')) \
+                as f:
+            kb = json.load(f)
+        refund_entries = [e for e in kb['faqs']
+                          if e.get('tag') == 'refund']
+        self.assertTrue(refund_entries)
+        kb_text = refund_entries[0]['responses'][0]
+        self.assertIn('3 months', kb_text)
+        self.assertIn('in full, at once', kb_text)
+        self.assertIn('closed to further service', kb_text)
+        whole = json.dumps(kb)
+        self.assertNotIn('changed-mind', whole)
+        self.assertNotIn('7 days of the charge', whole)
+
+    # ---------- D-playbook default speaks the LRH form ----------
+    def test_d1_default_is_lrh_form(self):
+        import money_recognition as mr
+        conn = sqlite3.connect(':memory:')
+        pack = mr.evidence_pack(conn, 'nobody@example.com')
+        d1 = pack['playbook']['D-1']
+        self.assertIn('grant in full', d1)
+        self.assertIn('3 months', d1)
+        self.assertIn('closed to further', d1)
+        self.assertNotIn('policy window', d1)
+        self.assertIn('service_closure', pack)
+        conn.close()
+
+    # ---------- the queue marks the refundee closed -------------
+    def test_execution_marks_refundee_closed_to_service(self):
+        import customer_crm as crm
+        import refund_queue as rq
+
+        class _Rail:
+            def refund(self, payment_id, amount_cents, currency,
+                       idempotency_key, reason=None):
+                return {'refund_id': 'sq-refund-lrh-1',
+                        'status': 'COMPLETED'}
+
+        conn = sqlite3.connect(':memory:')
+        conn.execute(
+            "CREATE TABLE subscribers (id INTEGER PRIMARY KEY"
+            " AUTOINCREMENT, email TEXT UNIQUE, plan TEXT,"
+            " status TEXT, join_date TEXT, square_customer_id TEXT)")
+        conn.execute(
+            "CREATE TABLE revenue_ledger (id INTEGER PRIMARY KEY"
+            " AUTOINCREMENT, subscriber_id INTEGER,"
+            " customer_email TEXT, amount REAL,"
+            " currency TEXT DEFAULT 'USD', status TEXT,"
+            " transaction_id TEXT, source TEXT, created_at TEXT)")
+        conn.commit()
+        cur = conn.execute(
+            "INSERT INTO subscribers (email, plan, status,"
+            " join_date) VALUES ('lrh@example.com', 'Standard',"
+            " 'active', '2026-12-01T00:00:00Z')")
+        sid = cur.lastrowid
+        conn.commit()
+
+        # before any refund: not closed
+        self.assertFalse(
+            rq.service_closure(conn, email='lrh@example.com')
+            ['closed'])
+
+        item = rq.enqueue_refund(
+            conn, email='lrh@example.com', amount=9.99,
+            reason='refund demanded', transaction_id='sq-pay-lrh',
+            at='2026-12-10T19:00:00Z')
+        batch = rq.approve_all(conn, approved_by='owner',
+                               rail=_Rail(),
+                               at='2026-12-10T19:01:00Z')
+        self.assertEqual(batch['executed_count'], 1)
+        done = rq.get_item(conn, item['id'])
+        self.assertEqual(done['status'], 'executed')
+
+        # the subscriber record is stamped closed, the flag reads
+        # it back, and the timeline carries the event
+        stamp = conn.execute(
+            "SELECT closed_to_service_at FROM subscribers"
+            " WHERE id = ?", (sid,)).fetchone()[0]
+        self.assertIsNotNone(stamp)
+        closure = rq.service_closure(conn, email='lrh@example.com')
+        self.assertTrue(closure['closed'])
+        self.assertEqual(closure['subscriber_id'], sid)
+        hist = crm.customer_history(conn, sid)
+        self.assertIn('closed_to_further_service',
+                      [e['event_type'] for e in hist['events']])
+        # the evidence pack surfaces the closure too
+        import money_recognition as mr
+        pack = mr.evidence_pack(conn, 'lrh@example.com')
+        self.assertTrue(pack['service_closure'])
         conn.close()
 
 

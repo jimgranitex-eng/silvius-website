@@ -192,8 +192,12 @@ def _rows(conn, sql, params=()):
 
 def evidence_pack(conn, email):
     """Assemble the dispute evidence pack for one subscriber from
-    standing records. Class defaults (money plan §3D):
-      D-1 changed-mind · D-2 never-received (check the delivery
+    standing records. Class defaults (money plan §3D, D-1 as
+    superseded by James's LRH ruling, 2026-12-10 14:54 ET):
+      D-1 refund demand (LRH form: grant in full at once for any
+      demand inside 3 months of the end of the last service;
+      refundee closed to further service) · D-2 never-received
+      (check the delivery
       proof FIRST — a failed delivery is a full refund at once) ·
       D-3 cancelled-but-charged (cancellation predating the charge
       is a refund + incident) · D-4 household/unauthorized (refund
@@ -248,6 +252,15 @@ def evidence_pack(conn, email):
             " FROM subscriber_cancellations"
             " WHERE subscriber_id = ? OR email = ? ORDER BY id",
             (sub_id, email)),
+        # LRH form (James's ruling, 2026-12-10): a customer who
+        # took a refund is closed to further service. The closure
+        # stamp lives on the subscriber record (refund_queue marks
+        # it at execution); [] when the column/table is absent.
+        "service_closure": _rows(
+            conn,
+            "SELECT closed_to_service_at FROM subscribers"
+            " WHERE email = ? AND closed_to_service_at IS NOT NULL",
+            (email,)),
         "ratings": _rows(
             conn,
             "SELECT article_id, rating, created_at FROM issue_ratings"
@@ -259,7 +272,11 @@ def evidence_pack(conn, email):
             " FROM refund_requests WHERE email = ? ORDER BY id",
             (email,)) if _table_exists(conn, "refund_requests") else [],
         "playbook": {
-            "D-1": "changed-mind: refund if inside the policy window",
+            "D-1": "refund demand (LRH form): grant in full at"
+                   " once — any demand within 3 months of the end"
+                   " of the customer's last service, paid from the"
+                   " reserve; the refundee is closed to further"
+                   " service (no re-sale)",
             "D-2": "never-received: check delivery_proof first;"
                    " delivery failed = refund in full immediately",
             "D-3": "cancelled-but-charged: a cancellation predating"
