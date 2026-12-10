@@ -907,14 +907,16 @@ def ensure_basic_tables():
     execute_sql('''
         CREATE TABLE IF NOT EXISTS subscriber_issues (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
-            subscriber_id INTEGER NOT NULL,
-            issue_number INTEGER NOT NULL,
+            subscriber_id INTEGER,
+            email TEXT,
+            article_id INTEGER,
+            issue_number INTEGER,
             subject TEXT,
             content TEXT,
             sent_at TEXT,
             status TEXT DEFAULT 'sent',
             grade TEXT,
-            FOREIGN KEY (subscriber_id) REFERENCES subscribers(id)
+            created_at TEXT DEFAULT CURRENT_TIMESTAMP
         )
     ''', commit=True)
 
@@ -3152,7 +3154,7 @@ def _html_to_text(html: str) -> str:
 
 
 # --- Delivery helper ----------------------------------------------
-def _asset_gate_for_send(target_email, subject, html_content):
+def _asset_gate_for_send(target_email, subject, html_content, reservoir_id=None):
     """Asset-ID + Similarity gate for one outgoing edition (curation port,
     2026-12-08 — CURATION-FIX §6.1 adapted to this tree's choke point).
     Find-or-register the asset behind the exact HTML being sent, run the
@@ -3180,14 +3182,14 @@ def _asset_gate_for_send(target_email, subject, html_content):
         conn = _get_conn()
         try:
             return _ar.gate_for_send(conn, subject, html_content,
-                                     paid_tier=_paid)
+                                     paid_tier=_paid, reservoir_id=reservoir_id)
         finally:
             conn.close()
     except Exception as e:
         return (False, f'asset gate error (fail-closed): {e}', None)
 
 
-def _record_asset_delivery(asset_id, target_email, log_id, send_key=None):
+def _record_asset_delivery(asset_id, target_email, log_id, send_key=None, html_content=None, article_id=None):
     """Record a completed delivery under its asset ID (best-effort)."""
     if not asset_id:
         return
@@ -3199,6 +3201,19 @@ def _record_asset_delivery(asset_id, target_email, log_id, send_key=None):
             _ar.record_delivery(conn, asset_id, subscriber=target_email,
                                 delivery_log_id=log_id, actor='delivery',
                                 send_key=send_key)
+            # T360-1 (Desk D): archive the FINAL rendered HTML per
+            # delivery in user_vault + stamp article_id on the
+            # delivery_logs row, so a cited issue number resolves to
+            # the exact printed piece. Best-effort, like the rest.
+            if html_content:
+                try:
+                    import customer_truth as _ct
+                    _ct.archive_delivery(
+                        conn, target_email, html_content,
+                        article_id=article_id, asset_id=asset_id,
+                        delivery_log_id=log_id)
+                except Exception as _va_e:
+                    logger.debug('vault archive failed: %s', _va_e)
             # Numbering + CRM synchrony (2026-12-10, James's order):
             # register the piece's GLOBAL issue number (find-or-create
             # by asset — the release stamp is the first send), count
@@ -3288,7 +3303,7 @@ def _book_integrity_gate(where):
     return ok
 
 
-def delivery_agent_send(target_email, subject, html_content):
+def delivery_agent_send(target_email, subject, html_content, article_id=None):
     """Send email via Resend SDK if available, otherwise fall back to HTTP.
     Always record an entry in `delivery_logs`.
     Includes deliverability optimizations: multipart/alternative, proper headers, text version.
@@ -3365,7 +3380,7 @@ def delivery_agent_send(target_email, subject, html_content):
     # is the edition as authored. The injected footer carries a per-recipient
     # metadata comment, which would otherwise mint a "new" asset per subscriber
     # and defeat the similarity scan (caught in verification, 2026-12-08).
-    _asset_ok, _asset_reason, _asset_id = _asset_gate_for_send(target_email, subject, html_content)
+    _asset_ok, _asset_reason, _asset_id = _asset_gate_for_send(target_email, subject, html_content, reservoir_id=article_id)
     if not _asset_ok:
         logger.warning("[ASSET-GATE] Delivery to %s refused: %s", target_email, _asset_reason)
         try:
@@ -3523,6 +3538,28 @@ def delivery_agent_send(target_email, subject, html_content):
                 _article_id = int(_asset_row['reservoir_id'])
         except Exception as _a5_e:
             logger.debug('article_id resolve failed: %s', _a5_e)
+    # ---- CC-2 stamp line (Desk D): print customer_crm's stamp line
+    # on the piece — under the hero and in the footer. The asset and
+    # the customer are both known only here, at the choke point.
+    if _asset_id:
+        try:
+            import customer_crm as _crm2
+            import customer_truth as _ct2
+            from db import get_connection as _get_conn_s
+            _sconn = _get_conn_s()
+            try:
+                _ssub = _sconn.execute(
+                    "SELECT id FROM subscribers WHERE email = ?",
+                    (target_email,)).fetchone()
+                _stamp = _crm2.piece_stamp(
+                    _sconn, _asset_id,
+                    subscriber_id=_ssub[0] if _ssub else None)
+                html_content = _ct2.inject_stamp_line(
+                    html_content, _crm2.render_stamp_line(_stamp))
+            finally:
+                _sconn.close()
+        except Exception as _st_e:
+            logger.debug('stamp line injection failed (non-blocking): %s', _st_e)
 
     # Generate text version from HTML (strip tags)
     text_content = _html_to_text(html_content)
@@ -3535,7 +3572,7 @@ def delivery_agent_send(target_email, subject, html_content):
             INSERT INTO delivery_logs (target_email, subject, status, provider_response, article_id, created_at)
             VALUES (?, ?, 'pending', ?, ?, CURRENT_TIMESTAMP)
             """,
-            (target_email, subject, 'queued', _article_id),
+            (target_email, subject, 'queued', _article_id if _article_id is not None else article_id),
             commit=True,
             fetch_lastrowid=True,
         )
@@ -3590,7 +3627,7 @@ def delivery_agent_send(target_email, subject, html_content):
                 except Exception as _silent_e:
                     logger.debug('suppressed exception at  context: %s', _silent_e)
                     pass
-                _record_asset_delivery(_asset_id, target_email, log_id, send_key=_send_key)
+                _record_asset_delivery(_asset_id, target_email, log_id, send_key=_send_key, html_content=html_content, article_id=article_id)
                 return True
         except Exception as e:
             logger.warning('Resend SDK send failed, falling back to HTTP: %s', e)
@@ -3618,7 +3655,7 @@ def delivery_agent_send(target_email, subject, html_content):
                 logger.debug('suppressed exception at  context: %s', _silent_e)
                 pass
             if r.ok:
-                _record_asset_delivery(_asset_id, target_email, log_id, send_key=_send_key)
+                _record_asset_delivery(_asset_id, target_email, log_id, send_key=_send_key, html_content=html_content, article_id=article_id)
             return r.ok
         except Exception as e:
             logger.error('HTTP send to Resend failed: %s', e)
@@ -3646,7 +3683,7 @@ def delivery_agent_send(target_email, subject, html_content):
             logger.debug('suppressed exception at  context: %s', _silent_e)
             pass
         logger.info('[SIMULATION] Would have sent email to %s', target_email)
-        _record_asset_delivery(_asset_id, target_email, log_id, send_key=_send_key)
+        _record_asset_delivery(_asset_id, target_email, log_id, send_key=_send_key, html_content=html_content, article_id=article_id)
         return True
     logger.warning('[BLOCKED] Delivery to %s blocked: No RESEND_API_KEY configured and ALLOW_SIMULATE_DELIVERY not set.', target_email)
     return False
@@ -6208,6 +6245,29 @@ def _fleet_open_ticket(contact_email, subject, body, raw_category='other',
     role='user' support_messages row.
     """
     contact = (contact_email or '').strip().lower()
+    # G-N3 (Desk D): the card guard runs on EVERY fleet intake text
+    # BEFORE storage — a Luhn-valid card number is redacted here and
+    # the discard recorded on the customer's CRM timeline; zero
+    # digits reach support_tickets / support_messages.
+    try:
+        import customer_truth as _ct
+        from db import get_connection as _gc
+        _c = _gc()
+        try:
+            _, subject = _ct.guard_intake_text(
+                _c, contact, subject, source=f'fleet-{source}')
+            _, body = _ct.guard_intake_text(
+                _c, contact, body, source=f'fleet-{source}')
+        finally:
+            _c.close()
+    except Exception as _cg_e:
+        logger.warning('intake card guard failed (fail-closed redact): %s', _cg_e)
+        try:
+            import customer_crm as _crmg
+            _, subject = _crmg.scan_for_card_data(subject)
+            _, body = _crmg.scan_for_card_data(body)
+        except Exception:
+            pass
     sub = fetch_one("SELECT email FROM subscribers WHERE email = ?", (contact,))
     language = 'en'
     if support_fleet is not None:
@@ -6248,6 +6308,20 @@ def _fleet_open_ticket(contact_email, subject, body, raw_category='other',
         "INSERT INTO support_messages (ticket_id, role, content, via)"
         " VALUES (?, 'user', ?, ?)",
         (tid, body, 'email' if source == 'email' else source), commit=True)
+    # Retention complaint flag (Desk D): a complaint-class intake sets
+    # the dedicated flag retention_stats now prefers over its proxy.
+    try:
+        if (raw_category and 'complaint' in str(raw_category).lower()) or \
+                escalation == 'complaint' or 'complaint' in (subject or '').lower():
+            import customer_truth as _ctf
+            from db import get_connection as _gcf
+            _cf = _gcf()
+            try:
+                _ctf.flag_ticket_complaint(_cf, tid)
+            finally:
+                _cf.close()
+    except Exception:
+        pass
     return tid, ticket_ref, queue
 
 
@@ -6344,14 +6418,15 @@ def api_webhooks_resend():
     # above — an unsigned or forged payload never reaches this branch.
     if etype == 'email.received':
         return _fleet_handle_inbound_email(data)
-    # Send integrity (Fix-It-All Desk B, 2026-12-10; Assurance A-1/A-5 —
-    # the lab branches the PORT-NOTE below used to record as not
-    # ported): receipt events land on the delivery_events timeline,
-    # matched by the provider email id stamped on delivery_logs at
-    # send time; a hard bounce or a complaint ALSO lands the address
-    # on the suppression list and flips its subscriber status to one
-    # the send choke point refuses on, so it is never selected or
-    # mailed again. Signature already verified above.
+    # Send integrity + customer truth (Fix-It-All Desks B+D merged,
+    # 2026-12-10; Assurance A-1/A-5 + T360-5): receipt events land on
+    # the delivery_events timeline — customer_truth.handle_resend_event
+    # is the event writer (timeline row, suppression intent, last_engaged
+    # refresh); a hard bounce or a complaint ALSO lands the address on
+    # send_integrity's suppression list and flips its subscriber status
+    # to one the send choke point refuses on (record_suppression owns
+    # that write), so it is never selected or mailed again. Signature
+    # already verified above.
     _RECEIPT_TYPES = {'email.delivered': 'delivered',
                       'email.opened': 'opened',
                       'email.clicked': 'clicked',
@@ -6366,6 +6441,18 @@ def api_webhooks_resend():
         _kind = {'email.bounced': 'bounce',
                  'email.complained': 'complaint'}.get(etype)
         _log_id = None
+        # Desk D leg (never raises): timeline + suppression intent.
+        try:
+            import customer_truth as _ct_wh
+            from db import get_connection as _gc_ct
+            _cconn = _gc_ct()
+            try:
+                _ct_wh.handle_resend_event(_cconn, payload)
+            finally:
+                _cconn.close()
+        except Exception as _ct_e:
+            logger.warning('customer-truth event record failed: %s', _ct_e)
+        # Desk B leg: suppression record + status flip.
         try:
             import send_integrity as _si_wh
             from db import get_connection as _gc_wh
@@ -6373,10 +6460,6 @@ def api_webhooks_resend():
             try:
                 _si_wh.ensure_schema(_wconn)
                 _log_id = _si_wh.match_delivery_log(_wconn, _pid)
-                _si_wh.record_delivery_event(
-                    _wconn, _log_id, _pid, _rcpt, _RECEIPT_TYPES[etype],
-                    event_at=data.get('created_at'),
-                    detail=data.get('link') if etype == 'email.clicked' else None)
                 if _kind:
                     if not _rcpt:
                         return jsonify({'ok': True, 'ignored': 'no_recipient'}), 200
@@ -6393,13 +6476,12 @@ def api_webhooks_resend():
                 # 500 so Resend retries the event.
                 logger.exception('suppression handling failed: %s', e)
                 return jsonify({'error': 'server_error'}), 500
-            # Receipt events (delivered/opened/clicked) are evidence,
-            # not instructions: a recording failure is logged, never
-            # a 500 the provider would retry into a duplicate storm.
+            # Receipt events are evidence, not instructions: a recording
+            # failure is logged, never a 500 the provider would retry
+            # into a duplicate storm.
             logger.warning('provider receipt recording failed: %s', e)
         return jsonify({'ok': True, 'recorded': etype,
                         'matched': _log_id is not None}), 200
-    return jsonify({'ok': True, 'ignored': etype}), 200
 
 
 @app.route('/api/admin/suppressions', methods=['GET', 'OPTIONS'])
@@ -8483,6 +8565,32 @@ def _scheduled_reservoir_refill():
             pass
 
 
+def _slv_issue_label(article_id):
+    """SLV-ISSUE-#### for a reservoir article whose asset is already
+    registered, else None (the choke point prints the stamp line on
+    first release). Never the raw row id (CC-2)."""
+    try:
+        from db import get_connection as _gc
+        _c = _gc()
+        try:
+            _a = _c.execute(
+                "SELECT asset_id FROM asset_registry WHERE reservoir_id = ?"
+                " ORDER BY created_at ASC LIMIT 1", (article_id,)).fetchone()
+            if not _a:
+                return None
+            _i = _c.execute(
+                "SELECT issue_no FROM piece_issues WHERE asset_id = ?",
+                (_a[0],)).fetchone()
+            if not _i:
+                return None
+            import customer_crm as _crm
+            return _crm.format_issue_no(_i[0])
+        finally:
+            _c.close()
+    except Exception:
+        return None
+
+
 def _scheduled_daily_delivery():
     """Scheduled job: A++ windowed delivery — respects preferred_delivery_time (15m windows), idempotent, holiday-aware."""
     # A-4: no tick sends against a book that fails integrity_check.
@@ -8648,13 +8756,21 @@ def _scheduled_daily_delivery():
                                 engine_version=CURRENT_ENGINE_VERSION,
                                 audit_stamp=FORENSIC_AUDIT_STAMP,
                                 issue_date=_issue_dateline(email),
-                                issue_number=article_id,
+                                # CC-2 (Desk D): the printed number is
+                                # the piece's SLV-ISSUE number when the
+                                # registry already knows this article's
+                                # asset — never the raw reservoir row id.
+                                # First sends get their stamp line at
+                                # the delivery choke point (see
+                                # delivery_agent_send), where the asset
+                                # is resolved.
+                                issue_number=_slv_issue_label(article_id),
                                 trial_expires_at=None
                             )
                     except Exception:
                         html_body = final_body
                     subject = f"Silvius Intel: {topic.capitalize()}"
-                    ok = delivery_agent_send(email, subject, html_body)
+                    ok = delivery_agent_send(email, subject, html_body, article_id=article_id)
                     if ok:
                         sent_count += 1
                         # Served stamp — only on a proven send (see Leg 2
@@ -8759,6 +8875,18 @@ def _init_scheduler():
             replace_existing=True, coalesce=True, max_instances=1, misfire_grace_time=600
         )
         _scheduler.add_job(
+            _scheduled_delivery_reconcile,
+            trigger=CronTrigger(hour=6, minute=10),
+            id='delivery_reconcile', name='Delivery Reconciliation (daily 06:10 UTC, T360-6)',
+            replace_existing=True, coalesce=True, max_instances=1, misfire_grace_time=600
+        )
+        _scheduler.add_job(
+            _scheduled_retention_snapshot,
+            trigger=CronTrigger(day_of_week='mon', hour=6, minute=20),
+            id='retention_snapshot', name='Retention Snapshot (weekly Mon 06:20 UTC)',
+            replace_existing=True, coalesce=True, max_instances=1, misfire_grace_time=600
+        )
+        _scheduler.add_job(
             _scheduled_trial_drip_safety_net,
             trigger=CronTrigger(hour=9, minute=30),
             id='trial_drip_safety_net', name='Trial Drip Safety Net (09:30 UTC)',
@@ -8775,6 +8903,45 @@ def _init_scheduler():
         logger.error(f"[SCHEDULER] Failed to start scheduler: {e}")
         _scheduler = None
         return None
+
+
+def _scheduled_delivery_reconcile():
+    """T360-6 (Desk D): the Assurance reconciliation tool now RUNS —
+    daily, yesterday's book, result + alarm in app settings."""
+    try:
+        import sys as _sys
+        _sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'tools'))
+        from delivery_reconcile import reconcile as _reconcile
+        from db import DB_PATH as _dbp
+        _day = (datetime.date.today() - datetime.timedelta(days=1)).isoformat()
+        _res = _reconcile(_dbp, _day)
+        set_app_setting('delivery_reconcile_last', json.dumps(_res)[:2000])
+        set_app_setting('delivery_reconcile_last_at', datetime.datetime.utcnow().isoformat())
+        if not _res.get('ok'):
+            set_app_setting('delivery_reconcile_alarm',
+                            f"reconcile {_day}: missing={len(_res.get('missing') or [])} "
+                            f"unexpected={len(_res.get('unexpected') or [])} "
+                            f"duplicates={len(_res.get('duplicates') or [])}")
+        else:
+            set_app_setting('delivery_reconcile_alarm', '')
+        logger.info('[SCHEDULER] delivery_reconcile %s ok=%s', _day, _res.get('ok'))
+    except Exception as e:
+        logger.warning('[SCHEDULER] delivery_reconcile failed: %s', e)
+
+
+def _scheduled_retention_snapshot():
+    """Weekly retention snapshot job (Desk D item 9)."""
+    try:
+        import customer_truth as _ct
+        from db import get_connection as _gc
+        _c = _gc()
+        try:
+            _r = _ct.take_retention_snapshot(_c)
+            logger.info('[SCHEDULER] retention snapshot: %s', _r.get('line'))
+        finally:
+            _c.close()
+    except Exception as e:
+        logger.warning('[SCHEDULER] retention snapshot failed: %s', e)
 
 
 def _scheduled_trial_expiry_check():

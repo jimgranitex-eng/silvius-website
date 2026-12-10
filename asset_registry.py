@@ -675,7 +675,7 @@ def record_delivery(conn, asset_id, subscriber=None, delivery_log_id=None,
 # ---------------------------------------------------------------------
 
 def gate_for_send(conn, subject, html_content, source_kind=None,
-                  paid_tier=False):
+                  paid_tier=False, reservoir_id=None):
     """Asset-ID + Similarity gate for one outgoing edition (curation port,
     2026-12-08 — CURATION-FIX §6.1 adapted to the send choke point).
     Find-or-register the asset behind the exact HTML being sent, run the
@@ -746,16 +746,31 @@ def gate_for_send(conn, subject, html_content, source_kind=None,
                     conn.commit()
             except Exception:
                 pass
+            # CC-4 (Desk D): an asset first registered without its
+            # content link keeps reservoir_id NULL forever unless a
+            # later send that KNOWS the row backfills it — do that
+            # here so the ID resolves to the actual content row.
+            if reservoir_id is not None and not stored.get('reservoir_id'):
+                try:
+                    conn.execute(
+                        "UPDATE asset_registry SET reservoir_id = ?"
+                        " WHERE asset_id = ? AND reservoir_id IS NULL",
+                        (reservoir_id, asset_id))
+                    conn.commit()
+                except Exception:
+                    pass
         else:
             reg = register_asset(
                 conn, kind='issue', title=subject, text_html=text_identity_html,
                 image_ref=hero, source_kind=_classified,
+                reservoir_id=reservoir_id,
                 source_ref='delivery_agent_send', actor='asset-gate')
             return (False, reg['reason'] or 'text/image pair does not match the registered asset', reg['asset_id'])
     if asset_id is None:
         reg = register_asset(
             conn, kind='issue', title=subject, text_html=text_identity_html,
             image_ref=hero, source_kind=_classified,
+            reservoir_id=reservoir_id,
             source_ref='delivery_agent_send', actor='asset-gate')
         asset_id = reg['asset_id']
         if reg['status'] == 'blocked':

@@ -158,6 +158,8 @@ class ResendWebhookFleetTests(unittest.TestCase):
         # recorded on the delivery_events timeline (the lab's tracer
         # branch, ported). The fleet contract this test guards is
         # unchanged: a delivered event opens NO support ticket.
+        # (Merged 2026-12-10: Desk D's T360-5 timeline write runs in
+        # the same handler via customer_truth.handle_resend_event.)
         before = self._ticket_count()
         raw = _payload('reader@example.com', etype='email.delivered')
         resp = self.client.post('/api/webhooks/resend', data=raw,

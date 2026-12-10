@@ -31,6 +31,9 @@
               {% if issue_date or issue_number %}
               <div style="font-size: 11px; color: #94a3b8; margin-top: 6px;">{% if issue_date %}{{ issue_date }}{% endif %}{% if issue_number %} &middot; Issue No. {{ issue_number }}{% endif %}</div>
               {% endif %}
+              {% if stamp_line %}
+              <div class="slv-stamp" style="font-size: 11px; color: #94a3b8; margin-top: 4px;">{{ stamp_line }}</div>
+              {% endif %}
             </td>
           </tr>
 
@@ -52,6 +55,9 @@
           <!-- Clean Footer Metadata -->
           <tr>
             <td style="padding: 20px 25px; background-color:#0A0F1E; border-top: 1px solid #1E293B; font-size: 11px; color: #64748B; text-align:center;">
+              {% if stamp_line %}
+              <p class="slv-stamp" style="margin: 0 0 5px 0; color: #94a3b8;">{{ stamp_line }}</p>
+              {% endif %}
               <p style="margin: 0 0 5px 0; color: #E2E8F0;">Delivered by Silvius — intelligent briefing for modern teams.<br>
               <span style="color:#64748B;">If you did not request this, you may safely ignore this message.</span></p>
             </td>
