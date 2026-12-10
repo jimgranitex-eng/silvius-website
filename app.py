@@ -4073,19 +4073,44 @@ def studio_test_send_v6_1(item_id):
 
 
 # Door list (fix wave 2026-12-09 — James's ruling under the Oranges
-# Doctrine, aligned to the world legal atlas,
-# ops/legal/NEWSLETTER-WORLD-LEGAL-ATLAS-2026-12-03). The atlas grades
-# CH/SG/PH sellable-clean (YES); the old lab door refused them on
-# over-caution, not law, so they are OPEN here. The atlas NO verdicts
-# (RU/CN/EG) stay refused under the legal-boundary law — they are
-# deliberately absent from DOOR_COUNTRIES, and ATLAS_NO_COUNTRIES is
-# kept as the named record of why. This tree previously had NO door
-# check at all on the deployed signup path; the check below fires only
-# when a signup actually supplies a country (the live form sends
-# none, and those signups behave exactly as before).
+# Doctrine, as clarified 21:57 ET: CLEARANCE BEFORE DOORS, no
+# exceptions — a country opens only where the world legal atlas
+# (ops/legal/NEWSLETTER-WORLD-LEGAL-ATLAS-2026-12-03) grades it
+# sellable with NO outstanding license, registration, or clearance
+# item; any such caution is cleared before opening, never after).
+#   CH — OPEN. Atlas §5: "SELLABLE: YES — soft-opt-in mirrors EU."
+#        No licence/registration item; the Art. 14 representative
+#        duty triggers only on large-volume high-risk processing,
+#        which a small newsletter is below.
+#   SG — OPEN. Atlas §17: "SELLABLE: YES — with <ADV> + unsubscribe"
+#        and "No local representative/registration duty for foreign
+#        senders — VERIFIED." The <ADV> subject prefix and the DPO
+#        appointment are operating duties, not clearances.
+#   PH — HELD (waits for clearance). Atlas §19 grades it sellable
+#        ("YES — consent + privacy notice") BUT carries an
+#        outstanding registration item: "registration of data
+#        processing systems required where >=1,000 individuals,
+#        sensitive data, or likely risk (Circular 2022-04) —
+#        VERIFIED. Foreign-controller registration trigger
+#        fact-specific — CLAIM", plus mandatory DPO designation
+#        (NPC Advisory 2017-01). Under clearance-before-doors it
+#        stays shut until that registration question is cleared.
+# The atlas NO verdicts (RU/CN/EG) stay refused under the
+# legal-boundary law — deliberately absent from DOOR_COUNTRIES, with
+# ATLAS_NO_COUNTRIES kept as the named record of why. This tree
+# previously had NO door check at all on the deployed signup path;
+# the check below fires only when a signup actually supplies a
+# country (the live form sends none, and those signups behave
+# exactly as before).
 DOOR_COUNTRIES = {'US', 'CA', 'UK', 'IE', 'ES', 'AU', 'JP',
-                  'CH', 'SG', 'PH'}
+                  'CH', 'SG'}
 ATLAS_NO_COUNTRIES = {'RU', 'CN', 'EG'}
+CLEARANCE_PENDING_COUNTRIES = {
+    'PH': 'NPC registration of data processing systems '
+          '(Circular 2022-04) — foreign-controller trigger '
+          'fact-specific in the atlas; DPO designation mandatory '
+          '(NPC Advisory 2017-01)',
+}
 
 
 @app.route('/start-trial', methods=['POST', 'OPTIONS'])
@@ -4118,6 +4143,11 @@ def start_trial():
     raw_country = _safe_strip(data.get('country') or '').upper()
     if raw_country:
         country = 'UK' if raw_country in ('GB', 'UK') else raw_country
+        if country in CLEARANCE_PENDING_COUNTRIES:
+            logger.info(f"[DOOR] signup refused for country={country} "
+                        f"— waits for clearance: "
+                        f"{CLEARANCE_PENDING_COUNTRIES[country]}")
+            return jsonify({"error": "country_not_served", "country": country}), 403
         if country in ATLAS_NO_COUNTRIES or country not in DOOR_COUNTRIES:
             logger.info(f"[DOOR] signup refused for country={country}")
             return jsonify({"error": "country_not_served", "country": country}), 403
