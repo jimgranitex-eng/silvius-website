@@ -70,6 +70,12 @@
             {{ article_content | safe }}
         </div>
 
+        {% if grading_block %}
+        <div class="grading-area">
+            {{ grading_block | safe }}
+        </div>
+        {% endif %}
+
         {% if archive %}
         <div class="archive-footer">
             <p style="margin:0 0 8px; font-size:10px; letter-spacing:1px; text-transform:uppercase;">Recent Briefings</p>

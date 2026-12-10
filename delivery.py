@@ -166,6 +166,49 @@ def delivery_agent_send(
         except Exception as lg_err:
             logger.warning("LegalGuard failed (non-blocking): %s", lg_err)
 
+    # ---- Per-issue grading block (James's order 2026-12-10 01:52 ET):
+    # the parallel send copy injects the identical block as app.py's
+    # choke point (one implementation, issue_grading) — per-recipient,
+    # after the gates and the legal footer. Best-effort: a grading
+    # failure never blocks a send.
+    if _asset_id:
+        try:
+            import issue_grading as _ig
+            from db import get_connection as _get_conn_g
+            try:
+                from app import TOKEN_SECRET as _grade_secret
+            except Exception:
+                _grade_secret = (os.environ.get('GRADE_TOKEN_SECRET')
+                                 or os.environ.get('TOKEN_SECRET')
+                                 or 'silvius-grade-lab-secret')
+            _gconn = _get_conn_g()
+            try:
+                _gsub = _gconn.execute(
+                    "SELECT id FROM subscribers WHERE email = ?",
+                    (target_email,)).fetchone()
+                if _gsub:
+                    _placement = 'bottom'
+                    if get_app_setting_fn:
+                        _placement = (get_app_setting_fn(
+                            'grade_block_placement') or 'bottom')
+                    if _placement == 'ab':
+                        _placement = 'top' if _gsub[0] % 2 else 'bottom'
+                    _gtoken = _ig.make_grade_token(
+                        _grade_secret, subscriber_id=_gsub[0],
+                        email=target_email, asset_id=_asset_id)
+                    _gbase = (os.environ.get('BASE_URL')
+                              or 'https://silvius.world').rstrip('/')
+                    html_content = _ig.inject_rating_block(
+                        html_content,
+                        _ig.render_rating_block(_gbase, _gtoken,
+                                                placement=_placement),
+                        placement=_placement)
+            finally:
+                _gconn.close()
+        except Exception as _g_e:
+            logger.debug('grading block injection failed '
+                         '(non-blocking): %s', _g_e)
+
     # Tier 1: Resend SDK
     if resend_client:
         try:

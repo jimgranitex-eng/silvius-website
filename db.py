@@ -347,6 +347,47 @@ CANONICAL_TABLES: Dict[str, str] = {
             created_at TEXT DEFAULT CURRENT_TIMESTAMP
         )
     ''',
+    # --- Per-issue customer grading (James's order 2026-12-10 01:52 ET;
+    # module of record: issue_grading.py). issue_grades SUPERSEDES the
+    # legacy issue_ratings above (kept for its history + old tests);
+    # customer_preferences is the rolling profile on the retention
+    # record, computed from the customer's own grades. ---
+    'issue_grades': '''
+        CREATE TABLE IF NOT EXISTS issue_grades (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            subscriber_id INTEGER,
+            customer_no TEXT,
+            email TEXT,
+            asset_id TEXT,
+            article_id INTEGER,
+            issue_no INTEGER,
+            delivery_log_id INTEGER,
+            liked INTEGER,
+            stars INTEGER,
+            comment TEXT,
+            tags TEXT,
+            source TEXT NOT NULL DEFAULT 'email_link',
+            piece_words INTEGER,
+            piece_photos INTEGER,
+            created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+            updated_at TEXT
+        )
+    ''',
+    'customer_preferences': '''
+        CREATE TABLE IF NOT EXISTS customer_preferences (
+            subscriber_id INTEGER PRIMARY KEY,
+            customer_no TEXT,
+            grades_count INTEGER NOT NULL DEFAULT 0,
+            avg_stars REAL,
+            like_ratio REAL,
+            photo_affinity REAL NOT NULL DEFAULT 0,
+            length_band TEXT NOT NULL DEFAULT 'standard',
+            target_photo_count INTEGER NOT NULL DEFAULT 2,
+            tag_counts TEXT,
+            comment_themes TEXT,
+            updated_at TEXT
+        )
+    ''',
     'schema_migrations': '''
         CREATE TABLE IF NOT EXISTS schema_migrations (
             version INTEGER PRIMARY KEY,

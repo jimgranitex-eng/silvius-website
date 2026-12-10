@@ -3346,6 +3346,49 @@ def delivery_agent_send(target_email, subject, html_content):
         except Exception as lg_err:
             logger.warning("Legal footer failed (non-blocking): %s", lg_err)
 
+    # ---- Per-issue grading block (James's order 2026-12-10 01:52 ET):
+    # every delivered letter carries the grade of the letter itself —
+    # liked-it or not, stars, a comment. Injected HERE, per-recipient
+    # and after every gate + the legal footer, so the block and its
+    # delivery token never touch the authored edition's asset
+    # identity (the same reason the footer rides here). The token
+    # binds this customer + this asset; the grade is only accepted
+    # against the delivery record this send is about to write.
+    # Placement is a testing question (James's ruling): the
+    # 'grade_block_placement' setting runs 'bottom' (the starting
+    # candidate), 'top', or 'ab' (split by subscriber parity) until
+    # customer behaviour decides. Best-effort: a grading failure
+    # never blocks a send.
+    if _asset_id:
+        try:
+            import issue_grading as _ig
+            from db import get_connection as _get_conn_g
+            _gconn = _get_conn_g()
+            try:
+                _gsub = _gconn.execute(
+                    "SELECT id FROM subscribers WHERE email = ?",
+                    (target_email,)).fetchone()
+                if _gsub:
+                    _placement = (get_app_setting('grade_block_placement')
+                                  or 'bottom')
+                    if _placement == 'ab':
+                        _placement = 'top' if _gsub[0] % 2 else 'bottom'
+                    _gtoken = _ig.make_grade_token(
+                        TOKEN_SECRET, subscriber_id=_gsub[0],
+                        email=target_email, asset_id=_asset_id)
+                    _gbase = (os.environ.get('BASE_URL')
+                              or 'https://silvius.world').rstrip('/')
+                    html_content = _ig.inject_rating_block(
+                        html_content,
+                        _ig.render_rating_block(_gbase, _gtoken,
+                                                placement=_placement),
+                        placement=_placement)
+            finally:
+                _gconn.close()
+        except Exception as _g_e:
+            logger.debug('grading block injection failed '
+                         '(non-blocking): %s', _g_e)
+
     # Generate text version from HTML (strip tags)
     text_content = _html_to_text(html_content)
 
@@ -3571,6 +3614,31 @@ def _enqueue_trial_activation(payload):
                 token = ''
             
             with app.app_context():
+                # Serve-side preference hook (per-issue grading,
+                # James's order 2026-12-10 01:52 ET): this render is
+                # per-recipient, so the customer's graded profile
+                # shapes it mechanically — photo count + length band
+                # from issue_grading.serve_adjustments. A customer
+                # with no grading history gets the house defaults.
+                _adj = {'photo_count': None, 'length_band': None}
+                try:
+                    import issue_grading as _ig2
+                    from db import get_connection as _gc2
+                    _c2 = _gc2()
+                    try:
+                        _s2 = _c2.execute(
+                            "SELECT id FROM subscribers WHERE email = ?",
+                            (em,)).fetchone()
+                        if _s2:
+                            _a2 = _ig2.serve_adjustments(_c2, _s2[0])
+                            if _a2.get('based_on'):
+                                _adj = {
+                                    'photo_count': _a2['photo_count'],
+                                    'length_band': _a2['length_band']}
+                    finally:
+                        _c2.close()
+                except Exception:
+                    pass
                 # v11.0.6-1920s: Use the Vintage Newsletter Engine
                 raw_intelligence_content = generate_premium_newsletter_1920s_v11_0_6(
                     newsletter_sections=[{
@@ -3583,7 +3651,9 @@ def _enqueue_trial_activation(payload):
                     topic=tp,
                     body_override=None,
                     hero_image_override=payload.get('hero_image'),
-                    source_ledger_override=None
+                    source_ledger_override=None,
+                    photo_count=_adj['photo_count'],
+                    length_band=_adj['length_band']
                 )
                 
                 # PIPELINE FIX: Wrap raw content in email-safe envelope template
@@ -5090,11 +5160,56 @@ def api_unlock_edition():
                 .replace('{{ issue_date }}', created_at or '')
             )
 
+        # Per-issue grading (James's order 2026-12-10 01:52 ET): the
+        # issue is gradeable from this page too. For a verified
+        # reader, record the vault copy (user_vault's designed
+        # purpose — the delivery record the grade ties to) and hand
+        # the template a rating block carrying an article-keyed
+        # grade token. Best-effort: grading never breaks the vault.
+        grading_block = ''
+        if verified_email and str(article_id).isdigit():
+            try:
+                import issue_grading as _ig3
+                from db import get_connection as _gc3
+                _c3 = _gc3()
+                try:
+                    _s3 = _c3.execute(
+                        "SELECT id, plan FROM subscribers WHERE email = ?",
+                        (verified_email,)).fetchone()
+                    if _s3:
+                        _exists = _c3.execute(
+                            "SELECT id FROM user_vault WHERE"
+                            " subscriber_email = ? AND reservoir_id = ?",
+                            (verified_email, int(article_id))).fetchone()
+                        if not _exists:
+                            _c3.execute(
+                                "INSERT INTO user_vault (subscriber_email,"
+                                " reservoir_id, plan_tier, vault_html,"
+                                " delivered_at) VALUES (?, ?, ?, ?,"
+                                " CURRENT_TIMESTAMP)",
+                                (verified_email, int(article_id),
+                                 _s3[1], web_content))
+                            _c3.commit()
+                        _t3 = _ig3.make_grade_token(
+                            TOKEN_SECRET, subscriber_id=_s3[0],
+                            email=verified_email,
+                            article_id=int(article_id))
+                        _b3 = (os.environ.get('BASE_URL')
+                               or 'https://silvius.world').rstrip('/')
+                        grading_block = _ig3.render_rating_block(
+                            _b3, _t3, placement='bottom')
+                finally:
+                    _c3.close()
+            except Exception as _gv_e:
+                logger.debug('vault grading block failed '
+                             '(non-blocking): %s', _gv_e)
+                grading_block = ''
+
         # Phase 2: Render through vip_portal.html wrapper (now vintage-styled)
         archive_rows = db.execute("SELECT id, niche_topic, created_at FROM content_reservoir ORDER BY id DESC LIMIT 5").fetchall()
         archive_list = [{"id": r["id"], "title": f"Intelligence: {r['niche_topic']}", "created_at": r["created_at"]} for r in archive_rows]
 
-        return render_template('vip_portal.html', article_id=article_id, topic=topic, current_date=created_at, article_content=web_content, archive=archive_list)
+        return render_template('vip_portal.html', article_id=article_id, topic=topic, current_date=created_at, article_content=web_content, archive=archive_list, grading_block=grading_block)
     except Exception as e:
         logger.exception(f"Error rendering VIP portal: {e}")
         return jsonify({"error": "Internal server error."}), 500
@@ -7569,11 +7684,11 @@ import html as _html
 # A++ HIGH-DENSITY CONTENT ENGINE FOR V1 AUTONOMOUS MINISCRAPER
 # ================================================================================
 
-def generate_premium_newsletter_v11_0_5(newsletter_sections, topic="General", body_override=None, hero_image_override=None, source_ledger_override=None):
+def generate_premium_newsletter_v11_0_5(newsletter_sections, topic="General", body_override=None, hero_image_override=None, source_ledger_override=None, photo_count=None, length_band=None):
     """
     A++ High-Density Content Engine for V1 Autonomous Mini-Scraper.
     Replaces legacy AI curation with deterministic, beautiful HTML output.
-    
+
     Features:
     - Structural layout arrays (lead article + bullet feed)
     - Hero image block with Intelligence Asset caption
@@ -7581,6 +7696,14 @@ def generate_premium_newsletter_v11_0_5(newsletter_sections, topic="General", bo
     - Scannable bulleted wire feed with bold anchors
     - Fixed footer metadata signature block
     - Intelligence Origin Ledger (minimal footer table)
+
+    James's original piece shape (restored 2026-12-10, his order
+    01:52 ET): the content now renders inside a proper margin
+    wrapper (this engine previously emitted full-bleed blocks with
+    no side margins at all) and carries 2-3 PHOTOGRAPHS scaled to
+    length — hero plus inline photographs from the topic pool.
+    photo_count / length_band are the serve-side preference inputs
+    from issue_grading.serve_adjustments; None keeps house defaults.
     """
     import re
     from urllib.parse import urlparse
@@ -7596,19 +7719,25 @@ def generate_premium_newsletter_v11_0_5(newsletter_sections, topic="General", bo
     if newsletter_sections:
         lead_article = newsletter_sections[0]
         bullet_items = newsletter_sections[1:] if len(newsletter_sections) > 1 else []
+    # Length band (serve-side preference): 'short' trims the wire
+    # feed; 'standard'/'long'/None keep every item, as before.
+    if length_band == 'short' and len(bullet_items) > 4:
+        bullet_items = bullet_items[:4]
 
     # 2. Add Top-Tier Hero Image Block (v11.0.5 FIX: define FINAL_IMAGE_VALID + Vault fallback)
+    # The topic pool is resolved once — hero + inline photographs
+    # (James's 2-3 per issue) all draw from it, hero never repeated.
+    safe_topic = str(topic).lower()
+    vault_key = 'default'
+    for key in GLOBAL_IMAGE_MAP:
+        if key in safe_topic:
+            vault_key = key
+            break
+    _photo_pool = GLOBAL_IMAGE_MAP.get(vault_key, GLOBAL_IMAGE_MAP['default'])
     hero_image = hero_image_override or None
     if not hero_image:
         # Vault fallback — pick random topic-appropriate image with IMAGE_ID tracking
-        safe_topic = str(topic).lower()
-        vault_key = 'default'
-        for key in GLOBAL_IMAGE_MAP:
-            if key in safe_topic:
-                vault_key = key
-                break
-        vault_list = GLOBAL_IMAGE_MAP.get(vault_key, GLOBAL_IMAGE_MAP['default'])
-        hero_image = random.choice(vault_list) if vault_list else GLOBAL_IMAGE_MAP['default'][0]
+        hero_image = random.choice(_photo_pool) if _photo_pool else GLOBAL_IMAGE_MAP['default'][0]
         logger.info(f"[IMAGE] v11.0.5 Vault fallback for '{topic}': {hero_image[:60]}...")
     
     if hero_image and isinstance(hero_image, str) and hero_image.strip():
@@ -7672,6 +7801,30 @@ def generate_premium_newsletter_v11_0_5(newsletter_sections, topic="General", bo
             f"</div>"
         )
 
+    # 4b. Inline photographs — James's original design: 2-3
+    # photographs per issue, scaled to length (restored 2026-12-10).
+    # Length here is the piece's bulk (lead + wire items); a
+    # serve-side photo_count (the customer's graded preference)
+    # overrides the scaling. Picks never repeat the hero.
+    _section_count = (1 if lead_article else 0) + len(bullet_items)
+    _target_photos = photo_count if photo_count else (
+        3 if _section_count >= 6 else 2)
+    _target_photos = max(1, min(3, int(_target_photos)))
+    _inline_needed = _target_photos - (1 if hero_image else 0)
+    if _inline_needed > 0 and _photo_pool:
+        _candidates = [u for u in _photo_pool if u != hero_image]
+        for _u in _candidates[:_inline_needed]:
+            html_parts.append(
+                f"<div style='margin-bottom:28px; text-align:center;'>"
+                f"  <img src='{_u}' referrerpolicy='no-referrer' decoding='async' "
+                f"  style='width:100%; max-width:700px; height:auto; "
+                f"  border:2px solid #2d3748; padding:4px; background:#0f172a;' alt='Silvius Intelligence Briefing &mdash; {topic}'>"
+                f"  <div style='font-size:10px; color:#64748b; margin-top:8px; font-style:italic; letter-spacing:1px; text-transform:uppercase;'>"
+                f"    &mdash; Intelligence Asset &mdash; Source Imagery &mdash;"
+                f"  </div>"
+                f"</div>"
+            )
+
     # 5. Fixed Premium Footer Metadata Signature Block
     html_parts.append(
         f"<div style='border-top:1px solid #1e293b; padding-top:16px; font-size:11px; color:#475569; font-style:italic; letter-spacing:0.5px; text-align:center;'>"
@@ -7679,8 +7832,14 @@ def generate_premium_newsletter_v11_0_5(newsletter_sections, topic="General", bo
         f"</div>"
     )
 
-    # Join and pass to content reservoir pipeline
-    final_body_html = "\n".join(html_parts)
+    # Join and pass to content reservoir pipeline — inside the
+    # margin wrapper James's design calls for (this engine used to
+    # emit full-bleed blocks with no side margins at all).
+    final_body_html = (
+        "<div style='max-width:700px; margin:0 auto; "
+        "padding:32px 36px; box-sizing:border-box;'>"
+        + "\n".join(html_parts)
+        + "</div>")
     return final_body_html
 
 
@@ -7688,12 +7847,12 @@ def generate_premium_newsletter_v11_0_5(newsletter_sections, topic="General", bo
 # END A++ HIGH-DENSITY CONTENT ENGINE
 # ================================================================================
 
-def generate_premium_newsletter_1920s_v11_0_6(newsletter_sections, topic="General", body_override=None, hero_image_override=None, source_ledger_override=None):
+def generate_premium_newsletter_1920s_v11_0_6(newsletter_sections, topic="General", body_override=None, hero_image_override=None, source_ledger_override=None, photo_count=None, length_band=None):
     """v11.0.6-1920s — A++ 1920s Vintage Newsletter Engine.
-    
+
     Delivers an elegant, old-world intelligence briefing in the tradition
     of early 20th-century broadsheets and gentlemen's club dispatches.
-    
+
     Features:
     - The Silvius Empire • Intelligence Service masthead
     - Gold double-rule borders (#d4a853)
@@ -7701,6 +7860,14 @@ def generate_premium_newsletter_1920s_v11_0_6(newsletter_sections, topic="Genera
     - 200+ word editorial narrative in flowing prose with drop cap
     - Source ledger at the bottom (minimal, 8px font)
     - Dated and versioned colophon
+
+    James's original piece shape (restored 2026-12-10, his order
+    01:52 ET): hero photo on top, content in the middle with good
+    spacing and proper margins, and 2-3 PHOTOGRAPHS per issue scaled
+    to length. photo_count (1-3) and length_band ('short' |
+    'standard' | 'long') are the serve-side preference inputs from
+    issue_grading.serve_adjustments — None keeps the house defaults
+    (photos scale to the narrative's length; standard length).
     """
     logger.info(f"[1920s] v11.0.6 Vintage Newsletter activated for {topic}")
     from urllib.parse import urlparse
@@ -7736,16 +7903,19 @@ def generate_premium_newsletter_1920s_v11_0_6(newsletter_sections, topic="Genera
     )
     
     # === HERO IMAGE ===
+    # The topic's photo pool is resolved once: the hero is drawn from
+    # it, and the inline photographs (James's 2-3 per issue) are drawn
+    # from the same pool, never repeating the hero.
+    safe_topic = str(topic).lower()
+    vault_key = 'default'
+    for k in GLOBAL_IMAGE_MAP:
+        if k in safe_topic:
+            vault_key = k
+            break
+    _photo_pool = GLOBAL_IMAGE_MAP.get(vault_key, GLOBAL_IMAGE_MAP['default'])
     hero_image = hero_image_override or None
     if not hero_image:
-        safe_topic = str(topic).lower()
-        vault_key = 'default'
-        for k in GLOBAL_IMAGE_MAP:
-            if k in safe_topic:
-                vault_key = k
-                break
-        vault_list = GLOBAL_IMAGE_MAP.get(vault_key, GLOBAL_IMAGE_MAP['default'])
-        hero_image = random.choice(vault_list) if vault_list else GLOBAL_IMAGE_MAP['default'][0]
+        hero_image = random.choice(_photo_pool) if _photo_pool else GLOBAL_IMAGE_MAP['default'][0]
         logger.info(f"[1920s] Vault fallback for '{topic}': {hero_image[:60]}...")
     
     if hero_image:
@@ -7793,8 +7963,13 @@ def generate_premium_newsletter_1920s_v11_0_6(newsletter_sections, topic="Genera
     narrative += _html.escape(opening[1:]) + "</p>"
     
     content_added = len(opening.split())
+    # Length band (serve-side preference, issue_grading): 'short'
+    # trims the narrative and skips the 200-word filler entirely;
+    # 'long' opens the paragraph gate; None/'standard' is the
+    # engine's historic behaviour, unchanged.
+    _para_cap = {'short': 2, 'long': 6}.get(length_band, 4)
     if all_text.strip():
-        paras = [p.strip() for p in all_text.split('\n') if len(p.strip()) > 30][:4]
+        paras = [p.strip() for p in all_text.split('\n') if len(p.strip()) > 30][:_para_cap]
         for i, para in enumerate(paras):
             if content_added >= 200 and i > 0:
                 break
@@ -7802,9 +7977,10 @@ def generate_premium_newsletter_1920s_v11_0_6(newsletter_sections, topic="Genera
             narrative += ("<p style='margin-bottom:22px; line-height:1.9; font-size:16.5px; color:#e2e8f0; "
                          "text-align:justify; text-indent:35px;'>" + safe_para + "</p>")
             content_added += len(para.split())
-    
-    # Ensure minimum 200 words
-    if content_added < 200:
+
+    # Ensure minimum 200 words (never for a 'short'-band reader —
+    # padding a letter he asked to keep short is the failure he named)
+    if content_added < 200 and length_band != 'short':
         filler = (
             f"Key indicators suggest that organizations investing in adaptive strategies and forward-looking "
             f"operational frameworks are better positioned to capitalize on emerging opportunities within the "
@@ -7817,7 +7993,50 @@ def generate_premium_newsletter_1920s_v11_0_6(newsletter_sections, topic="Genera
         )
         narrative += ("<p style='margin-bottom:22px; line-height:1.9; font-size:16.5px; color:#e2e8f0; "
                      "text-align:justify; text-indent:35px;'>" + filler + "</p>")
-    
+
+    # === INLINE PHOTOGRAPHS — James's original design: 2-3
+    # photographs per issue, scaled to length (restored 2026-12-10).
+    # The hero is photograph one; inline photographs complete the
+    # count. A serve-side photo_count (the customer's graded
+    # preference) overrides the length scaling. Picks come from the
+    # topic pool, never repeat the hero, and rotate deterministically
+    # by piece so the same letter renders the same way twice. ===
+    _target_photos = photo_count if photo_count else (
+        3 if content_added >= 250 else 2)
+    _target_photos = max(1, min(3, int(_target_photos)))
+    _inline_needed = _target_photos - (1 if hero_image else 0)
+    if _inline_needed > 0 and _photo_pool:
+        _candidates = [u for u in _photo_pool if u != hero_image]
+        if _candidates:
+            _seed_src = (str(topic) + '|' + (
+                newsletter_sections[0].get('title', '')
+                if newsletter_sections else '')).encode('utf-8')
+            _offset = int(hashlib.md5(_seed_src).hexdigest(), 16) \
+                % len(_candidates)
+            _picks = [_candidates[(_offset + i) % len(_candidates)]
+                      for i in range(min(_inline_needed,
+                                         len(_candidates)))]
+            _blocks = [
+                "<div style='margin:30px 0; text-align:center;'>"
+                f"<img src='{_u}' referrerpolicy='no-referrer' "
+                "decoding='async' style='width:100%; max-width:700px; "
+                "height:auto; border:2px solid #2d3748; padding:4px; "
+                "background:#0f172a;' "
+                f"alt='Silvius Intelligence Briefing &mdash; {topic_title}'>"
+                "<div style='font-size:10px; color:#475569; "
+                "margin-top:6px; font-style:italic; letter-spacing:1px;'>"
+                "&mdash; Intelligence Asset &mdash; Source Imagery "
+                "&mdash;</div></div>"
+                for _u in _picks]
+            # First inline photograph after the opening paragraph;
+            # any further one closes the narrative.
+            _first_close = narrative.find('</p>')
+            if _first_close != -1:
+                narrative = (narrative[:_first_close + 4] + _blocks[0]
+                             + narrative[_first_close + 4:])
+                _blocks = _blocks[1:]
+            narrative += ''.join(_blocks)
+
     html_parts.append(narrative)
     
     # === SECTION BREAK ===
@@ -7918,6 +8137,14 @@ try:
 except Exception as _ref_e:
     import logging as _bp_log11f
     _bp_log11f.getLogger('silvius').warning(f'refunds blueprint not loaded: {_ref_e}')
+try:
+    from blueprints.grading import grading_bp
+    app.register_blueprint(grading_bp)
+    import logging as _bp_log8g
+    _bp_log8g.getLogger('silvius').info('Grading blueprint loaded: /grade + /api/grade (per-issue customer grading; James order 2026-12-10 01:52)')
+except Exception as _grd_e:
+    import logging as _bp_log9g
+    _bp_log9g.getLogger('silvius').warning(f'grading blueprint not loaded: {_grd_e}')
 try:
     from blueprints.bridge_rail import bridge_bp
     app.register_blueprint(bridge_bp)

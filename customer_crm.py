@@ -368,10 +368,23 @@ def customer_history(conn, subscriber_id):
         "SELECT event_type, ref, amount, currency, note, created_at FROM"
         " customer_events WHERE subscriber_id = ? ORDER BY id",
         (subscriber_id,)).fetchall()]
-    return {'subscriber_id': sub[0], 'email': sub[1], 'customer_no': sub[2],
-            'plan': sub[3], 'status': sub[4], 'join_date': sub[5],
-            'square_customer_id': sub[6], 'cycles': cycles,
-            'events': events}
+    history = {'subscriber_id': sub[0], 'email': sub[1],
+               'customer_no': sub[2], 'plan': sub[3], 'status': sub[4],
+               'join_date': sub[5], 'square_customer_id': sub[6],
+               'cycles': cycles, 'events': events}
+    # The preference profile (per-issue grading, James's order
+    # 2026-12-10 01:52 ET) rides the retention record: how this
+    # customer likes his letter written, his photos, his length —
+    # computed from his own grades by issue_grading.py. Best-effort:
+    # a customer who never graded simply has no profile key.
+    try:
+        import issue_grading as _ig
+        profile = _ig.stored_profile(conn, subscriber_id)
+        if profile:
+            history['preference_profile'] = profile
+    except Exception:
+        pass
+    return history
 
 
 # ---------------------------------------------------------------------
