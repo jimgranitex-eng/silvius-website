@@ -66,6 +66,52 @@ def delivery_agent_send(
         logger.warning("[SUPPRESSION-GATE] Delivery to %s refused: subscriber status=%s", target_email, _sub_row.get('status'))
         return False
 
+    # ---- Asset gate + per-customer duplicate gate (CC-5/CC-1,
+    # 2026-12-10): this parallel send copy previously ran with NO asset
+    # gate at all — a caller on it bypassed the whole code-binding
+    # system. It now runs the same implementation as app.py's choke
+    # point: asset_registry.gate_for_send resolves the asset behind the
+    # exact HTML, and duplicate_serve_check refuses a repeat serve of
+    # that asset to this recipient (an identical retry of the same
+    # logical send passes — the provider dedupe owns it). Proven sends
+    # below are recorded under the asset, so serves made through this
+    # copy are visible to the check on both paths. Fail-closed on any
+    # registry error, the legal gate's discipline.
+    _asset_id = None
+    _send_key = None
+    _prior = None
+    try:
+        import asset_registry as _ar
+        from db import get_connection as _get_conn
+        _conn = _get_conn()
+        try:
+            _asset_ok, _asset_reason, _asset_id = _ar.gate_for_send(
+                _conn, subject, html_content)
+            if _asset_ok and _asset_id:
+                _send_key = _ar.logical_send_key(target_email, subject, html_content)
+                _prior = _ar.duplicate_serve_check(
+                    _conn, _asset_id, target_email, send_key=_send_key,
+                    actor='asset-gate')
+        finally:
+            _conn.close()
+    except Exception as _gate_e:
+        logger.warning("[ASSET-GATE] Delivery to %s refused: asset gate error (fail-closed): %s", target_email, _gate_e)
+        return False
+    if not _asset_ok:
+        logger.warning("[ASSET-GATE] Delivery to %s refused: %s", target_email, _asset_reason)
+        return False
+    if _prior:
+        logger.warning("[DUPLICATE-GATE] Delivery to %s refused: asset %s already delivered to this customer (delivery_log_id=%s at %s)", target_email, _asset_id, _prior.get('delivery_log_id'), _prior.get('ts'))
+        try:
+            execute_sql(
+                "INSERT INTO delivery_logs (target_email, subject, status, provider_response, created_at) VALUES (?, ?, 'refused_duplicate_customer', ?, CURRENT_TIMESTAMP)",
+                (target_email, subject, f"asset={_asset_id} prior_delivery_log_id={_prior.get('delivery_log_id')} prior_ts={_prior.get('ts')}"),
+                commit=True,
+            )
+        except Exception as e:
+            logger.debug('Failed to insert duplicate refusal log: %s', e)
+        return False
+
     # Create audit row
     log_id = None
     try:
@@ -100,6 +146,7 @@ def delivery_agent_send(
                     'html': html_content,
                 })
                 _update_log(log_id, 'sent', str(resp))
+                _record_asset_delivery(_asset_id, target_email, log_id, _send_key)
                 return True
         except Exception as e:
             logger.warning('Resend SDK send failed, falling back to HTTP: %s', e)
@@ -124,6 +171,8 @@ def delivery_agent_send(
             r = requests.post('https://api.resend.com/emails', json=payload, headers=headers, timeout=15)
             status = 'sent' if r.ok else 'failed'
             _update_log(log_id, status, f"{r.status_code}:{(r.text or '')[:400]}")
+            if r.ok:
+                _record_asset_delivery(_asset_id, target_email, log_id, _send_key)
             return r.ok
         except Exception as e:
             logger.error('HTTP send to Resend failed: %s', e)
@@ -135,12 +184,33 @@ def delivery_agent_send(
         sim_resp = f"SIMULATED - {datetime.datetime.utcnow().isoformat()}"
         _update_log(log_id, 'simulated', sim_resp[:400])
         logger.info('[SIMULATION] Would have sent email to %s', target_email)
+        _record_asset_delivery(_asset_id, target_email, log_id, _send_key)
         return True
 
     # Blocked
     _update_log(log_id, 'failed', 'No RESEND_API_KEY configured')
     logger.warning('[BLOCKED] Delivery to %s blocked: No RESEND_API_KEY and simulation not enabled.', target_email)
     return False
+
+
+def _record_asset_delivery(asset_id, target_email, log_id, send_key=None) -> None:
+    """Record a completed delivery under its asset ID (best-effort) —
+    the write half of the CC-1 per-customer duplicate check, shared
+    with app.py's send path via asset_registry.record_delivery."""
+    if not asset_id:
+        return
+    try:
+        import asset_registry as _ar
+        from db import get_connection as _get_conn
+        conn = _get_conn()
+        try:
+            _ar.record_delivery(conn, asset_id, subscriber=target_email,
+                                delivery_log_id=log_id, actor='delivery',
+                                send_key=send_key)
+        finally:
+            conn.close()
+    except Exception as e:
+        logger.debug('asset delivery record failed: %s', e)
 
 
 def _update_log(log_id: Optional[int], status: str, response: str) -> None:

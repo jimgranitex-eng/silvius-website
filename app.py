@@ -3148,70 +3148,24 @@ def _asset_gate_for_send(target_email, subject, html_content):
     2026-12-08 — CURATION-FIX §6.1 adapted to this tree's choke point).
     Find-or-register the asset behind the exact HTML being sent, run the
     legal policy check, then the issue gate. Returns (ok, reason, asset_id).
-    Any registry error = refusal (fail-closed, the legal gate's discipline)."""
+    Any registry error = refusal (fail-closed, the legal gate's discipline).
+
+    The implementation lives in asset_registry.gate_for_send (moved
+    2026-12-10, CC-5) so the parallel send copy in delivery.py runs the
+    identical gate instead of bypassing the binding entirely."""
     try:
         import asset_registry as _ar
         from db import get_connection as _get_conn
         conn = _get_conn()
         try:
-            _ar.ensure_tables(conn)
-            # This tree's data shape embeds the hero <img> inside the edition
-            # HTML (the lab keeps it in a separate hero_image_url field). Text
-            # identity must therefore be scanned with image tags stripped, or
-            # changing the hero would mint a new text key and launder a
-            # duplicate — the exact trick the law kills. The image scan runs
-            # separately on the hero ref, as designed.
-            text_identity_html = re.sub(r"<img[^>]*>", "", html_content or "")
-            scan_t = _ar.text_scan(text_identity_html)
-            existing = conn.execute(
-                "SELECT asset_id FROM asset_registry WHERE text_key = ? ORDER BY created_at ASC LIMIT 1",
-                (scan_t["key"],)).fetchone()
-            img_srcs = _ar._IMG_SRC_RE.findall(html_content or '')
-            hero = img_srcs[0] if img_srcs else None
-            asset_id = None
-            if existing:
-                # Pair discipline: the asset is text+image together. Same text
-                # with a DIFFERENT hero is not this asset — it goes through
-                # registration, where the text collision blocks it.
-                stored = _ar.get_asset(conn, existing[0])
-                cur_scan = _ar.image_scan(hero) if hero else {"sha256": None, "dhash": None, "scan_kind": "none", "photo_id": None}
-                stored_scan = {"sha256": stored.get("image_sha256"), "dhash": stored.get("image_dhash"),
-                               "scan_kind": stored.get("image_scan_kind"), "photo_id": None}
-                _m = re.search(r"(photo-[0-9a-zA-Z\-]+)", stored.get("image_ref") or "")
-                if _m:
-                    stored_scan["photo_id"] = _m.group(1)
-                same_image = (not hero and not stored.get("image_ref")) or \
-                    _ar.image_scans_match(cur_scan, stored_scan) is not None
-                if same_image:
-                    asset_id = existing[0]
-                else:
-                    reg = _ar.register_asset(
-                        conn, kind='issue', title=subject, text_html=text_identity_html,
-                        image_ref=hero, source_kind='house-synthesis',
-                        source_ref='delivery_agent_send', actor='asset-gate')
-                    return (False, reg['reason'] or 'text/image pair does not match the registered asset', reg['asset_id'])
-            if asset_id is None:
-                reg = _ar.register_asset(
-                    conn, kind='issue', title=subject, text_html=text_identity_html,
-                    image_ref=hero, source_kind='house-synthesis',
-                    source_ref='delivery_agent_send', actor='asset-gate')
-                asset_id = reg['asset_id']
-                if reg['status'] == 'blocked':
-                    return (False, reg['reason'], asset_id)
-            ok, reason = _ar.legal_policy_check(html_content, conn=conn)
-            if not ok:
-                return (False, reason, asset_id)
-            allowed, greason = _ar.gate_issue(conn, asset_id, actor='asset-gate')
-            if not allowed:
-                return (False, greason, asset_id)
-            return (True, greason, asset_id)
+            return _ar.gate_for_send(conn, subject, html_content)
         finally:
             conn.close()
     except Exception as e:
         return (False, f'asset gate error (fail-closed): {e}', None)
 
 
-def _record_asset_delivery(asset_id, target_email, log_id):
+def _record_asset_delivery(asset_id, target_email, log_id, send_key=None):
     """Record a completed delivery under its asset ID (best-effort)."""
     if not asset_id:
         return
@@ -3221,7 +3175,8 @@ def _record_asset_delivery(asset_id, target_email, log_id):
         conn = _get_conn()
         try:
             _ar.record_delivery(conn, asset_id, subscriber=target_email,
-                                delivery_log_id=log_id, actor='delivery')
+                                delivery_log_id=log_id, actor='delivery',
+                                send_key=send_key)
             # Numbering + CRM synchrony (2026-12-10, James's order):
             # register the piece's GLOBAL issue number (find-or-create
             # by asset — the release stamp is the first send), count
@@ -3309,6 +3264,42 @@ def delivery_agent_send(target_email, subject, html_content):
             logger.debug('Failed to insert asset-gate refusal log: %s', e)
         return False
 
+    # ---- Per-customer duplicate gate (CC-1, 2026-12-10): the issue gate
+    # above refuses to ISSUE a piece twice to the world; this refuses to
+    # SERVE the same piece twice to the SAME customer — James's
+    # no-duplicates guarantee. The check reads the (asset, recipient)
+    # delivery record BEFORE any send. An identical retry of THIS
+    # logical send (same send key) is not a new serve and passes —
+    # Resend's idempotency dedupe owns that case. A registry error
+    # refuses (fail-closed, the legal gate's discipline).
+    _send_key = None
+    if _asset_id:
+        try:
+            import asset_registry as _ar
+            from db import get_connection as _get_conn
+            _send_key = _ar.logical_send_key(target_email, subject, html_content)
+            _dconn = _get_conn()
+            try:
+                _prior = _ar.duplicate_serve_check(
+                    _dconn, _asset_id, target_email, send_key=_send_key,
+                    actor='asset-gate')
+            finally:
+                _dconn.close()
+        except Exception as _dup_e:
+            logger.warning("[DUPLICATE-GATE] Delivery to %s refused: duplicate check error (fail-closed): %s", target_email, _dup_e)
+            return False
+        if _prior:
+            logger.warning("[DUPLICATE-GATE] Delivery to %s refused: asset %s already delivered to this customer (delivery_log_id=%s at %s)", target_email, _asset_id, _prior.get('delivery_log_id'), _prior.get('ts'))
+            try:
+                execute_sql(
+                    "INSERT INTO delivery_logs (target_email, subject, status, provider_response, created_at) VALUES (?, ?, 'refused_duplicate_customer', ?, CURRENT_TIMESTAMP)",
+                    (target_email, subject, f"asset={_asset_id} prior_delivery_log_id={_prior.get('delivery_log_id')} prior_ts={_prior.get('ts')}"),
+                    commit=True,
+                )
+            except Exception as e:
+                logger.debug('Failed to insert duplicate refusal log: %s', e)
+            return False
+
     # ---- Legal footer: inject affiliate / copyright footer ----
     if 'legal_guard' in globals() and legal_guard is not None:
         try:
@@ -3380,7 +3371,7 @@ def delivery_agent_send(target_email, subject, html_content):
                 except Exception as _silent_e:
                     logger.debug('suppressed exception at  context: %s', _silent_e)
                     pass
-                _record_asset_delivery(_asset_id, target_email, log_id)
+                _record_asset_delivery(_asset_id, target_email, log_id, send_key=_send_key)
                 return True
         except Exception as e:
             logger.warning('Resend SDK send failed, falling back to HTTP: %s', e)
@@ -3401,7 +3392,7 @@ def delivery_agent_send(target_email, subject, html_content):
                 logger.debug('suppressed exception at  context: %s', _silent_e)
                 pass
             if r.ok:
-                _record_asset_delivery(_asset_id, target_email, log_id)
+                _record_asset_delivery(_asset_id, target_email, log_id, send_key=_send_key)
             return r.ok
         except Exception as e:
             logger.error('HTTP send to Resend failed: %s', e)
@@ -3429,7 +3420,7 @@ def delivery_agent_send(target_email, subject, html_content):
             logger.debug('suppressed exception at  context: %s', _silent_e)
             pass
         logger.info('[SIMULATION] Would have sent email to %s', target_email)
-        _record_asset_delivery(_asset_id, target_email, log_id)
+        _record_asset_delivery(_asset_id, target_email, log_id, send_key=_send_key)
         return True
     logger.warning('[BLOCKED] Delivery to %s blocked: No RESEND_API_KEY configured and ALLOW_SIMULATE_DELIVERY not set.', target_email)
     return False

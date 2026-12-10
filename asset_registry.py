@@ -278,7 +278,8 @@ SCHEMA = (
            actor TEXT,
            action TEXT NOT NULL,             -- registered | issued | blocked_issue |
                                              -- block_event | delivered | intake |
-                                             -- storyline_continuation | rights_recorded
+                                             -- storyline_continuation | rights_recorded |
+                                             -- refused_duplicate_customer
            detail TEXT,
            counterparty_asset_id TEXT,
            subscriber TEXT,
@@ -638,11 +639,163 @@ def gate_issue(conn, asset_id, actor="asset-gate"):
 
 
 def record_delivery(conn, asset_id, subscriber=None, delivery_log_id=None,
-                    actor="delivery"):
+                    actor="delivery", send_key=None):
     ensure_tables(conn)
-    _activity(conn, asset_id, "delivered", detail="delivery recorded",
+    detail = "delivery recorded"
+    if send_key:
+        # The logical-send key lets the CC-1 duplicate check tell an
+        # identical retry of THIS send (same key — the provider's
+        # idempotency dedupe owns it) from a new serve of the same
+        # piece (different key — refused).
+        detail += "; send_key=%s" % send_key
+    _activity(conn, asset_id, "delivered", detail=detail,
               subscriber=subscriber, delivery_log_id=delivery_log_id, actor=actor)
     conn.commit()
+
+
+# ---------------------------------------------------------------------
+# The send gate (moved from app.py:_asset_gate_for_send, 2026-12-10,
+# CC-5 — so BOTH send paths, app.py and delivery.py, run the one
+# implementation instead of the parallel copy running ungated)
+# ---------------------------------------------------------------------
+
+def gate_for_send(conn, subject, html_content):
+    """Asset-ID + Similarity gate for one outgoing edition (curation port,
+    2026-12-08 — CURATION-FIX §6.1 adapted to the send choke point).
+    Find-or-register the asset behind the exact HTML being sent, run the
+    legal policy check, then the issue gate. Returns (ok, reason,
+    asset_id). Callers wrap registry errors as refusals (fail-closed,
+    the legal gate's discipline)."""
+    ensure_tables(conn)
+    # The data shape embeds the hero <img> inside the edition HTML (the
+    # lab keeps it in a separate hero_image_url field). Text identity
+    # must therefore be scanned with image tags stripped, or changing
+    # the hero would mint a new text key and launder a duplicate — the
+    # exact trick the law kills. The image scan runs separately on the
+    # hero ref, as designed.
+    text_identity_html = re.sub(r"<img[^>]*>", "", html_content or "")
+    scan_t = text_scan(text_identity_html)
+    existing = conn.execute(
+        "SELECT asset_id FROM asset_registry WHERE text_key = ? ORDER BY created_at ASC LIMIT 1",
+        (scan_t["key"],)).fetchone()
+    img_srcs = _IMG_SRC_RE.findall(html_content or '')
+    hero = img_srcs[0] if img_srcs else None
+    asset_id = None
+    if existing:
+        # Pair discipline: the asset is text+image together. Same text
+        # with a DIFFERENT hero is not this asset — it goes through
+        # registration, where the text collision blocks it.
+        stored = get_asset(conn, existing[0])
+        cur_scan = image_scan(hero) if hero else {"sha256": None, "dhash": None, "scan_kind": "none", "photo_id": None}
+        stored_scan = {"sha256": stored.get("image_sha256"), "dhash": stored.get("image_dhash"),
+                       "scan_kind": stored.get("image_scan_kind"), "photo_id": None}
+        _m = re.search(r"(photo-[0-9a-zA-Z\-]+)", stored.get("image_ref") or "")
+        if _m:
+            stored_scan["photo_id"] = _m.group(1)
+        same_image = (not hero and not stored.get("image_ref")) or \
+            image_scans_match(cur_scan, stored_scan) is not None
+        if same_image:
+            asset_id = existing[0]
+        else:
+            reg = register_asset(
+                conn, kind='issue', title=subject, text_html=text_identity_html,
+                image_ref=hero, source_kind='house-synthesis',
+                source_ref='delivery_agent_send', actor='asset-gate')
+            return (False, reg['reason'] or 'text/image pair does not match the registered asset', reg['asset_id'])
+    if asset_id is None:
+        reg = register_asset(
+            conn, kind='issue', title=subject, text_html=text_identity_html,
+            image_ref=hero, source_kind='house-synthesis',
+            source_ref='delivery_agent_send', actor='asset-gate')
+        asset_id = reg['asset_id']
+        if reg['status'] == 'blocked':
+            return (False, reg['reason'], asset_id)
+    ok, reason = legal_policy_check(html_content, conn=conn)
+    if not ok:
+        return (False, reason, asset_id)
+    allowed, greason = gate_issue(conn, asset_id, actor='asset-gate')
+    if not allowed:
+        return (False, greason, asset_id)
+    return (True, greason, asset_id)
+
+
+# ---------------------------------------------------------------------
+# Per-customer no-duplicates guarantee (CC-1, 2026-12-10 — James's
+# Code-Equals-Content order: never serve the same piece twice to the
+# same customer)
+# ---------------------------------------------------------------------
+
+def logical_send_key(recipient, subject, html_content):
+    """The identity of ONE logical send: recipient + subject + the exact
+    HTML as authored (pre-footer). The send paths derive the Resend
+    Idempotency-Key from the same triple, so an identical retry of a
+    proven send carries the same key, while any genuinely new serve of
+    the same piece (an admin resend under a new subject, a sibling
+    reservoir copy rendered with a new date/token) carries a different
+    one."""
+    import hashlib
+    return hashlib.sha256(
+        f"{recipient}|{subject}|{html_content}".encode('utf-8', 'ignore')
+    ).hexdigest()
+
+
+def _send_key_from_detail(detail):
+    if not detail:
+        return None
+    m = re.search(r"send_key=([0-9a-f]{64})", detail)
+    return m.group(1) if m else None
+
+
+def find_prior_delivery(conn, asset_id, subscriber):
+    """The earliest recorded 'delivered' activity row for
+    (asset_id, subscriber), or None. The returned dict carries the
+    original delivery's activity id, timestamp, delivery_log_id and
+    logical-send key (None for rows written before send keys were
+    recorded — those count as a different logical send)."""
+    ensure_tables(conn)
+    row = conn.execute(
+        "SELECT id, ts, delivery_log_id, detail FROM asset_activity"
+        " WHERE asset_id = ? AND subscriber = ? AND action = 'delivered'"
+        " ORDER BY id ASC LIMIT 1", (asset_id, subscriber)).fetchone()
+    if row is None:
+        return None
+    vals = list(row)
+    return {"activity_id": vals[0], "ts": vals[1],
+            "delivery_log_id": vals[2],
+            "send_key": _send_key_from_detail(vals[3])}
+
+
+def duplicate_serve_check(conn, asset_id, subscriber, send_key=None,
+                          actor="asset-gate"):
+    """CC-1: refuse to SERVE the same asset twice to the SAME customer.
+
+    Returns None when the serve may proceed:
+      - no prior 'delivered' row exists for (asset, subscriber), or
+      - the prior delivery carries the SAME logical-send key — an
+        identical retry of a send already proven, which the provider's
+        idempotency dedupe owns; refusing it would break the retry,
+        not protect the customer.
+    On a genuine repeat (a prior delivery under a different logical
+    send), writes a 'refused_duplicate_customer' activity row naming
+    the original delivery, commits, and returns the prior-delivery
+    dict so the caller can log its own refusal row."""
+    if not asset_id or not subscriber:
+        return None
+    prior = find_prior_delivery(conn, asset_id, subscriber)
+    if prior is None:
+        return None
+    if send_key and prior["send_key"] and prior["send_key"] == send_key:
+        return None
+    _activity(
+        conn, asset_id, "refused_duplicate_customer",
+        detail=("repeat serve refused: already delivered to this customer"
+                " (activity %s at %s, delivery_log_id=%s)"
+                % (prior["activity_id"], prior["ts"],
+                   prior["delivery_log_id"])),
+        subscriber=subscriber,
+        delivery_log_id=prior["delivery_log_id"], actor=actor)
+    conn.commit()
+    return prior
 
 
 def record_intake(conn, source_ref, topic=None, text_html=None, image_ref=None,
