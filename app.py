@@ -257,7 +257,13 @@ def cleanup_repository():
 
 # --- App & Global Config (HEALED) ----------------------------------
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-DB_PATH = os.environ.get('SILVIUS_DB_PATH', os.path.join(BASE_DIR, 'silvius_data.db'))
+# Fix Wave 2 (L-8): ONE book, ONE path — the same env order db.py
+# and every blueprint use (SILVIUS_DB_PATH, then DB_PATH, then the
+# repo-local default). app.py previously ignored DB_PATH entirely,
+# so a deployment configured only through DB_PATH ran the app on a
+# different book than its own data layer.
+DB_PATH = (os.environ.get('SILVIUS_DB_PATH') or os.environ.get('DB_PATH')
+           or os.path.join(BASE_DIR, 'silvius_data.db'))
 
 app = Flask(__name__, template_folder=os.path.join(BASE_DIR, 'templates'), static_folder=os.path.join(BASE_DIR, 'assets'))
 # CORS — strict VIP list (fixes wildcard * bouncer). Add domains via CORS_ALLOWED_ORIGINS env comma-separated.
@@ -880,6 +886,59 @@ def ensure_basic_tables():
         _si_tables.ensure_schema(get_db())
     except Exception as _si_e:
         logger.debug('send-integrity schema ensure failed: %s', _si_e)
+
+    # Boot-time schema convergence (Fire-Drill fix, Fix Wave 2,
+    # 2026-12-10): the mirrored book's schema lagged the code — the
+    # convergences existed but ran only on send paths, so a restored
+    # or stale book booted into a schema the code did not expect
+    # (subscriber_issues in its simple shape; subscribers missing
+    # preferred_delivery_time / last_newsletter_sent_at). Every
+    # ensure_* convergence now ALSO runs here, at boot, each
+    # best-effort and additive-only: a convergence failure logs and
+    # never blocks the boot.
+    try:
+        _boot_conn = get_db()
+        try:
+            import customer_truth as _ct_boot
+            _ct_boot.ensure_subscriber_issues(_boot_conn)
+            _ct_boot.ensure_vault(_boot_conn)
+            _ct_boot.ensure_delivery_events(_boot_conn)
+            _ct_boot.ensure_complaint_flag(_boot_conn)
+            _ct_boot.ensure_retention_snapshots(_boot_conn)
+        except Exception as _ct_e:
+            logger.debug('customer-truth boot convergence failed: %s', _ct_e)
+        try:
+            import sunset as _sunset_boot
+            _sunset_boot.ensure_schema(_boot_conn)
+        except Exception as _ss_e:
+            logger.debug('sunset boot convergence failed: %s', _ss_e)
+        try:
+            import refund_queue as _rq_boot
+            _rq_boot.ensure_tables(_boot_conn)
+            _rq_boot.sweep_stale_executing(_boot_conn)
+        except Exception as _rq_e:
+            logger.debug('refund-queue boot convergence failed: %s', _rq_e)
+        try:
+            import money_recognition as _mk_boot
+            _mk_boot.ensure_schema(_boot_conn)
+        except Exception as _mk_e:
+            logger.debug('money-recognition boot convergence failed: %s', _mk_e)
+        try:
+            _sub_cols = [r[1] for r in _boot_conn.execute(
+                "PRAGMA table_info(subscribers)").fetchall()]
+            for _col, _ddl in (
+                ('preferred_delivery_time',
+                 "ALTER TABLE subscribers ADD COLUMN preferred_delivery_time TEXT"),
+                ('last_newsletter_sent_at',
+                 "ALTER TABLE subscribers ADD COLUMN last_newsletter_sent_at TEXT"),
+            ):
+                if _sub_cols and _col not in _sub_cols:
+                    _boot_conn.execute(_ddl)
+            _boot_conn.commit()
+        except Exception as _col_e:
+            logger.debug('subscribers column convergence failed: %s', _col_e)
+    except Exception as _boot_e:
+        logger.debug('boot schema convergence failed: %s', _boot_e)
 
     execute_sql('''
         CREATE TABLE IF NOT EXISTS content_reservoir (
@@ -3198,9 +3257,14 @@ def _record_asset_delivery(asset_id, target_email, log_id, send_key=None, html_c
         from db import get_connection as _get_conn
         conn = _get_conn()
         try:
-            _ar.record_delivery(conn, asset_id, subscriber=target_email,
-                                delivery_log_id=log_id, actor='delivery',
-                                send_key=send_key)
+            # Simulation-dedupe parity (Fix Wave 2): never write a
+            # second 'delivered' record for the same logical send
+            # key — see asset_registry.already_recorded_for_send_key.
+            if not _ar.already_recorded_for_send_key(
+                    conn, asset_id, target_email, send_key):
+                _ar.record_delivery(conn, asset_id, subscriber=target_email,
+                                    delivery_log_id=log_id, actor='delivery',
+                                    send_key=send_key)
             # T360-1 (Desk D): archive the FINAL rendered HTML per
             # delivery in user_vault + stamp article_id on the
             # delivery_logs row, so a cited issue number resolves to
@@ -3882,8 +3946,22 @@ def _enqueue_trial_activation(payload):
                 logger.info("[TRIAL] Full briefing sent to %s — sentinel set for dedup", em)
             else:
                 logger.warning("[TRIAL] Full briefing NOT sent to %s (delivery gate returned False) — sentinel left unset so the fallback watcher can act", em)
+                # L-12 (Fix Wave 2): the send failed or was refused —
+                # release the reservoir claim burned above so the
+                # article stays claimable for the fallback/retry.
+                if article_id:
+                    try:
+                        execute_sql("UPDATE content_reservoir SET is_used = 0 WHERE id = ?", (article_id,), commit=True)
+                    except Exception:
+                        pass
         except Exception as e:
             logger.warning('delivery_agent_send failed: %s', e)
+            # L-12: an exception mid-send releases the claim too.
+            if article_id:
+                try:
+                    execute_sql("UPDATE content_reservoir SET is_used = 0 WHERE id = ?", (article_id,), commit=True)
+                except Exception:
+                    pass
         finally:
             # Always release the in-progress lock, even on failure
             _trial_generation_in_progress.discard(em)
@@ -3992,12 +4070,66 @@ def route_privacy():
 @app.route('/terms')
 def route_terms():
     return _legal_page('Terms of Service',
-        "<h1>Terms of Service</h1><p>Access to the Silvius Empire briefing desk is subject to active subscription status. Distribution of proprietary intelligence outside the network is prohibited.</p>")
+        "<h1>Terms of Service</h1><p>Access to the Silvius Empire briefing desk is subject to active subscription status. Distribution of proprietary intelligence outside the network is prohibited.</p>"
+        "<h2>Plans, prices and billing</h2>"
+        "<p>Starter is $2.99/month (one briefing per week). Standard is $9.99/month "
+        "(a briefing every day). Premium is $19.99/month (a briefing every day). "
+        "Paid plans are billed monthly through Square, on the 1st of the month. "
+        "The free trial lasts 3 days, needs no card, and is run by us — Square "
+        "charges nothing during a trial.</p>"
+        "<h2>Cancellation</h2>"
+        "<p>You can cancel at any time, by the same steps you used to sign up. "
+        "Cancelling stops the NEXT charge; you keep access until the end of the "
+        "period you already paid for. There is no cancellation fee.</p>"
+        "<h2>Refund policy</h2>"
+        "<p><strong>Changed your mind:</strong> ask within 7 days of a charge and, "
+        "if the period's briefings are substantially unconsumed, we refund that "
+        "charge in full. After 7 days there is no changed-mind refund for that "
+        "charge; cancelling still stops the next one.</p>"
+        "<p><strong>Always refunded, at any time:</strong> a duplicate charge; a "
+        "charge taken after you cancelled; a charge for a period whose briefings "
+        "we did not deliver; a charge the cardholder says was unauthorized; and "
+        "a charge taken under a defective disclosure.</p>"
+        "<p><strong>How refunds work:</strong> every refund request is given a "
+        "#SIL-REF number and placed in the Owner's Refund Queue. The owner "
+        "(James) approves refunds personally — no bot or AI issues a refund — "
+        "and approved refunds are executed through Square. Processing takes "
+        "the time Square and your bank take; we tell you the decision on your "
+        "support ticket.</p>"
+        "<p><strong>Chargebacks:</strong> disputing a charge with your bank is "
+        "your right. A chargeback for a period closes the subscription for "
+        "that period.</p>")
 
 
 @app.route('/ping')
 def ping():
     return 'ok', 200
+
+
+# Fix Wave 2 (L-14): the storefront basics that 404'd — robots,
+# sitemap, and a /pricing door onto the homepage pricing section.
+@app.route('/robots.txt')
+def route_robots():
+    return ("User-agent: *\nAllow: /\n"
+            "Sitemap: https://silvius.world/sitemap.xml\n",
+            200, {'Content-Type': 'text/plain; charset=utf-8'})
+
+
+@app.route('/sitemap.xml')
+def route_sitemap():
+    pages = ['', 'support', 'terms', 'privacy', 'legal', 'reviews']
+    urls = ''.join(
+        f"<url><loc>https://silvius.world/{p}</loc></url>" for p in pages)
+    return ('<?xml version="1.0" encoding="UTF-8"?>'
+            '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'
+            + urls + '</urlset>',
+            200, {'Content-Type': 'application/xml; charset=utf-8'})
+
+
+@app.route('/pricing')
+def route_pricing():
+    from flask import redirect as _redirect
+    return _redirect('/#pricing')
 
 
 @app.route('/support')
@@ -4659,6 +4791,11 @@ def api_stats():
 
 @app.route('/api/health', methods=['GET'])
 def api_health():
+    # Fix Wave 2 (L-2): the public answer is a bare ok — reservoir /
+    # subscriber / delivery counts and system state are internals
+    # and ride behind the admin key only.
+    if not _admin_key_valid(request):
+        return jsonify({'ok': True, 'status': 'online'}), 200
     active_newsletter_version = get_app_setting('active_newsletter_version') or CURRENT_NEWSLETTER_VERSION
     
     # A++ Forensic Diagnostic Suite
@@ -4975,6 +5112,10 @@ def api_admin_executive_audit():
 
 @app.route('/api/system-status', methods=['GET'])
 def api_system_status():
+    # Fix Wave 2 (L-2): reservoir counts are internals — admin key
+    # only; the public answer is a bare ok.
+    if not _admin_key_valid(request):
+        return jsonify({'ok': True, 'status': 'online'}), 200
     active_newsletter_version = get_app_setting('active_newsletter_version') or CURRENT_NEWSLETTER_VERSION
     try:
         conn = sqlite3.connect(DB_PATH)
@@ -5184,6 +5325,56 @@ def api_admin_force_fill_reservoir():
         return jsonify({'ok': False, 'error': str(e)}), 500
 
 
+@app.route('/api/admin/reservoir/import', methods=['POST'])
+@require_admin_key
+def api_admin_reservoir_import():
+    """Bulk-import finished reservoir articles (Fix Wave 2, L-11).
+
+    The live book held FOUR articles against the lab's ~12,800: the
+    seeding path this endpoint provides. Accepts
+    {"articles": [{"niche_topic": ..., "finished_newsletter": ...}]}
+    and inserts each as UNUSED stock, skipping any whose exact text
+    already exists in the book (no duplicate stock). Admin-key only;
+    the companion client is tools/seed_live_reservoir.py, which
+    dry-runs by default and executes only with the key present."""
+    try:
+        payload = request.get_json(silent=True) or {}
+        articles = payload.get('articles')
+        if not isinstance(articles, list) or not articles:
+            return jsonify({'ok': False, 'error': 'articles list required'}), 400
+        if len(articles) > 500:
+            return jsonify({'ok': False, 'error': 'batch too large (max 500)'}), 400
+        db = get_db()
+        inserted = 0
+        skipped = 0
+        for art in articles:
+            if not isinstance(art, dict):
+                skipped += 1
+                continue
+            topic = (art.get('niche_topic') or 'General').strip() or 'General'
+            body = art.get('finished_newsletter') or ''
+            if not body.strip():
+                skipped += 1
+                continue
+            dup = db.execute(
+                "SELECT COUNT(1) FROM content_reservoir WHERE finished_newsletter = ?",
+                (body,)).fetchone()[0]
+            if dup:
+                skipped += 1
+                continue
+            db.execute(
+                "INSERT INTO content_reservoir (niche_topic, finished_newsletter, is_used, created_at) VALUES (?, ?, 0, CURRENT_TIMESTAMP)",
+                (topic, body))
+            inserted += 1
+        db.commit()
+        total = db.execute('SELECT COUNT(1) FROM content_reservoir').fetchone()[0] or 0
+        return jsonify({'ok': True, 'inserted': inserted,
+                        'skipped': skipped, 'reservoir_total': int(total)}), 200
+    except Exception as e:
+        logger.exception('api_admin_reservoir_import failed: %s', e)
+        return jsonify({'ok': False, 'error': str(e)}), 500
+
+
 # Padlock restored: require_admin_key enforced; replace hardcoded query key with header/session auth
 @app.route('/api/admin/purge-reservoir', methods=['GET', 'POST'])
 @require_admin_key
@@ -5292,19 +5483,30 @@ def api_cron_trigger():
 
 @app.route('/api/unlock-edition', methods=['GET'])
 def api_unlock_edition():
-    """Renders the VIP Portal with the requested article, verifying the HMAC-signed token."""
+    """Renders the VIP Portal with the requested article, verifying the HMAC-signed token.
+
+    Fix Wave 2 (L-1, HIGH): the signed token is REQUIRED — it is the
+    entitlement, exactly as on every other paid surface. Previously
+    the token was optional: no token at all served the first unused
+    article, and ?article=<id> served ANY article, so the whole
+    reservoir was anonymously enumerable. A verified token carrying
+    a real article id serves that article (the ?article= parameter
+    can never widen it); a verified token carrying the drip
+    placeholder id ('0'/empty) keeps the default-article path the
+    trial drip links rely on."""
     token = request.args.get('token')
     article_id = request.args.get('article')
     verified_email = None
 
-    if token:
-        email, aid = _verify_token(token)
-        if email and aid:
-            verified_email = email
-            article_id = aid
-        else:
-            logger.warning("Invalid or expired HMAC token presented for /api/unlock-edition")
-            return jsonify({"error": "Invalid or expired link. Please request a fresh trial."}), 401
+    if not token:
+        return jsonify({"error": "A signed link is required. Please use the link from your Silvius email."}), 401
+    email, aid = _verify_token(token)
+    if not email:
+        logger.warning("Invalid or expired HMAC token presented for /api/unlock-edition")
+        return jsonify({"error": "Invalid or expired link. Please request a fresh trial."}), 401
+    verified_email = email
+    if aid and str(aid) != '0':
+        article_id = aid
 
     try:
         db = get_db()
@@ -8797,8 +8999,21 @@ def _scheduled_daily_delivery():
                             pass
                     else:
                         failed_count += 1
+                        # L-12 (Fix Wave 2): failed/refused send —
+                        # release the claim burned at the top of this
+                        # iteration so the article stays claimable.
+                        try:
+                            execute_sql("UPDATE content_reservoir SET is_used = 0 WHERE id = ?", (article_id,), commit=True)
+                        except Exception:
+                            pass
             except Exception as e:
                 failed_count += 1
+                # L-12: an exception after the claim burns nothing.
+                try:
+                    if article_id:
+                        execute_sql("UPDATE content_reservoir SET is_used = 0 WHERE id = ?", (article_id,), commit=True)
+                except Exception:
+                    pass
                 logger.warning(f"[SCHEDULER] Delivery to {sub.get('email', 'unknown')} failed: {e}")
 
         try:
