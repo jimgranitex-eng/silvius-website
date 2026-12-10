@@ -50,7 +50,8 @@ def build_premium_dossier(topic, force_recipe=False):
     except Exception:
         pass
 
-    if len(paragraphs) < 3:
+    _used_fallback = len(paragraphs) < 3
+    if _used_fallback:
         paragraphs = [
             f"Initial telemetry suggests the {topic_text} sector is experiencing rapid paradigm shifts.",
             f"Field operatives are closely monitoring key vectors to establish a baseline of current momentum.",
@@ -74,24 +75,15 @@ def build_premium_dossier(topic, force_recipe=False):
             body_html += "<h4 style='color:#10b981;font-family:monospace;text-transform:uppercase;letter-spacing:1px;margin-top:20px;border-bottom:1px solid rgba(16,185,129,0.3);padding-bottom:5px;'>II. Market Trajectory</h4>"
         body_html += f"<p style='font-size:1.15rem;line-height:1.9;margin-bottom:24px;font-weight:300;'>{p_scrub}</p>"
 
-    recipe_html = ""
-    if show_recipe:
-        recipe_html = '''
-        <div style="margin-top:50px;padding:30px;border:1px solid #10b981;border-radius:8px;background:rgba(16,185,129,0.05);">
-            <p style="font-family:monospace;font-size:0.75rem;color:#10b981;margin-bottom:10px;text-transform:uppercase;">/// OPERATOR BONUS: CULINARY INTEL</p>
-            <h3 style="font-size:1.6rem;font-family:'Georgia',serif;margin:0 0 15px 0;color:#e2e8f0;">Espresso-Rubbed Winter Ribeye</h3>
-            <div style="width:100%;height:250px;border-radius:6px;overflow:hidden;margin-bottom:20px;border:1px solid rgba(16,185,129,0.3);background-color:#0f172a;display:block;">
-                <img src="https://images.unsplash.com/photo-1600891964092-4316c288032e?w=800&h=400&fit=crop" style="width:100%;height:100%;object-fit:cover;display:block;" alt="Culinary Image">
-            </div>
-            <p style="font-size:1rem;line-height:1.7;margin-bottom:15px;color:#cbd5e1;"><strong>Hardware & Elements:</strong><br>2 thick-cut ribeyes, 2 tbsp ground espresso.</p>
-            <p style="font-size:1rem;line-height:1.7;margin:0;color:#cbd5e1;"><strong>Execution Protocol:</strong><br>Coat heavily. Sear in cast-iron for 4 mins per side.</p>
-        </div>
-        '''
+    recipe_html = ""  # CC-7 RETIRED 2026-12-10: the fixed 'Espresso-Rubbed Winter Ribeye' insert that rode in every culinary dossier is retired. Culinary inserts, when wanted, come from manifested reservoir stock via reservoir_policy rotation — never a hard-coded block.
 
     hero_img = 'https://images.unsplash.com/photo-1451187580459-43490279c0fa?w=800&h=400&fit=crop'
     if is_culinary: hero_img = 'https://images.unsplash.com/photo-1556910103-1c02745aae4d?w=800&h=400&fit=crop'
     elif 'fashion' in topic_lower: hero_img = 'https://images.unsplash.com/photo-1490481651871-ab68de25d43d?w=800&h=400&fit=crop'
     
+    _fallback_label = ''
+    if _used_fallback:
+        _fallback_label = '<p style="font-size:0.8rem;color:#94a3b8;border:1px dashed rgba(148,163,184,0.5);padding:8px 12px;">House evergreen briefing \u2014 not live reporting.</p><!-- silvius-source-kind: invented-fallback -->'
     master_html = f'''
     <div class="briefing-document" style="max-width:800px;margin:0 auto;margin-bottom:60px;">
         <p style="font-family:monospace;font-size:0.75rem;color:#10b981;margin-bottom:10px;text-transform:uppercase;letter-spacing:1px;">{html.escape(topic_text).upper()} // SECTOR INTELLIGENCE</p>
@@ -101,6 +93,7 @@ def build_premium_dossier(topic, force_recipe=False):
         </div>
         <div style="font-family:'Georgia',serif;color:inherit;text-align:justify;margin-bottom:50px;">
             {body_html}
+            {_fallback_label}
         </div>
         {recipe_html}
         <div style="border-top:1px solid rgba(51,65,85,0.3); padding-top:20px; margin-top:40px; text-align:center;">
@@ -174,7 +167,8 @@ def build_premium_dossier_door3(topic, force_recipe=False):
         pass
 
     # Fallback to prevent empty files
-    if len(paragraphs) < 3:
+    _used_fallback = len(paragraphs) < 3
+    if _used_fallback:
         paragraphs = [
             f"Initial telemetry suggests the {topic_text} sector is experiencing rapid paradigm shifts.",
             f"Field operatives are closely monitoring key vectors to establish a baseline of current momentum.",
@@ -201,24 +195,15 @@ def build_premium_dossier_door3(topic, force_recipe=False):
         body_html += f"<p style='font-size:1.15rem;line-height:1.9;margin-bottom:24px;font-weight:300;'>{p_scrub}</p>"
 
     # 3. Fail-Proof Recipe Block
-    recipe_html = ""
-    if show_recipe:
-        recipe_html = '''
-        <div style="margin-top:50px;padding:30px;border:1px solid #10b981;border-radius:8px;background:rgba(16,185,129,0.05);">
-            <p style="font-family:monospace;font-size:0.75rem;color:#10b981;margin-bottom:10px;text-transform:uppercase;">/// OPERATOR BONUS: CULINARY INTEL</p>
-            <h3 style="font-size:1.6rem;font-family:'Georgia',serif;margin:0 0 15px 0;color:#e2e8f0;">Espresso-Rubbed Winter Ribeye</h3>
-            <div style="width:100%;height:250px;border-radius:6px;overflow:hidden;margin-bottom:20px;border:1px solid rgba(16,185,129,0.3);background-color:#0f172a;display:block;">
-                <img src="https://images.unsplash.com/photo-1600891964092-4316c288032e?w=800&h=400&fit=crop" style="width:100%;height:100%;object-fit:cover;display:block;" alt="Culinary Image">
-            </div>
-            <p style="font-size:1rem;line-height:1.7;margin-bottom:15px;color:#cbd5e1;"><strong>Hardware & Elements:</strong><br>2 thick-cut ribeyes, 2 tbsp ground espresso.</p>
-            <p style="font-size:1rem;line-height:1.7;margin:0;color:#cbd5e1;"><strong>Execution Protocol:</strong><br>Coat heavily. Sear in cast-iron for 4 mins per side.</p>
-        </div>
-        '''
+    recipe_html = ""  # CC-7 RETIRED 2026-12-10: the fixed 'Espresso-Rubbed Winter Ribeye' insert that rode in every culinary dossier is retired. Culinary inserts, when wanted, come from manifested reservoir stock via reservoir_policy rotation — never a hard-coded block.
 
     hero_img = 'https://images.unsplash.com/photo-1451187580459-43490279c0fa?w=800&h=400&fit=crop'
     if is_culinary: hero_img = 'https://images.unsplash.com/photo-1556910103-1c02745aae4d?w=800&h=400&fit=crop'
     elif 'fashion' in topic_lower: hero_img = 'https://images.unsplash.com/photo-1490481651871-ab68de25d43d?w=800&h=400&fit=crop'
     
+    _fallback_label = ''
+    if _used_fallback:
+        _fallback_label = '<p style="font-size:0.8rem;color:#94a3b8;border:1px dashed rgba(148,163,184,0.5);padding:8px 12px;">House evergreen briefing \u2014 not live reporting.</p><!-- silvius-source-kind: invented-fallback -->'
     master_html = f'''
     <div class="briefing-document" style="max-width:800px;margin:0 auto;margin-bottom:60px;">
         <p style="font-family:monospace;font-size:0.75rem;color:#10b981;margin-bottom:10px;text-transform:uppercase;letter-spacing:1px;">SECTOR SCAN: VERIFIED TELEMETRY</p>
@@ -228,6 +213,7 @@ def build_premium_dossier_door3(topic, force_recipe=False):
         </div>
         <div style="font-family:'Georgia',serif;color:inherit;text-align:justify;margin-bottom:50px;">
             {body_html}
+            {_fallback_label}
         </div>
         {recipe_html}
         <div style="border-top:1px solid rgba(51,65,85,0.3); padding-top:20px; margin-top:40px; text-align:center;">

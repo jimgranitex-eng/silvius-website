@@ -411,16 +411,24 @@ def _scheduled_daily_delivery(seed_fn, get_setting_fn, scalar_fn, fetch_one_fn,
                 topic = sub['topic_preference'] or 'General'
                 plan = sub['plan'] or 'trial'
 
-                row = fetch_one_fn(
-                    "SELECT id, finished_newsletter FROM content_reservoir WHERE niche_topic = ? AND is_used = 0 ORDER BY id ASC LIMIT 1",
-                    (topic,)
-                )
+                # CC-6/CC-7 (2026-12-10, parallel to app.py's beat):
+                # newest-first, age-capped claim; invented excluded
+                # for paid tiers; no stale/invented fallback.
+                import reservoir_policy as _rp
+                def _claim_fetch(sql, params):
+                    import sqlite3 as _sqlite3
+                    from db import get_connection as _gc
+                    _conn = _gc()
+                    try:
+                        _conn.row_factory = _sqlite3.Row
+                        return _conn.execute(sql, params).fetchall()
+                    finally:
+                        _conn.close()
+                _paid_claim = _rp.paid_tier_for_plan(plan)
+                row = _rp.claim_one(_claim_fetch, topic, paid_tier=_paid_claim)
                 if not row:
                     seed_fn(topic)
-                    row = fetch_one_fn(
-                        "SELECT id, finished_newsletter FROM content_reservoir WHERE niche_topic = ? AND is_used = 0 ORDER BY id ASC LIMIT 1",
-                        (topic,)
-                    )
+                    row = _rp.claim_one(_claim_fetch, topic, paid_tier=_paid_claim)
 
                 if not row:
                     skipped_no_content += 1

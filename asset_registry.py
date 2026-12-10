@@ -674,14 +674,38 @@ def record_delivery(conn, asset_id, subscriber=None, delivery_log_id=None,
 # implementation instead of the parallel copy running ungated)
 # ---------------------------------------------------------------------
 
-def gate_for_send(conn, subject, html_content):
+def gate_for_send(conn, subject, html_content, source_kind=None,
+                  paid_tier=False):
     """Asset-ID + Similarity gate for one outgoing edition (curation port,
     2026-12-08 — CURATION-FIX §6.1 adapted to the send choke point).
     Find-or-register the asset behind the exact HTML being sent, run the
     legal policy check, then the issue gate. Returns (ok, reason,
     asset_id). Callers wrap registry errors as refusals (fail-closed,
-    the legal gate's discipline)."""
+    the legal gate's discipline).
+
+    CC-7 (Fix-it-all Desk C, 2026-12-10): the piece's source_kind is
+    classified by reservoir_policy (or supplied by the caller) and
+    STAMPED into the registry record — replacing the blanket
+    'house-synthesis' the send path used for everything. An INVENTED
+    class (fallback paragraphs, refill-tank briefings, stockpile
+    tidbits, or a piece carrying the fixed Ribeye insert) is REFUSED
+    for a paid-tier recipient (paid_tier=True); for other tiers it
+    passes the stamp and is labelled via reservoir_policy's
+    ON_PIECE_LABELS at the render sites."""
     ensure_tables(conn)
+    try:
+        import reservoir_policy as _rp
+        _classified = source_kind or _rp.classify_piece(html_content)
+        if _rp.contains_fixed_insert(html_content) and not _rp.is_invented(_classified):
+            _classified = _rp.INVENTED_FIXED_INSERT
+    except Exception:
+        _classified = source_kind or 'house-synthesis'
+    _invented = False
+    try:
+        import reservoir_policy as _rp2
+        _invented = _rp2.is_invented(_classified) or _rp2.contains_fixed_insert(html_content)
+    except Exception:
+        pass
     # The data shape embeds the hero <img> inside the edition HTML (the
     # lab keeps it in a separate hero_image_url field). Text identity
     # must therefore be scanned with image tags stripped, or changing
@@ -711,20 +735,37 @@ def gate_for_send(conn, subject, html_content):
             image_scans_match(cur_scan, stored_scan) is not None
         if same_image:
             asset_id = existing[0]
+            # CC-7 stamp: an invented classification is more specific
+            # than the generic classes earlier sends may have recorded.
+            try:
+                import reservoir_policy as _rp3
+                if _rp3.is_invented(_classified):
+                    conn.execute(
+                        "UPDATE asset_registry SET source_kind = ? WHERE asset_id = ?",
+                        (_classified, asset_id))
+                    conn.commit()
+            except Exception:
+                pass
         else:
             reg = register_asset(
                 conn, kind='issue', title=subject, text_html=text_identity_html,
-                image_ref=hero, source_kind='house-synthesis',
+                image_ref=hero, source_kind=_classified,
                 source_ref='delivery_agent_send', actor='asset-gate')
             return (False, reg['reason'] or 'text/image pair does not match the registered asset', reg['asset_id'])
     if asset_id is None:
         reg = register_asset(
             conn, kind='issue', title=subject, text_html=text_identity_html,
-            image_ref=hero, source_kind='house-synthesis',
+            image_ref=hero, source_kind=_classified,
             source_ref='delivery_agent_send', actor='asset-gate')
         asset_id = reg['asset_id']
         if reg['status'] == 'blocked':
             return (False, reg['reason'], asset_id)
+    if _invented and paid_tier:
+        _activity(conn, asset_id, "refused_invented_paid",
+                  detail="source_kind=%s excluded from paid-tier issues (CC-7)" % _classified,
+                  actor='asset-gate')
+        conn.commit()
+        return (False, "invented class %s excluded from paid-tier issues (CC-7)" % _classified, asset_id)
     ok, reason = legal_policy_check(html_content, conn=conn)
     if not ok:
         return (False, reason, asset_id)
