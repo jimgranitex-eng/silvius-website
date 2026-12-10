@@ -20,6 +20,74 @@ logger = logging.getLogger(__name__)
 
 REDIS_URL = os.environ.get("REDIS_URL", "redis://localhost:6379/0")
 
+
+# --- Send integrity A-2 (Fix-It-All Desk B, 2026-12-10) --------------
+# The Celery trial drip used to send with NO pre-check and write NO
+# per-send ledger — three enqueuers could double-fire a day, and the
+# 09:30 safety net's guard read a ledger (subscriber_issues) the drip
+# never wrote. The helpers below are the drip's pre-check + ledger
+# write; the ledger write is defensive over the T360-2 schema race
+# (send_integrity.write_trial_ledger inspects the live columns and
+# writes whichever subscriber_issues shape the book carries).
+
+def _trial_subject_for(day: int, topic: str) -> str:
+    """The exact subject _render_trial_template will produce for a
+    day — computed WITHOUT rendering, so the already-sent pre-check can
+    run before a reservoir article is consumed."""
+    t = (topic or 'General').capitalize()
+    return {
+        0: f"Welcome to Silvius — Your {t} Trial Starts Now",
+        1: f"Day 1: {t} Intelligence Briefing",
+        2: f"Day 2: {t} — Actionable Signals",
+        3: f"⚠️ Day 3: Your {t} Trial Ends Tonight",
+    }.get(day, f"Welcome to Silvius — Your {t} Trial Starts Now")
+
+
+def _trial_precheck(email: str, day: int, topic: str):
+    """Returns (allowed, reason). Fail-closed on lookup error: the
+    safety net re-fires tomorrow; a wrong send cannot be unsent."""
+    try:
+        import send_integrity as _si
+        from db import get_connection as _gc
+        conn = _gc()
+        try:
+            _si.ensure_schema(conn)
+            row = conn.execute(
+                "SELECT status FROM subscribers WHERE email = ?",
+                (email,)).fetchone()
+            if row and str(row[0] or '').strip().lower() in (
+                    'cancelled', 'unsubscribed'):
+                return False, f"suppressed_status:{row[0]}"
+            if _si.is_suppressed(conn, email):
+                return False, 'suppressed_list'
+            if _si.trial_day_already_sent(
+                    conn, email, _trial_subject_for(day, topic)):
+                return False, 'already_sent'
+            return True, ''
+        finally:
+            conn.close()
+    except Exception as e:
+        logger.warning(f"Trial precheck failed for {email}: {e}")
+        return False, 'precheck_error'
+
+
+def _trial_ledger_write(email: str, subject: str, content: str,
+                        article_id=None) -> bool:
+    """Write the per-send ledger row for a proven drip send
+    (send_integrity.write_trial_ledger — rich or simple shape)."""
+    try:
+        import send_integrity as _si
+        from db import get_connection as _gc
+        conn = _gc()
+        try:
+            return _si.write_trial_ledger(conn, email, subject, content,
+                                          article_id=article_id)
+        finally:
+            conn.close()
+    except Exception as e:
+        logger.warning(f"Trial ledger write failed for {email}: {e}")
+        return False
+
 # Lazy initialization
 _redis_client = None
 _celery_app = None
@@ -162,11 +230,11 @@ def _register_tasks():
             execute_sql("UPDATE content_reservoir SET is_used = 1 WHERE id = ?", (article_id,), commit=True)
             sent = delivery_agent_send(target_email, f"Silvius Issue #{article_id}", html)
             if sent:
-                execute_sql(
-                    "INSERT OR IGNORE INTO subscriber_issues (email, article_id, sent_at) VALUES (?, ?, ?)",
-                    (target_email, article_id, time.strftime("%Y-%m-%d %H:%M:%S")),
-                    commit=True,
-                )
+                # A-2 defensive ledger write (was a hard-coded
+                # simple-shape insert that broke on the rich shape).
+                _trial_ledger_write(target_email,
+                                    f"Silvius Issue #{article_id}", html,
+                                    article_id=article_id)
             return {"ok": bool(sent), "topic": topic, "article_id": article_id, "target_email": target_email}
         except Exception as exc:
             raise self.retry(exc=exc, countdown=45, max_retries=2)
@@ -262,9 +330,34 @@ def _register_tasks():
         if not can_execute("delivery"):
             raise self.retry(exc=Exception("SAFETY_HALT: delivery circuit open"), countdown=60)
 
+        # A-2 pre-checks (2026-12-10): subscriber status + suppression
+        # list + the per-send ledger, BEFORE rendering — a suppressed
+        # or already-served day consumes no reservoir article and sends
+        # nothing. (The choke point in delivery_agent_send would refuse
+        # a suppressed send anyway; this keeps the drip from burning an
+        # article to learn that, and the ledger check is what stops the
+        # three enqueuers double-firing a day.)
+        _allowed, _reason = _trial_precheck(email, day, topic)
+        if not _allowed:
+            try:
+                execute_sql(
+                    "INSERT INTO agent_audit (timestamp, agent, task, source, reason) VALUES (CURRENT_TIMESTAMP, 'TrialDripAgent', ?, 'celery', ?)",
+                    (f"send_trial_day_{day}", f"Skipped day {day} trial email to {email}: {_reason}"), commit=True
+                )
+            except Exception:
+                pass
+            return {"ok": False, "skipped": _reason, "day": day,
+                    "email": email, "topic": topic}
+
         try:
             subject, html_body = _render_trial_template(day, topic, email, trial_expires_at)
             sent = delivery_agent_send(email, subject, html_body)
+
+            # A-2 ledger write (2026-12-10): a proven drip send lands in
+            # subscriber_issues in the same shape the beat writes, so
+            # the safety net's MAX(issue_number) guard reads truth.
+            if sent:
+                _trial_ledger_write(email, subject, html_body)
 
             # Audit log
             execute_sql(

@@ -872,6 +872,15 @@ def ensure_basic_tables():
         )
     ''', commit=True)
 
+    # Send integrity (Fix-It-All Desk B, 2026-12-10; Assurance A-1/A-5):
+    # suppressions + delivery_events tables and the provider_message_id
+    # column on delivery_logs — one implementation, send_integrity.py.
+    try:
+        import send_integrity as _si_tables
+        _si_tables.ensure_schema(get_db())
+    except Exception as _si_e:
+        logger.debug('send-integrity schema ensure failed: %s', _si_e)
+
     execute_sql('''
         CREATE TABLE IF NOT EXISTS content_reservoir (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -3204,6 +3213,68 @@ def _record_asset_delivery(asset_id, target_email, log_id, send_key=None):
         logger.debug('asset delivery record failed: %s', e)
 
 
+def _house_alert_send(subject, body):
+    """House alert channel (Assurance A-3, 2026-12-10): the send_fn
+    monitoring.maybe_alert was designed for. The alert lands on the
+    settings surface the full-procedure patrol already reads
+    (monitoring_last_alert_*) and in agent_audit — it never depends on
+    the very send leg whose failure it may be reporting."""
+    try:
+        set_app_setting('monitoring_last_alert_at',
+                        datetime.datetime.utcnow().isoformat())
+        set_app_setting('monitoring_last_alert_subject', str(subject)[:200])
+        set_app_setting('monitoring_last_alert_body', str(body)[:2000])
+    except Exception as e:
+        logger.debug('house alert settings write failed: %s', e)
+    try:
+        execute_sql(
+            "INSERT INTO agent_audit (timestamp, agent, task, source, reason) VALUES (CURRENT_TIMESTAMP, 'MonitorAgent', ?, 'house-alert', ?)",
+            (str(subject)[:200], str(body)[:500]), commit=True)
+    except Exception as e:
+        logger.debug('house alert audit write failed: %s', e)
+
+
+def _fire_monitoring_alert(snap=None):
+    """Invoke monitoring.maybe_alert with the house alert channel —
+    the alert function was dead code until this wiring (Assurance A-3).
+    Never raises; returns maybe_alert's bool."""
+    try:
+        import monitoring as _mon
+        return bool(_mon.maybe_alert(snap, send_fn=_house_alert_send))
+    except Exception as e:
+        logger.debug('monitoring alert invocation failed: %s', e)
+        return False
+
+
+def _book_integrity_gate(where):
+    """A-4 pre-send book-integrity gate: PRAGMA integrity_check on the
+    live book. Fail-closed — on any non-ok result the alarm settings are
+    set (the patrol's read surface) and False is returned so the caller
+    aborts before sending against a corrupt book."""
+    try:
+        import send_integrity as _si
+        from db import get_connection as _gc_int
+        _conn = _gc_int()
+        try:
+            ok, detail = _si.book_integrity_ok(_conn)
+        finally:
+            _conn.close()
+    except Exception as e:
+        ok, detail = False, f'integrity gate error: {e}'
+    if not ok:
+        logger.error('[INTEGRITY-GATE] %s: book integrity_check FAILED: %s', where, detail)
+        try:
+            set_app_setting('scheduler_integrity_alarm',
+                            f'{where}: integrity_check failed: {detail}')
+            set_app_setting('scheduler_integrity_alarm_at',
+                            datetime.datetime.utcnow().isoformat())
+            set_app_setting('scheduler_last_delivery_alarm',
+                            f'Book integrity_check failed at {where} — sends held (fail-closed)')
+        except Exception:
+            pass
+    return ok
+
+
 def delivery_agent_send(target_email, subject, html_content):
     """Send email via Resend SDK if available, otherwise fall back to HTTP.
     Always record an entry in `delivery_logs`.
@@ -3240,6 +3311,36 @@ def delivery_agent_send(target_email, subject, html_content):
             execute_sql(
                 "INSERT INTO delivery_logs (target_email, subject, status, provider_response, created_at) VALUES (?, ?, 'refused_suppressed', ?, CURRENT_TIMESTAMP)",
                 (target_email, subject, f"status={_sub_row.get('status')}"),
+                commit=True,
+            )
+        except Exception as e:
+            logger.debug('Failed to insert suppression refusal log: %s', e)
+        return False
+
+    # ---- Provider suppression list (Assurance A-1, 2026-12-10): a
+    # bounce/complaint suppression recorded by the Resend webhook is
+    # honoured HERE too, not only via the subscriber status it flips —
+    # a later status write (re-signup, admin edit) cannot silently
+    # resurrect a suppressed address. Lookup failure = refuse
+    # (fail-closed, same discipline as the status gate above).
+    try:
+        import send_integrity as _si_sup
+        from db import get_connection as _gc_sup
+        _sup_conn = _gc_sup()
+        try:
+            _si_sup.ensure_schema(_sup_conn)
+            _sup_row = _si_sup.is_suppressed(_sup_conn, target_email)
+        finally:
+            _sup_conn.close()
+    except Exception as _sup2_e:
+        logger.warning("[SUPPRESSION-GATE] Delivery to %s refused: suppression lookup failed: %s", target_email, _sup2_e)
+        return False
+    if _sup_row:
+        logger.warning("[SUPPRESSION-GATE] Delivery to %s refused: suppression kind=%s since %s", target_email, _sup_row.get('kind'), _sup_row.get('created_at'))
+        try:
+            execute_sql(
+                "INSERT INTO delivery_logs (target_email, subject, status, provider_response, created_at) VALUES (?, ?, 'refused_suppressed', ?, CURRENT_TIMESTAMP)",
+                (target_email, subject, f"suppression kind={_sup_row.get('kind')}"),
                 commit=True,
             )
         except Exception as e:
@@ -3389,6 +3490,27 @@ def delivery_agent_send(target_email, subject, html_content):
             logger.debug('grading block injection failed '
                          '(non-blocking): %s', _g_e)
 
+    # ---- Provider linkage (Assurance A-5, 2026-12-10): the article
+    # behind this send is the reservoir id the asset gate resolved for
+    # the exact HTML; it is stamped on the delivery_logs row at send
+    # time, and the Resend message id joins it on success below — the
+    # join keys that let a provider webhook event be matched back to
+    # the send that caused it.
+    _article_id = None
+    if _asset_id:
+        try:
+            import asset_registry as _ar5
+            from db import get_connection as _gc5
+            _c5 = _gc5()
+            try:
+                _asset_row = _ar5.get_asset(_c5, _asset_id)
+            finally:
+                _c5.close()
+            if _asset_row and _asset_row.get('reservoir_id') is not None:
+                _article_id = int(_asset_row['reservoir_id'])
+        except Exception as _a5_e:
+            logger.debug('article_id resolve failed: %s', _a5_e)
+
     # Generate text version from HTML (strip tags)
     text_content = _html_to_text(html_content)
 
@@ -3397,10 +3519,10 @@ def delivery_agent_send(target_email, subject, html_content):
     try:
         log_id = execute_sql(
             """
-            INSERT INTO delivery_logs (target_email, subject, status, provider_response, created_at)
-            VALUES (?, ?, 'pending', ?, CURRENT_TIMESTAMP)
+            INSERT INTO delivery_logs (target_email, subject, status, provider_response, article_id, created_at)
+            VALUES (?, ?, 'pending', ?, ?, CURRENT_TIMESTAMP)
             """,
-            (target_email, subject, 'queued'),
+            (target_email, subject, 'queued', _article_id),
             commit=True,
             fetch_lastrowid=True,
         )
@@ -3442,9 +3564,14 @@ def delivery_agent_send(target_email, subject, html_content):
                 resp = resend_client.emails.send(payload)
                 provider_response = str(resp)
                 try:
+                    import send_integrity as _si5
+                    _pmid = _si5.extract_provider_message_id(resp)
+                except Exception:
+                    _pmid = None
+                try:
                     execute_sql(
-                        "UPDATE delivery_logs SET status = ?, provider_response = ? WHERE id = ?",
-                        ('sent', provider_response[:400], log_id),
+                        "UPDATE delivery_logs SET status = ?, provider_response = ?, provider_message_id = ? WHERE id = ?",
+                        ('sent', provider_response[:400], _pmid, log_id),
                         commit=True,
                     )
                 except Exception as _silent_e:
@@ -3461,10 +3588,17 @@ def delivery_agent_send(target_email, subject, html_content):
             r = requests.post('https://api.resend.com/emails', json=payload, headers={'Authorization': f'Bearer {api_key}', 'Content-Type': 'application/json', 'Idempotency-Key': _idem_key}, timeout=15)
             status = 'sent' if r.ok else 'failed'
             prov = f"{r.status_code}:{(r.text or '')[:400]}"
+            _pmid = None
+            if r.ok:
+                try:
+                    import send_integrity as _si5h
+                    _pmid = _si5h.extract_provider_message_id(r.text)
+                except Exception:
+                    _pmid = None
             try:
                 execute_sql(
-                    "UPDATE delivery_logs SET status = ?, provider_response = ? WHERE id = ?",
-                    (status, prov, log_id),
+                    "UPDATE delivery_logs SET status = ?, provider_response = ?, provider_message_id = ? WHERE id = ?",
+                    (status, prov, _pmid, log_id),
                     commit=True,
                 )
             except Exception as _silent_e:
@@ -4450,6 +4584,15 @@ def start_trial():
             except Exception as e2:
                 logger.exception('start-trial retry failed after schema init')
         logger.exception('start-trial failed')
+        # Assurance A-3 (2026-12-10): a start-trial 500 alarms through
+        # the house channel in minutes, not at the next patrol read.
+        _fire_monitoring_alert({
+            'at': datetime.datetime.utcnow().isoformat() + 'Z',
+            'grades': {'delivery': 'F'},
+            'delivery': {'failed_24h': 1, 'pending_today': 0,
+                         'sent_24h': 0},
+            'tank': {}, 'subscribers': {},
+            'infra': {'error': f'start-trial 500: {str(e)[:200]}'}})
         return jsonify({'error': 'server_error', 'detail': str(e)}), 500
 
 
@@ -6186,15 +6329,95 @@ def api_webhooks_resend():
     # above — an unsigned or forged payload never reaches this branch.
     if etype == 'email.received':
         return _fleet_handle_inbound_email(data)
-    # PORT-NOTE: the lab build also records receipt events
-    # (delivered/opened/clicked) on a delivery-events timeline and
-    # writes bounce/complaint suppressions from this route. This tree
-    # has neither a delivery_events table, a suppressions table, nor a
-    # provider_message_id column on delivery_logs, so those branches
-    # were not ported (see PORT-RECORD.md); every other signed event
-    # type is acknowledged exactly as the lab acknowledges types it
-    # does not handle.
+    # Send integrity (Fix-It-All Desk B, 2026-12-10; Assurance A-1/A-5 —
+    # the lab branches the PORT-NOTE below used to record as not
+    # ported): receipt events land on the delivery_events timeline,
+    # matched by the provider email id stamped on delivery_logs at
+    # send time; a hard bounce or a complaint ALSO lands the address
+    # on the suppression list and flips its subscriber status to one
+    # the send choke point refuses on, so it is never selected or
+    # mailed again. Signature already verified above.
+    _RECEIPT_TYPES = {'email.delivered': 'delivered',
+                      'email.opened': 'opened',
+                      'email.clicked': 'clicked',
+                      'email.bounced': 'bounced',
+                      'email.complained': 'complained'}
+    if etype in _RECEIPT_TYPES:
+        _to = data.get('to') or data.get('email') or ''
+        if isinstance(_to, list):
+            _to = _to[0] if _to else ''
+        _rcpt = str(_to or '').strip().lower()
+        _pid = data.get('email_id') or None
+        _kind = {'email.bounced': 'bounce',
+                 'email.complained': 'complaint'}.get(etype)
+        _log_id = None
+        try:
+            import send_integrity as _si_wh
+            from db import get_connection as _gc_wh
+            _wconn = _gc_wh()
+            try:
+                _si_wh.ensure_schema(_wconn)
+                _log_id = _si_wh.match_delivery_log(_wconn, _pid)
+                _si_wh.record_delivery_event(
+                    _wconn, _log_id, _pid, _rcpt, _RECEIPT_TYPES[etype],
+                    event_at=data.get('created_at'),
+                    detail=data.get('link') if etype == 'email.clicked' else None)
+                if _kind:
+                    if not _rcpt:
+                        return jsonify({'ok': True, 'ignored': 'no_recipient'}), 200
+                    _si_wh.record_suppression(_wconn, _rcpt, _kind,
+                                              provider_id=_pid)
+                    logger.info('[SUPPRESSION] %s recorded for %s via provider webhook', _kind, _rcpt)
+                    return jsonify({'ok': True, 'suppressed': _rcpt,
+                                    'kind': _kind}), 200
+            finally:
+                _wconn.close()
+        except Exception as e:
+            if _kind:
+                # A suppression must never be acknowledged-and-lost:
+                # 500 so Resend retries the event.
+                logger.exception('suppression handling failed: %s', e)
+                return jsonify({'error': 'server_error'}), 500
+            # Receipt events (delivered/opened/clicked) are evidence,
+            # not instructions: a recording failure is logged, never
+            # a 500 the provider would retry into a duplicate storm.
+            logger.warning('provider receipt recording failed: %s', e)
+        return jsonify({'ok': True, 'recorded': etype,
+                        'matched': _log_id is not None}), 200
     return jsonify({'ok': True, 'ignored': etype}), 200
+
+
+@app.route('/api/admin/suppressions', methods=['GET', 'OPTIONS'])
+@require_admin_key
+def api_admin_suppressions():
+    """A-1 admin visibility: the provider suppression list (bounce /
+    complaint), newest first, with per-kind counts — the hygiene read
+    the daily pass works from."""
+    if request.method == 'OPTIONS':
+        return jsonify({'ok': True}), 200
+    try:
+        import send_integrity as _si_adm
+        from db import get_connection as _gc_adm
+        _aconn = _gc_adm()
+        try:
+            _si_adm.ensure_schema(_aconn)
+            rows = _aconn.execute(
+                "SELECT email, kind, provider_id, created_at FROM "
+                "suppressions ORDER BY id DESC LIMIT 100").fetchall()
+            counts = _aconn.execute(
+                "SELECT kind, COUNT(*) AS n FROM suppressions "
+                "GROUP BY kind").fetchall()
+        finally:
+            _aconn.close()
+        return jsonify({
+            'ok': True,
+            'total': sum(int(r[1]) for r in counts),
+            'by_kind': {r[0]: int(r[1]) for r in counts},
+            'rows': [{'email': r[0], 'kind': r[1], 'provider_id': r[2],
+                      'created_at': r[3]} for r in rows]}), 200
+    except Exception as e:
+        logger.exception('api_admin_suppressions failed: %s', e)
+        return jsonify({'ok': False, 'error': str(e)}), 500
 
 
 @app.route('/api/customer-service/payments', methods=['GET'])
@@ -8247,6 +8470,9 @@ def _scheduled_reservoir_refill():
 
 def _scheduled_daily_delivery():
     """Scheduled job: A++ windowed delivery — respects preferred_delivery_time (15m windows), idempotent, holiday-aware."""
+    # A-4: no tick sends against a book that fails integrity_check.
+    if not _book_integrity_gate('beat start (app.py)'):
+        return
     try:
         if get_app_setting('system_killed') == '1':
             logger.info("[SCHEDULER] Daily delivery skipped: Kill switch active")
@@ -8451,6 +8677,12 @@ def _scheduled_daily_delivery():
                 set_app_setting('scheduler_last_delivery_alarm', '')
         except Exception:
             pass
+        # Assurance A-3 (2026-12-10): the monitoring alert actually
+        # fires at beat end — threshold in monitoring.should_alert is
+        # any failed send in 24h; the settings above stay as the
+        # patrol's backup read.
+        if failed_count > 0:
+            _fire_monitoring_alert()
         if sent_count > 0 or skipped_no_content > 0:
             logger.info(f"[SCHEDULER] Windowed delivery complete: {sent_count} sent, {skipped_no_content} skipped @ {now.strftime('%H:%M')} UTC (pending {len(subs)})")
             try:
@@ -8477,6 +8709,9 @@ def _init_scheduler():
         return None
     if _scheduler is not None:
         return _scheduler
+    # A-4: the scheduler does not start against a corrupt book.
+    if not _book_integrity_gate('scheduler start (app.py)'):
+        return None
     try:
         _scheduler = BackgroundScheduler(daemon=True, job_defaults={'coalesce': True, 'max_instances': 1, 'misfire_grace_time': 300})
         _scheduler.add_job(
