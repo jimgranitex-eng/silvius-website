@@ -29,7 +29,7 @@ SUPPORT_FAQS = [
         "tag": "newsletter_not_received",
         "category": "delivery",
         "patterns": ["not received", "didn't get newsletter", "where is my newsletter", "missing issue", "no email", "inbox empty", "delivery"],
-        "responses": ["Your newsletter is sent daily at your preferred time (check your timezone in Settings). Delivery logs show the last send: {last_delivery}. Also check **Spam/Promotions** and add `hello@silvius.world` to contacts. Your vault has all past issues: https://silvius.world/vault . Reply with your email to re-send the last issue."],
+        "responses": ["Delivery follows your plan: **Starter arrives weekly; Standard and Premium arrive daily**, at your preferred time (check your timezone in Settings). Also check **Spam/Promotions** and add `hello@silvius.world` to contacts. Your vault has all past issues: https://silvius.world/vault . If an issue is missing, ask here in chat or open a ticket at https://silvius.world/support and the desk will re-send it — email replies can't reach us yet, so chat and the support page are the working doors."],
         "keywords": ["delivery", "email", "inbox", "missing"],
         "auto_resolve": True,
     },
@@ -317,6 +317,22 @@ def ensure_support_schema(db_path: Optional[str] = None):
             for faq in SUPPORT_FAQS:
                 cur.execute("INSERT OR IGNORE INTO support_faqs (tag, category, question, answer, keywords, auto_resolve) VALUES (?, ?, ?, ?, ?, ?)",
                             (faq["tag"], faq["category"], faq["patterns"][0], faq["responses"][0], ",".join(faq["keywords"] if "keywords" in faq else faq["patterns"]), 1 if faq.get("auto_resolve") else 0))
+        # Fix wave 2026-12-09 (G-8): a database seeded before the copy
+        # correction keeps serving the old newsletter_not_received
+        # answer (blanket "sent daily" + an invitation to reply by
+        # email, which dies until the MX record lands). Refresh any
+        # row still carrying that old copy to the canonical answer;
+        # rows edited to anything else are left alone.
+        try:
+            _nnr = next((f for f in SUPPORT_FAQS
+                         if f["tag"] == "newsletter_not_received"), None)
+            if _nnr:
+                cur.execute(
+                    "UPDATE support_faqs SET answer = ? "
+                    "WHERE tag = ? AND answer LIKE '%sent daily%'",
+                    (_nnr["responses"][0], "newsletter_not_received"))
+        except Exception:
+            pass
         conn.commit()
     finally:
         cur.close()
