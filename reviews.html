@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>Reviews &amp; Referrals — Silvius World</title>
+<link rel="stylesheet" href="/assets/css/dashboard.css"/>
+<style>body{background:#0f172a;color:#e2e8f0;font-family:Inter,system-ui,sans-serif;padding:24px} .card{border:1px solid #334155;border-radius:12px;padding:16px;margin:10px 0;background:#1e293b} .card b{color:#38bdf8} .wrap{max-width:720px;margin:auto} label{display:block;margin:12px 0 4px;font-size:14px;opacity:.85} input,select,textarea{width:100%;box-sizing:border-box;background:#0f172a;border:1px solid #334155;border-radius:8px;color:#e2e8f0;padding:10px;font:inherit} button{margin-top:16px;background:#0369a1;color:#fff;border:0;border-radius:8px;padding:10px 18px;font:inherit;cursor:pointer} button:hover{background:#0284c7} .msg{margin-top:10px;font-size:14px} .stars{color:#fbbf24;letter-spacing:2px} .meta{opacity:.6;font-size:13px}</style>
+</head>
+<body>
+<div class="wrap">
+<h1>Reviews, Success Stories &amp; Gratitude</h1>
+<p>What readers say about the Silvius briefing. Every note below was
+written by a customer and approved by a person before it appeared here —
+each one carries the writer's customer number (SLV-C) and, where they
+gave it, the issue it is about.</p>
+<div id="wall">Loading…</div>
+
+<h2 style="margin-top:36px">Share yours</h2>
+<div class="card">
+<form id="review-form">
+<label for="r-kind">What is this?</label>
+<select id="r-kind">
+  <option value="review">A review</option>
+  <option value="success_story">A success story</option>
+  <option value="gratitude">A gratitude note</option>
+</select>
+<label for="r-name">Your name (as it should appear)</label>
+<input id="r-name" autocomplete="name"/>
+<label for="r-email">Your email (never displayed — it finds your customer number)</label>
+<input id="r-email" type="email" autocomplete="email"/>
+<label for="r-rating">Rating (optional, reviews only)</label>
+<select id="r-rating">
+  <option value="">—</option><option>5</option><option>4</option>
+  <option>3</option><option>2</option><option>1</option>
+</select>
+<label for="r-title">Title (optional)</label>
+<input id="r-title"/>
+<label for="r-issue">Issue it relates to (optional — e.g. SLV-ISSUE-0007)</label>
+<input id="r-issue"/>
+<label for="r-body">Your words</label>
+<textarea id="r-body" rows="5" required></textarea>
+<button type="submit">Send for review</button>
+<div class="msg" id="r-msg"></div>
+</form>
+</div>
+
+<h2 style="margin-top:36px">Refer a friend</h2>
+<p>Know someone who should be reading this? Leave their name and email
+and yours — we record the referral under your customer number. Names
+and emails only; nothing else is kept.</p>
+<div class="card">
+<form id="referral-form">
+<label for="f-your-name">Your name</label>
+<input id="f-your-name" autocomplete="name"/>
+<label for="f-your-email">Your email</label>
+<input id="f-your-email" type="email" autocomplete="email" required/>
+<label for="f-friend-name">Their name</label>
+<input id="f-friend-name"/>
+<label for="f-friend-email">Their email</label>
+<input id="f-friend-email" type="email" required/>
+<label for="f-note">A note (optional)</label>
+<textarea id="f-note" rows="3"></textarea>
+<button type="submit">Record the referral</button>
+<div class="msg" id="f-msg"></div>
+</form>
+</div>
+
+<p style="margin-top:24px"><a href="/">← Back to Home</a> · <a href="/support">Support</a></p>
+</div>
+<script>
+function esc(s){const d=document.createElement('div');d.textContent=s==null?'':String(s);return d.innerHTML;}
+fetch('/api/reviews').then(r=>r.json()).then(j=>{
+  const el=document.getElementById('wall');
+  if(!j.ok){el.textContent='Failed to load';return;}
+  if(!j.reviews.length){el.innerHTML='<p class="meta">No published notes yet — yours could be the first.</p>';return;}
+  el.innerHTML=j.reviews.map(r=>{
+    const stars=r.rating?'<span class="stars">'+'★'.repeat(r.rating)+'</span> ':'';
+    const who=esc(r.display_name||'A reader')+(r.customer_no?' <span class="meta">('+esc(r.customer_no)+')</span>':'');
+    const rel=r.issue_ref?' <span class="meta">· on '+esc(r.issue_ref)+'</span>':'';
+    return '<div class="card">'+stars+'<b>'+who+'</b>'+rel+'<br>'+(r.title?'<small>'+esc(r.title)+'</small>':'')+'<p>'+esc(r.body)+'</p></div>';
+  }).join('');
+}).catch(()=>{document.getElementById('wall').textContent='Failed to load';});
+
+document.getElementById('review-form').addEventListener('submit',function(ev){
+  ev.preventDefault();
+  const rating=document.getElementById('r-rating').value;
+  const payload={kind:document.getElementById('r-kind').value,
+    display_name:document.getElementById('r-name').value,
+    email:document.getElementById('r-email').value,
+    title:document.getElementById('r-title').value,
+    issue_ref:document.getElementById('r-issue').value,
+    body:document.getElementById('r-body').value};
+  if(rating) payload.rating=parseInt(rating,10);
+  fetch('/api/reviews',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)})
+    .then(r=>r.json()).then(j=>{
+      document.getElementById('r-msg').textContent=j.ok
+        ? 'Thank you — your note ('+(j.review_no||'')+') is queued for moderation and will appear once approved.'
+        : ('Sorry: '+(j.error||'could not submit'));
+      if(j.ok) ev.target.reset();
+    }).catch(()=>{document.getElementById('r-msg').textContent='Sorry: could not submit';});
+});
+
+document.getElementById('referral-form').addEventListener('submit',function(ev){
+  ev.preventDefault();
+  const payload={referrer_name:document.getElementById('f-your-name').value,
+    referrer_email:document.getElementById('f-your-email').value,
+    referred_name:document.getElementById('f-friend-name').value,
+    referred_email:document.getElementById('f-friend-email').value,
+    note:document.getElementById('f-note').value};
+  fetch('/api/referrals',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)})
+    .then(r=>r.json()).then(j=>{
+      document.getElementById('f-msg').textContent=j.ok
+        ? 'Recorded — thank you for passing it on.'
+        : ('Sorry: '+(j.error||'could not record'));
+      if(j.ok) ev.target.reset();
+    }).catch(()=>{document.getElementById('f-msg').textContent='Sorry: could not record';});
+});
+</script>
+<script src="/assets/js/support-widget.js" data-api="/api"></script>
+</body>
+</html>

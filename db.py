@@ -238,6 +238,44 @@ CANONICAL_TABLES: Dict[str, str] = {
             created_at TEXT DEFAULT CURRENT_TIMESTAMP
         )
     ''',
+    # --- Reviews + referrals intake (James's order 2026-12-10 01:39 ET;
+    # module of record: reviews.py). Submissions queue for moderation —
+    # nothing displays unmoderated. Referrals hold names + emails ONLY
+    # (Square-Collects rule: no card data anywhere). ---
+    'customer_reviews': '''
+        CREATE TABLE IF NOT EXISTS customer_reviews (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            review_no TEXT,
+            subscriber_id INTEGER,
+            customer_no TEXT,
+            email TEXT,
+            display_name TEXT,
+            kind TEXT NOT NULL DEFAULT 'review',
+            rating INTEGER,
+            title TEXT,
+            body TEXT NOT NULL,
+            issue_ref TEXT,
+            transaction_ref TEXT,
+            status TEXT NOT NULL DEFAULT 'pending',
+            moderated_by TEXT,
+            moderated_at TEXT,
+            created_at TEXT DEFAULT CURRENT_TIMESTAMP
+        )
+    ''',
+    'referrals': '''
+        CREATE TABLE IF NOT EXISTS referrals (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            referrer_subscriber_id INTEGER,
+            referrer_customer_no TEXT,
+            referrer_name TEXT,
+            referrer_email TEXT NOT NULL,
+            referred_name TEXT,
+            referred_email TEXT NOT NULL,
+            note TEXT,
+            status TEXT NOT NULL DEFAULT 'recorded',
+            created_at TEXT DEFAULT CURRENT_TIMESTAMP
+        )
+    ''',
     'schema_migrations': '''
         CREATE TABLE IF NOT EXISTS schema_migrations (
             version INTEGER PRIMARY KEY,

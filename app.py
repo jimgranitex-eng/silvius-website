@@ -7867,6 +7867,14 @@ except Exception as _bill_e:
     import logging as _bp_log4
     _bp_log4.getLogger('silvius').warning(f'billing blueprint not loaded: {_bill_e}')
 try:
+    from blueprints.reviews import reviews_bp
+    app.register_blueprint(reviews_bp)
+    import logging as _bp_log6r
+    _bp_log6r.getLogger('silvius').info('Reviews blueprint loaded: /reviews + /api/reviews + /api/referrals (moderation queue; James order 2026-12-10)')
+except Exception as _rev_e:
+    import logging as _bp_log7r
+    _bp_log7r.getLogger('silvius').warning(f'reviews blueprint not loaded: {_rev_e}')
+try:
     from blueprints.bridge_rail import bridge_bp
     app.register_blueprint(bridge_bp)
     import logging as _bp_log5
