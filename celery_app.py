@@ -150,15 +150,23 @@ def _register_tasks():
         """Send the next available issue to a subscriber using the shared delivery helper."""
         try:
             seed_reservoir_if_empty(topic)
-            row = fetch_one(
-                "SELECT id, finished_newsletter FROM content_reservoir WHERE niche_topic = ? AND is_used = 0 ORDER BY id ASC LIMIT 1",
-                (topic,),
-            )
+            # CC-6/CC-7: newest-first, age-capped claim; invented
+            # excluded when the recipient is on a paid plan.
+            from app import execute_sql as _exec_sql
+            import reservoir_policy as _rp
+            _sub = fetch_one(
+                "SELECT plan, tier FROM subscribers WHERE email = ?",
+                (target_email,)) or {}
+            _paid = _rp.paid_tier_for_plan(
+                _sub.get('tier') or _sub.get('plan')) if hasattr(_sub, 'get') else False
+            row = _rp.claim_one(
+                lambda sql, params: _exec_sql(sql, params),
+                topic, paid_tier=_paid)
             if not row:
-                return {"ok": False, "reason": "tank_empty", "topic": topic}
+                return {"ok": False, "reason": "tank_empty_or_no_claimable_stock", "topic": topic}
 
-            article_id = int(row[0])
-            html = row[1] or "<p>Your briefing is ready.</p>"
+            article_id = int(row.get('id'))
+            html = row.get('finished_newsletter') or "<p>Your briefing is ready.</p>"
             execute_sql("UPDATE content_reservoir SET is_used = 1 WHERE id = ?", (article_id,), commit=True)
             sent = delivery_agent_send(target_email, f"Silvius Issue #{article_id}", html)
             if sent:
@@ -207,17 +215,19 @@ def _register_tasks():
 
         cfg = day_config.get(day, day_config[0])
 
-        # Get article content
+        # Get article content — CC-6 claim rules (trial path: not a
+        # paid tier, but the news age cap still applies).
         seed_reservoir_if_empty(topic)
-        row = fetch_one(
-            "SELECT id, finished_newsletter FROM content_reservoir WHERE niche_topic = ? AND is_used = 0 ORDER BY id ASC LIMIT 1",
-            (topic,),
-        )
+        from app import execute_sql as _exec_sql
+        import reservoir_policy as _rp
+        row = _rp.claim_one(
+            lambda sql, params: _exec_sql(sql, params),
+            topic, paid_tier=False)
         if not row:
             return cfg["subject"], f"<p>Trial content for {topic} is being prepared. Check back shortly.</p>"
 
-        article_id = int(row[0])
-        content_html = row[1] or "<p>Your briefing is ready.</p>"
+        article_id = int(row.get('id'))
+        content_html = row.get('finished_newsletter') or "<p>Your briefing is ready.</p>"
         execute_sql("UPDATE content_reservoir SET is_used = 1 WHERE id = ?", (article_id,), commit=True)
 
         # Inject placeholders

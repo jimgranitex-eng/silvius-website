@@ -3,6 +3,13 @@
 
 This script is intentionally offline-friendly and does not require AI APIs.
 Uses the canonical database path from db.py.
+
+CC-7 (2026-12-10): everything this script banks is an INVENTED class
+(reservoir_policy.INVENTED_REFILL). Rows are stamped
+source=refill_tank in raw_source_data at insert (below), classified
+invented-refill at claim time, EXCLUDED from paid-tier issues by the
+send gate, and labelled on the piece when served to free/trial
+tiers. Do not remove the raw_source_data stamp — it is the label.
 """
 
 import html

@@ -140,10 +140,18 @@ def extract_articles(raw_text):
 
 
 def insert_stockpile(engine, articles):
+    # CC-7 (2026-12-10): stockpile pieces are an INVENTED class
+    # (reservoir_policy.INVENTED_STOCKPILE). Each block is stamped
+    # with the invented-stockpile marker comment at insert so any
+    # later serve path classifies and labels it, and the paid-tier
+    # gate excludes it. The timeless_stockpile table has no source
+    # column — the marker in the content is the label of record.
     if not articles:
         return 0
     with engine.begin() as conn:
         for html_block in articles:
+            if 'silvius-source-kind' not in html_block:
+                html_block = html_block + '\n<!-- silvius-source-kind: invented-stockpile -->'
             conn.execute(
                 text('INSERT INTO timeless_stockpile (historical_content, is_used) VALUES (:h, :used)'),
                 {'h': html_block, 'used': 0},

@@ -85,8 +85,18 @@ def delivery_agent_send(
         from db import get_connection as _get_conn
         _conn = _get_conn()
         try:
+            _paid = False
+            try:
+                import reservoir_policy as _rp
+                _prow = _conn.execute(
+                    "SELECT plan, tier FROM subscribers WHERE email = ?",
+                    (target_email,)).fetchone()
+                if _prow:
+                    _paid = _rp.paid_tier_for_plan(_prow[1] or _prow[0])
+            except Exception:
+                _paid = False
             _asset_ok, _asset_reason, _asset_id = _ar.gate_for_send(
-                _conn, subject, html_content)
+                _conn, subject, html_content, paid_tier=_paid)
             if _asset_ok and _asset_id:
                 _send_key = _ar.logical_send_key(target_email, subject, html_content)
                 _prior = _ar.duplicate_serve_check(

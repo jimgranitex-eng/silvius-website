@@ -3156,9 +3156,22 @@ def _asset_gate_for_send(target_email, subject, html_content):
     try:
         import asset_registry as _ar
         from db import get_connection as _get_conn
+        # CC-7: paid-tier recipients never receive invented classes.
+        _paid = False
+        try:
+            import reservoir_policy as _rp
+            _sub = fetch_one(
+                "SELECT plan, tier FROM subscribers WHERE email = ?",
+                (target_email,))
+            if _sub:
+                _paid = _rp.paid_tier_for_plan(
+                    _sub.get('tier') or _sub.get('plan'))
+        except Exception:
+            _paid = False
         conn = _get_conn()
         try:
-            return _ar.gate_for_send(conn, subject, html_content)
+            return _ar.gate_for_send(conn, subject, html_content,
+                                     paid_tier=_paid)
         finally:
             conn.close()
     except Exception as e:
@@ -3562,13 +3575,15 @@ def _enqueue_trial_activation(payload):
         except Exception as e:
             logger.warning('Forced seed failed: %s', e)
 
-        # Fallback to existing unused content ONLY if fresh seed failed
+        # Fallback to existing unused content ONLY if fresh seed failed.
+        # CC-6/CC-7: this fallback is also a serve claim — newest-first,
+        # age-capped, invented classes excluded for premium plans.
         if not content_html:
             try:
-                row = fetch_one(
-                    "SELECT id, finished_newsletter FROM content_reservoir WHERE niche_topic = ? AND is_used = 0 ORDER BY id ASC LIMIT 1",
-                    (tp,),
-                )
+                import reservoir_policy as _rp
+                row = _rp.claim_one(
+                    lambda sql, params: execute_sql(sql, params),
+                    tp, paid_tier=(plan_type == 'premium'))
                 row_dict = row if row else {}
                 article_id = row_dict.get('id')
                 content_html = row_dict.get('finished_newsletter')
@@ -8353,16 +8368,20 @@ def _scheduled_daily_delivery():
                 email = sub['email']
                 topic = sub['topic_preference'] or 'General'
                 plan = sub['plan'] or 'trial'
-                row = fetch_one(
-                    "SELECT id, finished_newsletter FROM content_reservoir WHERE niche_topic = ? AND is_used = 0 ORDER BY id ASC LIMIT 1",
-                    (topic,)
-                )
+                # CC-6/CC-7 (2026-12-10): claim NEWEST-FIRST with the
+                # news age cap; invented classes excluded for paid
+                # tiers. No fallback to stale/invented stock — a None
+                # claim seeds, then claims again under the same rules.
+                import reservoir_policy as _rp
+                _paid_claim = _rp.paid_tier_for_plan(plan)
+                row = _rp.claim_one(
+                    lambda sql, params: execute_sql(sql, params),
+                    topic, paid_tier=_paid_claim)
                 if not row:
                     seed_reservoir_if_empty(topic)
-                    row = fetch_one(
-                        "SELECT id, finished_newsletter FROM content_reservoir WHERE niche_topic = ? AND is_used = 0 ORDER BY id ASC LIMIT 1",
-                        (topic,)
-                    )
+                    row = _rp.claim_one(
+                        lambda sql, params: execute_sql(sql, params),
+                        topic, paid_tier=_paid_claim)
                 if not row:
                     skipped_no_content += 1
                     logger.warning(f"[SCHEDULER] No content for '{topic}' — skipping {email}")
