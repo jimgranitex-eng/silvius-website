@@ -52,6 +52,20 @@ def delivery_agent_send(
             logger.warning("[HALT] Delivery to %s blocked: Delivery Division is INACTIVE.", target_email)
             return False
 
+    # Suppression gate (Assurance Pass 2026-12-10, Leg 7 — mirrors app.py's
+    # choke-point guard): a subscriber row in cancelled/unsubscribed status
+    # is never mailed, whichever caller asks. Non-subscribers pass; a lookup
+    # failure refuses (fail-closed).
+    try:
+        from db import fetch_one as _fetch_one
+        _sub_row = _fetch_one("SELECT status FROM subscribers WHERE email = ?", (target_email,))
+    except Exception as _sup_e:
+        logger.warning("[SUPPRESSION-GATE] Delivery to %s refused: status lookup failed: %s", target_email, _sup_e)
+        return False
+    if _sub_row and str(_sub_row.get('status') or '').strip().lower() in ('cancelled', 'unsubscribed'):
+        logger.warning("[SUPPRESSION-GATE] Delivery to %s refused: subscriber status=%s", target_email, _sub_row.get('status'))
+        return False
+
     # Create audit row
     log_id = None
     try:
@@ -99,7 +113,14 @@ def delivery_agent_send(
                 'subject': subject,
                 'html': html_content,
             }
-            headers = {'Authorization': f'Bearer {api_key}', 'Content-Type': 'application/json'}
+            # Assurance Pass 2026-12-10 (Leg 1/3): stable idempotency key for
+            # this logical send (recipient + subject + exact HTML), so a
+            # retry of the same send dedupes at Resend instead of doubling.
+            import hashlib as _hashlib
+            _idem_key = _hashlib.sha256(
+                f"{target_email}|{subject}|{html_content}".encode('utf-8', 'ignore')
+            ).hexdigest()
+            headers = {'Authorization': f'Bearer {api_key}', 'Content-Type': 'application/json', 'Idempotency-Key': _idem_key}
             r = requests.post('https://api.resend.com/emails', json=payload, headers=headers, timeout=15)
             status = 'sent' if r.ok else 'failed'
             _update_log(log_id, status, f"{r.status_code}:{(r.text or '')[:400]}")

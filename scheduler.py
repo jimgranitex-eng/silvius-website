@@ -375,14 +375,13 @@ def _scheduled_daily_delivery(seed_fn, get_setting_fn, scalar_fn, fetch_one_fn,
                         .replace('{{ issue_date }}', datetime.datetime.now().strftime('%B %d, %Y'))
                         .replace('[[ARTICLE_ID]]', str(article_id))
                     )
-                    # Idempotent subscriber mark — only if still not sent today (race guard)
-                    execute_sql_fn(
-                        "UPDATE subscribers SET last_newsletter_sent_at = CURRENT_TIMESTAMP WHERE email = ? AND (last_newsletter_sent_at IS NULL OR date(last_newsletter_sent_at) < date('now'))",
-                        (email,), commit=True
-                    )
-                    # Verify we won the race (rowcount check via fetch)
-                    still = fetch_one_fn("SELECT last_newsletter_sent_at FROM subscribers WHERE email = ?", (email,))
-                    # Proceed regardless — delivery_logs dedup by date+email is not needed for A++ but logged
+                    # Assurance Pass 2026-12-10 (Leg 2): the served stamp is
+                    # written AFTER a proven send (below), never before. The
+                    # old mark-before-send (with its rowcount never checked —
+                    # "proceed regardless") stamped the subscriber served
+                    # even when the send then failed, silently skipping them
+                    # for the day. A failed send now leaves the stamp
+                    # untouched so the next tick retries.
                     try:
                         token = sign_token_fn(email, str(article_id))
                     except Exception:
@@ -402,6 +401,15 @@ def _scheduled_daily_delivery(seed_fn, get_setting_fn, scalar_fn, fetch_one_fn,
                     ok = delivery_send_fn(email, f"Silvius Intel: {topic.capitalize()}", html_body)
                     if ok:
                         sent_count += 1
+                        # Served stamp — only on a proven send (Leg 2 note
+                        # above); the date guard keeps it idempotent.
+                        try:
+                            execute_sql_fn(
+                                "UPDATE subscribers SET last_newsletter_sent_at = CURRENT_TIMESTAMP WHERE email = ? AND (last_newsletter_sent_at IS NULL OR date(last_newsletter_sent_at) < date('now'))",
+                                (email,), commit=True
+                            )
+                        except Exception:
+                            pass
                         # Record issue for grade/CRM
                         try:
                             execute_sql_fn(

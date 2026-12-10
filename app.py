@@ -3243,6 +3243,31 @@ def delivery_agent_send(target_email, subject, html_content):
         logger.warning(f"[HALT] Delivery to {target_email} blocked: Delivery Division is INACTIVE.")
         return False
 
+    # ---- Suppression gate (Assurance Pass 2026-12-10, Leg 7): suppression
+    # overrides everything, enforced HERE at the single send choke point —
+    # not only in the scheduler's selection query. Callers that bypass
+    # selection (Celery drip tasks, admin resend, deliver_issue_task) all
+    # funnel through this function, so a cancelled/unsubscribed subscriber
+    # cannot be mailed by any of them. A non-subscriber address (studio
+    # test sends, one-off operator mail) passes. Lookup failure = refuse
+    # (fail-closed, the legal gate's discipline).
+    try:
+        _sub_row = fetch_one("SELECT status FROM subscribers WHERE email = ?", (target_email,))
+    except Exception as _sup_e:
+        logger.warning("[SUPPRESSION-GATE] Delivery to %s refused: status lookup failed: %s", target_email, _sup_e)
+        return False
+    if _sub_row and str(_sub_row.get('status') or '').strip().lower() in ('cancelled', 'unsubscribed'):
+        logger.warning("[SUPPRESSION-GATE] Delivery to %s refused: subscriber status=%s", target_email, _sub_row.get('status'))
+        try:
+            execute_sql(
+                "INSERT INTO delivery_logs (target_email, subject, status, provider_response, created_at) VALUES (?, ?, 'refused_suppressed', ?, CURRENT_TIMESTAMP)",
+                (target_email, subject, f"status={_sub_row.get('status')}"),
+                commit=True,
+            )
+        except Exception as e:
+            logger.debug('Failed to insert suppression refusal log: %s', e)
+        return False
+
     # ---- Asset gate (step 2.5): Asset-ID + Similarity Law + legal policy ----
     # Runs on the edition HTML BEFORE the footer injection: the asset's identity
     # is the edition as authored. The injected footer carries a per-recipient
@@ -3289,6 +3314,17 @@ def delivery_agent_send(target_email, subject, html_content):
     except Exception as e:
         logger.debug('Failed to insert initial delivery log: %s', e)
 
+    # Assurance Pass 2026-12-10 (Leg 1/3): a STABLE idempotency key for this
+    # logical send — derived from recipient + subject + exact HTML, so the
+    # SDK->HTTP fallback tier (or any same-content retry) presents the SAME
+    # key and Resend dedupes instead of delivering twice. A genuinely
+    # different send (different content, or the admin resend's '(resend)'
+    # subject) derives a different key and goes through.
+    import hashlib as _hashlib
+    _idem_key = _hashlib.sha256(
+        f"{target_email}|{subject}|{html_content}".encode('utf-8', 'ignore')
+    ).hexdigest()
+
     # Build multipart/alternative email payload for Resend
     payload = {
         'from': f"{display} <{sender}>",
@@ -3302,6 +3338,7 @@ def delivery_agent_send(target_email, subject, html_content):
             'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click',
             'X-Entity-Ref-ID': f"silvius-{int(time.time())}",
             'X-Mailer': 'Silvius Empire Intelligence',
+            'Idempotency-Key': _idem_key,
         }
     }
 
@@ -3328,7 +3365,7 @@ def delivery_agent_send(target_email, subject, html_content):
     # Fallback to HTTP POST to Resend API
     if api_key and api_key.lower() != 'change-me':
         try:
-            r = requests.post('https://api.resend.com/emails', json=payload, headers={'Authorization': f'Bearer {api_key}', 'Content-Type': 'application/json'}, timeout=15)
+            r = requests.post('https://api.resend.com/emails', json=payload, headers={'Authorization': f'Bearer {api_key}', 'Content-Type': 'application/json', 'Idempotency-Key': _idem_key}, timeout=15)
             status = 'sent' if r.ok else 'failed'
             prov = f"{r.status_code}:{(r.text or '')[:400]}"
             try:
@@ -3527,10 +3564,18 @@ def _enqueue_trial_activation(payload):
 
         # subject already set with plan-specific prefix above; do not override
         try:
-            delivery_agent_send(em, subject, html_body)
-            # Phase 2: Record successful send in sentinel set to prevent double-dispatch
-            _trial_activation_sent.add(em)
-            logger.info("[TRIAL] Full briefing sent to %s — sentinel set for dedup", em)
+            _sent_ok = delivery_agent_send(em, subject, html_body)
+            # Phase 2: Record successful send in sentinel set to prevent double-dispatch.
+            # Assurance Pass 2026-12-10 (Leg 1): the sentinel is set ONLY on a
+            # proven send — previously it was set even when delivery_agent_send
+            # returned False, which told the Celery fallback watcher "already
+            # sent" and suppressed the very fallback that would have saved the
+            # welcome email (the Dec 9 G-1 failure shape).
+            if _sent_ok:
+                _trial_activation_sent.add(em)
+                logger.info("[TRIAL] Full briefing sent to %s — sentinel set for dedup", em)
+            else:
+                logger.warning("[TRIAL] Full briefing NOT sent to %s (delivery gate returned False) — sentinel left unset so the fallback watcher can act", em)
         except Exception as e:
             logger.warning('delivery_agent_send failed: %s', e)
         finally:
@@ -8009,6 +8054,7 @@ def _scheduled_daily_delivery():
 
         sent_count = 0
         skipped_no_content = 0
+        failed_count = 0
         for sub in target:
             try:
                 email = sub['email']
@@ -8039,11 +8085,14 @@ def _scheduled_daily_delivery():
                         .replace('{{ issue_date }}', datetime.datetime.now().strftime('%B %d, %Y'))
                         .replace('[[ARTICLE_ID]]', str(article_id))
                     )
-                    # Idempotent: only mark if still unsent today (race guard)
-                    execute_sql(
-                        "UPDATE subscribers SET last_newsletter_sent_at = CURRENT_TIMESTAMP WHERE email = ? AND (last_newsletter_sent_at IS NULL OR date(last_newsletter_sent_at) < date('now'))",
-                        (email,), commit=True
-                    )
+                    # Assurance Pass 2026-12-10 (Leg 2): the served stamp is
+                    # written AFTER a proven send (below), never before. The
+                    # old mark-before-send stamped the subscriber served even
+                    # when the send then failed (provider down, gate refusal),
+                    # silently skipping them for the day with no retry. A
+                    # failed send now leaves the stamp untouched, so the next
+                    # tick retries; the date guard in the UPDATE still
+                    # prevents a second stamp the same day.
                     try:
                         token = _sign_token(email, str(article_id))
                     except Exception:
@@ -8070,6 +8119,15 @@ def _scheduled_daily_delivery():
                     ok = delivery_agent_send(email, subject, html_body)
                     if ok:
                         sent_count += 1
+                        # Served stamp — only on a proven send (see Leg 2
+                        # note above); the date guard keeps it idempotent.
+                        try:
+                            execute_sql(
+                                "UPDATE subscribers SET last_newsletter_sent_at = CURRENT_TIMESTAMP WHERE email = ? AND (last_newsletter_sent_at IS NULL OR date(last_newsletter_sent_at) < date('now'))",
+                                (email,), commit=True
+                            )
+                        except Exception:
+                            pass
                         try:
                             execute_sql(
                                 "INSERT INTO subscriber_issues (subscriber_id, issue_number, subject, content, sent_at, status) SELECT id, COALESCE((SELECT MAX(issue_number) FROM subscriber_issues WHERE subscriber_id = subscribers.id),0)+1, ?, ?, CURRENT_TIMESTAMP, 'sent' FROM subscribers WHERE email = ?",
@@ -8077,7 +8135,10 @@ def _scheduled_daily_delivery():
                             )
                         except Exception:
                             pass
+                    else:
+                        failed_count += 1
             except Exception as e:
+                failed_count += 1
                 logger.warning(f"[SCHEDULER] Delivery to {sub.get('email', 'unknown')} failed: {e}")
 
         try:
@@ -8085,6 +8146,16 @@ def _scheduled_daily_delivery():
             set_app_setting('scheduler_last_delivery_sent', str(sent_count))
             set_app_setting('scheduler_last_delivery_skipped', str(skipped_no_content))
             set_app_setting('scheduler_last_pending', str(len(subs)))
+            # Assurance Pass 2026-12-10 (Leg 5): failed sends are counted and
+            # surfaced as a named alarm setting the full-procedure patrol
+            # reads — a dead send leg can no longer fail in silence inside
+            # a log line nobody opens.
+            set_app_setting('scheduler_last_delivery_failed', str(failed_count))
+            if failed_count > 0:
+                set_app_setting('scheduler_last_delivery_alarm',
+                                f"{failed_count} send(s) failed in the {now.strftime('%H:%M')} UTC tick — see delivery_logs status='failed'")
+            else:
+                set_app_setting('scheduler_last_delivery_alarm', '')
         except Exception:
             pass
         if sent_count > 0 or skipped_no_content > 0:
