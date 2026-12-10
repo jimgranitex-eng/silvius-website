@@ -67,15 +67,41 @@ def _first_key(data, keys):
 
 
 def _extract_amount(data):
-    """Amount in dollars from the first amount_money/total_money nest, else None."""
-    for d in _walk(data):
-        for k in ("amount_money", "total_money"):
-            amt = d.get(k)
-            if isinstance(amt, dict) and amt.get("amount") is not None:
-                try:
-                    return float(amt["amount"]) / 100.0
-                except Exception:
-                    pass
+    """Amount in dollars from THE event object itself — never a walk of
+    the whole payload (Fix Wave 2, L-6): the payment object's
+    amount_money/total_money; a refund object's amount_money; an
+    invoice's payment-request computed totals; or an amount_money
+    sitting directly on the event object. An unrelated nested figure
+    elsewhere in the payload (a line item, a tip) must not set the
+    tier or the booked amount. None when the object carries none."""
+    obj = _event_object(data)
+    for holder_name in ("payment", "refund"):
+        holder = obj.get(holder_name)
+        if isinstance(holder, dict):
+            for k in ("amount_money", "total_money"):
+                amt = holder.get(k)
+                if isinstance(amt, dict) and amt.get("amount") is not None:
+                    try:
+                        return float(amt["amount"]) / 100.0
+                    except Exception:
+                        pass
+    invoice = obj.get("invoice")
+    if isinstance(invoice, dict):
+        for req in (invoice.get("payment_requests") or []):
+            if isinstance(req, dict):
+                for k in ("computed_amount_money", "amount_money"):
+                    amt = req.get(k)
+                    if isinstance(amt, dict) and amt.get("amount") is not None:
+                        try:
+                            return float(amt["amount"]) / 100.0
+                        except Exception:
+                            pass
+    amt = obj.get("amount_money")
+    if isinstance(amt, dict) and amt.get("amount") is not None:
+        try:
+            return float(amt["amount"]) / 100.0
+        except Exception:
+            pass
     return None
 
 
@@ -151,22 +177,54 @@ def _link_square_ids(sub_id, square_customer_id, square_subscription_id):
                     (square_subscription_id, sub_id), commit=True)
 
 
+def _tier_for_amount(amount):
+    """The tier an amount actually buys (F-2: tier is bound to the
+    amount paid, nothing else). None when the amount buys no tier —
+    including amount=None."""
+    if amount is None:
+        return None
+    if amount >= 19.5:
+        return "Premium"
+    if amount >= 9.5:
+        return "Standard"
+    if amount >= 2.5:
+        return "Starter"
+    return None
+
+
 def _promote(sub_id, amount):
-    tier = None
-    if amount is not None:
-        if amount >= 19.5:
-            tier = "Premium"
-        elif amount >= 9.5:
-            tier = "Standard"
-        elif amount >= 2.5:
-            tier = "Starter"
+    """Promote on a completed payment. Fix Wave 2 (F-1 + L-5):
+      - promotion CLEARS trial_expires_at — a payer promoted out of a
+        trial must not stay invisible to both delivery beats, which
+        exclude rows whose trial date has passed;
+      - a payment whose amount buys NO tier (amount=None included)
+        never activates anyone: the money is noted in the ledger,
+        the subscriber row is left exactly as it was."""
+    tier = _tier_for_amount(amount)
     if tier and sub_id:
         from db import execute_sql
-        execute_sql("UPDATE subscribers SET plan = ?, status='active', past_due_since=NULL WHERE id = ?",
+        execute_sql("UPDATE subscribers SET plan = ?, status='active', trial_expires_at=NULL, past_due_since=NULL WHERE id = ?",
                     (tier, sub_id), commit=True)
     elif sub_id:
-        from db import execute_sql
-        execute_sql("UPDATE subscribers SET status='active', past_due_since=NULL WHERE id = ?", (sub_id,), commit=True)
+        logger.info(f"[BILLING] payment for sub={sub_id} amount={amount} buys no tier — noted, not promoted")
+
+
+def _mk_transition(transaction_id, state):
+    """Money-keeping recognition state move (MK-1, Fix Wave 2) —
+    bookkeeping only, best-effort: a recognition failure never
+    breaks the webhook."""
+    if not transaction_id:
+        return
+    try:
+        import money_recognition as _mk
+        from db import get_connection as _mk_conn_fn
+        _c = _mk_conn_fn()
+        try:
+            _mk.set_state(_c, transaction_id, state)
+        finally:
+            _c.close()
+    except Exception as _mk_e:
+        logger.debug(f"[BILLING] recognition transition failed: {_mk_e}")
 
 
 # ---------- Square webhook — Option A ----------
@@ -229,6 +287,15 @@ def webhook_square():
         square_customer_id = subscription.get("customer_id") or square_customer_id
     if invoice:
         square_subscription_id = invoice.get("subscription_id") or square_subscription_id
+        # Fix Wave 2 (L-6): an invoice event's money is identified by
+        # the payment id inside the invoice's payments[] — resolve it
+        # here so invoice.payment_made and the payment.* event for the
+        # SAME money share one ledger key and book exactly once.
+        if not payment_id:
+            for _inv_pay in (invoice.get("payments") or []):
+                if isinstance(_inv_pay, dict) and _inv_pay.get("payment_id"):
+                    payment_id = _inv_pay["payment_id"]
+                    break
     if refund:
         payment_id = refund.get("payment_id") or payment_id
     dispute_payment_id = None
@@ -284,18 +351,25 @@ def webhook_square():
             tx = dispute_payment_id or payment_id or dispute_id or event_id
             if event_type == "dispute.created" or (event_type == "dispute.state.updated" and dispute_state in _DISPUTE_OPEN_STATES):
                 _write_ledger(sub_id, sub_email, amount, "dispute_open", tx)
+                _mk_transition(tx, "disputed")
+                _dl_mark('routed', 'dispute_open')
                 logger.info(f"[BILLING] Square dispute OPEN id={dispute_id} payment={tx} state={dispute_state}")
                 return jsonify({"ok": True, "routed": "dispute_open", "dispute_id": dispute_id, "payment_id": tx}), 200
             if event_type == "dispute.state.updated" and dispute_state == "WON":
                 _write_ledger(sub_id, sub_email, amount, "dispute_won", tx)
+                _mk_transition(tx, "held")
+                _dl_mark('routed', 'dispute_won')
                 logger.info(f"[BILLING] Square dispute WON id={dispute_id} payment={tx}")
                 return jsonify({"ok": True, "routed": "dispute_won", "dispute_id": dispute_id}), 200
             if event_type == "dispute.state.updated" and dispute_state in ("LOST", "ACCEPTED"):
                 _write_ledger(sub_id, sub_email, amount, "dispute_lost", tx)
+                _mk_transition(tx, "charged-back")
                 if sub:
                     _record_cancellation(sub, "square-dispute", f"chargeback_{dispute_state.lower()}", "square-webhook")
+                _dl_mark('routed', 'dispute_lost')
                 logger.info(f"[BILLING] Square dispute {dispute_state} id={dispute_id} payment={tx} — entitlement revoked")
                 return jsonify({"ok": True, "routed": "dispute_lost", "dispute_id": dispute_id}), 200
+            _dl_mark('noted', f'dispute {dispute_state}')
             logger.info(f"[BILLING] Square dispute event {event_type} state={dispute_state} — noted")
             return jsonify({"ok": True, "noted": True, "event": event_type}), 200
 
@@ -304,12 +378,35 @@ def webhook_square():
             rstatus = ((refund or {}).get("status") or "").upper()
             if rstatus in _REFUND_DONE_STATUSES:
                 _write_ledger(sub_id, sub_email, amount, "refunded", payment_id or event_id)
+                _mk_transition(payment_id or event_id, "refunded")
+                # Fix Wave 2 (L-7b): only a FULL refund ends the
+                # entitlement. A partial refund books its ledger row
+                # and is surfaced — it never silently cancels the
+                # subscriber. When either amount is unknown the
+                # historic behaviour (cancel) is kept, because the
+                # refund cannot be proven partial.
+                _paid_row = fetch_one(
+                    "SELECT amount FROM revenue_ledger WHERE transaction_id = ? AND status = 'paid' ORDER BY id DESC",
+                    (payment_id,)) if payment_id else None
+                _paid_amt = None
+                if _paid_row is not None:
+                    try:
+                        _paid_amt = float(_paid_row["amount"] if isinstance(_paid_row, dict) else _paid_row[0])
+                    except Exception:
+                        _paid_amt = None
+                _is_partial = (_paid_amt is not None and amount is not None
+                               and amount < _paid_amt - 0.005)
+                if _is_partial:
+                    _dl_mark('routed', 'refunded_partial')
+                    logger.info(f"[BILLING] Square PARTIAL refund ${amount:.2f} of ${ _paid_amt:.2f} payment={payment_id} — booked, entitlement KEPT (no silent cancel)")
+                    return jsonify({"ok": True, "routed": "refunded_partial", "payment_id": payment_id}), 200
                 if sub:
                     execute_sql("UPDATE subscribers SET period_ends_at=datetime('now') WHERE id = ?", (sub_id,), commit=True)
                     _record_cancellation(sub, "square-refund", "refund", "square-webhook")
                 _dl_mark('routed', 'refunded')
                 logger.info(f"[BILLING] Square refund completed payment={payment_id} — entitlement ended")
                 return jsonify({"ok": True, "routed": "refunded", "payment_id": payment_id}), 200
+            _dl_mark('noted', f'refund {rstatus}')
             logger.info(f"[BILLING] Square refund event {event_type} status={rstatus} — noted")
             return jsonify({"ok": True, "noted": True, "event": event_type}), 200
 
@@ -319,7 +416,9 @@ def webhook_square():
             if sub:
                 _link_square_ids(sub_id, square_customer_id, square_subscription_id)
                 if sstatus == "ACTIVE":
-                    execute_sql("UPDATE subscribers SET status='active', past_due_since=NULL WHERE id = ? AND status != 'cancelled'", (sub_id,), commit=True)
+                    # F-1 (second site): an ACTIVE subscription also
+                    # clears any stale trial expiry, same as _promote.
+                    execute_sql("UPDATE subscribers SET status='active', trial_expires_at=NULL, past_due_since=NULL WHERE id = ? AND status != 'cancelled'", (sub_id,), commit=True)
                 elif sstatus in ("CANCELED", "CANCELLED"):
                     _record_cancellation(sub, "square-subscription", "square_subscription_cancelled", "square-webhook")
             _dl_mark('routed', 'subscription')
@@ -356,25 +455,50 @@ def webhook_square():
             return jsonify({"ok": True, "routed": "payment_failed", "payment_id": payment_id}), 200
 
         # --- SUCCESS branch ---
+        # Fix Wave 2 (L-4): success is ONLY a completed-payment event —
+        # invoice.payment_made, or a payment object in an APPROVED /
+        # COMPLETED state. order.created / order.updated are order
+        # lifecycle notices, not money: they no longer book or promote.
         is_success = (
             event_type == "invoice.payment_made"
             or (payment is not None and payment_status in _SUCCESS_PAYMENT_STATUSES)
-            or (event_type in ("order.created", "order.updated") and email)
         )
         if is_success:
             if not sub and email:
-                # Create stub subscriber so ledger isn't orphaned (status trial until confirmed)
-                try:
-                    execute_sql("INSERT OR IGNORE INTO subscribers (email, plan, status, join_date) VALUES (?, 'Standard', 'active', datetime('now'))", (email,), commit=True)
-                    sub = fetch_one("SELECT * FROM subscribers WHERE email = ?", (email,))
-                    sub_id = sub["id"] if isinstance(sub, dict) else (sub[0] if sub else None)
-                except Exception:
-                    sub_id = None
+                # Fix Wave 2 (L-5/F-2): a stub is created ONLY at the
+                # tier the amount actually buys. A payment whose
+                # amount buys no tier (or carries no amount) books
+                # its ledger row below with no subscriber and no
+                # promotion — never an invented 'Standard'/'active'.
+                _stub_tier = _tier_for_amount(amount)
+                if _stub_tier:
+                    try:
+                        execute_sql("INSERT OR IGNORE INTO subscribers (email, plan, status, join_date) VALUES (?, ?, 'active', datetime('now'))", (email, _stub_tier), commit=True)
+                        sub = fetch_one("SELECT * FROM subscribers WHERE email = ?", (email,))
+                        sub_id = sub["id"] if isinstance(sub, dict) else (sub[0] if sub else None)
+                    except Exception:
+                        sub_id = None
             if not email and not sub:
+                _dl_mark('noted', 'paid_no_email')
                 logger.info(f"[BILLING] Square webhook {event_type} no email — logged only")
                 return jsonify({"ok": True, "noted": True, "event": event_type}), 200
             tx = payment_id or event_id or f"square-{sub_email}"
-            _write_ledger(sub_id, sub_email, amount, "paid", tx)
+            _booked = _write_ledger(sub_id, sub_email, amount, "paid", tx)
+            if _booked:
+                # MK-1 (Fix Wave 2): open the held-recognition window
+                # for this charge — bookkeeping only, no money moves.
+                try:
+                    import money_recognition as _mk
+                    from db import get_connection as _mk_conn_fn3
+                    _mc = _mk_conn_fn3()
+                    try:
+                        _mk.record_charge(
+                            _mc, transaction_id=tx, amount=amount,
+                            email=sub_email, subscriber_id=sub_id)
+                    finally:
+                        _mc.close()
+                except Exception as _mk_e2:
+                    logger.debug(f"[BILLING] recognition record failed: {_mk_e2}")
             if sub_id:
                 _link_square_ids(sub_id, square_customer_id, square_subscription_id)
                 _promote(sub_id, amount)
@@ -434,12 +558,22 @@ def webhook_stripe():
 
 @billing_bp.route("/api/billing/health", methods=["GET"])
 def billing_health():
-    return jsonify({
-        "ok": True,
-        "square": {
-            "webhook": "/webhook/square",
-            "sig_configured": bool(os.environ.get("SQUARE_WEBHOOK_SIG_KEY")),
-            "merchant": os.environ.get("SQUARE_MERCHANT_ID", "ML0ATKVTPFD57"),
-        },
-        "stripe": {"webhook": "/webhook/stripe", "configured": bool(os.environ.get("STRIPE_WEBHOOK_SECRET"))},
-    }), 200
+    # Fix Wave 2 (L-2): the public answer is a bare ok — merchant id
+    # and configuration state are internals and ride behind the admin
+    # key only, like every other detail surface.
+    configured = (os.environ.get("ADMIN_API_KEY") or "").strip()
+    header_key = (request.headers.get("X-Admin-Key") or "").strip()
+    auth_header = request.headers.get("Authorization") or ""
+    bearer_key = (auth_header.split(" ", 1)[1].strip()
+                  if auth_header.lower().startswith("bearer ") else "")
+    if configured and (header_key == configured or bearer_key == configured):
+        return jsonify({
+            "ok": True,
+            "square": {
+                "webhook": "/webhook/square",
+                "sig_configured": bool(os.environ.get("SQUARE_WEBHOOK_SIG_KEY")),
+                "merchant": os.environ.get("SQUARE_MERCHANT_ID", ""),
+            },
+            "stripe": {"webhook": "/webhook/stripe", "configured": bool(os.environ.get("STRIPE_WEBHOOK_SECRET"))},
+        }), 200
+    return jsonify({"ok": True}), 200
