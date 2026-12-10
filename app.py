@@ -3624,7 +3624,15 @@ def index():
         # Force absolute pathing to bypass Gunicorn root_path confusion
         target_file = os.path.join(BASE_DIR, 'index.html')
         if os.path.exists(target_file):
-            return send_from_directory(BASE_DIR, 'index.html')
+            with open(target_file, encoding='utf-8') as f:
+                page = f.read()
+            # Postal line (Phase 5 §2.2/§2.4 site footer read): the value
+            # stays config-sourced from FOOTER_POSTAL_ADDRESS — never
+            # hard-coded. Unset -> the token renders empty. legal_guard.py
+            # remains the email-side consumer of the same value.
+            page = page.replace('[[POSTAL-ADDRESS]]',
+                                os.environ.get('FOOTER_POSTAL_ADDRESS', ''))
+            return Response(page, mimetype='text/html')
         return render_template('index.html')
     except Exception as e:
         logger.error(f"Error serving root: {e}")
