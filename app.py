@@ -5716,7 +5716,7 @@ def api_support_health():
 # =====================================================================
 
 _FLEET_TICKET_COLUMNS = ('queue', 'ticket_ref', 'language', 'source',
-                         'escalation', 'assigned_seat')
+                         'escalation', 'assigned_seat', 'raw_category')
 _fleet_schema_ready = False
 
 
@@ -5746,6 +5746,36 @@ def _fleet_ensure_schema():
         execute_sql("CREATE INDEX IF NOT EXISTS idx_tickets_queue ON support_tickets(queue, status)", commit=True)
     except Exception as e:
         logger.warning('fleet schema ensure failed: %s', e)
+    # Fix wave 2026-12-09 (scale-sim D3): pre-fleet tickets carry NULL
+    # queue / ticket_ref / assigned_seat and are invisible to every
+    # queue-based desk view. Backfill them here — the one choke point
+    # all fleet traffic passes — into customer_service, the general
+    # door they would have entered through, each with a real #SIL-CS-*
+    # ref drawn from the series counter and the CS pool's A seat.
+    # Idempotent: only NULL-queue rows are ever touched, so a second
+    # run is a no-op. (Chosen over coalescing in every queue view:
+    # one write in one place makes the rows true for all present and
+    # future views instead of patching each read.)
+    try:
+        from db import fetch_all as _fetch_all_fleet
+        legacy = _fetch_all_fleet(
+            "SELECT id FROM support_tickets WHERE queue IS NULL ORDER BY id")
+        for row in legacy or []:
+            if support_fleet is not None:
+                ref = support_fleet.format_ref('CS', _fleet_alloc_seq('CS'))
+                seat = support_fleet.seat_for('customer_service', 'en')[0]
+            else:
+                ref, seat = f"#SIL-{row['id']:06d}", None
+            execute_sql(
+                "UPDATE support_tickets SET queue = 'customer_service', "
+                "ticket_ref = ?, assigned_seat = ? "
+                "WHERE id = ? AND queue IS NULL",
+                (ref, seat, row['id']), commit=True)
+        if legacy:
+            logger.info('fleet: backfilled %d legacy ticket(s) into '
+                        'customer_service', len(legacy))
+    except Exception as e:
+        logger.warning('fleet legacy backfill failed: %s', e)
     _fleet_schema_ready = True
 
 
@@ -5794,15 +5824,23 @@ def _fleet_open_ticket(contact_email, subject, body, raw_category='other',
         _fleet_ensure_schema()
     if assigned_seat:
         seat = assigned_seat
+    # Fix wave 2026-12-09 (scale-sim D4): the category stored above is
+    # the resolved QUEUE — the category value the customer actually
+    # submitted used to vanish (an unknown value like 'support' routed
+    # to the general door with no trace of what was asked). The raw
+    # submitted value is now preserved verbatim on the record.
+    raw_category_value = (str(raw_category).strip()
+                          if raw_category is not None else None)
     tid = execute_sql(
         "INSERT INTO support_tickets (email, subject, category, priority, status, "
         "escalated, escalate_reason, assigned_to, queue, ticket_ref, language, "
-        "source, escalation, assigned_seat) VALUES (?, ?, ?, ?, 'open', ?, ?, "
-        "'bot', ?, ?, ?, ?, ?, ?)",
+        "source, escalation, assigned_seat, raw_category) VALUES (?, ?, ?, ?, 'open', ?, ?, "
+        "'bot', ?, ?, ?, ?, ?, ?, ?)",
         (contact, (subject or '(no subject)')[:300], queue,
          'high' if escalation else 'normal',
          1 if escalation else 0, escalation,
-         queue, ticket_ref, language, source, escalation, seat),
+         queue, ticket_ref, language, source, escalation, seat,
+         raw_category_value),
         commit=True, fetch_lastrowid=True)
     if ticket_ref is None:
         ticket_ref = f'#SIL-{tid:06d}'

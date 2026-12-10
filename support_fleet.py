@@ -93,6 +93,7 @@ CATEGORY_MAP = {
     'trial': ('signup', None),
     'onboarding': ('signup', None),
     'customer_service': ('customer_service', None),
+    'support': ('customer_service', None),
     'general': ('customer_service', None),
     'account': ('customer_service', None),
     'other': ('customer_service', None),
