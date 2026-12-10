@@ -153,12 +153,15 @@ class ResendWebhookFleetTests(unittest.TestCase):
         self.assertEqual(self._ticket_count(), before)
 
     def test_06_signed_other_event_acknowledged_no_ticket(self):
+        # T360-5 (Fix-It-All Desk D): email.delivered is no longer
+        # acknowledged-and-ignored — it is RECORDED on the
+        # delivery_events timeline. It still opens no ticket.
         before = self._ticket_count()
         raw = _payload('reader@example.com', etype='email.delivered')
         resp = self.client.post('/api/webhooks/resend', data=raw,
                                 headers=_sign(raw, msg_id='msg_test_6'))
         self.assertEqual(resp.status_code, 200)
-        self.assertEqual(resp.get_json().get('ignored'), 'email.delivered')
+        self.assertEqual(resp.get_json().get('recorded'), 'delivered')
         self.assertEqual(self._ticket_count(), before)
 
 

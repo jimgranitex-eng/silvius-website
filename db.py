@@ -177,16 +177,69 @@ CANONICAL_TABLES: Dict[str, str] = {
             reservoir_id INTEGER,
             plan_tier TEXT,
             vault_html TEXT,
-            delivered_at TEXT
+            delivered_at TEXT,
+            delivery_log_id INTEGER,
+            asset_id TEXT
         )
     ''',
+    # CANONICAL subscriber_issues (Fix-It-All Desk D, T360-2): the
+    # RICH shape is canonical, extended with the simple shape's
+    # columns. Module of record: customer_truth.py
+    # (ensure_subscriber_issues converges older books additively).
     'subscriber_issues': '''
         CREATE TABLE IF NOT EXISTS subscriber_issues (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
+            subscriber_id INTEGER,
             email TEXT,
             article_id INTEGER,
+            issue_number INTEGER,
+            subject TEXT,
+            content TEXT,
             sent_at TEXT,
+            status TEXT DEFAULT 'sent',
+            grade TEXT,
             created_at TEXT DEFAULT CURRENT_TIMESTAMP
+        )
+    ''',
+    'delivery_events': '''
+        CREATE TABLE IF NOT EXISTS delivery_events (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            provider TEXT DEFAULT 'resend',
+            provider_message_id TEXT,
+            event_type TEXT NOT NULL,
+            email TEXT,
+            delivery_log_id INTEGER,
+            occurred_at TEXT,
+            raw TEXT,
+            created_at TEXT DEFAULT CURRENT_TIMESTAMP
+        )
+    ''',
+    'suppression_intents': '''
+        CREATE TABLE IF NOT EXISTS suppression_intents (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            email TEXT NOT NULL,
+            reason TEXT NOT NULL,
+            provider_message_id TEXT,
+            source TEXT DEFAULT 'resend_webhook',
+            created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+            applied INTEGER DEFAULT 0,
+            UNIQUE(email, reason)
+        )
+    ''',
+    'retention_snapshots': '''
+        CREATE TABLE IF NOT EXISTS retention_snapshots (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            week_start TEXT NOT NULL,
+            week_end TEXT,
+            refund_pct REAL,
+            retained_pct REAL,
+            customers INTEGER,
+            refunds INTEGER,
+            condition TEXT,
+            silent_stayers INTEGER,
+            digest_line TEXT,
+            created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+            UNIQUE(week_start)
         )
     ''',
     # --- Numbering + retention CRM (James's order 2026-12-10 01:06 ET;

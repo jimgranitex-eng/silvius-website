@@ -208,10 +208,22 @@ def _complaint_subscriber_ids(conn):
     say the complaint leg is UNMEASURED, not zero."""
     if not _table_exists(conn, 'support_tickets'):
         return None
-    rows = conn.execute(
-        "SELECT DISTINCT s.id FROM support_tickets t"
-        " JOIN subscribers s ON s.email = t.email"
-        " WHERE t.category = 'complaint' OR t.escalated = 1").fetchall()
+    # Dedicated complaint flag (Desk D): support_tickets.is_complaint,
+    # set at intake and backfilled from the proxy — preferred whenever
+    # the column exists; the category/escalation proxy remains the
+    # fallback for books that predate it.
+    _cols = {r[1] for r in conn.execute(
+        "PRAGMA table_info(support_tickets)")}
+    if 'is_complaint' in _cols:
+        rows = conn.execute(
+            "SELECT DISTINCT s.id FROM support_tickets t"
+            " JOIN subscribers s ON s.email = t.email"
+            " WHERE t.is_complaint = 1").fetchall()
+    else:
+        rows = conn.execute(
+            "SELECT DISTINCT s.id FROM support_tickets t"
+            " JOIN subscribers s ON s.email = t.email"
+            " WHERE t.category = 'complaint' OR t.escalated = 1").fetchall()
     return {r[0] for r in rows}
 
 

@@ -26,6 +26,7 @@ def delivery_agent_send(
     target_email: str,
     subject: str,
     html_content: str,
+    article_id=None,
     get_app_setting_fn=None,
     resend_client=None,
 ) -> bool:
@@ -86,7 +87,7 @@ def delivery_agent_send(
         _conn = _get_conn()
         try:
             _asset_ok, _asset_reason, _asset_id = _ar.gate_for_send(
-                _conn, subject, html_content)
+                _conn, subject, html_content, reservoir_id=article_id)
             if _asset_ok and _asset_id:
                 _send_key = _ar.logical_send_key(target_email, subject, html_content)
                 _prior = _ar.duplicate_serve_check(
@@ -209,6 +210,27 @@ def delivery_agent_send(
             logger.debug('grading block injection failed '
                          '(non-blocking): %s', _g_e)
 
+    # CC-2 stamp line (Desk D) — same choke-point print as app.py.
+    if _asset_id:
+        try:
+            import customer_crm as _crm2
+            import customer_truth as _ct2
+            from db import get_connection as _get_conn_s
+            _sconn = _get_conn_s()
+            try:
+                _ssub = _sconn.execute(
+                    "SELECT id FROM subscribers WHERE email = ?",
+                    (target_email,)).fetchone()
+                _stamp = _crm2.piece_stamp(
+                    _sconn, _asset_id,
+                    subscriber_id=_ssub[0] if _ssub else None)
+                html_content = _ct2.inject_stamp_line(
+                    html_content, _crm2.render_stamp_line(_stamp))
+            finally:
+                _sconn.close()
+        except Exception as _st_e:
+            logger.debug('stamp line injection failed (non-blocking): %s', _st_e)
+
     # Tier 1: Resend SDK
     if resend_client:
         try:
@@ -220,7 +242,7 @@ def delivery_agent_send(
                     'html': html_content,
                 })
                 _update_log(log_id, 'sent', str(resp))
-                _record_asset_delivery(_asset_id, target_email, log_id, _send_key)
+                _record_asset_delivery(_asset_id, target_email, log_id, _send_key, html_content=html_content, article_id=article_id)
                 return True
         except Exception as e:
             logger.warning('Resend SDK send failed, falling back to HTTP: %s', e)
@@ -246,7 +268,7 @@ def delivery_agent_send(
             status = 'sent' if r.ok else 'failed'
             _update_log(log_id, status, f"{r.status_code}:{(r.text or '')[:400]}")
             if r.ok:
-                _record_asset_delivery(_asset_id, target_email, log_id, _send_key)
+                _record_asset_delivery(_asset_id, target_email, log_id, _send_key, html_content=html_content, article_id=article_id)
             return r.ok
         except Exception as e:
             logger.error('HTTP send to Resend failed: %s', e)
@@ -258,7 +280,7 @@ def delivery_agent_send(
         sim_resp = f"SIMULATED - {datetime.datetime.utcnow().isoformat()}"
         _update_log(log_id, 'simulated', sim_resp[:400])
         logger.info('[SIMULATION] Would have sent email to %s', target_email)
-        _record_asset_delivery(_asset_id, target_email, log_id, _send_key)
+        _record_asset_delivery(_asset_id, target_email, log_id, _send_key, html_content=html_content, article_id=article_id)
         return True
 
     # Blocked
@@ -267,7 +289,7 @@ def delivery_agent_send(
     return False
 
 
-def _record_asset_delivery(asset_id, target_email, log_id, send_key=None) -> None:
+def _record_asset_delivery(asset_id, target_email, log_id, send_key=None, html_content=None, article_id=None) -> None:
     """Record a completed delivery under its asset ID (best-effort) —
     the write half of the CC-1 per-customer duplicate check, shared
     with app.py's send path via asset_registry.record_delivery."""
@@ -281,6 +303,15 @@ def _record_asset_delivery(asset_id, target_email, log_id, send_key=None) -> Non
             _ar.record_delivery(conn, asset_id, subscriber=target_email,
                                 delivery_log_id=log_id, actor='delivery',
                                 send_key=send_key)
+            if html_content:
+                try:
+                    import customer_truth as _ct
+                    _ct.archive_delivery(
+                        conn, target_email, html_content,
+                        article_id=article_id, asset_id=asset_id,
+                        delivery_log_id=log_id)
+                except Exception as _va_e:
+                    logger.debug('vault archive failed: %s', _va_e)
         finally:
             conn.close()
     except Exception as e:

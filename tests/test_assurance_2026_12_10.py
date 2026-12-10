@@ -127,7 +127,10 @@ class TestBeatStampOrdering(unittest.TestCase):
                            f"{fname}: served stamp is not after the send call")
 
     def test_app_py_stamp_after_send(self):
-        self._check('app.py', 'ok = delivery_agent_send(email, subject, html_body)')
+        # Marker updated by Fix-It-All Desk D: the beat now threads
+        # article_id into the send (T360-1) — the ordering assertion
+        # (stamp after send) is unchanged.
+        self._check('app.py', 'ok = delivery_agent_send(email, subject, html_body, article_id=article_id)')
 
     def test_scheduler_py_stamp_after_send(self):
         self._check('scheduler.py', 'ok = delivery_send_fn(email,')

@@ -162,11 +162,23 @@ def _register_tasks():
             execute_sql("UPDATE content_reservoir SET is_used = 1 WHERE id = ?", (article_id,), commit=True)
             sent = delivery_agent_send(target_email, f"Silvius Issue #{article_id}", html)
             if sent:
-                execute_sql(
-                    "INSERT OR IGNORE INTO subscriber_issues (email, article_id, sent_at) VALUES (?, ?, ?)",
-                    (target_email, article_id, time.strftime("%Y-%m-%d %H:%M:%S")),
-                    commit=True,
-                )
+                # T360-2 (Desk D): the canonical write — converges the
+                # subscriber_issues schema first and NEVER raises, so a
+                # bookkeeping failure can no longer make celery retry
+                # a proven send (the duplicate-send vector).
+                try:
+                    import customer_truth as _ct
+                    from db import get_connection as _gc
+                    _c = _gc()
+                    try:
+                        _ct.record_subscriber_issue(
+                            _c, target_email, article_id=article_id,
+                            subject=f"Silvius Issue #{article_id}",
+                            content=html)
+                    finally:
+                        _c.close()
+                except Exception:
+                    pass
             return {"ok": bool(sent), "topic": topic, "article_id": article_id, "target_email": target_email}
         except Exception as exc:
             raise self.retry(exc=exc, countdown=45, max_retries=2)

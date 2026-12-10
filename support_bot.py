@@ -58,7 +58,7 @@ SUPPORT_FAQS = [
         "tag": "refund",
         "category": "billing",
         "patterns": ["refund", "money back", "return", "chargeback", "dispute"],
-        "responses": ["Refund policy: 14-day money-back on paid plans (`/terms` + `/legal`). Reply with your email + transaction ID, our bot will issue instantly if <14d, else queue for human review (Tier 3). Average human review: 4h."],
+        "responses": ["Refund policy: 14-day money-back on paid plans (`/terms` + `/legal`). To ask for a refund, open a ticket here or at https://silvius.world/support — your request is given a #SIL-REF number and placed in the Owner's Refund Queue. Every refund is decided personally by the owner (James); no bot or AI issues refunds, instantly or otherwise. You will be told the decision on your ticket."],
         "auto_resolve": False,  # needs human confirm if >14d or disputed
     },
     {
@@ -93,7 +93,7 @@ SUPPORT_FAQS = [
         "tag": "schedule_frequency",
         "category": "delivery",
         "patterns": ["frequency", "how often", "schedule", "daily", "weekly", "time", "timezone"],
-        "responses": ["Delivery is **daily** at 8:00am your timezone (set in `preferred_delivery_time`). Pro users can switch to weekly digest via `/api/admin/subscriber` settings. Scheduler dashboard: `/api/admin/scheduler-board` (admin)."],
+        "responses": ["Delivery follows your plan: **Starter arrives weekly; Standard and Premium arrive daily**, at your preferred time in your timezone (set in `preferred_delivery_time`). Scheduler dashboard: `/api/admin/scheduler-board` (admin)."],
         "auto_resolve": True,
     },
     {
@@ -333,15 +333,50 @@ def ensure_support_schema(db_path: Optional[str] = None):
                     (_nnr["responses"][0], "newsletter_not_received"))
         except Exception:
             pass
+        # Fix-It-All Desk D (G-10 + G-8): refresh rows seeded with the
+        # old refund promise (an instant bot refund — contradicts the
+        # Owner's Refund Queue law) or the old blanket-daily cadence.
+        try:
+            for _tag, _like in (("refund", "%will issue instantly%"),
+                                ("schedule_frequency", "%Delivery is **daily**%")):
+                _f = next((f for f in SUPPORT_FAQS if f["tag"] == _tag), None)
+                if _f:
+                    cur.execute(
+                        "UPDATE support_faqs SET answer = ? "
+                        "WHERE tag = ? AND answer LIKE ?",
+                        (_f["responses"][0], _tag, _like))
+        except Exception:
+            pass
         conn.commit()
     finally:
         cur.close()
         conn.close()
 
 
+def _card_guard(email, text, source='support-bot'):
+    """G-N3 (Desk D): redact card data BEFORE storage; record the
+    discard on the customer's CRM timeline when known."""
+    try:
+        import customer_truth as _ct
+        from db import get_connection as _gc
+        _c = _gc()
+        try:
+            _, _red = _ct.guard_intake_text(_c, email, text, source=source)
+            return _red
+        finally:
+            _c.close()
+    except Exception:
+        try:
+            import customer_crm as _crm
+            return _crm.scan_for_card_data(text)[1]
+        except Exception:
+            return text
+
+
 def create_ticket(email: Optional[str], subject: str, category: str, intent: Optional[str], sentiment_val: str, escalated: bool, reason: str, session_id: Optional[str], auto_resolved: bool) -> int:
     from db import execute_sql
     ensure_support_schema()
+    subject = _card_guard(email, subject)
     priority = "high" if escalated or sentiment_val == "negative" else "normal"
     if category in ("billing", "escalation"):
         priority = "high"
@@ -357,6 +392,8 @@ def create_ticket(email: Optional[str], subject: str, category: str, intent: Opt
 
 def add_message(ticket_id: int, role: str, content: str, via: str = "bot"):
     from db import execute_sql
+    if role == 'user':
+        content = _card_guard(None, content)
     execute_sql("INSERT INTO support_messages (ticket_id, role, content, via) VALUES (?, ?, ?, ?)",
                 (ticket_id, role, content, via), commit=True)
 
