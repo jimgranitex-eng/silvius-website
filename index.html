@@ -3,7 +3,12 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Subscribe - Newsletter Empire</title>
+    <title>Silvius — Your Daily AI Briefing</title>
+    <meta name="description" content="Silvius is a personal AI-curated briefing on the topic you choose: weekly on Starter ($2.99/mo), daily on Standard ($9.99/mo) and Premium ($19.99/mo). Start with a 3-day free trial — no card.">
+    <meta property="og:title" content="Silvius — Your Daily AI Briefing">
+    <meta property="og:description" content="An AI-curated briefing on your topic, at your time. 3-day free trial, no card. Starter $2.99/mo weekly · Standard $9.99/mo daily · Premium $19.99/mo daily.">
+    <meta property="og:type" content="website">
+    <meta property="og:url" content="https://silvius.world/">
     <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.6.0/dist/confetti.browser.min.js"></script>
     <script src="/assets/js/dialog-overrides.js"></script>
     <script src="/assets/js/toast.js"></script>
@@ -49,7 +54,7 @@
 <body class="bg-gray-900 text-gray-100 flex flex-col min-h-screen">
     <header class="bg-gray-800 py-6">
         <div class="max-w-3xl mx-auto text-center">
-            <h1 class="text-3xl font-bold">Newsletter Empire</h1>
+            <h1 class="text-3xl font-bold">Silvius</h1>
             <p class="mt-2 text-gray-400">AI-powered daily newsletter delivered to your inbox</p>
         </div>
     </header>
@@ -70,7 +75,7 @@
 
         <div class="bg-gray-800/90 border border-emerald-500/40 rounded-2xl p-6 shadow-xl">
             <p class="text-[11px] uppercase tracking-widest text-emerald-300 mb-2">Crowded Restaurant Signal</p>
-            <h3 class="text-2xl font-bold text-white mb-2"><span id="live-social-proof">0</span> operators already inside</h3>
+            <h3 class="text-2xl font-bold text-white mb-2" id="social-proof-line" style="display:none"><span id="live-social-proof">0</span> operators already inside</h3>
             <p class="text-sm text-gray-300">Live social proof updates from current subscriber count.</p>
         </div>
     </div>
@@ -120,7 +125,7 @@
                 <label class="text-xs text-gray-300" for="trial-frequency">Frequency</label>
                 <select id="trial-frequency" class="bg-gray-900 border border-gray-700 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500">
                     <option value="daily">Daily (Standard/Premium)</option>
-                    <option value="monthly">Monthly (Starter-style)</option>
+                    <option value="weekly">Weekly (Starter-style)</option>
                 </select>
             </div>
                 <div class="flex gap-2">
@@ -150,7 +155,7 @@
             <p class="text-4xl font-bold my-4 text-white text-center">$9.99 <span class="text-sm font-normal text-gray-400">/mo</span></p>
             <ul class="text-sm text-gray-300 space-y-3 flex-1 mb-8">
                 <li><i class="fas fa-check text-emerald-500 mr-2"></i>Daily AI Insights</li>
-                <li><i class="fas fa-check text-emerald-500 mr-2"></i>Priority Delivery</li>
+                <li><i class="fas fa-check text-emerald-500 mr-2"></i>Delivery at your preferred time</li>
                 <li><i class="fas fa-check text-emerald-500 mr-2"></i>Niche Customization</li>
             </ul>
             <a href="https://checkout.square.site/merchant/ML0ATKVTPFD57/checkout/ZO2FB672TWKJCKHBMJNZJZYV" class="block text-center bg-emerald-600 hover:bg-emerald-500 text-white py-4 rounded-xl font-bold transition-all">Join Standard</a>
@@ -160,9 +165,9 @@
             <h3 class="text-xl font-bold text-gray-100">Premium</h3>
             <p class="text-4xl font-bold my-4 text-white">$19.99 <span class="text-sm font-normal text-gray-400">/mo</span></p>
             <ul class="text-sm text-gray-400 space-y-3 flex-1 mb-8">
-                <li><i class="fas fa-check text-emerald-500 mr-2"></i>Real-time AI Alerts</li>
-                <li><i class="fas fa-check text-emerald-500 mr-2"></i>Full Niche Access</li>
-                <li><i class="fas fa-check text-emerald-500 mr-2"></i>VIP Support</li>
+                <li><i class="fas fa-check text-emerald-500 mr-2"></i>Everything in Standard</li>
+                <li><i class="fas fa-check text-emerald-500 mr-2"></i>Daily AI Insights</li>
+                <li><i class="fas fa-check text-emerald-500 mr-2"></i>Delivery at your preferred time</li>
             </ul>
             <a href="https://checkout.square.site/merchant/ML0ATKVTPFD57/checkout/R55FXJ2ZZCZGI2CVPE2AUA76" class="block text-center bg-gray-700 hover:bg-gray-600 text-white py-3 rounded-xl font-bold transition-all">Join Premium</a>
         </div>
@@ -170,11 +175,10 @@
 </main>
 
     <footer class="bg-gray-800 py-4 text-center text-gray-500 text-xs">
-        <div>&copy; 2026 Newsletter Empire. All rights reserved.</div>
+        <div>&copy; 2026 Silvius World. All rights reserved.</div>
         <div class="mt-1">[[POSTAL-ADDRESS]]</div>
         <div class="mt-2 opacity-50 font-mono">
-            Engine: v11.0.5-A++ | Audit: A++-INTEL-v11.0.5 <br>
-            System Status: <span class="text-emerald-500">A++ OPERATIONAL</span>
+            System Status: <span class="text-emerald-500">OPERATIONAL</span>
         </div>
     </footer>
 
@@ -270,6 +274,7 @@
                             email: email,
                             topic: topic,
                             preferred_send_time: preferredTime,
+                            preferred_delivery_time: preferredTime,
                             preferred_frequency: preferredFrequency,
                             preferred_send_day: preferredSendDay,
                             theme: theme,
@@ -293,7 +298,7 @@
                     h4.textContent = 'TRIAL APPROVED';
                     const p = document.createElement('p');
                     p.className = 'text-gray-400 text-sm';
-                    p.textContent = `Welcome to the Empire, ${email}!`;
+                    p.textContent = `Welcome to Silvius, ${email}!`;
                     wrapper.appendChild(h4);
                     wrapper.appendChild(p);
                     formContent.replaceChildren(wrapper);

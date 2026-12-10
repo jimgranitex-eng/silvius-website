@@ -29,7 +29,7 @@ SUPPORT_FAQS = [
         "tag": "newsletter_not_received",
         "category": "delivery",
         "patterns": ["not received", "didn't get newsletter", "where is my newsletter", "missing issue", "no email", "inbox empty", "delivery"],
-        "responses": ["Delivery follows your plan: **Starter arrives weekly; Standard and Premium arrive daily**, at your preferred time (check your timezone in Settings). Also check **Spam/Promotions** and add `hello@silvius.world` to contacts. Your vault has all past issues: https://silvius.world/vault . If an issue is missing, ask here in chat or open a ticket at https://silvius.world/support and the desk will re-send it — email replies can't reach us yet, so chat and the support page are the working doors."],
+        "responses": ["Delivery follows your plan: **Starter arrives weekly; Standard and Premium arrive daily**, at your preferred time (check your timezone in Settings). Also check **Spam/Promotions** and add `hello@silvius.world` to contacts. Every issue email carries your personal unlock link — it opens that issue in full, and it is the way to re-read past issues. If an issue is missing, ask here in chat or open a ticket at https://silvius.world/support and the desk will re-send it — email replies can't reach us yet, so chat and the support page are the working doors."],
         "keywords": ["delivery", "email", "inbox", "missing"],
         "auto_resolve": True,
     },
@@ -37,7 +37,7 @@ SUPPORT_FAQS = [
         "tag": "unsubscribe",
         "category": "subscription",
         "patterns": ["unsubscribe", "stop emails", "cancel subscription", "opt out", "remove me", "quit"],
-        "responses": ["Instant unsubscribe: click **Unsubscribe** at the bottom of any newsletter, or reply here with your email + `UNSUBSCRIBE`. Your data is removed within 24h per GDPR. Want to pause instead of cancel? Reply `PAUSE 7 days`."],
+        "responses": ["Instant unsubscribe: click **Unsubscribe** at the bottom of any newsletter, or reply here with your email + `UNSUBSCRIBE`. Unsubscribing stops your mail immediately. To have your data deleted as well, reply `GDPR DELETE <your email>` or open a ticket at https://silvius.world/support and the desk will process the deletion request."],
         "auto_resolve": True,
     },
     {
@@ -51,21 +51,21 @@ SUPPORT_FAQS = [
         "tag": "payment_failed",
         "category": "billing",
         "patterns": ["payment failed", "card declined", "charge failed", "invoice", "billing", "payment", "charge", "stripe"],
-        "responses": ["Billing help: Check `https://silvius.world/api/customer-service/payments` for your transaction. Most fails are: expired card or 3D Secure needed. Update your card on Square's own checkout page — for your security we never ask for card details, not even the last digits, by email or chat. Refunds within 14 days per ` /terms`."],
+        "responses": ["Billing help: Check `https://silvius.world/api/customer-service/payments` for your transaction. Most fails are: expired card or 3D Secure needed. Update your card on Square's own checkout page — for your security we never ask for card details, not even the last digits, by email or chat. The refund policy lives at `/terms`: a changed-mind refund of the current period's charge within 7 days of that charge, and an always-refund list (duplicate, charged-after-cancel, charged-but-not-delivered, unauthorized) at any time."],
         "auto_resolve": True,
     },
     {
         "tag": "refund",
         "category": "billing",
         "patterns": ["refund", "money back", "return", "chargeback", "dispute"],
-        "responses": ["Refund policy: 14-day money-back on paid plans (`/terms` + `/legal`). To ask for a refund, open a ticket here or at https://silvius.world/support — your request is given a #SIL-REF number and placed in the Owner's Refund Queue. Every refund is decided personally by the owner (James); no bot or AI issues refunds, instantly or otherwise. You will be told the decision on your ticket."],
-        "auto_resolve": False,  # needs human confirm if >14d or disputed
+        "responses": ["Refund policy (full text at `/terms`): changed your mind — a full refund of the current period's charge if you ask within 7 days of that charge and the period's briefings are substantially unconsumed. Always refunded at any time: a duplicate charge, a charge after you cancelled, a charge for briefings we didn't deliver, or a charge you say was unauthorized. To ask, open a ticket here or at https://silvius.world/support — your request is given a #SIL-REF number and placed in the Owner's Refund Queue. Every refund is decided personally by the owner (James); no bot or AI issues refunds, instantly or otherwise. You will be told the decision on your ticket."],
+        "auto_resolve": False,  # refunds are owner-decided, always human
     },
     {
         "tag": "trial_expired",
         "category": "sales",
         "patterns": ["trial expired", "trial ended", "free trial", "upgrade", "pro plan", "pricing", "how much", "cost"],
-        "responses": ["Trial: 7-day free, then $9/mo Starter or $19/mo Pro (vault + 3× delivery speed). Upgrade: https://silvius.world/sales.html — use code `TESTER20` for 20% off (testing phase). Compare plans: https://silvius.world/#pricing"],
+        "responses": ["The trial is **3 days, free, no card** — we run it ourselves; Square charges nothing during a trial. Then: **Starter $2.99/mo** (weekly briefing), **Standard $9.99/mo** (daily), **Premium $19.99/mo** (daily). Paid plans bill monthly through Square on the 1st of the month. Compare plans: https://silvius.world/#pricing"],
         "auto_resolve": True,
     },
     {
@@ -79,14 +79,14 @@ SUPPORT_FAQS = [
         "tag": "vault_access",
         "category": "access",
         "patterns": ["vault", "archive", "past issues", "access vault", "old newsletter", "unlock"],
-        "responses": ["Vault: https://silvius.world/vault — login with your subscriber email. If you see `LOCKED`, your plan needs upgrade (Starter=3 latest, Pro=full). Reply with your email for a magic link."],
+        "responses": ["There is no separate vault page to log into: every issue email carries your personal unlock link, and that link opens the full issue. Keep any issue email to re-read it any time. If you've lost them all, open a ticket at https://silvius.world/support with your subscriber email and the desk will re-send your latest issue with a fresh link."],
         "auto_resolve": True,
     },
     {
         "tag": "password_login",
         "category": "access",
         "patterns": ["password", "login", "can't log in", "reset", "forgot", "access denied", "admin"],
-        "responses": ["No password needed — Silvius uses magic links. Go to `/admin` → `Send magic link` to your subscriber email. If you’re admin, use `ADMIN_API_KEY` header. Still stuck? Reply with your email and we’ll reset."],
+        "responses": ["No password needed — Silvius has no subscriber login at all. Your issues arrive by email, and each one carries your personal unlock link for reading it in full. If a link says it has expired, open a ticket at https://silvius.world/support with your subscriber email and the desk will re-send your latest issue with a fresh link."],
         "auto_resolve": True,
     },
     {
@@ -107,7 +107,7 @@ SUPPORT_FAQS = [
         "tag": "sales_what_do_i_get",
         "category": "sales",
         "patterns": ["what do i get", "what's included", "features", "benefits", "why subscribe", "value"],
-        "responses": ["You get: 1) Daily AI-curated briefing (800-1000 words, hero image, takeaway), 2) Full vault (Pro), 3) Topic-tuned + rating-adaptive content, 4) Zero ads/trackers. See `silvius.world/sales.html` + `3.6:00` live demo in `/vault`. Testing-phase bonus: early subscribers lock lifetime price."],
+        "responses": ["You get an AI-curated briefing on the topic you chose at signup: **Starter** — one briefing a week ($2.99/mo); **Standard and Premium** — a briefing every day ($9.99 / $19.99 per month), delivered at your preferred time. Every issue carries a star rating, and your ratings shape how your future issues are written. Start with the 3-day free trial (no card) at https://silvius.world/#pricing"],
         "auto_resolve": True,
     },
     {
