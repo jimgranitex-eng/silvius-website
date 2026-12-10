@@ -305,6 +305,50 @@ def api_admin_refunds_remove(item_id):
         return jsonify({"ok": False, "error": str(e)}), 500
 
 
+@refunds_bp.route("/api/admin/refunds/evidence/<email>", methods=["GET"])
+def api_admin_refunds_evidence(email):
+    """The D-playbook evidence pack for one subscriber (Fix Wave 2,
+    money plan §3D): subscriber record, charges, recognition states,
+    delivery proof, cancellations, ratings and refund history —
+    assembled from standing records, ready for a dispute answer
+    (Square gives the seller 7 days to submit evidence)."""
+    if not _admin_ok(request):
+        return jsonify({"ok": False, "error": "unauthorized"}), 401
+    try:
+        import money_recognition as mk
+        conn = _conn()
+        try:
+            pack = mk.evidence_pack(conn, email)
+        finally:
+            conn.close()
+        return jsonify({"ok": True, "evidence": pack}), 200
+    except Exception as e:
+        logger.exception("evidence pack failed: %s", e)
+        return jsonify({"ok": False, "error": str(e)}), 500
+
+
+@refunds_bp.route("/api/admin/refunds/recognition", methods=["GET"])
+def api_admin_refunds_recognition():
+    """MK-1 held-vs-earned picture (Fix Wave 2): per-state counts and
+    totals from the charge recognition ledger. A graduation pass
+    runs first so the numbers are current."""
+    if not _admin_ok(request):
+        return jsonify({"ok": False, "error": "unauthorized"}), 401
+    try:
+        import money_recognition as mk
+        conn = _conn()
+        try:
+            graduated = mk.refresh_graduation(conn)
+            data = mk.summary(conn)
+        finally:
+            conn.close()
+        return jsonify({"ok": True, "recognition": data,
+                        "graduated_this_pass": graduated}), 200
+    except Exception as e:
+        logger.exception("recognition summary failed: %s", e)
+        return jsonify({"ok": False, "error": str(e)}), 500
+
+
 @refunds_bp.route("/api/admin/refunds/approve-all", methods=["POST"])
 def api_admin_refunds_approve_all():
     if not _admin_ok(request):

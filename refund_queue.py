@@ -116,7 +116,44 @@ def ensure_tables(conn):
     cur = conn.cursor()
     for ddl in _TABLES:
         cur.execute(ddl)
+    # Fix Wave 2 (L-7c): executing_at — the stamp that makes a
+    # crashed 'executing' item findable and recoverable instead of
+    # stranded invisibly (list_actionable shows pending/failed only).
+    cols = [r[1] for r in cur.execute(
+        "PRAGMA table_info(refund_requests)").fetchall()]
+    if cols and "executing_at" not in cols:
+        cur.execute(
+            "ALTER TABLE refund_requests ADD COLUMN executing_at TEXT")
     conn.commit()
+
+
+STALE_EXECUTING_MINUTES = 30
+
+
+def sweep_stale_executing(conn, stale_minutes=STALE_EXECUTING_MINUTES,
+                          at=None):
+    """Recovery for the invisible state (Fix Wave 2, L-7c): an item
+    left in 'executing' by a crash between the rail call and the
+    outcome write is invisible to the owner (not pending, not
+    failed). Any 'executing' item whose stamp is older than
+    stale_minutes — or carries no stamp at all (pre-fix rows) — is
+    returned to 'failed' with a named error, so it reappears on the
+    actionable list for the next round. Returns the count swept."""
+    ensure_tables(conn)
+    at = crm._now_iso(at)
+    cur = conn.cursor()
+    cur.execute(
+        "UPDATE refund_requests SET status = 'failed',"
+        " error = 'recovered from stale ''executing'' state"
+        " (crash/timeout mid-execution) — safe to retry',"
+        " executing_at = NULL"
+        " WHERE status = 'executing'"
+        " AND (executing_at IS NULL"
+        "      OR executing_at < datetime(?, '-' || ? || ' minutes'))",
+        (at, int(stale_minutes)))
+    swept = cur.rowcount
+    conn.commit()
+    return swept
 
 
 # ---------------------------------------------------------------------
@@ -288,6 +325,12 @@ def list_actionable(conn, at=None, limit=500):
     item stays listed for the next round, with its error). Oldest
     first: the queue is a queue."""
     ensure_tables(conn)
+    # L-7c: recover crashed 'executing' items first so they reappear
+    # here as 'failed' instead of stranding invisibly.
+    try:
+        sweep_stale_executing(conn, at=at)
+    except Exception:
+        pass
     rows = conn.execute(
         "SELECT id, ref_no, subscriber_id, customer_no, email, amount,"
         " currency, reason, ticket_id, ticket_ref, transaction_id,"
@@ -541,9 +584,12 @@ def execute_item(conn, item_id, rail, at=None):
 
     at = crm._now_iso(at)
     cur = conn.cursor()
+    # L-7c: stamp the execution start so a crash from here on is a
+    # recoverable, visible state (sweep_stale_executing), never an
+    # invisible strand.
     cur.execute(
-        "UPDATE refund_requests SET status = 'executing', error = NULL"
-        " WHERE id = ?", (item_id,))
+        "UPDATE refund_requests SET status = 'executing', error = NULL,"
+        " executing_at = ? WHERE id = ?", (at, item_id))
     conn.commit()
     try:
         result = rail.refund(
@@ -554,15 +600,16 @@ def execute_item(conn, item_id, rail, at=None):
             reason=item['reason'])
     except Exception as e:
         cur.execute(
-            "UPDATE refund_requests SET status = 'failed', error = ?"
-            " WHERE id = ?", (str(e)[:500], item_id))
+            "UPDATE refund_requests SET status = 'failed', error = ?,"
+            " executing_at = NULL WHERE id = ?", (str(e)[:500], item_id))
         conn.commit()
         return get_item(conn, item_id)
 
     square_refund_id = result.get('refund_id')
     cur.execute(
         "UPDATE refund_requests SET status = 'executed',"
-        " square_refund_id = ?, executed_at = ?, error = NULL"
+        " square_refund_id = ?, executed_at = ?, error = NULL,"
+        " executing_at = NULL"
         " WHERE id = ?", (square_refund_id, at, item_id))
     conn.commit()
     _record_refund_effects(conn, item, square_refund_id, at)
@@ -576,15 +623,23 @@ def _record_refund_effects(conn, item, square_refund_id, at):
     lack — the refund itself is already a fact at Square."""
     cur = conn.cursor()
     # 1. The ledger fact (D1): the refund, its amount, its transaction.
+    # Fix Wave 2 (L-7a): deduped on (transaction_id, 'refunded') like
+    # the webhook's own ledger writes — a refund recorded by BOTH the
+    # queue execution and the Square refund webhook must book once.
     try:
-        cur.execute(
-            "INSERT INTO revenue_ledger (subscriber_id, customer_email,"
-            " amount, currency, status, transaction_id, source,"
-            " created_at) VALUES (?, ?, ?, ?, 'refunded', ?,"
-            " 'owner-refund-queue', ?)",
-            (item['subscriber_id'], item['email'], item['amount'],
-             item['currency'], item['transaction_id'], at))
-        conn.commit()
+        already = cur.execute(
+            "SELECT COUNT(1) FROM revenue_ledger WHERE"
+            " transaction_id = ? AND status = 'refunded'",
+            (item['transaction_id'],)).fetchone()
+        if not (already and int(already[0]) > 0):
+            cur.execute(
+                "INSERT INTO revenue_ledger (subscriber_id, customer_email,"
+                " amount, currency, status, transaction_id, source,"
+                " created_at) VALUES (?, ?, ?, ?, 'refunded', ?,"
+                " 'owner-refund-queue', ?)",
+                (item['subscriber_id'], item['email'], item['amount'],
+                 item['currency'], item['transaction_id'], at))
+            conn.commit()
     except sqlite3.OperationalError:
         pass  # ledger absent in a bare test book — linkage is additive
     # 2. The cycle mark: the cycle the refunded payment paid for

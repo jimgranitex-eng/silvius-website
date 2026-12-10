@@ -92,8 +92,15 @@ def run_health_snapshot():
     try:
         sent_24 = _scalar("SELECT COUNT(1) FROM delivery_logs WHERE status='sent' AND created_at >= datetime('now','-1 day')") or 0
         failed_24 = _scalar("SELECT COUNT(1) FROM delivery_logs WHERE status='failed' AND created_at >= datetime('now','-1 day')") or 0
+        # Held sends (Fire-Drill fix, 2026-12-10): rows parked in
+        # 'pending' by the send path's outage hold. A blocked provider
+        # produces NO 'failed' rows — without this leg the outage is
+        # invisible to the alert. A pending row older than ~15
+        # minutes inside the last 24h is a held send, not a send in
+        # flight.
+        held_24 = _scalar("SELECT COUNT(1) FROM delivery_logs WHERE status='pending' AND created_at >= datetime('now','-1 day') AND created_at < datetime('now','-15 minutes')") or 0
         pending_today = _scalar("SELECT COUNT(1) FROM subscribers WHERE status!='cancelled' AND (last_newsletter_sent_at IS NULL OR date(last_newsletter_sent_at) < date('now'))") or 0
-        snap['delivery'] = {'sent_24h': int(sent_24), 'failed_24h': int(failed_24), 'pending_today': int(pending_today)}
+        snap['delivery'] = {'sent_24h': int(sent_24), 'failed_24h': int(failed_24), 'held_24h': int(held_24), 'pending_today': int(pending_today)}
         snap['grades']['delivery'] = 'A' if failed_24 == 0 else ('C' if failed_24 < 5 else 'F')
     except Exception as e:
         snap['delivery']['error'] = str(e)[:200]
@@ -128,6 +135,8 @@ def should_alert(snap):
         reasons.append(f"Tank crit: unused={snap.get('tank',{}).get('unused')} (warn<{TANK_WARN_UNUSED})")
     if snap.get('delivery', {}).get('failed_24h', 0) > 0:
         reasons.append(f"Delivery fails 24h: {snap['delivery']['failed_24h']}")
+    if snap.get('delivery', {}).get('held_24h', 0) > 0:
+        reasons.append(f"Held sends 24h: {snap['delivery']['held_24h']} (delivery_logs stuck 'pending' — provider outage hold)")
     if snap.get('delivery', {}).get('pending_today', 0) > 50 and snap.get('tank',{}).get('unused', 99) < 2:
         reasons.append(f"Pending {snap['delivery']['pending_today']} but tank {snap['tank']['unused']} — will skip")
     if snap.get('infra', {}).get('killed'):

@@ -218,6 +218,35 @@ def init_scheduler(app_context_fn, seed_fn, get_setting_fn, set_setting_fn,
             id='support_housekeeping', name='Support Auto-Housekeeping (2h)',
             replace_existing=True, coalesce=True, max_instances=1, misfire_grace_time=600
         )
+        # Sunset rule (Spec S-4; Fix Wave 2, L-9): daily pass,
+        # REPORT-FIRST — state transitions apply only when
+        # SUNSET_EXECUTE=1 (sunset.execute_enabled). The pass records
+        # its stage counts as settings for the patrol surfaces.
+        def _sunset_pass():
+            try:
+                import sunset as _sunset
+                import send_integrity as _si_sun
+                from db import get_connection as _sun_conn_fn
+                _sc = _sun_conn_fn()
+                try:
+                    _si_sun.ensure_schema(_sc)
+                    _res = _sunset.run_sunset(_sc)
+                finally:
+                    _sc.close()
+                try:
+                    set_setting_fn('sunset_last_pass_at', datetime.datetime.utcnow().isoformat())
+                    set_setting_fn('sunset_last_candidates', str(len(_res['candidates'])))
+                    set_setting_fn('sunset_last_due', str(len(_res['due'])))
+                    set_setting_fn('sunset_last_transitions', str(_res['transitions']))
+                except Exception:
+                    pass
+            except Exception as e:
+                logger.warning(f"[SCHEDULER] Sunset pass failed: {e}")
+        _scheduler.add_job(
+            _sunset_pass, trigger=CronTrigger(hour=7, minute=30),
+            id='sunset_rule', name='Sunset Rule S-4 (07:30 UTC, report-first)',
+            replace_existing=True, coalesce=True, max_instances=1, misfire_grace_time=600
+        )
         _scheduler.start()
         set_setting_fn('scheduler_enabled', '1')
         set_setting_fn('scheduler_started_at', datetime.datetime.utcnow().isoformat())

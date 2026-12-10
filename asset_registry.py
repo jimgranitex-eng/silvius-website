@@ -836,6 +836,22 @@ def find_prior_delivery(conn, asset_id, subscriber):
             "send_key": _send_key_from_detail(vals[3])}
 
 
+def already_recorded_for_send_key(conn, asset_id, subscriber, send_key):
+    """True when a 'delivered' activity row already exists for this
+    exact logical send key (Fix Wave 2 — simulation-dedupe parity,
+    Fire-Drills 2026-12-10). Production's duplicate_serve_check
+    treats a same-key retry as already-proven and lets it proceed;
+    the RECORD of that send must obey the same rule, or a simulated
+    re-run of one logical send writes a second 'delivered' row that
+    production never would. Both record paths (app + delivery.py)
+    consult this before recording."""
+    if not asset_id or not subscriber or not send_key:
+        return False
+    prior = find_prior_delivery(conn, asset_id, subscriber)
+    return bool(prior and prior.get("send_key")
+                and prior["send_key"] == send_key)
+
+
 def find_alike_prior_delivery(conn, asset_id, subscriber,
                               threshold=ALIKE_JACCARD):
     """The strongest likeness between the candidate asset's text scan

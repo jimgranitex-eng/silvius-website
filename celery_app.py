@@ -237,6 +237,15 @@ def _register_tasks():
             html = row.get('finished_newsletter') or "<p>Your briefing is ready.</p>"
             execute_sql("UPDATE content_reservoir SET is_used = 1 WHERE id = ?", (article_id,), commit=True)
             sent = delivery_agent_send(target_email, f"Silvius Issue #{article_id}", html)
+            if not sent:
+                # L-12 (Fix Wave 2): claim-before-send must not BURN
+                # the article on a failed or suppression-refused
+                # send — release the claim so the piece stays
+                # claimable for a later, successful send.
+                try:
+                    execute_sql("UPDATE content_reservoir SET is_used = 0 WHERE id = ?", (article_id,), commit=True)
+                except Exception:
+                    pass
             if sent:
                 # T360-2 (Desk D): the canonical write — converges the
                 # subscriber_issues schema first and NEVER raises, so a
@@ -304,7 +313,7 @@ def _register_tasks():
             lambda sql, params: _exec_sql(sql, params),
             topic, paid_tier=False)
         if not row:
-            return cfg["subject"], f"<p>Trial content for {topic} is being prepared. Check back shortly.</p>"
+            return cfg["subject"], f"<p>Trial content for {topic} is being prepared. Check back shortly.</p>", None
 
         article_id = int(row.get('id'))
         content_html = row.get('finished_newsletter') or "<p>Your briefing is ready.</p>"
@@ -344,7 +353,10 @@ def _register_tasks():
         except Exception:
             html_body = final_body
 
-        return cfg["subject"], html_body
+        # L-12: the claimed article id rides back with the render so
+        # the sender can RELEASE the claim when the send fails or is
+        # refused — a burned claim on an unsent piece is lost stock.
+        return cfg["subject"], html_body, article_id
 
     @celery.task(bind=True, max_retries=3, default_retry_delay=300)
     def send_trial_day_email(self, email: str, topic: str, day: int, trial_expires_at: str = None):
@@ -372,8 +384,16 @@ def _register_tasks():
                     "email": email, "topic": topic}
 
         try:
-            subject, html_body = _render_trial_template(day, topic, email, trial_expires_at)
+            subject, html_body, _claimed_article_id = _render_trial_template(day, topic, email, trial_expires_at)
             sent = delivery_agent_send(email, subject, html_body)
+            if not sent and _claimed_article_id:
+                # L-12: release the claim the render burned — the
+                # send failed or was refused, the article was never
+                # served and must stay claimable.
+                try:
+                    execute_sql("UPDATE content_reservoir SET is_used = 0 WHERE id = ?", (_claimed_article_id,), commit=True)
+                except Exception:
+                    pass
 
             # A-2 ledger write (2026-12-10): a proven drip send lands in
             # subscriber_issues in the same shape the beat writes, so

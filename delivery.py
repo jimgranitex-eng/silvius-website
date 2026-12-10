@@ -369,9 +369,16 @@ def _record_asset_delivery(asset_id, target_email, log_id, send_key=None, html_c
         from db import get_connection as _get_conn
         conn = _get_conn()
         try:
-            _ar.record_delivery(conn, asset_id, subscriber=target_email,
-                                delivery_log_id=log_id, actor='delivery',
-                                send_key=send_key)
+            # Simulation-dedupe parity (Fix Wave 2): a send already
+            # recorded under this logical send key is not recorded
+            # again — production's gate treats the same-key retry as
+            # already-proven, and the record now obeys the same rule
+            # on every path, simulated or real.
+            if not _ar.already_recorded_for_send_key(
+                    conn, asset_id, target_email, send_key):
+                _ar.record_delivery(conn, asset_id, subscriber=target_email,
+                                    delivery_log_id=log_id, actor='delivery',
+                                    send_key=send_key)
             if html_content:
                 try:
                     import customer_truth as _ct
