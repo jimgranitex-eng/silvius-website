@@ -59,6 +59,12 @@ import tempfile
 from datetime import datetime, timezone
 
 NEAR_EXACT_JACCARD = 0.98
+# James's likeness line (2026-12-10 02:02 ET, "for now"): two pieces
+# whose text scans are ALIKE_JACCARD or more alike ARE the same letter
+# — the second is refused to a customer who already received the
+# first (T360-3), and reservoir texts at or over the line are marked
+# as one same-product cluster in the registry.
+ALIKE_JACCARD = 0.90
 SHINGLE_N = 5
 
 # ---------------------------------------------------------------------
@@ -279,7 +285,8 @@ SCHEMA = (
            action TEXT NOT NULL,             -- registered | issued | blocked_issue |
                                              -- block_event | delivered | intake |
                                              -- storyline_continuation | rights_recorded |
-                                             -- refused_duplicate_customer
+                                             -- refused_duplicate_customer |
+                                             -- refused_alike_customer
            detail TEXT,
            counterparty_asset_id TEXT,
            subscriber TEXT,
@@ -291,7 +298,15 @@ SCHEMA = (
            basis TEXT,
            manifest_ref TEXT,
            recorded_at TEXT NOT NULL)""",
+    """CREATE TABLE IF NOT EXISTS asset_text_clusters (
+           text_key TEXT PRIMARY KEY,
+           cluster_id TEXT NOT NULL,         -- SLV-CLU-000001: the same-product
+                                             -- cluster this text belongs to
+           cluster_size INTEGER NOT NULL,    -- distinct texts in the cluster
+           threshold REAL NOT NULL,          -- the likeness line applied
+           computed_at TEXT NOT NULL)""",
     "CREATE INDEX IF NOT EXISTS idx_asset_text_key ON asset_registry(text_key)",
+    "CREATE INDEX IF NOT EXISTS idx_cluster_id ON asset_text_clusters(cluster_id)",
     "CREATE INDEX IF NOT EXISTS idx_asset_status ON asset_registry(status)",
     "CREATE INDEX IF NOT EXISTS idx_activity_asset ON asset_activity(asset_id)",
 )
@@ -305,7 +320,7 @@ def ensure_tables(conn):
     existing = {r[0] for r in conn.execute(
         "SELECT name FROM sqlite_master WHERE type = 'table'")}
     if {"asset_counters", "asset_registry", "asset_activity",
-            "asset_rights"} <= existing:
+            "asset_rights", "asset_text_clusters"} <= existing:
         return
     for stmt in SCHEMA:
         conn.execute(stmt)
@@ -765,12 +780,58 @@ def find_prior_delivery(conn, asset_id, subscriber):
             "send_key": _send_key_from_detail(vals[3])}
 
 
+def find_alike_prior_delivery(conn, asset_id, subscriber,
+                              threshold=ALIKE_JACCARD):
+    """The strongest likeness between the candidate asset's text scan
+    and any DIFFERENT asset already delivered to this subscriber.
+
+    Returns (prior_delivery, alike_asset_id, similarity) for the best
+    match at or over the threshold, else None. Only the recipient's
+    own delivered set is compared — a handful of assets per customer —
+    never the whole reservoir. A delivered asset carrying the SAME
+    text_key as the candidate (the identical text under another asset
+    record, e.g. a re-registered hero variant) counts as similarity
+    1.0: same words, same letter, whatever the number says."""
+    cand = get_asset(conn, asset_id)
+    if not cand:
+        return None
+    cand_shingles = _shingles_from_blob(cand.get("text_shingles"))
+    if not cand_shingles:
+        return None
+    rows = conn.execute(
+        "SELECT DISTINCT asset_id FROM asset_activity"
+        " WHERE subscriber = ? AND action = 'delivered' AND asset_id != ?",
+        (subscriber, asset_id)).fetchall()
+    best = None
+    for row in rows:
+        other_id = row[0]
+        other = get_asset(conn, other_id)
+        if not other:
+            continue
+        if cand.get("text_key") and other.get("text_key") == cand["text_key"]:
+            sim = 1.0
+        else:
+            sim = shingle_jaccard(
+                cand_shingles,
+                _shingles_from_blob(other.get("text_shingles")))
+        if sim >= threshold and (best is None or sim > best[2]):
+            prior = find_prior_delivery(conn, other_id, subscriber)
+            if prior:
+                best = (prior, other_id, sim)
+    return best
+
+
 def duplicate_serve_check(conn, asset_id, subscriber, send_key=None,
                           actor="asset-gate"):
-    """CC-1: refuse to SERVE the same asset twice to the SAME customer.
+    """CC-1 + the likeness line (T360-3): refuse to SERVE the same
+    letter twice to the SAME customer — the identical piece (CC-1),
+    and, since James's 2026-12-10 02:02 ET ruling, any piece
+    ALIKE_JACCARD (0.90) or more alike to one the customer already
+    received: 90% alike or more IS the same letter.
 
     Returns None when the serve may proceed:
-      - no prior 'delivered' row exists for (asset, subscriber), or
+      - no prior 'delivered' row exists for (asset, subscriber), and
+        nothing alike at/over the line was delivered to them either, or
       - the prior delivery carries the SAME logical-send key — an
         identical retry of a send already proven, which the provider's
         idempotency dedupe owns; refusing it would break the retry,
@@ -778,24 +839,141 @@ def duplicate_serve_check(conn, asset_id, subscriber, send_key=None,
     On a genuine repeat (a prior delivery under a different logical
     send), writes a 'refused_duplicate_customer' activity row naming
     the original delivery, commits, and returns the prior-delivery
-    dict so the caller can log its own refusal row."""
+    dict so the caller can log its own refusal row. On an alike hit,
+    writes a 'refused_alike_customer' row naming the alike prior
+    delivery and the similarity score, and returns that prior's dict
+    extended with refusal_kind='alike', alike_asset_id and
+    similarity."""
     if not asset_id or not subscriber:
         return None
     prior = find_prior_delivery(conn, asset_id, subscriber)
-    if prior is None:
-        return None
-    if send_key and prior["send_key"] and prior["send_key"] == send_key:
-        return None
-    _activity(
-        conn, asset_id, "refused_duplicate_customer",
-        detail=("repeat serve refused: already delivered to this customer"
-                " (activity %s at %s, delivery_log_id=%s)"
-                % (prior["activity_id"], prior["ts"],
-                   prior["delivery_log_id"])),
-        subscriber=subscriber,
-        delivery_log_id=prior["delivery_log_id"], actor=actor)
+    if prior is not None:
+        if send_key and prior["send_key"] and prior["send_key"] == send_key:
+            return None
+        _activity(
+            conn, asset_id, "refused_duplicate_customer",
+            detail=("repeat serve refused: already delivered to this customer"
+                    " (activity %s at %s, delivery_log_id=%s)"
+                    % (prior["activity_id"], prior["ts"],
+                       prior["delivery_log_id"])),
+            subscriber=subscriber,
+            delivery_log_id=prior["delivery_log_id"], actor=actor)
+        conn.commit()
+        return prior
+    alike = find_alike_prior_delivery(conn, asset_id, subscriber)
+    if alike is not None:
+        aprior, alike_asset_id, sim = alike
+        _activity(
+            conn, asset_id, "refused_alike_customer",
+            detail=("alike serve refused: %.1f%% alike (shingle Jaccard %.4f)"
+                    " to already-delivered %s (activity %s at %s,"
+                    " delivery_log_id=%s) — %.0f%% alike or more is the"
+                    " same letter (James's likeness line, 2026-12-10)"
+                    % (sim * 100.0, sim, alike_asset_id,
+                       aprior["activity_id"], aprior["ts"],
+                       aprior["delivery_log_id"], ALIKE_JACCARD * 100.0)),
+            subscriber=subscriber, counterparty=alike_asset_id,
+            delivery_log_id=aprior["delivery_log_id"], actor=actor)
+        conn.commit()
+        out = dict(aprior)
+        out["refusal_kind"] = "alike"
+        out["alike_asset_id"] = alike_asset_id
+        out["similarity"] = sim
+        return out
+    return None
+
+
+# ---------------------------------------------------------------------
+# Same-product clusters (T360-3 — James's likeness line, 2026-12-10):
+# reservoir texts at/over ALIKE_JACCARD are marked in the registry as
+# one product wearing different numbers. Marking only — no reservoir
+# or registry row is ever deleted or merged by this section.
+# ---------------------------------------------------------------------
+
+def compute_text_clusters(conn, threshold=ALIKE_JACCARD):
+    """Group the registry's distinct texts (by text_key) into
+    same-product clusters at the likeness line. Two texts are linked
+    when their stored shingle sets score >= threshold; a cluster is
+    the connected component of those links (A alike B and B alike C
+    clusters all three, even if A–C falls below the line — the chain
+    is one product family). Cluster IDs (SLV-CLU-######) are assigned
+    deterministically, ordered by each cluster's smallest text_key,
+    and only to clusters of 2+ texts. Pure read; returns the stats
+    dict mark_alike_clusters records."""
+    ensure_tables(conn)
+    scans = {}
+    for text_key, blob in conn.execute(
+            "SELECT text_key, text_shingles FROM asset_registry"
+            " WHERE text_key IS NOT NULL").fetchall():
+        if text_key not in scans or not scans[text_key]:
+            scans[text_key] = _shingles_from_blob(blob)
+    keys = sorted(scans)
+    parent = {k: k for k in keys}
+
+    def find(k):
+        while parent[k] != k:
+            parent[k] = parent[parent[k]]
+            k = parent[k]
+        return k
+
+    pairs = 0
+    for i, ka in enumerate(keys):
+        sa = scans[ka]
+        if not sa:
+            continue
+        for kb in keys[i + 1:]:
+            sb = scans[kb]
+            if not sb:
+                continue
+            if shingle_jaccard(sa, sb) >= threshold:
+                pairs += 1
+                ra, rb = find(ka), find(kb)
+                if ra != rb:
+                    parent[rb] = ra
+    groups = {}
+    for k in keys:
+        groups.setdefault(find(k), []).append(k)
+    clusters = [sorted(m) for m in groups.values() if len(m) >= 2]
+    clusters.sort(key=lambda m: m[0])
+    by_text = {}
+    sizes = {}
+    for n, members in enumerate(clusters, 1):
+        cid = "SLV-CLU-%06d" % n
+        sizes[cid] = len(members)
+        for k in members:
+            by_text[k] = cid
+    return {"distinct_texts": len(keys), "pairs": pairs,
+            "clustered_texts": len(by_text), "clusters": len(clusters),
+            "clusters_by_text": by_text, "cluster_sizes": sizes,
+            "threshold": threshold}
+
+
+def mark_alike_clusters(conn, threshold=ALIKE_JACCARD):
+    """Record the same-product clusters in asset_text_clusters. The
+    table is a marking, not a ledger: each run recomputes wholesale
+    and replaces the rows, stamped with the threshold applied and the
+    time. Returns compute_text_clusters' stats."""
+    stats = compute_text_clusters(conn, threshold=threshold)
+    conn.execute("DELETE FROM asset_text_clusters")
+    now = _now()
+    for text_key, cid in stats["clusters_by_text"].items():
+        conn.execute(
+            "INSERT INTO asset_text_clusters"
+            " (text_key, cluster_id, cluster_size, threshold, computed_at)"
+            " VALUES (?, ?, ?, ?, ?)",
+            (text_key, cid, stats["cluster_sizes"][cid], threshold, now))
     conn.commit()
-    return prior
+    return stats
+
+
+def cluster_id_for_text(conn, text_key):
+    """The same-product cluster a text belongs to, or None when the
+    text stands alone at the current marking."""
+    ensure_tables(conn)
+    row = conn.execute(
+        "SELECT cluster_id FROM asset_text_clusters WHERE text_key = ?",
+        (text_key,)).fetchone()
+    return row[0] if row else None
 
 
 def record_intake(conn, source_ref, topic=None, text_html=None, image_ref=None,
