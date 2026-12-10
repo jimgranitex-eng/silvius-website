@@ -347,6 +347,67 @@ CANONICAL_TABLES: Dict[str, str] = {
             created_at TEXT DEFAULT CURRENT_TIMESTAMP
         )
     ''',
+    # --- Dunning loop + webhook dead-letter log (Fix-It-All Desk A,
+    # 2026-12-10; modules of record: dunning.py, webhook_deadletter.py).
+    # A failed payment opens one dunning case; the sequence
+    # (immediate / day-3 / day-7) is recorded in dunning_sends and
+    # escalation to a #SIL-BIL ticket happens only after it exhausts.
+    # DUNNING_EXECUTION_ENABLED (default OFF) gates live sends.
+    # webhook_events is the received-vs-processed comparison the
+    # dead-letter sweep reads. ---
+    'dunning_cases': '''
+        CREATE TABLE IF NOT EXISTS dunning_cases (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            subscriber_id INTEGER,
+            email TEXT,
+            customer_no TEXT,
+            payment_id TEXT,
+            event_id TEXT,
+            source TEXT NOT NULL DEFAULT 'square',
+            state TEXT NOT NULL DEFAULT 'active',
+            failed_at TEXT NOT NULL,
+            grace_deadline TEXT,
+            escalate_at TEXT,
+            ticket_id INTEGER,
+            ticket_ref TEXT,
+            resolved_at TEXT,
+            resolution TEXT,
+            created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+            updated_at TEXT
+        )
+    ''',
+    'dunning_sends': '''
+        CREATE TABLE IF NOT EXISTS dunning_sends (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            case_id INTEGER,
+            kind TEXT NOT NULL,
+            subscriber_id INTEGER,
+            email TEXT,
+            subject TEXT,
+            body TEXT,
+            idempotency_key TEXT,
+            mode TEXT NOT NULL DEFAULT 'simulated',
+            status TEXT NOT NULL DEFAULT 'simulated',
+            scheduled_at TEXT,
+            sent_at TEXT,
+            created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+            UNIQUE(case_id, kind)
+        )
+    ''',
+    'webhook_events': '''
+        CREATE TABLE IF NOT EXISTS webhook_events (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            source TEXT NOT NULL,
+            event_id TEXT NOT NULL,
+            event_type TEXT,
+            received_at TEXT NOT NULL,
+            processed_at TEXT,
+            process_status TEXT,
+            detail TEXT,
+            created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+            UNIQUE(source, event_id)
+        )
+    ''',
     # --- Per-issue customer grading (James's order 2026-12-10 01:52 ET;
     # module of record: issue_grading.py). issue_grades SUPERSEDES the
     # legacy issue_ratings above (kept for its history + old tests);

@@ -242,6 +242,36 @@ def webhook_square():
         if amount is None:
             amount = _extract_amount(dispute)
 
+    # Dead-letter log (Fix-It-All Desk A, 2026-12-10): every verified,
+    # parsed event is RECEIVED-logged here and PROCESS-marked at its
+    # routing outcome, so webhook_deadletter.sweep can find the ones
+    # that arrived but never landed. Best-effort: logging never
+    # breaks the webhook.
+    try:
+        import webhook_deadletter as _dl
+        from db import get_connection as _dl_conn_fn
+        _dl_conn = _dl_conn_fn()
+        try:
+            _dl.record_received(_dl_conn, 'square', event_id,
+                                event_type)
+        finally:
+            _dl_conn.close()
+    except Exception:
+        pass
+
+    def _dl_mark(status, detail=None):
+        try:
+            import webhook_deadletter as _dl2
+            from db import get_connection as _dl_conn_fn2
+            _c = _dl_conn_fn2()
+            try:
+                _dl2.mark_processed(_c, 'square', event_id, event_type,
+                                    status=status, detail=detail)
+            finally:
+                _c.close()
+        except Exception:
+            pass
+
     try:
         from db import execute_sql, fetch_one
         sub = _resolve_subscriber(email, square_customer_id, square_subscription_id,
@@ -277,6 +307,7 @@ def webhook_square():
                 if sub:
                     execute_sql("UPDATE subscribers SET period_ends_at=datetime('now') WHERE id = ?", (sub_id,), commit=True)
                     _record_cancellation(sub, "square-refund", "refund", "square-webhook")
+                _dl_mark('routed', 'refunded')
                 logger.info(f"[BILLING] Square refund completed payment={payment_id} — entitlement ended")
                 return jsonify({"ok": True, "routed": "refunded", "payment_id": payment_id}), 200
             logger.info(f"[BILLING] Square refund event {event_type} status={rstatus} — noted")
@@ -291,6 +322,7 @@ def webhook_square():
                     execute_sql("UPDATE subscribers SET status='active', past_due_since=NULL WHERE id = ? AND status != 'cancelled'", (sub_id,), commit=True)
                 elif sstatus in ("CANCELED", "CANCELLED"):
                     _record_cancellation(sub, "square-subscription", "square_subscription_cancelled", "square-webhook")
+            _dl_mark('routed', 'subscription')
             logger.info(f"[BILLING] Square subscription {event_type} status={sstatus} sub={square_subscription_id}")
             return jsonify({"ok": True, "routed": "subscription", "status": sstatus}), 200
 
@@ -301,6 +333,25 @@ def webhook_square():
                 _link_square_ids(sub_id, square_customer_id, square_subscription_id)
             if sub and (sub["status"] if isinstance(sub, dict) else None) != 'cancelled':
                 execute_sql("UPDATE subscribers SET status='past_due', past_due_since=COALESCE(past_due_since, datetime('now')) WHERE id = ?", (sub_id,), commit=True)
+            # Dunning loop (Desk A, 2026-12-10): the failure now OPENS
+            # the recovery sequence (immediate/day-3/day-7 + ticket
+            # only after exhaustion) instead of ending in silence.
+            # Inert by default (DUNNING_EXECUTION_ENABLED off =
+            # simulated sends). Best-effort: never breaks the webhook.
+            try:
+                import dunning as _dunning
+                from db import get_connection as _d_conn_fn
+                _dc = _d_conn_fn()
+                try:
+                    _dunning.start_case(
+                        _dc, email=sub_email, subscriber_id=sub_id,
+                        payment_id=payment_id or event_id,
+                        event_id=event_id, source='square')
+                finally:
+                    _dc.close()
+            except Exception as _d_e:
+                logger.warning(f"[BILLING] dunning start failed: {_d_e}")
+            _dl_mark('routed', 'payment_failed')
             logger.info(f"[BILLING] Square payment FAILED payment={payment_id} email={sub_email} — marked past_due")
             return jsonify({"ok": True, "routed": "payment_failed", "payment_id": payment_id}), 200
 
@@ -344,13 +395,32 @@ def webhook_square():
                         _conn.close()
                 except Exception as _crm_e:
                     logger.warning(f"[BILLING] CRM cycle turn failed for sub={sub_id}: {_crm_e}")
+            # Dunning resolution (Desk A): a landed payment closes
+            # any open recovery case for this subscriber.
+            try:
+                import dunning as _dunning2
+                from db import get_connection as _d_conn_fn2
+                _dc2 = _d_conn_fn2()
+                try:
+                    _dunning2.resolve_for_subscriber(
+                        _dc2, subscriber_id=sub_id, email=sub_email)
+                finally:
+                    _dc2.close()
+            except Exception:
+                pass
+            _dl_mark('routed', 'paid')
             logger.info(f"[BILLING] Square paid {sub_email} ${amount if amount is not None else 0:.2f} tx={str(tx)[:12]}")
             return jsonify({"ok": True, "routed": "paid", "email": sub_email, "amount": amount, "tx": tx}), 200
 
         # Anything else: noted, never written as paid.
+        _dl_mark('noted', event_type)
         logger.info(f"[BILLING] Square webhook {event_type} — noted, no ledger write")
         return jsonify({"ok": True, "noted": True, "event": event_type}), 200
     except Exception as e:
+        try:
+            _dl_mark('error', str(e)[:200])
+        except Exception:
+            pass
         logger.exception(f"[BILLING] Square webhook failed: {e}")
         return jsonify({"ok": False, "error": str(e)[:200]}), 500
 

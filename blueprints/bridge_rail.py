@@ -272,6 +272,22 @@ def webhook_stripe_bridge():
                     _link_stripe_ids(sub_id, customer_id, subscription_id)
                 if sub and (sub["status"] if isinstance(sub, dict) else None) != 'cancelled':
                     execute_sql("UPDATE subscribers SET status='past_due', past_due_since=COALESCE(past_due_since, datetime('now')) WHERE id = ?", (sub_id,), commit=True)
+                # Dunning loop (Desk A, 2026-12-10): same recovery
+                # sequence as the Square leg. Inert by default.
+                try:
+                    import dunning as _bd
+                    from db import get_connection as _bd_conn
+                    _bc = _bd_conn()
+                    try:
+                        _bd.start_case(_bc, email=sub_email,
+                                       subscriber_id=sub_id,
+                                       payment_id=invoice_id,
+                                       event_id=invoice_id,
+                                       source='stripe-bridge')
+                    finally:
+                        _bc.close()
+                except Exception:
+                    pass
                 logger.info(f"[BRIDGE] Stripe invoice FAILED invoice={invoice_id} email={sub_email} — marked past_due")
                 return jsonify({"ok": True, "routed": "payment_failed", "invoice": invoice_id}), 200
 
@@ -290,6 +306,17 @@ def webhook_stripe_bridge():
             if sub_id:
                 _link_stripe_ids(sub_id, customer_id, subscription_id)
                 _promote(sub_id, amount)
+                try:
+                    import dunning as _bd2
+                    from db import get_connection as _bd_conn2
+                    _bc2 = _bd_conn2()
+                    try:
+                        _bd2.resolve_for_subscriber(
+                            _bc2, subscriber_id=sub_id, email=sub_email)
+                    finally:
+                        _bc2.close()
+                except Exception:
+                    pass
             logger.info(f"[BRIDGE] Stripe paid {sub_email} ${amount if amount is not None else 0:.2f} invoice={invoice_id}")
             return jsonify({"ok": True, "routed": "paid", "email": sub_email, "amount": amount, "invoice": invoice_id}), 200
 
