@@ -114,8 +114,15 @@ class TestIntegration(unittest.TestCase):
         response = self.client.get(f'/api/unlock-edition?token={token}')
         self.assertEqual(response.status_code, 401)
 
-    def test_unlock_without_token_or_article_returns_latest(self):
-        """Without token or article param, should return the latest available article."""
+    def test_unlock_without_token_rejected(self):
+        """L-1 (Fix Wave 2, 2026-12-10): anonymous access is REFUSED.
+
+        This test previously asserted the opposite — that a bare
+        request with no token served the latest article. That
+        behaviour was leak L-1 of the 2026-12-10 sweep (the whole
+        reservoir anonymously enumerable via ?article=<id>) and the
+        fix closed it: the signed token is the entitlement, exactly
+        as on every other paid surface."""
         article_html = '<h2>Latest Article</h2><p>Current content.</p>'
         self.app_module.execute_sql(
             "INSERT INTO content_reservoir (niche_topic, finished_newsletter, is_used, created_at) VALUES (?, ?, 0, CURRENT_TIMESTAMP)",
@@ -123,7 +130,9 @@ class TestIntegration(unittest.TestCase):
             commit=True,
         )
         response = self.client.get('/api/unlock-edition')
-        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.status_code, 401)
+        response = self.client.get('/api/unlock-edition?article=1')
+        self.assertEqual(response.status_code, 401)
 
     def test_admin_endpoints_require_auth(self):
         """All admin endpoints should reject unauthenticated requests."""
