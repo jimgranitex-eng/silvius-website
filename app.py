@@ -4072,6 +4072,22 @@ def studio_test_send_v6_1(item_id):
     return studio_test_send(item_id)
 
 
+# Door list (fix wave 2026-12-09 — James's ruling under the Oranges
+# Doctrine, aligned to the world legal atlas,
+# ops/legal/NEWSLETTER-WORLD-LEGAL-ATLAS-2026-12-03). The atlas grades
+# CH/SG/PH sellable-clean (YES); the old lab door refused them on
+# over-caution, not law, so they are OPEN here. The atlas NO verdicts
+# (RU/CN/EG) stay refused under the legal-boundary law — they are
+# deliberately absent from DOOR_COUNTRIES, and ATLAS_NO_COUNTRIES is
+# kept as the named record of why. This tree previously had NO door
+# check at all on the deployed signup path; the check below fires only
+# when a signup actually supplies a country (the live form sends
+# none, and those signups behave exactly as before).
+DOOR_COUNTRIES = {'US', 'CA', 'UK', 'IE', 'ES', 'AU', 'JP',
+                  'CH', 'SG', 'PH'}
+ATLAS_NO_COUNTRIES = {'RU', 'CN', 'EG'}
+
+
 @app.route('/start-trial', methods=['POST', 'OPTIONS'])
 def start_trial():
     if request.method == 'OPTIONS':
@@ -4095,6 +4111,16 @@ def start_trial():
     email = (_safe_strip(data.get('email') or '')).lower()
     if not email or '@' not in email:
         return jsonify({"error": "Email required"}), 400
+
+    # Door check (see DOOR_COUNTRIES above): only when a country is
+    # supplied. GB normalizes to UK (the door list's name for it).
+    # A refused country writes no subscriber row.
+    raw_country = _safe_strip(data.get('country') or '').upper()
+    if raw_country:
+        country = 'UK' if raw_country in ('GB', 'UK') else raw_country
+        if country in ATLAS_NO_COUNTRIES or country not in DOOR_COUNTRIES:
+            logger.info(f"[DOOR] signup refused for country={country}")
+            return jsonify({"error": "country_not_served", "country": country}), 403
 
     expiry = (datetime.date.today() + datetime.timedelta(days=3)).isoformat()
     plan = f'Free Trial (Expires: {expiry})'
