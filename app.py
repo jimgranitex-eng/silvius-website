@@ -6441,18 +6441,11 @@ def api_webhooks_resend():
         _kind = {'email.bounced': 'bounce',
                  'email.complained': 'complaint'}.get(etype)
         _log_id = None
-        # Desk D leg (never raises): timeline + suppression intent.
-        try:
-            import customer_truth as _ct_wh
-            from db import get_connection as _gc_ct
-            _cconn = _gc_ct()
-            try:
-                _ct_wh.handle_resend_event(_cconn, payload)
-            finally:
-                _cconn.close()
-        except Exception as _ct_e:
-            logger.warning('customer-truth event record failed: %s', _ct_e)
-        # Desk B leg: suppression record + status flip.
+        _suppressed = False
+        # Desk B leg FIRST: suppression record + status flip. Its
+        # mapping (bounce -> cancelled, complaint -> unsubscribed) is
+        # the operative one; Desk D's handler, running second, never
+        # overrides a terminal status.
         try:
             import send_integrity as _si_wh
             from db import get_connection as _gc_wh
@@ -6466,8 +6459,7 @@ def api_webhooks_resend():
                     _si_wh.record_suppression(_wconn, _rcpt, _kind,
                                               provider_id=_pid)
                     logger.info('[SUPPRESSION] %s recorded for %s via provider webhook', _kind, _rcpt)
-                    return jsonify({'ok': True, 'suppressed': _rcpt,
-                                    'kind': _kind}), 200
+                    _suppressed = True
             finally:
                 _wconn.close()
         except Exception as e:
@@ -6480,6 +6472,20 @@ def api_webhooks_resend():
             # failure is logged, never a 500 the provider would retry
             # into a duplicate storm.
             logger.warning('provider receipt recording failed: %s', e)
+        # Desk D leg (never raises): timeline + suppression intent.
+        try:
+            import customer_truth as _ct_wh
+            from db import get_connection as _gc_ct
+            _cconn = _gc_ct()
+            try:
+                _ct_wh.handle_resend_event(_cconn, payload)
+            finally:
+                _cconn.close()
+        except Exception as _ct_e:
+            logger.warning('customer-truth event record failed: %s', _ct_e)
+        if _suppressed:
+            return jsonify({'ok': True, 'suppressed': _rcpt,
+                            'kind': _kind}), 200
         return jsonify({'ok': True, 'recorded': etype,
                         'matched': _log_id is not None}), 200
 

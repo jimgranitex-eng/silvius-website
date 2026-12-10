@@ -243,6 +243,18 @@ def ensure_delivery_events(conn, commit=True):
         " provider_message_id TEXT, source TEXT DEFAULT 'resend_webhook',"
         " created_at TEXT DEFAULT CURRENT_TIMESTAMP,"
         " applied INTEGER DEFAULT 0, UNIQUE(email, reason))")
+    # Merge convergence (Desks B+D, 2026-12-10): send_integrity writes
+    # the same timeline with event_at/detail columns — add any missing
+    # ones so either module's CREATE order yields the superset.
+    _ev = _cols(conn, 'delivery_events')
+    for _c, _t in (('event_at', 'TEXT'), ('detail', 'TEXT'),
+                   ('provider', "TEXT DEFAULT 'resend'"),
+                   ('occurred_at', 'TEXT'), ('raw', 'TEXT'),
+                   ('provider_message_id', 'TEXT'), ('email', 'TEXT'),
+                   ('delivery_log_id', 'INTEGER')):
+        if _c not in _ev:
+            conn.execute(
+                f"ALTER TABLE delivery_events ADD COLUMN {_c} {_t}")
     if commit:
         conn.commit()
 

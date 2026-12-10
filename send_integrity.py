@@ -71,6 +71,15 @@ def ensure_schema(conn):
             detail TEXT,
             created_at TEXT DEFAULT CURRENT_TIMESTAMP
         )''')
+    # Merge convergence (Desks B+D, 2026-12-10): customer_truth writes
+    # the same timeline with provider/occurred_at/raw columns — add any
+    # missing ones so either module's CREATE order yields the superset.
+    _ev_cols = _cols(conn, 'delivery_events')
+    for _c, _t in (('provider', "TEXT DEFAULT 'resend'"),
+                   ('occurred_at', 'TEXT'), ('raw', 'TEXT')):
+        if _c not in _ev_cols:
+            conn.execute(
+                f"ALTER TABLE delivery_events ADD COLUMN {_c} {_t}")
     cols = _cols(conn, 'delivery_logs')
     if cols:
         if 'provider_message_id' not in cols:
@@ -258,29 +267,35 @@ def write_trial_ledger(conn, email, subject, content, article_id=None):
         return False
     if 'subscriber_id' in cols and 'issue_number' in cols:
         sid = _subscriber_id(conn, email)
-        if sid is None:
+        if sid is None and 'email' not in cols:
             return False
-        values = {
-            'subscriber_id': sid,
-            'issue_number': None,  # filled below (MAX+1, beat's shape)
-            'subject': subject,
-            'content': (content or '')[:10000],
-            'sent_at': None,       # CURRENT_TIMESTAMP literal below
-            'status': 'sent',
-        }
-        row = conn.execute(
-            "SELECT COALESCE(MAX(issue_number), 0) + 1 FROM "
-            "subscriber_issues WHERE subscriber_id = ?", (sid,)).fetchone()
-        values['issue_number'] = int(row[0]) if row else 1
-        use = [c for c in values if c in cols]
-        sql = ("INSERT INTO subscriber_issues (" + ", ".join(use) +
-               ") VALUES (" +
-               ", ".join('CURRENT_TIMESTAMP' if c == 'sent_at' else '?'
-                         for c in use) + ")")
-        params = tuple(values[c] for c in use if c != 'sent_at')
-        conn.execute(sql, params)
-        conn.commit()
-        return True
+        if sid is not None:
+            values = {
+                'subscriber_id': sid,
+                'issue_number': None,  # filled below (MAX+1, beat's shape)
+                'subject': subject,
+                'content': (content or '')[:10000],
+                'sent_at': None,       # CURRENT_TIMESTAMP literal below
+                'status': 'sent',
+                # Canonical merged shape (Desks B+D) also carries the
+                # simple columns — fill them when present so readers
+                # of either shape see the row whole.
+                'email': email,
+                'article_id': article_id,
+            }
+            row = conn.execute(
+                "SELECT COALESCE(MAX(issue_number), 0) + 1 FROM "
+                "subscriber_issues WHERE subscriber_id = ?", (sid,)).fetchone()
+            values['issue_number'] = int(row[0]) if row else 1
+            use = [c for c in values if c in cols]
+            sql = ("INSERT INTO subscriber_issues (" + ", ".join(use) +
+                   ") VALUES (" +
+                   ", ".join('CURRENT_TIMESTAMP' if c == 'sent_at' else '?'
+                             for c in use) + ")")
+            params = tuple(values[c] for c in use if c != 'sent_at')
+            conn.execute(sql, params)
+            conn.commit()
+            return True
     if 'email' in cols:
         values = {'email': email, 'article_id': article_id}
         use = [c for c in values if c in cols]
