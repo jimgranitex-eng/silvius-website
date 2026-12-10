@@ -427,7 +427,24 @@ def unsubscribe_route():
     token = request.args.get('token') or (request.form.get('token') if request.form else None) or ''
     email = _verify_unsub_token(token)
     if not email:
-        return jsonify({'ok': False, 'error': 'invalid or missing token'}), 400
+        # Fix wave 2026-12-09 (mobile check): a browser landing here —
+        # typically a mail client that mangled the link — used to get a
+        # raw JSON body on a blank page, a dead end on the one page whose
+        # job is a clean exit. Browsers now get a friendly HTML page in
+        # the standard shell; callers that explicitly ask for JSON keep
+        # the JSON response, byte-identical. Valid-token flow unchanged.
+        accept = request.headers.get('Accept', '') or ''
+        if 'application/json' in accept and 'text/html' not in accept:
+            return jsonify({'ok': False, 'error': 'invalid or missing token'}), 400
+        return _legal_page('Unsubscribe',
+            "<h1>This unsubscribe link looks incomplete</h1>"
+            "<p>The link you followed is missing its security code, so we "
+            "could not confirm which address to remove — nothing was changed.</p>"
+            "<p>You can unsubscribe instantly with the <b>Unsubscribe</b> link at "
+            "the bottom of any Silvius newsletter (each one carries its own "
+            "complete link), or open a ticket at "
+            "<a href='https://silvius.world/support'>silvius.world/support</a> "
+            "and the desk will remove you.</p>"), 400
     try:
         sub = fetch_one("SELECT * FROM subscribers WHERE email = ?", (email,))
         if sub:
@@ -3599,14 +3616,32 @@ def route_legal():
     return "<div style='font-family: sans-serif; max-width: 800px; margin: 40px auto; padding: 20px; color: #333;'><h1>Legal Overview</h1><p>Silvius Empire operates as a curated intelligence aggregator under Fair Use guidelines. We do not claim ownership of linked publisher content.</p></div>"
 
 
+def _legal_page(title, body_html):
+    """Standard page shell for the legal pages — the same shell /support
+    uses (full HTML document, viewport meta, responsive container).
+    Fix wave 2026-12-09 (mobile check): /terms and /privacy were bare
+    fragments with no viewport tag, so phones laid them out at the
+    980px desktop width and shrank the text to ~6.5px."""
+    return ("<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\"/>\n"
+            "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"/>\n"
+            f"<title>{title} — Silvius World</title>\n"
+            "<style>body{background:#0f172a;color:#e2e8f0;font-family:Inter,system-ui,sans-serif;padding:24px;line-height:1.6} "
+            ".wrap{max-width:720px;margin:auto} a{color:#38bdf8}</style>\n</head>\n<body>\n<div class=\"wrap\">\n"
+            + body_html +
+            "\n<p style=\"margin-top:24px\"><a href=\"/\">← Back to Home</a> · <a href=\"/support\">Support</a></p>\n"
+            "</div>\n</body>\n</html>")
+
+
 @app.route('/privacy')
 def route_privacy():
-    return "<div style='font-family: sans-serif; max-width: 800px; margin: 40px auto; padding: 20px; color: #333;'><h1>Privacy Policy</h1><p>We respect your telemetry. Your contact data is strictly used for intelligence distribution and is never sold to third-party data brokers.</p></div>"
+    return _legal_page('Privacy Policy',
+        "<h1>Privacy Policy</h1><p>We respect your telemetry. Your contact data is strictly used for intelligence distribution and is never sold to third-party data brokers.</p>")
 
 
 @app.route('/terms')
 def route_terms():
-    return "<div style='font-family: sans-serif; max-width: 800px; margin: 40px auto; padding: 20px; color: #333;'><h1>Terms of Service</h1><p>Access to the Silvius Empire briefing desk is subject to active subscription status. Distribution of proprietary intelligence outside the network is prohibited.</p></div>"
+    return _legal_page('Terms of Service',
+        "<h1>Terms of Service</h1><p>Access to the Silvius Empire briefing desk is subject to active subscription status. Distribution of proprietary intelligence outside the network is prohibited.</p>")
 
 
 @app.route('/ping')

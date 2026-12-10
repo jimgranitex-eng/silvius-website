@@ -17,14 +17,14 @@
   #silvius-head{padding:14px 16px;background:#1e293b;border-bottom:1px solid #334155;display:flex;justify-content:space-between;align-items:center}
   #silvius-head b{font-size:14px}
   #silvius-head span{font-size:12px;opacity:.7}
-  #silvius-close{background:transparent;border:none;color:#94a3b8;cursor:pointer;font-size:18px}
+  #silvius-close{background:transparent;border:none;color:#94a3b8;cursor:pointer;font-size:18px;min-width:44px;min-height:44px;padding:10px;display:inline-flex;align-items:center;justify-content:center;margin:-10px -6px -10px 0}
   #silvius-msgs{flex:1;overflow-y:auto;padding:14px;display:flex;flex-direction:column;gap:10px}
   .sil-bubble{max-width:84%;padding:10px 12px;border-radius:14px;font-size:13px;line-height:1.5}
   .sil-bubble.user{align-self:flex-end;background:#7c3aed;color:#fff;border-bottom-right-radius:4px}
   .sil-bubble.bot{align-self:flex-start;background:#1e293b;border:1px solid #334155;border-bottom-left-radius:4px}
   .sil-bubble.bot a{color:#38bdf8;text-decoration:underline}
   #silvius-chips{padding:8px 14px;display:flex;flex-wrap:wrap;gap:6px;border-top:1px solid #1e293b}
-  .sil-chip{font-size:11px;padding:6px 10px;border-radius:999px;background:#1e293b;border:1px solid #475569;color:#cbd5e1;cursor:pointer}
+  .sil-chip{font-size:11px;padding:6px 10px;min-height:40px;display:inline-flex;align-items:center;border-radius:999px;background:#1e293b;border:1px solid #475569;color:#cbd5e1;cursor:pointer}
   #silvius-input-row{display:flex;gap:8px;padding:12px;border-top:1px solid #1e293b;background:#0f172a}
   #silvius-input{flex:1;background:#1e293b;border:1px solid #334155;color:#e2e8f0;border-radius:999px;padding:10px 14px;font-size:13px;outline:none}
   #silvius-send{background:#7c3aed;border:none;color:#fff;border-radius:999px;padding:10px 16px;cursor:pointer;font-weight:600}
