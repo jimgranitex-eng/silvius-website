@@ -301,6 +301,52 @@ CANONICAL_TABLES: Dict[str, str] = {
             created_at TEXT DEFAULT CURRENT_TIMESTAMP
         )
     ''',
+    # --- Owner's Refund Queue + Approve-All (James's rulings
+    # 2026-12-07 17:03 ET §R2.2 · 2026-12-10 01:56 ET; module of
+    # record: refund_queue.py). Refunds come to James; no AI executes
+    # one. Items land 'pending'; only a refund_batches approval
+    # record (his Approve-All click) can move one to the rail. ---
+    'refund_requests': '''
+        CREATE TABLE IF NOT EXISTS refund_requests (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            ref_no TEXT UNIQUE,
+            subscriber_id INTEGER,
+            customer_no TEXT,
+            email TEXT,
+            amount REAL NOT NULL,
+            currency TEXT NOT NULL DEFAULT 'USD',
+            reason TEXT,
+            ticket_id INTEGER,
+            ticket_ref TEXT,
+            transaction_id TEXT,
+            status TEXT NOT NULL DEFAULT 'pending',
+            batch_id INTEGER,
+            square_refund_id TEXT,
+            error TEXT,
+            requested_at TEXT,
+            decided_at TEXT,
+            executed_at TEXT,
+            removed_at TEXT,
+            removed_by TEXT,
+            created_at TEXT DEFAULT CURRENT_TIMESTAMP
+        )
+    ''',
+    'refund_batches': '''
+        CREATE TABLE IF NOT EXISTS refund_batches (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            batch_no TEXT UNIQUE,
+            approved_by TEXT NOT NULL,
+            approved_at TEXT NOT NULL,
+            item_count INTEGER NOT NULL DEFAULT 0,
+            total_amount REAL NOT NULL DEFAULT 0,
+            currency TEXT NOT NULL DEFAULT 'USD',
+            execution_mode TEXT NOT NULL DEFAULT 'inert',
+            status TEXT NOT NULL DEFAULT 'approved',
+            executed_count INTEGER NOT NULL DEFAULT 0,
+            failed_count INTEGER NOT NULL DEFAULT 0,
+            created_at TEXT DEFAULT CURRENT_TIMESTAMP
+        )
+    ''',
     'schema_migrations': '''
         CREATE TABLE IF NOT EXISTS schema_migrations (
             version INTEGER PRIMARY KEY,

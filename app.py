@@ -7911,6 +7911,14 @@ except Exception as _rev_e:
     import logging as _bp_log7r
     _bp_log7r.getLogger('silvius').warning(f'reviews blueprint not loaded: {_rev_e}')
 try:
+    from blueprints.refunds import refunds_bp
+    app.register_blueprint(refunds_bp)
+    import logging as _bp_log10f
+    _bp_log10f.getLogger('silvius').info('Refunds blueprint loaded: /admin/refunds + /api/admin/refunds (Owner Refund Queue + Approve-All; execution INERT by default; James rulings 2026-12-07/2026-12-10)')
+except Exception as _ref_e:
+    import logging as _bp_log11f
+    _bp_log11f.getLogger('silvius').warning(f'refunds blueprint not loaded: {_ref_e}')
+try:
     from blueprints.bridge_rail import bridge_bp
     app.register_blueprint(bridge_bp)
     import logging as _bp_log5
