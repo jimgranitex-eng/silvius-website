@@ -781,6 +781,73 @@ def _rights_recorded_photo_ids():
         return None
 
 
+def _rights_cover_predicate():
+    """Claim-time rights preference (Fix 2, 2026-12-11): a predicate
+    for reservoir_policy.claim_one mirroring the asset gate's legal
+    policy for images. A row is covered when EVERY photograph it
+    carries — its body <img>s plus its hero_image_url — is on the
+    rights record: Unsplash by photo ID, house images by path.
+    External/publisher images are never covered, exactly as the
+    gate treats them, and an absolute URL on any host (including
+    this site's own hero path served absolute) classifies external
+    here just as it does at the gate — the preference never
+    promises what the gate would refuse.
+
+    The widened seed (2026-12-11) put the stock's house hero paths
+    on the record, but a fresh book's claim can still land on a
+    piece carrying an uncoverable photograph (the live ES welcome
+    refused at the gate on exactly that). Preferring a covered
+    sibling piece makes that refusal unnecessary; when no covered
+    piece exists the claim behaves as before and the gate refuses
+    honestly. Returns None when the record cannot be read or is
+    empty — the preference stays off, the gate stays the only
+    authority."""
+    try:
+        import asset_registry as _ar
+        from db import get_connection as _gc
+        conn = _gc()
+        try:
+            _ar.ensure_tables(conn)
+            rows = conn.execute(
+                "SELECT ref_key, kind FROM asset_rights").fetchall()
+        finally:
+            conn.close()
+        if not rows:
+            return None
+        unsplash_ids = {r[0] for r in rows if r[1] == 'unsplash'}
+        house_paths = {r[0] for r in rows if r[1] == 'house-image'}
+        _pid_re = re.compile(r"(photo-[0-9a-zA-Z\-]+)")
+
+        def _covered(src):
+            cls = _ar.classify_image_ref(src)
+            if cls == 'unsplash':
+                m = _pid_re.search(src or '')
+                return bool(m) and m.group(1) in unsplash_ids
+            if cls == 'house':
+                return (src or '').lstrip('/') in house_paths
+            return False
+
+        def _row_covered(row):
+            try:
+                get = row.get if hasattr(row, 'get') else None
+                if get is None:
+                    return False
+                hero = get('hero_image_url')
+                if hero and not _covered(hero):
+                    return False
+                for src in _ar._IMG_SRC_RE.findall(
+                        get('finished_newsletter') or ''):
+                    if not _covered(src):
+                        return False
+                return True
+            except Exception:
+                return False
+
+        return _row_covered
+    except Exception:
+        return None
+
+
 def validate_and_select_image(url, topic='default'):
     """
     Validates an image URL using Logo Assassin and size checks.
@@ -4002,15 +4069,17 @@ def _enqueue_trial_activation(payload):
                 # own maze cell. No claimable stock in-language ->
                 # an any-language claim, LOGGED — a language fallback
                 # is a visible event, never a silent one.
+                _rights_fn = _rights_cover_predicate()
                 row = _rp.claim_one(
                     lambda sql, params: execute_sql(sql, params),
                     tp, paid_tier=(plan_type == 'premium'),
-                    language=_lang)
+                    language=_lang, rights_ok_fn=_rights_fn)
                 if not row and _lang != 'en':
                     logger.info('[TRIAL] no claimable %s stock for topic %s — any-language claim for %s (language fallback, logged)', _lang, tp, em)
                     row = _rp.claim_one(
                         lambda sql, params: execute_sql(sql, params),
-                        tp, paid_tier=(plan_type == 'premium'))
+                        tp, paid_tier=(plan_type == 'premium'),
+                        rights_ok_fn=_rights_fn)
                 row_dict = row if row else {}
                 article_id = row_dict.get('id')
                 content_html = row_dict.get('finished_newsletter')
@@ -4261,14 +4330,16 @@ def _render_trial_day_email(day: int, topic: str, email: str,
         pass
     try:
         import reservoir_policy as _rp
+        _rights_fn = _rights_cover_predicate()
         row = _rp.claim_one(
             lambda sql, params: execute_sql(sql, params),
-            topic, paid_tier=False, language=_lang)
+            topic, paid_tier=False, language=_lang,
+            rights_ok_fn=_rights_fn)
         if not row and _lang != 'en':
             logger.info('[TRIAL_DRIP] no claimable %s stock for %s — any-language claim for %s (language fallback, logged)', _lang, topic, email)
             row = _rp.claim_one(
                 lambda sql, params: execute_sql(sql, params),
-                topic, paid_tier=False)
+                topic, paid_tier=False, rights_ok_fn=_rights_fn)
         if row:
             article_id = row.get('id')
             content_html = row.get('finished_newsletter')
@@ -5371,13 +5442,21 @@ def _start_trial_impl():
         logger.exception('start-trial failed')
         # Assurance A-3 (2026-12-10): a start-trial 500 alarms through
         # the house channel in minutes, not at the next patrol read.
-        _fire_monitoring_alert({
-            'at': datetime.datetime.utcnow().isoformat() + 'Z',
-            'grades': {'delivery': 'F'},
-            'delivery': {'failed_24h': 1, 'pending_today': 0,
-                         'sent_24h': 0},
-            'tank': {}, 'subscribers': {},
-            'infra': {'error': f'start-trial 500: {str(e)[:200]}'}})
+        # Fix 2 (2026-12-11): the alarm call is guarded — it used to
+        # be the one bare call in this path, so an alarm failure
+        # (a slow or dead alert channel) would raise INSIDE the
+        # error path and replace the friendly answer the customer
+        # was owed. An alarm must never be able to do that.
+        try:
+            _fire_monitoring_alert({
+                'at': datetime.datetime.utcnow().isoformat() + 'Z',
+                'grades': {'delivery': 'F'},
+                'delivery': {'failed_24h': 1, 'pending_today': 0,
+                             'sent_24h': 0},
+                'tank': {}, 'subscribers': {},
+                'infra': {'error': f'start-trial 500: {str(e)[:200]}'}})
+        except Exception:
+            pass
         return jsonify({'error': 'server_error', 'detail': str(e), 'message': 'Something went wrong on our side — please try again in a moment.'}), 500
 
 
@@ -8824,12 +8903,15 @@ def handle_404(err):
 
 @app.errorhandler(500)
 def handle_500(err):
-    # err may be an Exception or HTTPException; log and return safe JSON
-    try:
-        logger.exception('Unhandled exception: %s', err)
-    except Exception:
-        logger.error('Unhandled exception (logging failed)')
-    return jsonify({"success": False, "error": "Internal system recovered safely.", "details": str(err)}), 500
+    # Fix 2 (2026-12-11): this registration used to return its own
+    # generic JSON and, being registered AFTER _friendly_500, it
+    # silently SHADOWED the Finding-6 handler — the friendly answer
+    # existed in the code and never ran. There is now exactly one
+    # 500 handler of record: _friendly_500 (registered with the
+    # routes above). This second registration is kept only as a
+    # delegate so the name stays importable, and it answers with
+    # the same friendly shape.
+    return _friendly_500(err)
 
 
 # Attempt to mount isolated sectors if available (non-fatal)
@@ -9677,16 +9759,19 @@ def _scheduled_daily_delivery():
                         sub.get('language'))
                 except Exception:
                     pass
+                _rights_fn = _rights_cover_predicate()
                 row = _rp.claim_one(
                     lambda sql, params: execute_sql(sql, params),
-                    topic, paid_tier=_paid_claim, language=_sub_lang)
+                    topic, paid_tier=_paid_claim, language=_sub_lang,
+                    rights_ok_fn=_rights_fn)
                 if not row:
                     if _sub_lang != 'en':
                         logger.info("[SCHEDULER] no claimable %s stock for %s — any-language claim for %s (language fallback, logged)", _sub_lang, topic, email)
                     seed_reservoir_if_empty(topic)
                     row = _rp.claim_one(
                         lambda sql, params: execute_sql(sql, params),
-                        topic, paid_tier=_paid_claim)
+                        topic, paid_tier=_paid_claim,
+                        rights_ok_fn=_rights_fn)
                 if not row:
                     skipped_no_content += 1
                     logger.warning(f"[SCHEDULER] No content for '{topic}' — skipping {email}")
@@ -9979,7 +10064,8 @@ def _scheduled_pass_lifecycle():
             def _claim(topic, paid):
                 return _rp.claim_one(
                     lambda sql, params: execute_sql(sql, params),
-                    topic, paid_tier=paid)
+                    topic, paid_tier=paid,
+                    rights_ok_fn=_rights_cover_predicate())
 
             def _send(email, subject, html):
                 return delivery_agent_send(email, subject, html)
@@ -10323,6 +10409,89 @@ try:
     start_internal_worker()
 except Exception as _worker_err:
     logger.warning(f"[WORKER] Internal worker startup failed (non-fatal): {_worker_err}")
+
+# ==========================================
+# Fix 2 (2026-12-11) — the friendly-answer shield.
+#
+# The live re-walk of 2026-12-11 01:22 ET caught one signup answered
+# with the framework's RAW "Internal Server Error" page even though
+# its welcome had already sent. Reproduced in the lab: Flask's error
+# handlers cover exceptions raised inside a view, but an exception
+# raised INSIDE the 500 handler itself (or anywhere else outside
+# Flask's handled dispatch) propagates straight out of the app, and
+# the WSGI server then serves its own default page — the exact page
+# the customer met. The view wrapper, the impl's own handling and
+# the consolidated _friendly_500 handler are the first three lines
+# of defence; this WSGI shield is the last one, and it is built to
+# be unable to fail the same way: it answers from literal strings,
+# touches no database, no template and no app context, and guards
+# its own logging. If the response already started streaming it
+# cannot be replaced — the shield re-raises then, the only honest
+# option — but every response this house sends is built whole, so
+# the shield's answer is always reachable in practice.
+# ==========================================
+class _FriendlyAnswerShield:
+    _JSON_BODY = ('{"error": "server_error", "message": '
+                  '"Something went wrong on our side \\u2014 please try '
+                  'again in a moment."}')
+    _PAGE_BODY = (
+        "<!doctype html>\n<html lang=\"en\">\n<head>\n"
+        "<meta charset=\"utf-8\"/>\n"
+        "<meta name=\"viewport\" content=\"width=device-width,"
+        "initial-scale=1\"/>\n"
+        "<title>Something went wrong — Silvius World</title>\n"
+        "</head>\n<body style=\"font-family:system-ui,sans-serif;"
+        "max-width:720px;margin:40px auto;padding:24px;"
+        "line-height:1.6\">\n"
+        "<h1>Something went wrong on our side</h1>"
+        "<p>Sorry — that request hit a problem we did not catch. "
+        "Nothing you did caused it, and no information was lost.</p>"
+        "<p>Please try again in a moment. If it keeps happening, "
+        "open a ticket at <a href=\"/support\">silvius.world/support"
+        "</a> and the desk will sort it out.</p>"
+        "<p><a href=\"/\">← Back to Home</a></p>"
+        "</body>\n</html>")
+
+    def __init__(self, wsgi_app):
+        self._wsgi_app = wsgi_app
+
+    def __call__(self, environ, start_response):
+        _started = []
+
+        def _tracking_start_response(status, headers, exc_info=None):
+            _started.append(status)
+            return start_response(status, headers, exc_info)
+
+        try:
+            return self._wsgi_app(environ, _tracking_start_response)
+        except Exception:
+            if _started:
+                raise
+            try:
+                logger.exception(
+                    'friendly-answer shield caught an escaped '
+                    'exception on %s', environ.get('PATH_INFO', ''))
+            except Exception:
+                pass
+            path = environ.get('PATH_INFO', '') or ''
+            if path.startswith(('/api', '/start-trial')):
+                body = self._JSON_BODY.encode('utf-8')
+                ctype = 'application/json'
+            else:
+                body = self._PAGE_BODY.encode('utf-8')
+                ctype = 'text/html; charset=utf-8'
+            start_response('500 Internal Server Error', [
+                ('Content-Type', ctype),
+                ('Content-Length', str(len(body))),
+            ])
+            return [body]
+
+
+try:
+    app.wsgi_app = _FriendlyAnswerShield(app.wsgi_app)
+except Exception as _shield_err:
+    logger.warning(f"[SHIELD] Friendly-answer shield not installed: {_shield_err}")
+
 
 if __name__ == '__main__':
     port = int(os.environ.get('PORT', '5000'))

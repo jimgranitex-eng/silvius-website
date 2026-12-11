@@ -1,6 +1,6 @@
 {
  "source": "RIGHTS-MANIFEST-2026-12-08.md (house record, 2026-12-08)",
- "note": "DEF-1 and TECH-5 are the same photograph (photo-1451187580459-43490279c0fa) under two slot IDs \u2014 one photo, one rights record.",
+ "note": "DEF-1 and TECH-5 are the same photograph (photo-1451187580459-43490279c0fa) under two slot IDs \u2014 one photo, one rights record. WIDENED 2026-12-11 (Fix 2): 43 house-image records added \u2014 every static/hero path the reservoir stock actually uses (lab book + live-seed starter batch enumeration), each verified present in the Q-983 house-image record on the lab book. The stock's only Unsplash photo (photo-1451187580459-43490279c0fa) was already recorded; no new Unsplash records were needed.",
  "rights": [
   {
    "ref_key": "photo-1414235077428-338989a2e8c0",
@@ -379,6 +379,307 @@
    "licence": "Unsplash License \u2014 free commercial use, no permission or attribution required",
    "basis": "Deployed GLOBAL_IMAGE_MAP slot LUX-1, recorded in full by the house rights manifest",
    "manifest_ref": "RIGHTS-MANIFEST-2026-12-08.md"
+  },
+  {
+   "ref_key": "static/hero/detail-culinary.webp",
+   "kind": "house-image",
+   "licence": "House-owned",
+   "basis": "House hero image used by the reservoir stock (enumerated 2026-12-11 from the lab book + the live-seed starter batch); house-generated output = house-owned, recorded in the house rights manifest (Q-983)",
+   "manifest_ref": "IMAGE-LICENSE-MANIFEST-2026-11-08.md (Q-983)"
+  },
+  {
+   "ref_key": "static/hero/detail-founder.webp",
+   "kind": "house-image",
+   "licence": "House-owned",
+   "basis": "House hero image used by the reservoir stock (enumerated 2026-12-11 from the lab book + the live-seed starter batch); house-generated output = house-owned, recorded in the house rights manifest (Q-983)",
+   "manifest_ref": "IMAGE-LICENSE-MANIFEST-2026-11-08.md (Q-983)"
+  },
+  {
+   "ref_key": "static/hero/detail-market.webp",
+   "kind": "house-image",
+   "licence": "House-owned",
+   "basis": "House hero image used by the reservoir stock (enumerated 2026-12-11 from the lab book + the live-seed starter batch); house-generated output = house-owned, recorded in the house rights manifest (Q-983)",
+   "manifest_ref": "IMAGE-LICENSE-MANIFEST-2026-11-08.md (Q-983)"
+  },
+  {
+   "ref_key": "static/hero/hero-culinary-02.webp",
+   "kind": "house-image",
+   "licence": "House-owned",
+   "basis": "House hero image used by the reservoir stock (enumerated 2026-12-11 from the lab book + the live-seed starter batch); house-generated output = house-owned, recorded in the house rights manifest (Q-983)",
+   "manifest_ref": "IMAGE-LICENSE-MANIFEST-2026-11-08.md (Q-983)"
+  },
+  {
+   "ref_key": "static/hero/hero-culinary-03.webp",
+   "kind": "house-image",
+   "licence": "House-owned",
+   "basis": "House hero image used by the reservoir stock (enumerated 2026-12-11 from the lab book + the live-seed starter batch); house-generated output = house-owned, recorded in the house rights manifest (Q-983)",
+   "manifest_ref": "IMAGE-LICENSE-MANIFEST-2026-11-08.md (Q-983)"
+  },
+  {
+   "ref_key": "static/hero/hero-culinary-04.webp",
+   "kind": "house-image",
+   "licence": "House-owned",
+   "basis": "House hero image used by the reservoir stock (enumerated 2026-12-11 from the lab book + the live-seed starter batch); house-generated output = house-owned, recorded in the house rights manifest (Q-983)",
+   "manifest_ref": "IMAGE-LICENSE-MANIFEST-2026-11-08.md (Q-983)"
+  },
+  {
+   "ref_key": "static/hero/hero-culinary-05.webp",
+   "kind": "house-image",
+   "licence": "House-owned",
+   "basis": "House hero image used by the reservoir stock (enumerated 2026-12-11 from the lab book + the live-seed starter batch); house-generated output = house-owned, recorded in the house rights manifest (Q-983)",
+   "manifest_ref": "IMAGE-LICENSE-MANIFEST-2026-11-08.md (Q-983)"
+  },
+  {
+   "ref_key": "static/hero/hero-culinary-06.webp",
+   "kind": "house-image",
+   "licence": "House-owned",
+   "basis": "House hero image used by the reservoir stock (enumerated 2026-12-11 from the lab book + the live-seed starter batch); house-generated output = house-owned, recorded in the house rights manifest (Q-983)",
+   "manifest_ref": "IMAGE-LICENSE-MANIFEST-2026-11-08.md (Q-983)"
+  },
+  {
+   "ref_key": "static/hero/hero-culinary-07.webp",
+   "kind": "house-image",
+   "licence": "House-owned",
+   "basis": "House hero image used by the reservoir stock (enumerated 2026-12-11 from the lab book + the live-seed starter batch); house-generated output = house-owned, recorded in the house rights manifest (Q-983)",
+   "manifest_ref": "IMAGE-LICENSE-MANIFEST-2026-11-08.md (Q-983)"
+  },
+  {
+   "ref_key": "static/hero/hero-culinary-08.webp",
+   "kind": "house-image",
+   "licence": "House-owned",
+   "basis": "House hero image used by the reservoir stock (enumerated 2026-12-11 from the lab book + the live-seed starter batch); house-generated output = house-owned, recorded in the house rights manifest (Q-983)",
+   "manifest_ref": "IMAGE-LICENSE-MANIFEST-2026-11-08.md (Q-983)"
+  },
+  {
+   "ref_key": "static/hero/hero-culinary-09.webp",
+   "kind": "house-image",
+   "licence": "House-owned",
+   "basis": "House hero image used by the reservoir stock (enumerated 2026-12-11 from the lab book + the live-seed starter batch); house-generated output = house-owned, recorded in the house rights manifest (Q-983)",
+   "manifest_ref": "IMAGE-LICENSE-MANIFEST-2026-11-08.md (Q-983)"
+  },
+  {
+   "ref_key": "static/hero/hero-culinary.webp",
+   "kind": "house-image",
+   "licence": "House-owned",
+   "basis": "House hero image used by the reservoir stock (enumerated 2026-12-11 from the lab book + the live-seed starter batch); house-generated output = house-owned, recorded in the house rights manifest (Q-983)",
+   "manifest_ref": "IMAGE-LICENSE-MANIFEST-2026-11-08.md (Q-983)"
+  },
+  {
+   "ref_key": "static/hero/hero-founder-02.webp",
+   "kind": "house-image",
+   "licence": "House-owned",
+   "basis": "House hero image used by the reservoir stock (enumerated 2026-12-11 from the lab book + the live-seed starter batch); house-generated output = house-owned, recorded in the house rights manifest (Q-983)",
+   "manifest_ref": "IMAGE-LICENSE-MANIFEST-2026-11-08.md (Q-983)"
+  },
+  {
+   "ref_key": "static/hero/hero-founder-03.webp",
+   "kind": "house-image",
+   "licence": "House-owned",
+   "basis": "House hero image used by the reservoir stock (enumerated 2026-12-11 from the lab book + the live-seed starter batch); house-generated output = house-owned, recorded in the house rights manifest (Q-983)",
+   "manifest_ref": "IMAGE-LICENSE-MANIFEST-2026-11-08.md (Q-983)"
+  },
+  {
+   "ref_key": "static/hero/hero-founder-04.webp",
+   "kind": "house-image",
+   "licence": "House-owned",
+   "basis": "House hero image used by the reservoir stock (enumerated 2026-12-11 from the lab book + the live-seed starter batch); house-generated output = house-owned, recorded in the house rights manifest (Q-983)",
+   "manifest_ref": "IMAGE-LICENSE-MANIFEST-2026-11-08.md (Q-983)"
+  },
+  {
+   "ref_key": "static/hero/hero-founder.webp",
+   "kind": "house-image",
+   "licence": "House-owned",
+   "basis": "House hero image used by the reservoir stock (enumerated 2026-12-11 from the lab book + the live-seed starter batch); house-generated output = house-owned, recorded in the house rights manifest (Q-983)",
+   "manifest_ref": "IMAGE-LICENSE-MANIFEST-2026-11-08.md (Q-983)"
+  },
+  {
+   "ref_key": "static/hero/hero-general-01.webp",
+   "kind": "house-image",
+   "licence": "House-owned",
+   "basis": "House hero image used by the reservoir stock (enumerated 2026-12-11 from the lab book + the live-seed starter batch); house-generated output = house-owned, recorded in the house rights manifest (Q-983)",
+   "manifest_ref": "IMAGE-LICENSE-MANIFEST-2026-11-08.md (Q-983)"
+  },
+  {
+   "ref_key": "static/hero/hero-general-02.webp",
+   "kind": "house-image",
+   "licence": "House-owned",
+   "basis": "House hero image used by the reservoir stock (enumerated 2026-12-11 from the lab book + the live-seed starter batch); house-generated output = house-owned, recorded in the house rights manifest (Q-983)",
+   "manifest_ref": "IMAGE-LICENSE-MANIFEST-2026-11-08.md (Q-983)"
+  },
+  {
+   "ref_key": "static/hero/hero-general-03.webp",
+   "kind": "house-image",
+   "licence": "House-owned",
+   "basis": "House hero image used by the reservoir stock (enumerated 2026-12-11 from the lab book + the live-seed starter batch); house-generated output = house-owned, recorded in the house rights manifest (Q-983)",
+   "manifest_ref": "IMAGE-LICENSE-MANIFEST-2026-11-08.md (Q-983)"
+  },
+  {
+   "ref_key": "static/hero/hero-general-04.webp",
+   "kind": "house-image",
+   "licence": "House-owned",
+   "basis": "House hero image used by the reservoir stock (enumerated 2026-12-11 from the lab book + the live-seed starter batch); house-generated output = house-owned, recorded in the house rights manifest (Q-983)",
+   "manifest_ref": "IMAGE-LICENSE-MANIFEST-2026-11-08.md (Q-983)"
+  },
+  {
+   "ref_key": "static/hero/hero-general-05.webp",
+   "kind": "house-image",
+   "licence": "House-owned",
+   "basis": "House hero image used by the reservoir stock (enumerated 2026-12-11 from the lab book + the live-seed starter batch); house-generated output = house-owned, recorded in the house rights manifest (Q-983)",
+   "manifest_ref": "IMAGE-LICENSE-MANIFEST-2026-11-08.md (Q-983)"
+  },
+  {
+   "ref_key": "static/hero/hero-general-06.webp",
+   "kind": "house-image",
+   "licence": "House-owned",
+   "basis": "House hero image used by the reservoir stock (enumerated 2026-12-11 from the lab book + the live-seed starter batch); house-generated output = house-owned, recorded in the house rights manifest (Q-983)",
+   "manifest_ref": "IMAGE-LICENSE-MANIFEST-2026-11-08.md (Q-983)"
+  },
+  {
+   "ref_key": "static/hero/hero-general-07.webp",
+   "kind": "house-image",
+   "licence": "House-owned",
+   "basis": "House hero image used by the reservoir stock (enumerated 2026-12-11 from the lab book + the live-seed starter batch); house-generated output = house-owned, recorded in the house rights manifest (Q-983)",
+   "manifest_ref": "IMAGE-LICENSE-MANIFEST-2026-11-08.md (Q-983)"
+  },
+  {
+   "ref_key": "static/hero/hero-general-08.webp",
+   "kind": "house-image",
+   "licence": "House-owned",
+   "basis": "House hero image used by the reservoir stock (enumerated 2026-12-11 from the lab book + the live-seed starter batch); house-generated output = house-owned, recorded in the house rights manifest (Q-983)",
+   "manifest_ref": "IMAGE-LICENSE-MANIFEST-2026-11-08.md (Q-983)"
+  },
+  {
+   "ref_key": "static/hero/hero-general-09.webp",
+   "kind": "house-image",
+   "licence": "House-owned",
+   "basis": "House hero image used by the reservoir stock (enumerated 2026-12-11 from the lab book + the live-seed starter batch); house-generated output = house-owned, recorded in the house rights manifest (Q-983)",
+   "manifest_ref": "IMAGE-LICENSE-MANIFEST-2026-11-08.md (Q-983)"
+  },
+  {
+   "ref_key": "static/hero/hero-general-10.webp",
+   "kind": "house-image",
+   "licence": "House-owned",
+   "basis": "House hero image used by the reservoir stock (enumerated 2026-12-11 from the lab book + the live-seed starter batch); house-generated output = house-owned, recorded in the house rights manifest (Q-983)",
+   "manifest_ref": "IMAGE-LICENSE-MANIFEST-2026-11-08.md (Q-983)"
+  },
+  {
+   "ref_key": "static/hero/hero-general-11.webp",
+   "kind": "house-image",
+   "licence": "House-owned",
+   "basis": "House hero image used by the reservoir stock (enumerated 2026-12-11 from the lab book + the live-seed starter batch); house-generated output = house-owned, recorded in the house rights manifest (Q-983)",
+   "manifest_ref": "IMAGE-LICENSE-MANIFEST-2026-11-08.md (Q-983)"
+  },
+  {
+   "ref_key": "static/hero/hero-general-12.webp",
+   "kind": "house-image",
+   "licence": "House-owned",
+   "basis": "House hero image used by the reservoir stock (enumerated 2026-12-11 from the lab book + the live-seed starter batch); house-generated output = house-owned, recorded in the house rights manifest (Q-983)",
+   "manifest_ref": "IMAGE-LICENSE-MANIFEST-2026-11-08.md (Q-983)"
+  },
+  {
+   "ref_key": "static/hero/hero-general-13.webp",
+   "kind": "house-image",
+   "licence": "House-owned",
+   "basis": "House hero image used by the reservoir stock (enumerated 2026-12-11 from the lab book + the live-seed starter batch); house-generated output = house-owned, recorded in the house rights manifest (Q-983)",
+   "manifest_ref": "IMAGE-LICENSE-MANIFEST-2026-11-08.md (Q-983)"
+  },
+  {
+   "ref_key": "static/hero/hero-general-14.webp",
+   "kind": "house-image",
+   "licence": "House-owned",
+   "basis": "House hero image used by the reservoir stock (enumerated 2026-12-11 from the lab book + the live-seed starter batch); house-generated output = house-owned, recorded in the house rights manifest (Q-983)",
+   "manifest_ref": "IMAGE-LICENSE-MANIFEST-2026-11-08.md (Q-983)"
+  },
+  {
+   "ref_key": "static/hero/hero-general-15.webp",
+   "kind": "house-image",
+   "licence": "House-owned",
+   "basis": "House hero image used by the reservoir stock (enumerated 2026-12-11 from the lab book + the live-seed starter batch); house-generated output = house-owned, recorded in the house rights manifest (Q-983)",
+   "manifest_ref": "IMAGE-LICENSE-MANIFEST-2026-11-08.md (Q-983)"
+  },
+  {
+   "ref_key": "static/hero/hero-general-16.webp",
+   "kind": "house-image",
+   "licence": "House-owned",
+   "basis": "House hero image used by the reservoir stock (enumerated 2026-12-11 from the lab book + the live-seed starter batch); house-generated output = house-owned, recorded in the house rights manifest (Q-983)",
+   "manifest_ref": "IMAGE-LICENSE-MANIFEST-2026-11-08.md (Q-983)"
+  },
+  {
+   "ref_key": "static/hero/hero-homereno-01.webp",
+   "kind": "house-image",
+   "licence": "House-owned",
+   "basis": "House hero image used by the reservoir stock (enumerated 2026-12-11 from the lab book + the live-seed starter batch); house-generated output = house-owned, recorded in the house rights manifest (Q-983)",
+   "manifest_ref": "IMAGE-LICENSE-MANIFEST-2026-11-08.md (Q-983)"
+  },
+  {
+   "ref_key": "static/hero/hero-homereno-02.webp",
+   "kind": "house-image",
+   "licence": "House-owned",
+   "basis": "House hero image used by the reservoir stock (enumerated 2026-12-11 from the lab book + the live-seed starter batch); house-generated output = house-owned, recorded in the house rights manifest (Q-983)",
+   "manifest_ref": "IMAGE-LICENSE-MANIFEST-2026-11-08.md (Q-983)"
+  },
+  {
+   "ref_key": "static/hero/hero-homereno-03.webp",
+   "kind": "house-image",
+   "licence": "House-owned",
+   "basis": "House hero image used by the reservoir stock (enumerated 2026-12-11 from the lab book + the live-seed starter batch); house-generated output = house-owned, recorded in the house rights manifest (Q-983)",
+   "manifest_ref": "IMAGE-LICENSE-MANIFEST-2026-11-08.md (Q-983)"
+  },
+  {
+   "ref_key": "static/hero/hero-homereno-04.webp",
+   "kind": "house-image",
+   "licence": "House-owned",
+   "basis": "House hero image used by the reservoir stock (enumerated 2026-12-11 from the lab book + the live-seed starter batch); house-generated output = house-owned, recorded in the house rights manifest (Q-983)",
+   "manifest_ref": "IMAGE-LICENSE-MANIFEST-2026-11-08.md (Q-983)"
+  },
+  {
+   "ref_key": "static/hero/hero-homereno-05.webp",
+   "kind": "house-image",
+   "licence": "House-owned",
+   "basis": "House hero image used by the reservoir stock (enumerated 2026-12-11 from the lab book + the live-seed starter batch); house-generated output = house-owned, recorded in the house rights manifest (Q-983)",
+   "manifest_ref": "IMAGE-LICENSE-MANIFEST-2026-11-08.md (Q-983)"
+  },
+  {
+   "ref_key": "static/hero/hero-homereno-06.webp",
+   "kind": "house-image",
+   "licence": "House-owned",
+   "basis": "House hero image used by the reservoir stock (enumerated 2026-12-11 from the lab book + the live-seed starter batch); house-generated output = house-owned, recorded in the house rights manifest (Q-983)",
+   "manifest_ref": "IMAGE-LICENSE-MANIFEST-2026-11-08.md (Q-983)"
+  },
+  {
+   "ref_key": "static/hero/hero-homereno-07.webp",
+   "kind": "house-image",
+   "licence": "House-owned",
+   "basis": "House hero image used by the reservoir stock (enumerated 2026-12-11 from the lab book + the live-seed starter batch); house-generated output = house-owned, recorded in the house rights manifest (Q-983)",
+   "manifest_ref": "IMAGE-LICENSE-MANIFEST-2026-11-08.md (Q-983)"
+  },
+  {
+   "ref_key": "static/hero/hero-homereno-08.webp",
+   "kind": "house-image",
+   "licence": "House-owned",
+   "basis": "House hero image used by the reservoir stock (enumerated 2026-12-11 from the lab book + the live-seed starter batch); house-generated output = house-owned, recorded in the house rights manifest (Q-983)",
+   "manifest_ref": "IMAGE-LICENSE-MANIFEST-2026-11-08.md (Q-983)"
+  },
+  {
+   "ref_key": "static/hero/hero-market-02.webp",
+   "kind": "house-image",
+   "licence": "House-owned",
+   "basis": "House hero image used by the reservoir stock (enumerated 2026-12-11 from the lab book + the live-seed starter batch); house-generated output = house-owned, recorded in the house rights manifest (Q-983)",
+   "manifest_ref": "IMAGE-LICENSE-MANIFEST-2026-11-08.md (Q-983)"
+  },
+  {
+   "ref_key": "static/hero/hero-market-03.webp",
+   "kind": "house-image",
+   "licence": "House-owned",
+   "basis": "House hero image used by the reservoir stock (enumerated 2026-12-11 from the lab book + the live-seed starter batch); house-generated output = house-owned, recorded in the house rights manifest (Q-983)",
+   "manifest_ref": "IMAGE-LICENSE-MANIFEST-2026-11-08.md (Q-983)"
+  },
+  {
+   "ref_key": "static/hero/hero-market.webp",
+   "kind": "house-image",
+   "licence": "House-owned",
+   "basis": "House hero image used by the reservoir stock (enumerated 2026-12-11 from the lab book + the live-seed starter batch); house-generated output = house-owned, recorded in the house rights manifest (Q-983)",
+   "manifest_ref": "IMAGE-LICENSE-MANIFEST-2026-11-08.md (Q-983)"
   }
  ],
  "barred": [

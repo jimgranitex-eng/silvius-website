@@ -185,7 +185,7 @@ def row_is_claimable(row, paid_tier=False, now=None, news_age_days=NEWS_AGE_DAYS
 
 def claim_one(fetch_all_fn, topic, paid_tier=False, now=None,
               news_age_days=NEWS_AGE_DAYS, candidate_limit=200,
-              language=None):
+              language=None, rights_ok_fn=None):
     """Claim selection shared by the beat copies.
 
     fetch_all_fn(sql, params) must return dict-like rows. Candidates
@@ -205,39 +205,71 @@ def claim_one(fetch_all_fn, topic, paid_tier=False, now=None,
     no language column at all, the filter degrades to the plain
     topic claim (the column's absence is a schema state, not a
     customer state).
+
+    rights_ok_fn (Fix 2, 2026-12-11): an optional predicate
+    row -> bool mirroring the asset gate's legal policy for images
+    (True when every photograph the piece carries — its body <img>s
+    plus hero_image_url — is on the rights record). When supplied,
+    claimable rows are considered in the same newest-first order
+    but a rights-covered row is PREFERRED: the first covered row
+    wins over a newer uncovered one. When NO claimable row is
+    covered, the first claimable row is returned exactly as before —
+    the send then meets the gate, which refuses it honestly; the
+    preference never manufactures a pass, it only avoids a refusal
+    that a covered sibling piece makes unnecessary. The predicate
+    is the caller's to build (it needs the caller's DB); a predicate
+    that raises is treated as "not covered" for that row, never as
+    a claim failure. Default None = the historic behaviour, so the
+    beat copies that pass no predicate are untouched.
     """
+    # Column ladder: fullest first (hero_image_url feeds the rights
+    # predicate), degrading exactly as the historic queries did —
+    # a book missing a column loses that column, not the claim, and
+    # the language filter is retried at every rung before it is
+    # given up (its absence is a schema state, not a customer state).
+    _col_sets = (
+        "id, finished_newsletter, raw_source_data, created_at, hero_image_url",
+        "id, finished_newsletter, raw_source_data, created_at",
+        "id, finished_newsletter, created_at",
+    )
     rows = None
     if language:
-        try:
-            rows = fetch_all_fn(
-                "SELECT id, finished_newsletter, raw_source_data, created_at "
-                "FROM content_reservoir WHERE niche_topic = ? AND is_used = 0 "
-                "AND COALESCE(language, 'en') = ? "
-                "ORDER BY id DESC LIMIT ?",
-                (topic, language, candidate_limit))
-        except Exception:
-            rows = None
+        for _cols in _col_sets:
+            try:
+                rows = fetch_all_fn(
+                    "SELECT " + _cols + " FROM content_reservoir "
+                    "WHERE niche_topic = ? AND is_used = 0 "
+                    "AND COALESCE(language, 'en') = ? "
+                    "ORDER BY id DESC LIMIT ?",
+                    (topic, language, candidate_limit))
+                break
+            except Exception:
+                rows = None
     if rows is None:
-        try:
-            rows = fetch_all_fn(
-                "SELECT id, finished_newsletter, raw_source_data, created_at "
-                "FROM content_reservoir WHERE niche_topic = ? AND is_used = 0 "
-                "ORDER BY id DESC LIMIT ?",
-                (topic, candidate_limit)) or []
-        except Exception:
-            # Older schemas without raw_source_data: degrade honestly —
-            # classification then rests on the piece text alone.
-            rows = fetch_all_fn(
-                "SELECT id, finished_newsletter, created_at "
-                "FROM content_reservoir WHERE niche_topic = ? AND is_used = 0 "
-                "ORDER BY id DESC LIMIT ?",
-                (topic, candidate_limit)) or []
+        for _cols in _col_sets:
+            try:
+                rows = fetch_all_fn(
+                    "SELECT " + _cols + " FROM content_reservoir "
+                    "WHERE niche_topic = ? AND is_used = 0 "
+                    "ORDER BY id DESC LIMIT ?",
+                    (topic, candidate_limit)) or []
+                break
+            except Exception:
+                rows = None
+        if rows is None:
+            rows = []
     rows = [dict(r) for r in rows]
-    for row in rows:
-        if row_is_claimable(row, paid_tier=paid_tier, now=now,
-                            news_age_days=news_age_days):
-            return row
-    return None
+    claimable = [row for row in rows
+                 if row_is_claimable(row, paid_tier=paid_tier, now=now,
+                                     news_age_days=news_age_days)]
+    if rights_ok_fn is not None:
+        for row in claimable:
+            try:
+                if rights_ok_fn(row):
+                    return row
+            except Exception:
+                continue
+    return claimable[0] if claimable else None
 
 
 def strip_fixed_insert(html):
