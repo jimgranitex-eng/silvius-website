@@ -39,6 +39,43 @@ from datetime import datetime, timezone, timedelta
 # until he names his own number.
 NEWS_AGE_DAYS = 7
 
+# Door topic -> reservoir shelf names (Fix 3A, 2026-12-11). The
+# signup doors and the scheduler speak the eleven canonical sector
+# names (scheduler._CANONICAL_TOPICS); the banked reservoir stock —
+# the maze cells the refill builds actually write — lives under the
+# shelf names the stock builds use. The two vocabularies disagree
+# for four sectors, and the disagreement is not cosmetic: a "Food"
+# signup claimed only niche_topic='Food', so the Spanish Food stock
+# banked under "Culinary Arts & Recipes" was unreachable and the
+# customer got the at-signup English generation instead (the live
+# ES re-walk of 2026-12-11 02:12 ET). A claim for a door topic now
+# reads its shelf as well. Only evidenced equivalences are mapped —
+# the culinary shelf is the stock build's own recipe/cooking shelf
+# (ws5 stock builds), Market Intelligence is the money shelf,
+# Founder Growth Playbooks the business/productivity shelf. Sectors
+# with no shelf (Lifestyle, Fashion, Travel, Health, Tech) claim
+# their exact name only; for a non-English customer that means the
+# honest no-stock outcome until stock exists under some name.
+TOPIC_ALIASES = {
+    'food': ('Culinary Arts & Recipes',),
+    'kitchen': ('Culinary Arts & Recipes',),
+    'finance': ('Market Intelligence',),
+    'productivity': ('Founder Growth Playbooks',),
+}
+
+
+def topic_aliases(topic):
+    """Every reservoir topic name a claim for `topic` may draw
+    from: the topic itself first (exact-name stock always wins its
+    place in the newest-first order), then its mapped shelf names.
+    A topic that IS a shelf name claims itself only."""
+    t = str(topic or '').strip()
+    out = [t] if t else []
+    for alias in TOPIC_ALIASES.get(t.lower(), ()):
+        if alias not in out:
+            out.append(alias)
+    return out
+
 INVENTED_FALLBACK = "invented-fallback"
 INVENTED_REFILL = "invented-refill"
 INVENTED_STOCKPILE = "invented-stockpile"
@@ -195,6 +232,12 @@ def claim_one(fetch_all_fn, topic, paid_tier=False, now=None,
     seeds/skips — it must NOT fall back to stale or, for paid tiers,
     invented stock).
 
+    topic (Fix 3A, 2026-12-11): the claim reads the topic's whole
+    shelf — the topic name itself plus the reservoir shelf names
+    topic_aliases() maps it to — merged newest-first. The doors'
+    sector names and the reservoir's banked names are two
+    vocabularies for the same shelves; the claim is where they meet.
+
     language (Customer-Journey Fix Wave, 2026-12-10): when given,
     candidates are restricted to the customer's maze language
     (COALESCE(language,'en') — rows banked before the column existed
@@ -232,33 +275,58 @@ def claim_one(fetch_all_fn, topic, paid_tier=False, now=None,
         "id, finished_newsletter, raw_source_data, created_at",
         "id, finished_newsletter, created_at",
     )
+    # Fix 3A: candidates are read per topic name — the door topic
+    # plus its shelf aliases (topic_aliases) — with the HISTORIC
+    # per-query shape unchanged (topic, [language,] limit), then
+    # merged, deduped by id, and re-ordered newest-first across the
+    # whole set, capped at candidate_limit exactly as the single
+    # historic read was. A rung of the ladder is abandoned only
+    # when every topic's read on it raises (a missing column is a
+    # property of the table, not of one topic).
+    def _read_candidates(with_language):
+        for _cols in _col_sets:
+            merged = {}
+            failed = False
+            for _topic in topic_aliases(topic):
+                try:
+                    if with_language:
+                        part = fetch_all_fn(
+                            "SELECT " + _cols + " FROM content_reservoir "
+                            "WHERE niche_topic = ? AND is_used = 0 "
+                            "AND COALESCE(language, 'en') = ? "
+                            "ORDER BY id DESC LIMIT ?",
+                            (_topic, language, candidate_limit))
+                    else:
+                        part = fetch_all_fn(
+                            "SELECT " + _cols + " FROM content_reservoir "
+                            "WHERE niche_topic = ? AND is_used = 0 "
+                            "ORDER BY id DESC LIMIT ?",
+                            (_topic, candidate_limit))
+                except Exception:
+                    failed = True
+                    break
+                for _r in (part or []):
+                    _d = dict(_r)
+                    _rid = _d.get('id')
+                    if _rid is not None and _rid not in merged:
+                        merged[_rid] = _d
+                    elif _rid is None:
+                        merged[id(_d)] = _d
+            if failed:
+                continue
+            out = sorted(
+                merged.values(),
+                key=lambda r: (r.get('id') is None, -(r.get('id') or 0)))
+            return out[:candidate_limit]
+        return None
+
     rows = None
     if language:
-        for _cols in _col_sets:
-            try:
-                rows = fetch_all_fn(
-                    "SELECT " + _cols + " FROM content_reservoir "
-                    "WHERE niche_topic = ? AND is_used = 0 "
-                    "AND COALESCE(language, 'en') = ? "
-                    "ORDER BY id DESC LIMIT ?",
-                    (topic, language, candidate_limit))
-                break
-            except Exception:
-                rows = None
+        rows = _read_candidates(True)
     if rows is None:
-        for _cols in _col_sets:
-            try:
-                rows = fetch_all_fn(
-                    "SELECT " + _cols + " FROM content_reservoir "
-                    "WHERE niche_topic = ? AND is_used = 0 "
-                    "ORDER BY id DESC LIMIT ?",
-                    (topic, candidate_limit)) or []
-                break
-            except Exception:
-                rows = None
-        if rows is None:
-            rows = []
-    rows = [dict(r) for r in rows]
+        rows = _read_candidates(False)
+    if rows is None:
+        rows = []
     claimable = [row for row in rows
                  if row_is_claimable(row, paid_tier=paid_tier, now=now,
                                      news_age_days=news_age_days)]

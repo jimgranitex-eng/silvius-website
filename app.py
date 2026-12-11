@@ -4047,45 +4047,51 @@ def _enqueue_trial_activation(payload):
         
         # Always attempt to generate FRESH content during this overhaul phase
         try:
-            seeded = seed_reservoir_if_empty(tp)
-            if seeded:
-                row = fetch_one(
-                    "SELECT id, finished_newsletter FROM content_reservoir WHERE niche_topic = ? AND is_used = 0 ORDER BY id DESC LIMIT 1",
-                    (tp,),
-                )
-                row_dict = row if row else {}
-                article_id = row_dict.get('id')
-                content_html = row_dict.get('finished_newsletter')
+            seed_reservoir_if_empty(tp)
         except Exception as e:
             logger.warning('Forced seed failed: %s', e)
 
-        # Fallback to existing unused content ONLY if fresh seed failed.
-        # CC-6/CC-7: this fallback is also a serve claim — newest-first,
-        # age-capped, invented classes excluded for premium plans.
-        if not content_html:
-            try:
-                import reservoir_policy as _rp
-                # Language-first claim (Finding 7): the customer's
-                # own maze cell. No claimable stock in-language ->
-                # an any-language claim, LOGGED — a language fallback
-                # is a visible event, never a silent one.
-                _rights_fn = _rights_cover_predicate()
-                row = _rp.claim_one(
-                    lambda sql, params: execute_sql(sql, params),
-                    tp, paid_tier=(plan_type == 'premium'),
-                    language=_lang, rights_ok_fn=_rights_fn)
-                if not row and _lang != 'en':
-                    logger.info('[TRIAL] no claimable %s stock for topic %s — any-language claim for %s (language fallback, logged)', _lang, tp, em)
-                    row = _rp.claim_one(
-                        lambda sql, params: execute_sql(sql, params),
-                        tp, paid_tier=(plan_type == 'premium'),
-                        rights_ok_fn=_rights_fn)
-                row_dict = row if row else {}
-                article_id = row_dict.get('id')
-                content_html = row_dict.get('finished_newsletter')
-            except Exception as _silent_e:
-                logger.debug('suppressed exception at  context: %s', _silent_e)
-                pass
+        # The serve is a CLAIM — one path for just-seeded and banked
+        # stock alike (CC-6/CC-7: newest-first, age-capped, invented
+        # classes excluded for premium plans; Fix 2: rights-covered
+        # pieces preferred). Fix 3A (2026-12-11): the customer's
+        # language is a HARD constraint on this claim, and the topic
+        # resolves through reservoir_policy's shelf aliases (a Food
+        # claim reads the Culinary Arts & Recipes shelf). The old
+        # shape took the just-seeded row with a bare topic SELECT —
+        # no language check at all, and the seed is generated from
+        # English headlines, so a Spanish signup was served the
+        # English product as its welcome (live ES re-walk,
+        # 2026-12-11 02:12 ET) — and when the in-language claim came
+        # up empty it fell back to an any-language claim. Both are
+        # gone: a generated or banked piece that is not in the
+        # customer's language is simply not a candidate for him.
+        try:
+            import reservoir_policy as _rp
+            _rights_fn = _rights_cover_predicate()
+            row = _rp.claim_one(
+                lambda sql, params: execute_sql(sql, params),
+                tp, paid_tier=(plan_type == 'premium'),
+                language=_lang, rights_ok_fn=_rights_fn)
+            row_dict = row if row else {}
+            article_id = row_dict.get('id')
+            content_html = row_dict.get('finished_newsletter')
+        except Exception as _silent_e:
+            logger.debug('suppressed exception at  context: %s', _silent_e)
+            pass
+
+        if not content_html and _lang != 'en':
+            # No claimable stock in the customer's language — the
+            # honest outcome (Finding 8's class): record the failure
+            # so the signup answers its 503 and send NOTHING. An
+            # English letter is never served as a Spanish or
+            # Portuguese welcome. (The English path keeps its
+            # historic shape: the render below falls back to the
+            # house welcome body and the send gates decide.)
+            _trial_activation_failed.add(em)
+            logger.error('[TRIAL] no claimable %s stock for topic %s — welcome NOT sent to %s (language honesty, Fix 3A)', _lang, tp, em)
+            _trial_generation_in_progress.discard(em)
+            return
 
 
         # Mark as used and prepare HTML body
@@ -4331,15 +4337,17 @@ def _render_trial_day_email(day: int, topic: str, email: str,
     try:
         import reservoir_policy as _rp
         _rights_fn = _rights_cover_predicate()
+        # Fix 3A (2026-12-11): the drip letter obeys the same
+        # language law as the welcome — the claim is in the
+        # customer's language (through the shelf aliases) or there
+        # is no letter. The old any-language fallback served an
+        # English day-1/2/3 letter to a Spanish trial; removed.
         row = _rp.claim_one(
             lambda sql, params: execute_sql(sql, params),
             topic, paid_tier=False, language=_lang,
             rights_ok_fn=_rights_fn)
         if not row and _lang != 'en':
-            logger.info('[TRIAL_DRIP] no claimable %s stock for %s — any-language claim for %s (language fallback, logged)', _lang, topic, email)
-            row = _rp.claim_one(
-                lambda sql, params: execute_sql(sql, params),
-                topic, paid_tier=False, rights_ok_fn=_rights_fn)
+            logger.warning('[TRIAL_DRIP] no claimable %s stock for %s — no letter for %s (language honesty, Fix 3A)', _lang, topic, email)
         if row:
             article_id = row.get('id')
             content_html = row.get('finished_newsletter')
@@ -5199,7 +5207,38 @@ def start_trial():
             'message': 'Something went wrong on our side — please try again in a moment.'}), 500
 
 
+def _signup_answer_budget_seconds():
+    """Fix 3B (2026-12-11): the signup route's answer budget,
+    measured from REQUEST RECEIPT. The platform answers any request
+    still open at ~30s with its own default error page — the bare
+    "Internal Server Error" page two live signups met (01:22 and
+    02:13 ET walks) — so the route's answer must be PRODUCED well
+    inside that boundary under every timing. 20s leaves a 10s
+    margin: the observed healthy sends (11–13s) still resolve to
+    their real outcome inside it, and anything slower takes the
+    route's established in-flight answer (signup saved, welcome
+    carried by the activation thread and the fallback watcher)
+    instead of racing the boundary and losing. The env override
+    exists for the acceptance tests; it is clamped to [1, 28] so a
+    bad value can neither recreate the escape nor starve a send."""
+    try:
+        _b = float(os.environ.get('SIGNUP_ANSWER_BUDGET_SECONDS', '20'))
+    except Exception:
+        _b = 20.0
+    if not (1.0 <= _b <= 28.0):
+        _b = 20.0
+    return _b
+
+
 def _start_trial_impl():
+    # Fix 3B: the answer deadline is anchored HERE, at request
+    # receipt — not at the moment the welcome wait happens to
+    # start. The old shape ran the route's pre-wait work (record
+    # writes, attribution, a Celery publish attempt that can stall
+    # against a dead broker) and THEN waited a fresh 30s, so the
+    # answer's production time was unbounded and crossed the
+    # platform's ~30s boundary exactly on the slow signups.
+    _req_t0 = time.time()
     if request.method == 'OPTIONS':
         return jsonify({'ok': True}), 200
     # A++ RATE LIMIT: Check rate limit by IP
@@ -5356,9 +5395,45 @@ def _start_trial_impl():
                 from celery_app import _get_task
                 schedule_trial_sequence = _get_task('schedule_trial_sequence')
                 if schedule_trial_sequence:
-                    schedule_trial_sequence.delay(email, preferred_topic, trial_expires_at)
-                    _celery_queued = True
-                    logger.info(f"[TRIAL_DRIP] Scheduled 4-email sequence for {email} ({preferred_topic}) via Celery")
+                    # Fix 3B (2026-12-11): the publish attempt is
+                    # BOUNDED. A broker that takes the connection
+                    # and then stalls — or a publish retrying
+                    # against a dead one — used to hold this
+                    # request open for as long as it liked, on top
+                    # of the welcome wait; the answer then crossed
+                    # the platform's ~30s boundary and the customer
+                    # met the boundary's own error page. The attempt
+                    # now runs on a side thread with a 5s join: a
+                    # publish that completes inside the bound is
+                    # queued exactly as before; one that does not
+                    # is treated as not queued and the watcher path
+                    # carries the welcome, exactly as a raised
+                    # publish always has. (A late-landing publish
+                    # can still schedule the drip; the day-0 send
+                    # stays sentinel-guarded in this process and
+                    # send-key-guarded across processes.)
+                    _pub = {}
+
+                    def _publish_trial_sequence():
+                        try:
+                            schedule_trial_sequence.delay(email, preferred_topic, trial_expires_at)
+                            _pub['ok'] = True
+                        except Exception as _pub_e:
+                            _pub['error'] = _pub_e
+
+                    _pub_thread = threading.Thread(
+                        target=_publish_trial_sequence, daemon=True)
+                    _pub_thread.start()
+                    _pub_thread.join(5.0)
+                    if _pub.get('ok'):
+                        _celery_queued = True
+                        logger.info(f"[TRIAL_DRIP] Scheduled 4-email sequence for {email} ({preferred_topic}) via Celery")
+                    else:
+                        if _pub_thread.is_alive():
+                            logger.error(f"[TRIAL_DRIP] Celery scheduling did not complete inside 5s for {email} — watcher fallback carries the welcome (Fix 3B bounded publish)")
+                        else:
+                            logger.error(f"[TRIAL_DRIP] Unexpected error during scheduling: {_pub.get('error')}")
+                        _spawn_trial_watcher()
                 else:
                     logger.warning("[TRIAL_DRIP] Celery is inactive (no Redis) — A++ async fallback (non-blocking).")
                     _spawn_trial_watcher()
@@ -5375,8 +5450,16 @@ def _start_trial_impl():
         # Still genuinely in flight at the bound -> ok, with the
         # watcher as backstop. (The page already tells the customer
         # a first launch may take up to 30 seconds.)
+        # Fix 3B (2026-12-11): the bound is the answer budget
+        # measured from REQUEST RECEIPT (_req_t0 +
+        # _signup_answer_budget_seconds()), not a fresh 30s from
+        # here — pre-wait work no longer extends the answer past
+        # the platform's ~30s boundary. The in-flight answer's
+        # meaning is unchanged: it claims the SIGNUP (saved, on the
+        # record), never the welcome; a failure already recorded
+        # inside the budget still answers the honest 503 below.
         if plan == 'trial' and not _celery_queued:
-            _wait_deadline = time.time() + 30
+            _wait_deadline = _req_t0 + _signup_answer_budget_seconds()
             while time.time() < _wait_deadline:
                 if email in _trial_activation_sent:
                     break

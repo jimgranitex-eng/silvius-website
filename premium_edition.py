@@ -108,20 +108,42 @@ def rotation_order(lead_topic, on_date):
 
 def _candidates(fetch_all_fn, topic, candidate_limit=200):
     """The claim_one candidate read, shared shape (falls back to
-    the older schema without raw_source_data, as claim_one does)."""
-    try:
-        rows = fetch_all_fn(
-            "SELECT id, finished_newsletter, raw_source_data, created_at "
-            "FROM content_reservoir WHERE niche_topic = ? AND is_used = 0 "
-            "ORDER BY id DESC LIMIT ?",
-            (topic, candidate_limit)) or []
-    except Exception:
-        rows = fetch_all_fn(
-            "SELECT id, finished_newsletter, created_at "
-            "FROM content_reservoir WHERE niche_topic = ? AND is_used = 0 "
-            "ORDER BY id DESC LIMIT ?",
-            (topic, candidate_limit)) or []
-    return [dict(r) for r in rows]
+    the older schema without raw_source_data, as claim_one does).
+    Fix 3A (2026-12-11): reads the topic's whole shelf — the sector
+    name plus the reservoir shelf names reservoir_policy maps it
+    to — merged newest-first and deduped by id, the same meeting
+    of the two vocabularies claim_one performs."""
+    _col_sets = (
+        "id, finished_newsletter, raw_source_data, created_at",
+        "id, finished_newsletter, created_at",
+    )
+    for _cols in _col_sets:
+        merged = {}
+        failed = False
+        for _topic in _rp.topic_aliases(topic):
+            try:
+                part = fetch_all_fn(
+                    "SELECT " + _cols + " FROM content_reservoir "
+                    "WHERE niche_topic = ? AND is_used = 0 "
+                    "ORDER BY id DESC LIMIT ?",
+                    (_topic, candidate_limit))
+            except Exception:
+                failed = True
+                break
+            for _r in (part or []):
+                _d = dict(_r)
+                _rid = _d.get('id')
+                if _rid is not None and _rid not in merged:
+                    merged[_rid] = _d
+                elif _rid is None:
+                    merged[id(_d)] = _d
+        if failed:
+            continue
+        out = sorted(
+            merged.values(),
+            key=lambda r: (r.get('id') is None, -(r.get('id') or 0)))
+        return out[:candidate_limit]
+    return []
 
 
 def claim_extra(fetch_all_fn, lead_topic, on_date, paid_tier=True,

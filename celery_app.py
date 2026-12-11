@@ -310,9 +310,9 @@ def _register_tasks():
 
         # Get article content — CC-6 claim rules (trial path: not a
         # paid tier, but the news age cap still applies).
-        # Language-first (Customer-Journey Fix Wave, Finding 7):
-        # the drip letter comes from the subscriber's own maze
-        # language; the unfiltered claim is the logged fallback.
+        # Language-hard (Customer-Journey Fix Wave, Finding 7;
+        # Fix 3A, 2026-12-11): the drip letter comes from the
+        # subscriber's own maze language or not at all.
         seed_reservoir_if_empty(topic)
         from app import execute_sql as _exec_sql
         import reservoir_policy as _rp
@@ -330,10 +330,11 @@ def _register_tasks():
         row = _rp.claim_one(
             lambda sql, params: _exec_sql(sql, params),
             topic, paid_tier=False, language=_drip_lang)
-        if not row and _drip_lang != 'en':
-            row = _rp.claim_one(
-                lambda sql, params: _exec_sql(sql, params),
-                topic, paid_tier=False)
+        # Fix 3A (2026-12-11): no any-language fallback — the same
+        # language law as the app.py welcome and drip copies. No
+        # in-language claim (the claim already reads the topic's
+        # shelf aliases) -> the no-content outcome below, never an
+        # English letter served as the customer's own.
         if not row:
             return cfg["subject"], f"<p>Trial content for {topic} is being prepared. Check back shortly.</p>", None
 

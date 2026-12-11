@@ -357,9 +357,17 @@ class TestJourneyApp(_AppBase):
         self.assertTrue(resp.get_json().get('ok'))
 
     # Finding 7: the language is stored on the subscriber.
+    # Fix 3A (2026-12-11) seed note: the Spanish article is banked
+    # under its reservoir shelf name, 'Culinary Arts & Recipes'.
+    # Banked under 'Food' it never reached this signup even before
+    # Fix 3A — the at-signup seed purge deleted it and the 200
+    # below was produced by serving the just-generated ENGLISH
+    # piece to the Spanish customer, the exact serve Fix 3A gates.
+    # The Finding-7 assertion (the stored language) is unchanged.
     def test_signup_stores_language(self):
         os.environ['ALLOW_SIMULATE_DELIVERY'] = '1'
-        self._seed_article('Food', 'CARTA-ES', language='es')
+        self._seed_article('Culinary Arts & Recipes', 'CARTA-ES',
+                           language='es')
         resp = self.client.post('/start-trial', json={
             'email': 'hola@example.com', 'topic': 'Food',
             'language': 'es'})
