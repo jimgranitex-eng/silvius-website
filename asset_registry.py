@@ -1158,6 +1158,36 @@ def seed_rights_from_q983(conn, manifest_path):
     return count
 
 
+SEED_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                         "asset_rights_seed.json")
+
+
+def seed_rights_from_seed_file(conn, seed_path=None):
+    """Seed asset_rights from the shipped rights record
+    (asset_rights_seed.json — RIGHTS-MANIFEST-2026-12-08: the deployed
+    GLOBAL_IMAGE_MAP pool + the barred publisher class). This is the
+    ONE loader for that file: scripts/backfill_asset_registry.py runs
+    it as the deploy precondition, and app.py's boot convergence runs
+    it whenever the table is empty — a fresh-boot book (Render) can
+    never be reached by the local backfill, so without the boot leg
+    the precondition could never execute there and the asset gate
+    refused every photographed letter (refused_asset_gate,
+    2026-12-11). Idempotent by ref_key (record_rights upserts).
+    Raises on a missing/malformed seed file: a caller that must not
+    fail (boot) catches and logs, and the gate stays fail-closed on
+    the empty record. Returns the number of entries recorded."""
+    seed_path = seed_path or SEED_FILE
+    with open(seed_path, encoding="utf-8") as fh:
+        seed = json.load(fh)
+    count = 0
+    for entry in seed.get("rights", []) + seed.get("barred", []):
+        record_rights(conn, entry["ref_key"], entry["kind"], entry["licence"],
+                      entry["basis"], entry["manifest_ref"],
+                      actor="rights-seed")
+        count += 1
+    return count
+
+
 # ---------------------------------------------------------------------
 # Registry census
 # ---------------------------------------------------------------------

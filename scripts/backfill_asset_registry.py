@@ -36,15 +36,11 @@ def main():
     conn.row_factory = sqlite3.Row
     ar.ensure_tables(conn)
 
-    # 1) Rights seed
+    # 1) Rights seed — the ONE loader for the seed file, shared with
+    # app.py's boot convergence (which seeds a fresh-boot book whose
+    # table is empty, since this local script can never reach it).
     seed_path = os.path.join(BASE, "asset_rights_seed.json")
-    with open(seed_path, encoding="utf-8") as fh:
-        seed = json.load(fh)
-    n_rights = 0
-    for entry in seed.get("rights", []) + seed.get("barred", []):
-        ar.record_rights(conn, entry["ref_key"], entry["kind"], entry["licence"],
-                         entry["basis"], entry["manifest_ref"], actor="rights-seed")
-        n_rights += 1
+    n_rights = ar.seed_rights_from_seed_file(conn, seed_path)
     print(f"rights seeded: {n_rights}")
 
     # 2) Send-history backfill. This tree's subscriber_issues shape (app.py's

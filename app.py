@@ -762,8 +762,11 @@ def is_valid_image(url: str, timeout: int = 3) -> bool:
 
 def _rights_recorded_photo_ids():
     """Unsplash photo IDs on the asset-rights record, or None when the
-    record has not been seeded on this database yet (deploy precondition:
-    scripts/backfill_asset_registry.py seeds it from asset_rights_seed.json)."""
+    record has not been seeded on this database yet (seeded from
+    asset_rights_seed.json by boot convergence in ensure_basic_tables
+    whenever the table is empty, and by the deploy-precondition script
+    scripts/backfill_asset_registry.py on local books — one loader:
+    asset_registry.seed_rights_from_seed_file)."""
     try:
         import asset_registry as _ar
         from db import get_connection as _get_conn
@@ -994,6 +997,36 @@ def ensure_basic_tables():
             _boot_conn.commit()
         except Exception as _rcol_e:
             logger.debug('reservoir column convergence failed: %s', _rcol_e)
+        try:
+            # Asset-rights boot seed (Customer-Journey follow-up,
+            # 2026-12-11): seeding asset_rights from the shipped
+            # asset_rights_seed.json was a stated deploy precondition
+            # (scripts/backfill_asset_registry.py), but the backfill
+            # is a local-DB script and no admin endpoint runs it — on
+            # a fresh-boot book (Render's ephemeral filesystem) the
+            # precondition could never execute, so the asset gate
+            # refused every photographed welcome letter
+            # (refused_asset_gate) while signups saved honestly. Seed
+            # at boot whenever the table is EMPTY, through the
+            # backfill's own loader (asset_registry.
+            # seed_rights_from_seed_file — one implementation). The
+            # gate itself is untouched: a missing or malformed seed
+            # file leaves the table empty, the refusal is logged
+            # below, boot still succeeds, and the gate keeps refusing
+            # (fail-closed).
+            import asset_registry as _ar_boot
+            _ar_boot.ensure_tables(_boot_conn)
+            _rights_n = _boot_conn.execute(
+                "SELECT COUNT(*) FROM asset_rights").fetchone()[0]
+            if _rights_n == 0:
+                _seeded_n = _ar_boot.seed_rights_from_seed_file(_boot_conn)
+                logger.info(
+                    'asset-rights boot seed: %s records seeded from '
+                    'asset_rights_seed.json', _seeded_n)
+        except Exception as _ar_e:
+            logger.warning(
+                'asset-rights boot seed failed — the asset gate '
+                'stays fail-closed on the empty record: %s', _ar_e)
     except Exception as _boot_e:
         logger.debug('boot schema convergence failed: %s', _boot_e)
 
