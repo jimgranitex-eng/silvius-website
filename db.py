@@ -50,6 +50,11 @@ CANONICAL_TABLES: Dict[str, str] = {
             past_due_since TEXT,
             cancelled_at TEXT,
             cancel_reason TEXT,
+            language TEXT,
+            preferred_frequency TEXT,
+            lane TEXT,
+            tier TEXT,
+            country TEXT,
             created_at TEXT DEFAULT CURRENT_TIMESTAMP
         )
     ''',
@@ -88,6 +93,12 @@ CANONICAL_TABLES: Dict[str, str] = {
             raw_source_data TEXT,
             raw_newsletter TEXT,
             sanitized_at TEXT,
+            language TEXT,
+            lane TEXT,
+            hero_image_url TEXT,
+            issue_no INTEGER,
+            blueprint TEXT,
+            fingerprint TEXT,
             is_used INTEGER DEFAULT 0,
             created_at TEXT DEFAULT CURRENT_TIMESTAMP
         )

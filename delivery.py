@@ -1,5 +1,5 @@
 """
-Email delivery system for Silvius Empire.
+Email delivery system for Silvius.
 3-tier fallback: Resend SDK -> HTTP POST -> Simulation -> Blocked.
 
 All delivery attempts are logged to delivery_logs table.
@@ -40,8 +40,13 @@ def delivery_agent_send(
         get_app_setting_fn: Function to check app settings (kill switch, etc.)
         resend_client: Initialized Resend SDK client (optional)
     """
-    sender = os.environ.get('SENDER_EMAIL', 'onboarding@resend.dev')
-    display = os.environ.get('SENDER_DISPLAY_NAME', 'Silvius Empire')
+    # One sender identity (Customer-Journey Fix Wave, Finding 9):
+    # hello@silvius.world — the address the FAQ tells customers to
+    # whitelist. (A Render env override of SENDER_EMAIL /
+    # SENDER_DISPLAY_NAME still wins; the house values are the
+    # defaults every path now agrees on.)
+    sender = os.environ.get('SENDER_EMAIL', 'hello@silvius.world')
+    display = os.environ.get('SENDER_DISPLAY_NAME', 'Silvius')
     api_key = os.environ.get('RESEND_API_KEY', '')
 
     # Security gates
@@ -93,6 +98,38 @@ def delivery_agent_send(
             )
         except Exception as e:
             logger.debug('Failed to insert suppression refusal log: %s', e)
+        return False
+
+    # ---- Content guard (Customer-Journey Fix Wave, Finding 3 —
+    # mirrors app.py's choke point): no letter carrying an unfilled
+    # template placeholder or an internal build marker leaves
+    # through this parallel send copy either. The 2026-12-10
+    # customer letter printed a literal "{article_id}" and an
+    # internal build string; the guard makes that class of defect
+    # undeliverable on every path. Fail-closed on guard error.
+    try:
+        import customer_surface as _cs_guard
+        _guard_extra = []
+        try:
+            from app import CURRENT_ENGINE_VERSION as _cev_g, FORENSIC_AUDIT_STAMP as _fas_g
+            _guard_extra = [_cev_g, _fas_g]
+        except Exception:
+            pass
+        _guard_reason = _cs_guard.guard_reason(
+            subject, html_content, extra_markers=_guard_extra)
+    except Exception as _cg_e:
+        logger.warning("[CONTENT-GUARD] Delivery to %s refused: guard error (fail-closed): %s", target_email, _cg_e)
+        return False
+    if _guard_reason:
+        logger.warning("[CONTENT-GUARD] Delivery to %s refused: %s", target_email, _guard_reason)
+        try:
+            execute_sql(
+                "INSERT INTO delivery_logs (target_email, subject, status, provider_response, created_at) VALUES (?, ?, 'refused_content_guard', ?, CURRENT_TIMESTAMP)",
+                (target_email, subject, _guard_reason[:400]),
+                commit=True,
+            )
+        except Exception as e:
+            logger.debug('Failed to insert content-guard refusal log: %s', e)
         return False
 
     # ---- Asset gate + per-customer duplicate gate (CC-5/CC-1,
@@ -224,6 +261,47 @@ def delivery_agent_send(
         except Exception as lg_err:
             logger.warning("LegalGuard failed (non-blocking): %s", lg_err)
 
+    # ---- Unsubscribe (Customer-Journey Fix Wave, Finding 1 —
+    # mirrors app.py): EVERY send carries the working one-click
+    # unsubscribe link in the body, in the customer's own language,
+    # plus the List-Unsubscribe headers (attached to both provider
+    # payloads below). This parallel copy previously sent with
+    # neither. Fail-closed: an injection failure refuses the send
+    # rather than mailing a letter the customer cannot leave.
+    _unsub_url = ''
+    try:
+        import customer_surface as _cs_unsub
+        try:
+            from app import TOKEN_SECRET as _unsub_secret
+        except Exception:
+            _unsub_secret = (os.environ.get('GRADE_TOKEN_SECRET')
+                             or os.environ.get('TOKEN_SECRET')
+                             or 'silvius-grade-lab-secret')
+        _unsub_lang = 'en'
+        try:
+            _lang_row = _fetch_one(
+                "SELECT language FROM subscribers WHERE email = ?",
+                (target_email,))
+            if _lang_row:
+                _unsub_lang = _cs_unsub.normalize_language(
+                    _lang_row.get('language'))
+        except Exception:
+            pass
+        _unsub_base = (os.environ.get('BASE_URL')
+                       or 'https://silvius.world').rstrip('/')
+        _unsub_url = _cs_unsub.unsubscribe_url(
+            target_email, _unsub_secret, base_url=_unsub_base)
+        html_content = _cs_unsub.inject_unsubscribe(
+            html_content, target_email, _unsub_secret,
+            base_url=_unsub_base, language=_unsub_lang)
+    except Exception as _unsub_e:
+        logger.warning("[UNSUBSCRIBE] Delivery to %s refused: injection failed (fail-closed): %s", target_email, _unsub_e)
+        return False
+    _unsub_headers = {
+        'List-Unsubscribe': f'<{_unsub_url}>',
+        'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click',
+    } if _unsub_url else {}
+
     # ---- Per-issue grading block (James's order 2026-12-10 01:52 ET):
     # the parallel send copy injects the identical block as app.py's
     # choke point (one implementation, issue_grading) — per-recipient,
@@ -302,6 +380,7 @@ def delivery_agent_send(
                     'to': target_email,
                     'subject': subject,
                     'html': html_content,
+                    'headers': _unsub_headers,
                 })
                 try:
                     import send_integrity as _si5
@@ -322,6 +401,7 @@ def delivery_agent_send(
                 'to': target_email,
                 'subject': subject,
                 'html': html_content,
+                'headers': _unsub_headers,
             }
             # Assurance Pass 2026-12-10 (Leg 1/3): stable idempotency key for
             # this logical send (recipient + subject + exact HTML), so a

@@ -64,6 +64,40 @@ class LandingPageTests(unittest.TestCase):
         cls.client = app_module.app.test_client()
         cls.page = cls.client.get('/sales').get_data(as_text=True)
 
+    def setUp(self):
+        # Customer-Journey Fix Wave (Finding 8): a signup answers ok
+        # only when its welcome send is confirmed — a failed send is
+        # an honest error, never a silent ok. The signup tests below
+        # therefore run the door in a working-delivery lab: simulated
+        # sends on, and the asset-rights record seeded (the deploy
+        # precondition, scripts/backfill_asset_registry.py) so the
+        # photographed welcome letter passes the asset gate. That is
+        # the state their 200 assertions always described.
+        os.environ['ALLOW_SIMULATE_DELIVERY'] = '1'
+        try:
+            import json
+            import asset_registry as _ar
+            from db import get_connection as _gc
+            _c = _gc()
+            try:
+                _ar.ensure_tables(_c)
+            finally:
+                _c.close()
+            with open(os.path.join(REPO_ROOT, 'asset_rights_seed.json'),
+                      encoding='utf-8') as _f:
+                _seed = json.load(_f)
+            for _rec in _seed.get('rights', []):
+                self.m.execute_sql(
+                    "INSERT OR IGNORE INTO asset_rights "
+                    "(ref_key, kind, licence, basis, manifest_ref, "
+                    "recorded_at) VALUES (?, ?, ?, ?, ?, "
+                    "CURRENT_TIMESTAMP)",
+                    (_rec.get('ref_key'), _rec.get('kind'),
+                     _rec.get('licence'), _rec.get('basis'),
+                     _rec.get('manifest_ref')), commit=True)
+        except Exception:
+            pass
+
     # ---------- the route + the copy contract ----------
 
     def test_01_sales_route_serves_200(self):

@@ -19,7 +19,8 @@ def delivery_agent_send(target_email, subject, html_content, api_key, allow_sim=
         return False
 
     try:
-        sender_email = os.environ.get('SENDER_EMAIL', 'admin@silvius.world')
+        # One sender identity (Customer-Journey Fix Wave, Finding 9).
+        sender_email = os.environ.get('SENDER_EMAIL', 'hello@silvius.world')
         response = requests.post(
             "https://api.resend.com/emails",
             headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},

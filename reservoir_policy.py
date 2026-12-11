@@ -184,7 +184,8 @@ def row_is_claimable(row, paid_tier=False, now=None, news_age_days=NEWS_AGE_DAYS
 
 
 def claim_one(fetch_all_fn, topic, paid_tier=False, now=None,
-              news_age_days=NEWS_AGE_DAYS, candidate_limit=200):
+              news_age_days=NEWS_AGE_DAYS, candidate_limit=200,
+              language=None):
     """Claim selection shared by the beat copies.
 
     fetch_all_fn(sql, params) must return dict-like rows. Candidates
@@ -193,21 +194,44 @@ def claim_one(fetch_all_fn, topic, paid_tier=False, now=None,
     returned, or None when no claimable stock exists (the caller then
     seeds/skips — it must NOT fall back to stale or, for paid tiers,
     invented stock).
+
+    language (Customer-Journey Fix Wave, 2026-12-10): when given,
+    candidates are restricted to the customer's maze language
+    (COALESCE(language,'en') — rows banked before the column existed
+    are English). None claimable in-language returns None; the
+    CALLER decides whether an any-language claim is acceptable and
+    must log it when it serves one — a silent language fallback is
+    the defect the outside test named. On a book whose reservoir has
+    no language column at all, the filter degrades to the plain
+    topic claim (the column's absence is a schema state, not a
+    customer state).
     """
-    try:
-        rows = fetch_all_fn(
-            "SELECT id, finished_newsletter, raw_source_data, created_at "
-            "FROM content_reservoir WHERE niche_topic = ? AND is_used = 0 "
-            "ORDER BY id DESC LIMIT ?",
-            (topic, candidate_limit)) or []
-    except Exception:
-        # Older schemas without raw_source_data: degrade honestly —
-        # classification then rests on the piece text alone.
-        rows = fetch_all_fn(
-            "SELECT id, finished_newsletter, created_at "
-            "FROM content_reservoir WHERE niche_topic = ? AND is_used = 0 "
-            "ORDER BY id DESC LIMIT ?",
-            (topic, candidate_limit)) or []
+    rows = None
+    if language:
+        try:
+            rows = fetch_all_fn(
+                "SELECT id, finished_newsletter, raw_source_data, created_at "
+                "FROM content_reservoir WHERE niche_topic = ? AND is_used = 0 "
+                "AND COALESCE(language, 'en') = ? "
+                "ORDER BY id DESC LIMIT ?",
+                (topic, language, candidate_limit))
+        except Exception:
+            rows = None
+    if rows is None:
+        try:
+            rows = fetch_all_fn(
+                "SELECT id, finished_newsletter, raw_source_data, created_at "
+                "FROM content_reservoir WHERE niche_topic = ? AND is_used = 0 "
+                "ORDER BY id DESC LIMIT ?",
+                (topic, candidate_limit)) or []
+        except Exception:
+            # Older schemas without raw_source_data: degrade honestly —
+            # classification then rests on the piece text alone.
+            rows = fetch_all_fn(
+                "SELECT id, finished_newsletter, created_at "
+                "FROM content_reservoir WHERE niche_topic = ? AND is_used = 0 "
+                "ORDER BY id DESC LIMIT ?",
+                (topic, candidate_limit)) or []
     rows = [dict(r) for r in rows]
     for row in rows:
         if row_is_claimable(row, paid_tier=paid_tier, now=now,

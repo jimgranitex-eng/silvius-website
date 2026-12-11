@@ -929,19 +929,71 @@ def ensure_basic_tables():
         except Exception as _pass_e:
             logger.debug('passes boot convergence failed: %s', _pass_e)
         try:
+            # Finding 10 (Customer-Journey Fix Wave, 2026-12-10;
+            # fire-drill re-run RD2 20261211T034016Z): the drill's
+            # restored book 500'd the admin scheduler-board AGAIN —
+            # this list carried preferred_delivery_time +
+            # last_newsletter_sent_at but not timezone, which the
+            # board selects. Same failure class as the morning's
+            # finding, one column later. The list is now THE AUDITED
+            # UNION: every column any admin/monitoring/scheduler
+            # query in this tree selects from subscribers (both book
+            # shapes — the repo lineage and the lab lineage — plus
+            # the language entrance's columns), so the class closes,
+            # not just the instance. A new column referenced by a
+            # query belongs HERE in the same change that adds the
+            # query. Additive-only, like everything at boot.
             _sub_cols = [r[1] for r in _boot_conn.execute(
                 "PRAGMA table_info(subscribers)").fetchall()]
-            for _col, _ddl in (
-                ('preferred_delivery_time',
-                 "ALTER TABLE subscribers ADD COLUMN preferred_delivery_time TEXT"),
-                ('last_newsletter_sent_at',
-                 "ALTER TABLE subscribers ADD COLUMN last_newsletter_sent_at TEXT"),
+            for _col in (
+                'preferred_delivery_time', 'last_newsletter_sent_at',
+                'timezone', 'verified_at', 'join_date', 'last_engaged',
+                'topic_preference', 'trial_expires_at',
+                'square_customer_id', 'square_subscription_id',
+                'customer_no', 'period_ends_at', 'past_due_since',
+                'cancelled_at', 'cancel_reason',
+                'language', 'preferred_frequency',
+                'lane', 'tier', 'country', 'delivery_time',
+                'last_issue_date', 'conversion_sent_at',
+                'referral_code', 'referred_by', 'archive_unlocked',
+                'unsubscribed_at', 'winback_sent_at', 'paused_until',
+                'period_started_at', 'activated_at',
+                'activation_sent_at', 'renewal_sent_at',
             ):
                 if _sub_cols and _col not in _sub_cols:
-                    _boot_conn.execute(_ddl)
+                    _boot_conn.execute(
+                        f"ALTER TABLE subscribers ADD COLUMN {_col} TEXT")
             _boot_conn.commit()
         except Exception as _col_e:
             logger.debug('subscribers column convergence failed: %s', _col_e)
+        try:
+            # The reservoir's maze columns (language/lane and the
+            # refill lineage's fields): claim queries reference them
+            # on the lab-shaped book; a restored repo-shaped book
+            # must converge too, or the language claim degrades.
+            _res_cols = [r[1] for r in _boot_conn.execute(
+                "PRAGMA table_info(content_reservoir)").fetchall()]
+            for _col, _ddl in (
+                ('raw_source_data',
+                 "ALTER TABLE content_reservoir ADD COLUMN raw_source_data TEXT"),
+                ('language',
+                 "ALTER TABLE content_reservoir ADD COLUMN language TEXT"),
+                ('lane',
+                 "ALTER TABLE content_reservoir ADD COLUMN lane TEXT"),
+                ('hero_image_url',
+                 "ALTER TABLE content_reservoir ADD COLUMN hero_image_url TEXT"),
+                ('issue_no',
+                 "ALTER TABLE content_reservoir ADD COLUMN issue_no INTEGER"),
+                ('blueprint',
+                 "ALTER TABLE content_reservoir ADD COLUMN blueprint TEXT"),
+                ('fingerprint',
+                 "ALTER TABLE content_reservoir ADD COLUMN fingerprint TEXT"),
+            ):
+                if _res_cols and _col not in _res_cols:
+                    _boot_conn.execute(_ddl)
+            _boot_conn.commit()
+        except Exception as _rcol_e:
+            logger.debug('reservoir column convergence failed: %s', _rcol_e)
     except Exception as _boot_e:
         logger.debug('boot schema convergence failed: %s', _boot_e)
 
@@ -949,7 +1001,10 @@ def ensure_basic_tables():
         CREATE TABLE IF NOT EXISTS content_reservoir (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             niche_topic TEXT, finished_newsletter TEXT, is_used INTEGER DEFAULT 0,
-            created_at TEXT DEFAULT CURRENT_TIMESTAMP
+            created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+            raw_source_data TEXT, language TEXT, lane TEXT,
+            hero_image_url TEXT, issue_no INTEGER,
+            blueprint TEXT, fingerprint TEXT
         )
     ''', commit=True)
 
@@ -3377,8 +3432,13 @@ def delivery_agent_send(target_email, subject, html_content, article_id=None):
     Always record an entry in `delivery_logs`.
     Includes deliverability optimizations: multipart/alternative, proper headers, text version.
     """
-    sender = os.environ.get('SENDER_EMAIL', 'onboarding@resend.dev')
-    display = os.environ.get('SENDER_DISPLAY_NAME', 'Silvius Empire')
+    # One sender identity (Customer-Journey Fix Wave, Finding 9):
+    # hello@silvius.world is the address the FAQ and the support bot
+    # have always told customers to whitelist; the mail must actually
+    # come from it. The house name is "Silvius" everywhere a customer
+    # looks — the "Silvius Empire" alternation is retired.
+    sender = os.environ.get('SENDER_EMAIL', 'hello@silvius.world')
+    display = os.environ.get('SENDER_DISPLAY_NAME', 'Silvius')
     api_key = os.environ.get('RESEND_API_KEY', '')
 
     # A++ SECURITY GATE: Check Kill Switch and Delivery Division
@@ -3442,6 +3502,35 @@ def delivery_agent_send(target_email, subject, html_content, article_id=None):
             )
         except Exception as e:
             logger.debug('Failed to insert suppression refusal log: %s', e)
+        return False
+
+    # ---- Customer-surface guard (Customer-Journey Fix Wave,
+    # 2026-12-10, Finding 3): no unfilled placeholder and no internal
+    # build marker may ever reach a customer's inbox. The outside
+    # test found the literal "{article_id}" in a letter masthead and
+    # an internal engine build string in its footer. The check runs
+    # on the authored HTML before the asset gate, and REFUSES the
+    # send: a refusal is a delivery_logs row staff can see; a leaked
+    # placeholder is something the customer sees forever. Fail-closed
+    # on a guard error, the legal gate's discipline.
+    try:
+        import customer_surface as _cs_guard
+        _guard_reason = _cs_guard.guard_reason(
+            subject, html_content,
+            extra_markers=(CURRENT_ENGINE_VERSION, FORENSIC_AUDIT_STAMP))
+    except Exception as _cg_e:
+        logger.warning("[CONTENT-GUARD] Delivery to %s refused: guard error (fail-closed): %s", target_email, _cg_e)
+        return False
+    if _guard_reason:
+        logger.error("[CONTENT-GUARD] Delivery to %s refused: %s", target_email, _guard_reason)
+        try:
+            execute_sql(
+                "INSERT INTO delivery_logs (target_email, subject, status, provider_response, created_at) VALUES (?, ?, 'refused_content_guard', ?, CURRENT_TIMESTAMP)",
+                (target_email, subject, str(_guard_reason)[:400]),
+                commit=True,
+            )
+        except Exception as e:
+            logger.debug('Failed to insert content-guard refusal log: %s', e)
         return False
 
     # ---- Asset gate (step 2.5): Asset-ID + Similarity Law + legal policy ----
@@ -3543,6 +3632,37 @@ def delivery_agent_send(target_email, subject, html_content, article_id=None):
             })
         except Exception as lg_err:
             logger.warning("Legal footer failed (non-blocking): %s", lg_err)
+
+    # ---- Unsubscribe link in the BODY (Customer-Journey Fix Wave,
+    # Finding 1 — the top defect): /sales promises "Every briefing
+    # carries an unsubscribe link", the FAQ promises "click
+    # Unsubscribe at the bottom of any newsletter", and the legal
+    # footer above tells the reader to use "the one-click
+    # unsubscribe link in this email" — the trial email the outside
+    # test received carried NO such link, only the header. The
+    # signed link now rides in the body of every send, worded in the
+    # subscriber's language. Fail-closed: an email that cannot carry
+    # its unsubscribe link does not go out.
+    try:
+        import customer_surface as _cs_unsub
+        _ulang = 'en'
+        try:
+            _urow = fetch_one(
+                "SELECT language FROM subscribers WHERE email = ?",
+                (target_email,))
+            if _urow:
+                _ulang = _cs_unsub.normalize_language(
+                    _urow.get('language'))
+        except Exception:
+            pass
+        html_content = _cs_unsub.inject_unsubscribe(
+            html_content, target_email, TOKEN_SECRET,
+            base_url=(os.environ.get('BASE_URL')
+                      or 'https://silvius.world'),
+            language=_ulang)
+    except Exception as _unsub_e:
+        logger.error("[UNSUBSCRIBE-GATE] Delivery to %s refused: unsubscribe injection failed: %s", target_email, _unsub_e)
+        return False
 
     # ---- Per-issue grading block (James's order 2026-12-10 01:52 ET):
     # every delivered letter carries the grade of the letter itself —
@@ -3676,7 +3796,7 @@ def delivery_agent_send(target_email, subject, html_content, article_id=None):
             'List-Unsubscribe': f'<mailto:unsubscribe@silvius.world>, <https://silvius.world/unsubscribe?token={_unsub_token(target_email)}>',
             'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click',
             'X-Entity-Ref-ID': f"silvius-{int(time.time())}",
-            'X-Mailer': 'Silvius Empire Intelligence',
+            'X-Mailer': 'Silvius',
             'Idempotency-Key': _idem_key,
         }
     }
@@ -3767,6 +3887,7 @@ def delivery_agent_send(target_email, subject, html_content, article_id=None):
 # Phase 2 fix: Thread-safe sentinel sets to prevent double-dispatch
 _trial_activation_sent: set = set()       # Emails that already received a full briefing
 _trial_generation_in_progress: set = set() # Emails currently being generated (race guard)
+_trial_activation_failed: set = set()     # Emails whose full briefing failed/refused (Finding 8: signup must never be accepted silently — start_trial reads this set before it answers ok)
 
 def _enqueue_trial_activation(payload):
     em = (payload.get('email') or '').strip()
@@ -3784,12 +3905,30 @@ def _enqueue_trial_activation(payload):
         return
     _trial_generation_in_progress.add(em)  # Lock this email against concurrent generation
     
+    # A fresh attempt clears any older failure mark for this email —
+    # the mark describes the LATEST attempt's outcome, nothing older.
+    _trial_activation_failed.discard(em)
+
     # Resolve plan type for email targeting
     raw_plan = payload.get('plan') or 'trial'
     if 'trial' in str(raw_plan).lower():
         plan_type = 'trial'
     else:
         plan_type = 'premium'
+
+    # The customer's language + cadence (Customer-Journey Fix Wave,
+    # Findings 2/7): the letter is claimed from the customer's own
+    # maze language and labelled with the cadence he chose — never a
+    # hard-coded one.
+    _lang = 'en'
+    _freq = 'daily'
+    try:
+        import customer_surface as _csl
+        _lang = _csl.normalize_language(payload.get('language'))
+        if str(payload.get('preferred_frequency') or '').lower().startswith('week'):
+            _freq = 'weekly'
+    except Exception:
+        pass
 
     # Persist to delivery_logs for durable auditing
     try:
@@ -3826,9 +3965,19 @@ def _enqueue_trial_activation(payload):
         if not content_html:
             try:
                 import reservoir_policy as _rp
+                # Language-first claim (Finding 7): the customer's
+                # own maze cell. No claimable stock in-language ->
+                # an any-language claim, LOGGED — a language fallback
+                # is a visible event, never a silent one.
                 row = _rp.claim_one(
                     lambda sql, params: execute_sql(sql, params),
-                    tp, paid_tier=(plan_type == 'premium'))
+                    tp, paid_tier=(plan_type == 'premium'),
+                    language=_lang)
+                if not row and _lang != 'en':
+                    logger.info('[TRIAL] no claimable %s stock for topic %s — any-language claim for %s (language fallback, logged)', _lang, tp, em)
+                    row = _rp.claim_one(
+                        lambda sql, params: execute_sql(sql, params),
+                        tp, paid_tier=(plan_type == 'premium'))
                 row_dict = row if row else {}
                 article_id = row_dict.get('id')
                 content_html = row_dict.get('finished_newsletter')
@@ -3842,11 +3991,18 @@ def _enqueue_trial_activation(payload):
             try:
                 execute_sql("UPDATE content_reservoir SET is_used = 1 WHERE id = ?", (article_id,), commit=True)
 
-                # CRITICAL: Replace placeholders in content
+                # CRITICAL: Replace placeholders in content.
+                # Customer-Journey Fix Wave (Finding 3): the engine
+                # version / audit stamp placeholders are STRIPPED,
+                # never filled — those strings are internal build
+                # markers and printing them in a customer letter is
+                # the defect itself. The send-path content guard is
+                # the backstop if any other marker survives.
                 final_body_content = (content_html
                     .replace('{{ article_id }}', str(article_id))
-                    .replace('{{ engine_version }}', CURRENT_ENGINE_VERSION)
-                    .replace('{{ audit_stamp }}', FORENSIC_AUDIT_STAMP)
+                    .replace('{article_id}', str(article_id))
+                    .replace('{{ engine_version }}', '')
+                    .replace('{{ audit_stamp }}', '')
                     .replace('{{ issue_date }}', datetime.datetime.now().strftime('%B %d, %Y'))
                     .replace('[[ARTICLE_ID]]', str(article_id))
                 )
@@ -3860,11 +4016,16 @@ def _enqueue_trial_activation(payload):
             except Exception:
                 logger.debug('Failed to mark reservoir item as used')
 
-        # Customize subject based on plan
-        subject_prefix = "Silvius Intel:"
+        # Customize subject based on plan. Finding 4: the trial
+        # subject says 3-Day — the offer's own words (the old
+        # fallback's "Your 1-Day Silvius Trial" contradicted the
+        # site everywhere). The Celery drip's day-0 subject is this
+        # exact string, so the already-sent ledger agrees across
+        # every path that can carry the welcome.
         if plan_type == 'trial':
-            subject_prefix = f"Your 3-Day Silvius Trial ({tp.capitalize()}):"
-        subject = f"{subject_prefix} {tp.capitalize()}"
+            subject = f"Your 3-Day Silvius Trial ({tp.capitalize()})"
+        else:
+            subject = f"Silvius: {tp.capitalize()} Briefing"
 
         try:
             # A++ v10.0.0: Generate HMAC-signed token (tamper-proof, 24h expiry)
@@ -3907,6 +4068,27 @@ def _enqueue_trial_activation(payload):
                 # hero is never overridden. Best-effort: any failure
                 # leaves the renderer's own fallback in charge.
                 _hero_override = payload.get('hero_image')
+                # Customer-Journey Fix Wave (Finding 8, lab-proven):
+                # the ARTICLE'S OWN first photograph outranks the
+                # pool. The pool pick is the same for every new
+                # subscriber, so two different letters for two
+                # different customers headed by it scan as ONE
+                # product at the likeness gate (image exact match)
+                # and the second customer's welcome is refused —
+                # a legitimate signup silently unserved. The
+                # article's own photo is the letter's true head
+                # (James's letter shape: the piece's photo on top);
+                # the pool rotation remains the fallback for
+                # articles that carry no photograph of their own.
+                if not _hero_override and content_html:
+                    try:
+                        _im = re.search(
+                            r'<img[^>]+src=["\']([^"\']+)["\']',
+                            content_html, re.I)
+                        if _im:
+                            _hero_override = _im.group(1)
+                    except Exception:
+                        pass
                 if not _hero_override:
                     try:
                         import hero_rotation as _hr3
@@ -3940,7 +4122,9 @@ def _enqueue_trial_activation(payload):
                     hero_image_override=_hero_override,
                     source_ledger_override=None,
                     photo_count=_adj['photo_count'],
-                    length_band=_adj['length_band']
+                    length_band=_adj['length_band'],
+                    issue_number=article_id,
+                    cadence=('Weekly' if _freq == 'weekly' else 'Daily')
                 )
                 
                 # PIPELINE FIX: Wrap raw content in email-safe envelope template
@@ -3958,8 +4142,6 @@ def _enqueue_trial_activation(payload):
                     token=token,
                     plan=plan_type,
                     article_id=article_id,
-                    engine_version=CURRENT_ENGINE_VERSION,
-                    audit_stamp=FORENSIC_AUDIT_STAMP,
                     issue_date=issue_date,
                     issue_number=article_id,
                     trial_expires_at=trial_expires_at,
@@ -3980,8 +4162,13 @@ def _enqueue_trial_activation(payload):
             # welcome email (the Dec 9 G-1 failure shape).
             if _sent_ok:
                 _trial_activation_sent.add(em)
+                _trial_activation_failed.discard(em)
                 logger.info("[TRIAL] Full briefing sent to %s — sentinel set for dedup", em)
             else:
+                # Finding 8: the failure is RECORDED, not just
+                # logged — start_trial reads the failed set before
+                # it may answer a signup ok.
+                _trial_activation_failed.add(em)
                 logger.warning("[TRIAL] Full briefing NOT sent to %s (delivery gate returned False) — sentinel left unset so the fallback watcher can act", em)
                 # L-12 (Fix Wave 2): the send failed or was refused —
                 # release the reservoir claim burned above so the
@@ -3993,6 +4180,7 @@ def _enqueue_trial_activation(payload):
                         pass
         except Exception as e:
             logger.warning('delivery_agent_send failed: %s', e)
+            _trial_activation_failed.add(em)
             # L-12: an exception mid-send releases the claim too.
             if article_id:
                 try:
@@ -4003,46 +4191,136 @@ def _enqueue_trial_activation(payload):
             # Always release the in-progress lock, even on failure
             _trial_generation_in_progress.discard(em)
     except Exception as ex:
+        _trial_activation_failed.add(em)
         logger.exception('_enqueue_trial_activation final send failed: %s', ex)
 
 
-def _send_trial_day_fallback(email: str, topic: str, day: int, trial_expires_at: str):
-    """Synchronous fallback for trial day emails when Celery is unavailable."""
+def _render_trial_day_email(day: int, topic: str, email: str,
+                            trial_expires_at: str = None):
+    """Render a Day 1-3 trial email — the same templates and the
+    same subjects the Celery drip renders (celery_app's day_config),
+    so both paths produce ONE letter per day and the already-sent
+    ledger agrees. Returns (subject, html_body, article_id); the
+    article claim is the caller's to release on a failed send (L-12).
+    The unlock token is bound to the article actually claimed —
+    never the old '0' placeholder that opened whatever letter the
+    portal's default path happened to pick (Finding 2)."""
+    _day_config = {
+        1: (f"Day 1: {topic.capitalize()} Intelligence Briefing",
+            'trial_day_1_deepdive.html'),
+        2: (f"Day 2: {topic.capitalize()} — Actionable Signals",
+            'trial_day_2_signals.html'),
+        3: (f"⚠️ Day 3: Your {topic.capitalize()} Trial Ends Tonight",
+            'trial_day_3_expiry.html'),
+    }
+    subject, template_name = _day_config.get(day, _day_config[1])
+    article_id = None
+    content_html = None
+    _lang = 'en'
     try:
-        # Reuse the same logic as the Celery task but run synchronously
-        from app import delivery_agent_send
-        subject = f"Your {day + 1}-Day Silvius Trial ({topic.capitalize()})"
-        # Generate a real HMAC token for the unlock link (article_id placeholder '0' for drip emails)
-        try:
-            unlock_token = _sign_token(email, '0')
-        except Exception:
-            unlock_token = ''
-        # Generate content similar to what the task would generate
-        html_body = f"""
-        <html>
-        <body style="margin:0;padding:0;background:#0b0f19;font-family:Arial,sans-serif;color:#e2e8f0;">
-            <table width="100%" cellpadding="0" cellspacing="0"><tr><td align="center" style="padding:20px;">
-            <table width="100%" style="max-width:600px;background:#0f172a;border:1px solid #1e293b;border-radius:12px;">
-                <tr><td style="padding:30px 20px;background:#111827;border-bottom:2px solid #d97706;text-align:center;">
-                    <div style="font-size:11px;text-transform:uppercase;letter-spacing:3px;color:#fbbf24;font-weight:bold;margin-bottom:5px;">The Silvius Empire</div>
-                    <span style="font-size:20px;font-weight:800;letter-spacing:1px;color:#fff;text-transform:uppercase;">Intelligence Briefing</span>
-                </td></tr>
-                <tr><td style="padding:30px 25px;color:#e2e8f0;font-size:15px;line-height:1.6;">
-                    <h3 style="color:#f59e0b;">Day {day + 1}: {topic.capitalize()} Intelligence</h3>
-                    <p>This is your trial briefing for Day {day + 1}. Full premium content unlocks with VIP access.</p>
-                    <p style="margin-top:20px;"><a href="https://silvius.world/api/unlock-edition?token={unlock_token}" style="display:inline-block;background:#d97706;color:#fff;padding:14px 20px;text-decoration:none;font-weight:bold;border-radius:6px;">Unlock VIP Edition</a></p>
-                </td></tr>
-                <tr><td style="padding:20px 25px;background:#0a0f1e;border-top:1px solid #1e293b;font-size:11px;color:#64748b;text-align:center;">
-                    Delivered by Silvius — intelligent briefing for modern teams.
-                </td></tr>
-            </table></td></tr></table>
-        </body>
-        </html>
-        """
-        delivery_agent_send(email, subject, html_body)
-        logger.info(f"[TRIAL_DRIP FALLBACK] Sent Day {day} email to {email}")
+        _srow = fetch_one(
+            "SELECT language FROM subscribers WHERE email = ?",
+            (email,))
+        if _srow:
+            import customer_surface as _csl2
+            _lang = _csl2.normalize_language(_srow.get('language'))
+    except Exception:
+        pass
+    try:
+        import reservoir_policy as _rp
+        row = _rp.claim_one(
+            lambda sql, params: execute_sql(sql, params),
+            topic, paid_tier=False, language=_lang)
+        if not row and _lang != 'en':
+            logger.info('[TRIAL_DRIP] no claimable %s stock for %s — any-language claim for %s (language fallback, logged)', _lang, topic, email)
+            row = _rp.claim_one(
+                lambda sql, params: execute_sql(sql, params),
+                topic, paid_tier=False)
+        if row:
+            article_id = row.get('id')
+            content_html = row.get('finished_newsletter')
+    except Exception as _cl_e:
+        logger.debug('trial day render claim failed: %s', _cl_e)
+    if not content_html:
+        return subject, None, None
+    try:
+        execute_sql("UPDATE content_reservoir SET is_used = 1 WHERE id = ?",
+                    (article_id,), commit=True)
+    except Exception:
+        pass
+    final_body = (content_html
+        .replace('{{ article_id }}', str(article_id))
+        .replace('{article_id}', str(article_id))
+        .replace('{{ engine_version }}', '')
+        .replace('{{ audit_stamp }}', '')
+        .replace('{{ issue_date }}',
+                 datetime.datetime.now().strftime('%B %d, %Y'))
+        .replace('[[ARTICLE_ID]]', str(article_id)))
+    try:
+        token = _sign_token(email, str(article_id))
+    except Exception:
+        token = ''
+    try:
+        with app.app_context():
+            html_body = render_template(
+                template_name,
+                topic=topic,
+                user_email=email,
+                main_content=final_body,
+                token=token,
+                plan='trial',
+                article_id=article_id,
+                issue_date=datetime.datetime.now().strftime('%B %d, %Y'),
+                trial_expires_at=trial_expires_at,
+                day_number=day,
+            )
+    except Exception:
+        html_body = final_body
+    return subject, html_body, article_id
+
+
+def _send_trial_day_fallback(email: str, topic: str, day: int, trial_expires_at: str):
+    """Synchronous fallback for trial day emails when Celery is unavailable.
+
+    Customer-Journey Fix Wave (2026-12-10, Findings 2/4/5): the old
+    fallback sent a locked TEASER — subject "Your 1-Day Silvius
+    Trial" against a 3-day offer, a body with no letter in it, and
+    an unlock token bound to article '0', which opened the wrong
+    letter at the portal. It fired precisely when the real briefing
+    was slow or refused, so the customers most at risk got the
+    lesser product. The fallback now sends the SAME full letter as
+    the primary path: Day 0 delegates to _enqueue_trial_activation;
+    Days 1-3 render the drip's own templates via
+    _render_trial_day_email. If the full letter cannot be sent,
+    nothing lesser goes out in its place — the failure is recorded
+    in _trial_activation_failed and alarmed, where staff can see
+    it, instead of being papered over with a teaser."""
+    try:
+        if day <= 0:
+            _enqueue_trial_activation({
+                'email': email, 'topic': topic, 'plan': 'trial',
+                'source': 'fallback',
+                'trial_expires_at': trial_expires_at})
+            if email in _trial_activation_sent:
+                logger.info(f"[TRIAL_DRIP FALLBACK] Full Day 0 briefing sent to {email}")
+            else:
+                logger.error(f"[TRIAL_DRIP FALLBACK] Day 0 full briefing NOT sent to {email} — no lesser email substituted")
+            return
+        subject, html_body, _claimed_id = _render_trial_day_email(
+            day, topic, email, trial_expires_at)
+        if not html_body:
+            logger.error(f"[TRIAL_DRIP FALLBACK] Day {day} for {email}: no claimable content — nothing sent")
+            return
+        _sent = delivery_agent_send(email, subject, html_body)
+        if not _sent and _claimed_id:
+            # L-12: release the claim an unsent letter must not burn.
+            try:
+                execute_sql("UPDATE content_reservoir SET is_used = 0 WHERE id = ?", (_claimed_id,), commit=True)
+            except Exception:
+                pass
+        logger.info(f"[TRIAL_DRIP FALLBACK] Day {day} full letter to {email}: sent={_sent}")
     except Exception as e:
-        logger.error(f"[TRIAL_DRIP FALLBACK] Failed to send Day {day} to {email}: {e}")
+        logger.error(f"[TRIAL_DRIP FALLBACK] Failed Day {day} for {email}: {e}")
 
 
 def _run_trial_expiry_check_sync():
@@ -4077,6 +4355,29 @@ def set_ai_state(state):
 
 # --- Routes (subset pulled from the full backup to restore Admin UI) ---
 # --- Admin helpers / auth (single source: current_admin_api_key defined above) ---
+
+@app.errorhandler(500)
+def _friendly_500(e):
+    """Finding 6, the general case: no customer ever meets the
+    framework's bare "Internal Server Error" page from this house.
+    API-shaped paths get a friendly JSON error; pages get a plain-
+    words page with the two working doors (home, support). Views
+    that return their own 500 responses are unaffected — this only
+    catches exceptions nothing else handled."""
+    logger.exception('unhandled 500 on %s: %s', request.path, e)
+    if request.path.startswith(('/api', '/start-trial')):
+        return jsonify({
+            'error': 'server_error',
+            'message': 'Something went wrong on our side — please try again in a moment.'}), 500
+    return _legal_page('Something went wrong',
+        "<h1>Something went wrong on our side</h1>"
+        "<p>Sorry — that page hit a problem we did not catch. Nothing "
+        "you did caused it, and no information was lost.</p>"
+        "<p>Please try again in a moment. If it keeps happening, open "
+        "a ticket at <a href=\"/support\">silvius.world/support</a> "
+        "and the desk will sort it out.</p>"), 500
+
+
 @app.route('/legal')
 def route_legal():
     return "<div style='font-family: sans-serif; max-width: 800px; margin: 40px auto; padding: 20px; color: #333;'><h1>Legal Overview</h1><p>Silvius Empire operates as a curated intelligence aggregator under Fair Use guidelines. We do not claim ownership of linked publisher content.</p></div>"
@@ -4216,6 +4517,22 @@ def sales_page():
                 logger.debug('pass CTA render failed: %s', _ps_e)
                 page = page.replace('[[PASS-CTA-starter]]', '')
                 page = page.replace('[[PASS-CTA-standard]]', '')
+            # Language arrival (Finding 7): /sales?lang=es routes
+            # the signup into the Spanish maze via the same
+            # pre-selection the homepage doors use — the sales
+            # page's field-capped forms carry the value in their
+            # POST body (see sales-landing.html's script).
+            if request.args.get('lang'):
+                try:
+                    import customer_surface as _cs_sales
+                    _want = _cs_sales.normalize_language(
+                        request.args.get('lang'))
+                    page = page.replace(
+                        '</body>',
+                        '<script>window.__SLV_LANG="'
+                        + _want + '";</script></body>', 1)
+                except Exception:
+                    pass
             return Response(page, mimetype='text/html')
         return jsonify({"error": "System online. UI currently unavailable."}), 200
     except Exception as e:
@@ -4229,6 +4546,8 @@ def support_page():
 
 
 @app.route('/')
+@app.route('/es')
+@app.route('/pt')
 def index():
     try:
         # Force absolute pathing to bypass Gunicorn root_path confusion
@@ -4242,6 +4561,26 @@ def index():
             # remains the email-side consumer of the same value.
             page = page.replace('[[POSTAL-ADDRESS]]',
                                 os.environ.get('FOOTER_POSTAL_ADDRESS', ''))
+            # The language entrance (Customer-Journey Fix Wave,
+            # Finding 7): /es and /pt are real doors (they 404'd),
+            # and ?lang= is honoured (it was inert). The arrival's
+            # language pre-selects the signup form's language field;
+            # the choice is stored on the subscriber and routes the
+            # letters (customer_surface.SERVED_LANGUAGES).
+            _door_lang = {'/es': 'es', '/pt': 'pt-BR'}.get(request.path)
+            _q_lang = request.args.get('lang')
+            if _q_lang or _door_lang:
+                try:
+                    import customer_surface as _cs_door
+                    _want = _cs_door.normalize_language(
+                        _q_lang or _door_lang)
+                    page = page.replace(
+                        '</body>',
+                        '<script>window.__SLV_LANG="'
+                        + _want + '";document.documentElement.lang="'
+                        + _want[:2] + '";</script></body>', 1)
+                except Exception:
+                    pass
             return Response(page, mimetype='text/html')
         return render_template('index.html')
     except Exception as e:
@@ -4730,6 +5069,33 @@ def _record_signup_attribution(email, data):
 
 @app.route('/start-trial', methods=['POST', 'OPTIONS'])
 def start_trial():
+    """The signup door. Customer-Journey Fix Wave (Finding 6): a
+    customer must never meet a bare framework 500 page here — the
+    Dec 10 outside test's degraded-path signup (the optional date
+    fields absent) got exactly that. Every failure inside the door
+    now answers with a friendly JSON error the page can show in
+    plain words; the implementation keeps its own finer-grained
+    handling below."""
+    try:
+        return _start_trial_impl()
+    except Exception as e:
+        logger.exception('start-trial unhandled failure: %s', e)
+        try:
+            _fire_monitoring_alert({
+                'at': datetime.datetime.utcnow().isoformat() + 'Z',
+                'grades': {'delivery': 'F'},
+                'delivery': {'failed_24h': 1, 'pending_today': 0,
+                             'sent_24h': 0},
+                'tank': {}, 'subscribers': {},
+                'infra': {'error': f'start-trial unhandled: {str(e)[:200]}'}})
+        except Exception:
+            pass
+        return jsonify({
+            'error': 'server_error',
+            'message': 'Something went wrong on our side — please try again in a moment.'}), 500
+
+
+def _start_trial_impl():
     if request.method == 'OPTIONS':
         return jsonify({'ok': True}), 200
     # A++ RATE LIMIT: Check rate limit by IP
@@ -4777,6 +5143,20 @@ def start_trial():
     preferred_topic = _safe_strip(data.get('preferred_topic') or data.get('topic') or '') or 'General'
     timezone = _safe_strip(data.get('timezone') or 'UTC')
     preferred_delivery_time = _safe_strip(data.get('preferred_delivery_time') or '09:00')
+    # The language entrance (Finding 7) + the cadence the customer
+    # picked: both were form fields the door never read — the
+    # frequency select existed on the page and its value went
+    # nowhere, and there was no language field at all. Both are
+    # normalised defensively: an absent or garbage value degrades
+    # to the house defaults, never to an error (Finding 6 — the
+    # optional fields are optional in fact now, not just in copy).
+    try:
+        import customer_surface as _cs_lang
+        language = _cs_lang.normalize_language(data.get('language'))
+    except Exception:
+        language = 'en'
+    _freq_raw = _safe_strip(data.get('preferred_frequency') or '').lower()
+    preferred_frequency = 'weekly' if _freq_raw.startswith('week') else 'daily'
     now = datetime.datetime.utcnow().isoformat() + 'Z'
     try:
         existing = fetch_one('SELECT id FROM subscribers WHERE email = ?', (email,))
@@ -4784,6 +5164,13 @@ def start_trial():
             execute_sql('UPDATE subscribers SET plan = ?, last_engaged = ?, topic_preference = ?, trial_expires_at = ?, timezone = ?, preferred_delivery_time = ? WHERE email = ?', (plan, now, preferred_topic, trial_expires_at, timezone, preferred_delivery_time, email), commit=True)
         else:
             execute_sql('INSERT INTO subscribers (email, plan, join_date, last_engaged, status, topic_preference, trial_expires_at, timezone, preferred_delivery_time) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)', (email, plan, now, now, 'trial', preferred_topic, trial_expires_at, timezone, preferred_delivery_time), commit=True)
+        # Language + frequency land on the record (columns are
+        # boot-converged; the write is best-effort so a book mid-
+        # convergence still signs the customer up).
+        try:
+            execute_sql('UPDATE subscribers SET language = ?, preferred_frequency = ? WHERE email = ?', (language, preferred_frequency, email), commit=True)
+        except Exception as _lf_e:
+            logger.debug('language/frequency record failed: %s', _lf_e)
 
         # Durability: record delivery/log and enqueue background send
         payload = {
@@ -4794,7 +5181,9 @@ def start_trial():
             'plan': plan,
             'trial_expires_at': trial_expires_at,
             'timezone': timezone,
-            'preferred_delivery_time': preferred_delivery_time
+            'preferred_delivery_time': preferred_delivery_time,
+            'language': language,
+            'preferred_frequency': preferred_frequency
         }
         # Traffic management (2026-12-10): the arrival's attribution
         # rides the activation payload AND lands on the customer's
@@ -4813,54 +5202,89 @@ def start_trial():
             _enqueue_trial_activation(payload)
 
         # A++ TRIAL DRIP: Schedule 4-email sequence via Celery (Day 0 immediate, Days 1-3 at 24h intervals)
+        _celery_queued = False
         if trial_expires_at:
+            # The fallback watcher: waits for the activation
+            # sentinel, then fires the Day 0 fallback (which since
+            # the Customer-Journey Fix Wave sends the FULL letter,
+            # never a teaser). It is spawned on EVERY non-Celery
+            # outcome — task missing OR scheduling raised — because
+            # the old shape spawned it only when the task getter
+            # returned None: a .delay() that raised (broker down)
+            # left the welcome carried by nothing but hope.
+            def _trial_celery_fallback_watcher(em=email, tp=preferred_topic, exp=trial_expires_at):
+                import time as _wt
+                # Give the background generation thread up to 20s (poll every 2s)
+                for _ in range(10):
+                    _wt.sleep(2.0)
+                    if em in _trial_activation_sent:
+                        logger.info("[TRIAL_DRIP] Async watcher: full briefing already sent to %s — skipping fallback.", em)
+                        return
+                    if em not in _trial_generation_in_progress:
+                        break
+                # If still not sent and not in-progress, fallback
+                if em in _trial_activation_sent:
+                    return
+                if em in _trial_generation_in_progress:
+                    logger.warning("[TRIAL_DRIP] Async watcher: still in-progress for %s — firing Day 0 fallback.", em)
+                else:
+                    logger.warning("[TRIAL_DRIP] Async watcher: no briefing — Day 0 fallback for %s.", em)
+                try:
+                    from celery_app import _get_task as _gt2
+                    t2 = _gt2('send_trial_day_email')
+                    if t2:
+                        t2.delay(em, tp, 0, exp)
+                    else:
+                        _send_trial_day_fallback(em, tp, 0, exp)
+                except Exception as _we:
+                    try:
+                        _send_trial_day_fallback(em, tp, 0, exp)
+                    except Exception:
+                        logger.error(f"[TRIAL_DRIP] Async fallback failed: {_we}")
+            def _spawn_trial_watcher():
+                try:
+                    threading.Thread(target=_trial_celery_fallback_watcher, daemon=True).start()
+                except Exception as _te:
+                    logger.warning(f"[TRIAL_DRIP] Watcher spawn failed, immediate fallback: {_te}")
+                    _send_trial_day_fallback(email, preferred_topic, 0, trial_expires_at)
             try:
                 # Use lazy getter to ensure tasks are registered; falls back to None if Celery disabled
                 from celery_app import _get_task
                 schedule_trial_sequence = _get_task('schedule_trial_sequence')
                 if schedule_trial_sequence:
                     schedule_trial_sequence.delay(email, preferred_topic, trial_expires_at)
+                    _celery_queued = True
                     logger.info(f"[TRIAL_DRIP] Scheduled 4-email sequence for {email} ({preferred_topic}) via Celery")
                 else:
                     logger.warning("[TRIAL_DRIP] Celery is inactive (no Redis) — A++ async fallback (non-blocking).")
-                    # A++: do NOT block the HTTP thread (was 15s sleep). Spawn a daemon watcher that
-                    # waits for _enqueue_trial_activation sentinel, then decides fallback.
-                    def _trial_celery_fallback_watcher(em=email, tp=preferred_topic, exp=trial_expires_at):
-                        import time as _wt
-                        # Give the background generation thread up to 20s (poll every 2s)
-                        for _ in range(10):
-                            _wt.sleep(2.0)
-                            if em in _trial_activation_sent:
-                                logger.info("[TRIAL_DRIP] Async watcher: full briefing already sent to %s — skipping fallback.", em)
-                                return
-                            if em not in _trial_generation_in_progress:
-                                break
-                        # If still not sent and not in-progress, fallback
-                        if em in _trial_activation_sent:
-                            return
-                        if em in _trial_generation_in_progress:
-                            logger.warning("[TRIAL_DRIP] Async watcher: still in-progress for %s — firing Day 0 fallback.", em)
-                        else:
-                            logger.warning("[TRIAL_DRIP] Async watcher: no briefing — Day 0 fallback for %s.", em)
-                        try:
-                            from celery_app import _get_task as _gt2
-                            t2 = _gt2('send_trial_day_email')
-                            if t2:
-                                t2.delay(em, tp, 0, exp)
-                            else:
-                                _send_trial_day_fallback(em, tp, 0, exp)
-                        except Exception as _we:
-                            try:
-                                _send_trial_day_fallback(em, tp, 0, exp)
-                            except Exception:
-                                logger.error(f"[TRIAL_DRIP] Async fallback failed: {_we}")
-                    try:
-                        threading.Thread(target=_trial_celery_fallback_watcher, daemon=True).start()
-                    except Exception as _te:
-                        logger.warning(f"[TRIAL_DRIP] Watcher spawn failed, immediate fallback: {_te}")
-                        _send_trial_day_fallback(email, preferred_topic, 0, trial_expires_at)
+                    _spawn_trial_watcher()
             except Exception as e:
                 logger.error(f"[TRIAL_DRIP] Unexpected error during scheduling: {e}")
+                _spawn_trial_watcher()
+
+        # Finding 8 (Customer-Journey Fix Wave): a signup is never
+        # accepted silently. When nothing durable queued the welcome
+        # (no Celery broker — the live state), this request waits,
+        # bounded, for the activation's recorded outcome: sent ->
+        # ok; failed/refused -> an honest error the page can show,
+        # with the signup row kept and the failure on the record.
+        # Still genuinely in flight at the bound -> ok, with the
+        # watcher as backstop. (The page already tells the customer
+        # a first launch may take up to 30 seconds.)
+        if plan == 'trial' and not _celery_queued:
+            _wait_deadline = time.time() + 30
+            while time.time() < _wait_deadline:
+                if email in _trial_activation_sent:
+                    break
+                if email in _trial_activation_failed:
+                    break
+                time.sleep(0.5)
+            if (email in _trial_activation_failed
+                    and email not in _trial_activation_sent):
+                logger.error('[SIGNUP] welcome send failed for %s — honest error returned, signup kept', email)
+                return jsonify({
+                    'error': 'welcome_send_failed',
+                    'message': 'We could not send your first briefing just now. Your signup is saved — please try again in a few minutes, or contact support and we will send it by hand.'}), 503
 
         # Phase 3.1.1: Include worker status in trial response
         worker_failed = False
@@ -4897,7 +5321,9 @@ def start_trial():
                     'plan': plan,
                     'trial_expires_at': trial_expires_at,
                     'timezone': timezone,
-                    'preferred_delivery_time': preferred_delivery_time
+                    'preferred_delivery_time': preferred_delivery_time,
+                    'language': language,
+                    'preferred_frequency': preferred_frequency
                 }
                 try:
                     t = threading.Thread(target=_enqueue_trial_activation, args=(payload,))
@@ -4919,7 +5345,7 @@ def start_trial():
                          'sent_24h': 0},
             'tank': {}, 'subscribers': {},
             'infra': {'error': f'start-trial 500: {str(e)[:200]}'}})
-        return jsonify({'error': 'server_error', 'detail': str(e)}), 500
+        return jsonify({'error': 'server_error', 'detail': str(e), 'message': 'Something went wrong on our side — please try again in a moment.'}), 500
 
 
 @app.route('/api/stats', methods=['GET'])
@@ -5650,8 +6076,43 @@ def api_unlock_edition():
     if aid and str(aid) != '0':
         article_id = aid
 
+    # Finding 2 (Customer-Journey Fix Wave): a token carrying the
+    # drip placeholder id ('0'/empty) used to fall to a default path
+    # that served the FIRST UNUSED article in the reservoir — any
+    # topic, any cadence: a Food/daily customer was handed a
+    # General/weekly letter. The default now serves the letter THIS
+    # customer was actually sent (the delivery record), then the
+    # newest letter in the topic he chose; the anonymous first-unused
+    # pick survives only as the last resort for a verified customer
+    # with no record and no topic.
+    db = get_db()
+    if not article_id or str(article_id) == '0':
+        article_id = None
+        try:
+            _dlog = db.execute(
+                "SELECT article_id FROM delivery_logs WHERE target_email = ? "
+                "AND article_id IS NOT NULL AND status IN ('sent', 'simulated') "
+                "ORDER BY id DESC LIMIT 1", (verified_email,)).fetchone()
+            if _dlog:
+                article_id = _dlog['article_id']
+        except Exception:
+            pass
+        if not article_id:
+            try:
+                _subr = db.execute(
+                    "SELECT topic_preference FROM subscribers WHERE email = ?",
+                    (verified_email,)).fetchone()
+                _tp = _subr['topic_preference'] if _subr else None
+                if _tp:
+                    _trow = db.execute(
+                        "SELECT id FROM content_reservoir WHERE niche_topic = ? "
+                        "ORDER BY id DESC LIMIT 1", (_tp,)).fetchone()
+                    if _trow:
+                        article_id = _trow['id']
+            except Exception:
+                pass
+
     try:
-        db = get_db()
         if article_id:
             row = db.execute("SELECT finished_newsletter, niche_topic, created_at FROM content_reservoir WHERE id = ?", (article_id,)).fetchone()
         else:
@@ -5675,6 +6136,21 @@ def api_unlock_edition():
             # Strip any existing template wrappers to avoid double-nesting
             raw_html = re.sub(r'<div[^>]*class="briefing-document"[^>]*>.*?</div>\s*$', '', raw_html, flags=re.DOTALL)
             
+            # The portal letter carries the customer's own cadence
+            # and the article's real number (Finding 2/3) — the
+            # engine takes both as parameters now.
+            _cadence = 'Daily'
+            try:
+                _subc = db.execute(
+                    "SELECT plan, preferred_frequency FROM subscribers WHERE email = ?",
+                    (verified_email,)).fetchone()
+                if _subc:
+                    if str(_subc['preferred_frequency'] or '').lower().startswith('week'):
+                        _cadence = 'Weekly'
+                    elif 'starter' in str(_subc['plan'] or '').lower():
+                        _cadence = 'Weekly'
+            except Exception:
+                pass
             web_content = generate_premium_newsletter_1920s_v11_0_6(
                 newsletter_sections=[{
                     'title': topic,
@@ -5686,18 +6162,36 @@ def api_unlock_edition():
                 topic=topic,
                 body_override=None,
                 hero_image_override=None,
-                source_ledger_override=None
+                source_ledger_override=None,
+                issue_number=(article_id if str(article_id).isdigit() else None),
+                cadence=_cadence
             )
             # Replace placeholder
-            web_content = web_content.replace('{{ article_id }}', str(article_id))
+            web_content = (web_content
+                .replace('{{ article_id }}', str(article_id))
+                .replace('{article_id}', str(article_id)))
         except Exception as ve:
             logger.warning("1920s web render failed, using raw content: %s", ve)
             web_content = (content
                 .replace('{{ article_id }}', str(article_id))
-                .replace('{{ engine_version }}', CURRENT_ENGINE_VERSION)
-                .replace('{{ audit_stamp }}', FORENSIC_AUDIT_STAMP)
+                .replace('{article_id}', str(article_id))
+                .replace('{{ engine_version }}', '')
+                .replace('{{ audit_stamp }}', '')
                 .replace('{{ issue_date }}', created_at or '')
             )
+        # Read-path scrub (Finding 3): the portal re-prints material
+        # that was already delivered; any placeholder or internal
+        # marker banked in that material is removed here rather
+        # than shown to the customer a second time. (Send paths
+        # refuse instead — see the content guard.)
+        try:
+            import customer_surface as _cs_portal
+            web_content = _cs_portal.scrub(
+                web_content,
+                extra_markers=(CURRENT_ENGINE_VERSION,
+                               FORENSIC_AUDIT_STAMP))
+        except Exception:
+            pass
 
         # Per-issue grading (James's order 2026-12-10 01:52 ET): the
         # issue is gradeable from this page too. For a verified
@@ -5748,7 +6242,21 @@ def api_unlock_edition():
         archive_rows = db.execute("SELECT id, niche_topic, created_at FROM content_reservoir ORDER BY id DESC LIMIT 5").fetchall()
         archive_list = [{"id": r["id"], "title": f"Intelligence: {r['niche_topic']}", "created_at": r["created_at"]} for r in archive_rows]
 
-        return render_template('vip_portal.html', article_id=article_id, topic=topic, current_date=created_at, article_content=web_content, archive=archive_list, grading_block=grading_block)
+        # Finding 1, portal half: the unlocked page carried no
+        # unsubscribe link either — the verified reader gets his
+        # signed one-click link here too.
+        _unsub_url = ''
+        if verified_email:
+            try:
+                import customer_surface as _cs_portal2
+                _unsub_url = _cs_portal2.unsubscribe_url(
+                    verified_email, TOKEN_SECRET,
+                    base_url=(os.environ.get('BASE_URL')
+                              or 'https://silvius.world'))
+            except Exception:
+                _unsub_url = ''
+
+        return render_template('vip_portal.html', article_id=article_id, topic=topic, current_date=created_at, article_content=web_content, archive=archive_list, grading_block=grading_block, unsub_url=_unsub_url)
     except Exception as e:
         logger.exception(f"Error rendering VIP portal: {e}")
         return jsonify({"error": "Internal server error."}), 500
@@ -8536,7 +9044,7 @@ def generate_premium_newsletter_v11_0_5(newsletter_sections, topic="General", bo
 # END A++ HIGH-DENSITY CONTENT ENGINE
 # ================================================================================
 
-def generate_premium_newsletter_1920s_v11_0_6(newsletter_sections, topic="General", body_override=None, hero_image_override=None, source_ledger_override=None, photo_count=None, length_band=None):
+def generate_premium_newsletter_1920s_v11_0_6(newsletter_sections, topic="General", body_override=None, hero_image_override=None, source_ledger_override=None, photo_count=None, length_band=None, issue_number=None, cadence=None):
     """v11.0.6-1920s — A++ 1920s Vintage Newsletter Engine.
 
     Delivers an elegant, old-world intelligence briefing in the tradition
@@ -8576,17 +9084,31 @@ def generate_premium_newsletter_1920s_v11_0_6(newsletter_sections, topic="Genera
     )
     
     # === MASTHEAD ===
+    # Customer-Journey Fix Wave (2026-12-10, Findings 2/3/9): the
+    # masthead used to print the literal text "{article_id}" (an
+    # f-string brace escape where a substitution was intended) and a
+    # hard-coded "Weekly" tagline on every letter — a daily customer
+    # was handed a letter calling itself weekly. The issue number
+    # and the cadence are now PARAMETERS the caller supplies from
+    # the customer's own record; absent a number, the line carries
+    # the date alone — a placeholder never prints. The house name
+    # is "Silvius", the site's name, everywhere.
+    _tagline = (f"A {cadence} Intelligence Briefing for the "
+                f"Discerning Reader" if cadence else
+                "An Intelligence Briefing for the Discerning Reader")
+    _vol_line = (f"Volume I, No. {issue_number} &mdash; "
+                 if issue_number else "")
     html_parts.append(
         "<div style='text-align:center; border-bottom:3px double #d4a853; padding-bottom:18px; margin-bottom:30px;'>"
         "<div style='font-family:\"Times New Roman\",serif; font-size:11px; color:#d4a853; "
         "text-transform:uppercase; letter-spacing:4px; margin-bottom:8px;'>"
-        "The Silvius Empire &bull; Intelligence Service</div>"
+        "Silvius &bull; Your Daily AI Briefing</div>"
         f"<h1 style='font-size:46px; color:#d4a853; margin:5px 0; line-height:1; font-weight:normal; "
         f"font-family:\"Times New Roman\",serif; letter-spacing:1px;'>" + topic.upper() + "</h1>"
         "<div style='font-size:13px; color:#94a3b8; font-style:italic; margin-top:6px;'>"
-        "A Weekly Intelligence Briefing for the Discerning Reader</div>"
+        + _tagline + "</div>"
         f"<div style='margin-top:10px; font-size:11px; color:#64748b; text-transform:uppercase; letter-spacing:2px;'>"
-        f"Volume I, No. {{article_id}} &mdash; " + issue_date + " &mdash; " + issue_time + "</div>"
+        f"" + _vol_line + issue_date + " &mdash; " + issue_time + "</div>"
         "<div style='width:80px; height:1px; background:#d4a853; margin:12px auto 0;'></div>"
         "</div>"
     )
@@ -8772,9 +9294,9 @@ def generate_premium_newsletter_1920s_v11_0_6(newsletter_sections, topic="Genera
         "text-align:center; color:#64748b; font-size:10.5px; "
         "font-family:\"Times New Roman\",Georgia,serif; line-height:1.6;'>"
         "<div style='color:#475569; font-size:11px; letter-spacing:2px; text-transform:uppercase; margin-bottom:6px;'>"
-        "The Silvius Empire Intelligence Service</div>"
-        "Published from the Office of the Director of Intelligence &bull; All Rights Reserved<br>"
-        f"<span style='color:#475569;'>Engine: {CURRENT_ENGINE_VERSION} | Generated: {now.isoformat()}</span><br>"
+        "Silvius Editorial</div>"
+        "Published by Silvius Editorial &bull; All Rights Reserved<br>"
+        f"<span style='color:#475569;'>Published {issue_date} &bull; {issue_time}</span><br>"
         "<span style='color:#334155;'>&#9758; This intelligence briefing is prepared for authorized recipients only. "
         "Unauthorized distribution is prohibited by statute.</span></div>"
     )
@@ -9031,7 +9553,7 @@ def _scheduled_daily_delivery():
             except Exception:
                 _grace = 7
             subs = execute_sql(
-                """SELECT email, topic_preference, plan, preferred_delivery_time, last_newsletter_sent_at, past_due_since
+                """SELECT email, topic_preference, plan, preferred_delivery_time, last_newsletter_sent_at, past_due_since, language, preferred_frequency
                    FROM subscribers
                    WHERE status NOT IN ('cancelled', 'unsubscribed')
                      AND (status != 'past_due' OR past_due_since IS NULL OR date(past_due_since) >= date('now', '-%d days'))
@@ -9111,10 +9633,23 @@ def _scheduled_daily_delivery():
                 # claim seeds, then claims again under the same rules.
                 import reservoir_policy as _rp
                 _paid_claim = _rp.paid_tier_for_plan(plan)
+                # Language-first claim (Customer-Journey Fix Wave,
+                # Finding 7): the daily letter is claimed from the
+                # subscriber's own maze language; the any-language
+                # claim after a seed is the logged fallback.
+                _sub_lang = 'en'
+                try:
+                    import customer_surface as _cs_beat
+                    _sub_lang = _cs_beat.normalize_language(
+                        sub.get('language'))
+                except Exception:
+                    pass
                 row = _rp.claim_one(
                     lambda sql, params: execute_sql(sql, params),
-                    topic, paid_tier=_paid_claim)
+                    topic, paid_tier=_paid_claim, language=_sub_lang)
                 if not row:
+                    if _sub_lang != 'en':
+                        logger.info("[SCHEDULER] no claimable %s stock for %s — any-language claim for %s (language fallback, logged)", _sub_lang, topic, email)
                     seed_reservoir_if_empty(topic)
                     row = _rp.claim_one(
                         lambda sql, params: execute_sql(sql, params),
@@ -9129,8 +9664,8 @@ def _scheduled_daily_delivery():
                     execute_sql("UPDATE content_reservoir SET is_used = 1 WHERE id = ?", (article_id,), commit=True)
                     final_body = (content_html
                         .replace('{{ article_id }}', str(article_id))
-                        .replace('{{ engine_version }}', CURRENT_ENGINE_VERSION)
-                        .replace('{{ audit_stamp }}', FORENSIC_AUDIT_STAMP)
+                        .replace('{{ engine_version }}', '')
+                        .replace('{{ audit_stamp }}', '')
                         .replace('{{ issue_date }}', datetime.datetime.now().strftime('%B %d, %Y'))
                         .replace('[[ARTICLE_ID]]', str(article_id))
                     )
@@ -9168,8 +9703,8 @@ def _scheduled_daily_delivery():
                                 _extra_ids.append(_xid)
                                 _xbody = (_xhtml
                                     .replace('{{ article_id }}', str(_xid))
-                                    .replace('{{ engine_version }}', CURRENT_ENGINE_VERSION)
-                                    .replace('{{ audit_stamp }}', FORENSIC_AUDIT_STAMP)
+                                    .replace('{{ engine_version }}', '')
+                                    .replace('{{ audit_stamp }}', '')
                                     .replace('{{ issue_date }}', datetime.datetime.now().strftime('%B %d, %Y'))
                                     .replace('[[ARTICLE_ID]]', str(_xid))
                                 )
@@ -9212,8 +9747,6 @@ def _scheduled_daily_delivery():
                                 token=token,
                                 plan='trial' if 'trial' in str(plan).lower() else 'premium',
                                 article_id=article_id,
-                                engine_version=CURRENT_ENGINE_VERSION,
-                                audit_stamp=FORENSIC_AUDIT_STAMP,
                                 issue_date=_issue_dateline(email),
                                 # CC-2 (Desk D): the printed number is
                                 # the piece's SLV-ISSUE number when the
@@ -9228,7 +9761,7 @@ def _scheduled_daily_delivery():
                             )
                     except Exception:
                         html_body = final_body
-                    subject = f"Silvius Intel: {topic.capitalize()}"
+                    subject = f"Silvius: {topic.capitalize()} Briefing"
                     ok = delivery_agent_send(email, subject, html_body, article_id=article_id)
                     if ok:
                         sent_count += 1
@@ -9426,8 +9959,8 @@ def _scheduled_pass_lifecycle():
                 execute_sql("UPDATE content_reservoir SET is_used = 1 WHERE id = ?", (article_id,), commit=True)
                 final_body = (content_html
                               .replace('{{ article_id }}', str(article_id))
-                              .replace('{{ engine_version }}', CURRENT_ENGINE_VERSION)
-                              .replace('{{ audit_stamp }}', FORENSIC_AUDIT_STAMP)
+                              .replace('{{ engine_version }}', '')
+                              .replace('{{ audit_stamp }}', '')
                               .replace('{{ issue_date }}', datetime.datetime.now().strftime('%B %d, %Y'))
                               .replace('[[ARTICLE_ID]]', str(article_id)))
                 try:
@@ -9444,7 +9977,7 @@ def _scheduled_pass_lifecycle():
                 except Exception:
                     html_body = final_body
                 return delivery_agent_send(
-                    email, f"Silvius Intel: {topic.capitalize()} — a bonus briefing",
+                    email, f"Silvius: {topic.capitalize()} Briefing — a bonus briefing",
                     html_body, article_id=article_id)
 
             def _release(article_id):

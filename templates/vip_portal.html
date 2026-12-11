@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Silvius Empire - VIP Portal</title>
+    <title>Silvius — VIP Briefing Portal</title>
     <style>
         /* Phase 2: Clean vintage wrapper — no Tailwind, no hardcoded Unsplash */
         body {
@@ -62,7 +62,7 @@
 <body>
     <div class="portal-container">
         <div class="portal-header">
-            <h2>The Silvius Empire</h2>
+            <h2>Silvius</h2>
             <div class="brand">VIP Briefing Portal</div>
         </div>
 
@@ -82,6 +82,13 @@
             {% for item in archive %}
             <a href="/api/unlock-edition?article={{ item.id }}">{{ item.title }} ({{ item.created_at or '' }})</a>
             {% endfor %}
+        </div>
+        {% endif %}
+
+        {% if unsub_url %}
+        <div class="unsubscribe-footer" style="margin:24px 10px 0; font-size:12px; color:#94a3b8;">
+            <p style="margin:0;">You are receiving this briefing because you signed up at silvius.world.
+            <a href="{{ unsub_url }}" style="color:#d4a853;">Unsubscribe</a> — one click, no questions asked.</p>
         </div>
         {% endif %}
     </div>

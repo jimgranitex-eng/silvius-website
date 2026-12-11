@@ -222,7 +222,7 @@
       </details>
       <details class="faq">
         <summary>Where is Silvius available?</summary>
-        <p>To subscribers in the United States, Canada, the United Kingdom, Ireland, Spain, Australia, Japan, Switzerland, and Singapore.</p>
+        <p>To subscribers in the United States, Canada, the United Kingdom, Ireland, Spain, Australia, Japan, Switzerland, and Singapore. Briefings are delivered in English, Spanish, or Portuguese — pick yours when you sign up.</p>
       </details>
     </div>
   </section>
@@ -304,6 +304,10 @@
       source: 'sales',
       landing_page: '/sales'
     };
+    // Language arrival (Customer-Journey Fix Wave, Finding 7):
+    // a ?lang=es arrival (or a /es door) pre-selects the maze —
+    // the value rides the POST body; the forms stay field-capped.
+    if (window.__SLV_LANG) body.language = window.__SLV_LANG;
     KEYS.forEach(function (k) { if (tags[k]) body[k] = tags[k]; });
     fetch('/start-trial', {
       method: 'POST',

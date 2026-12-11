@@ -228,8 +228,12 @@ class TestA2CeleryPrecheck(unittest.TestCase):
         import celery_app
         self.assertEqual(celery_app._trial_subject_for(1, 'General'),
                          'Day 1: General Intelligence Briefing')
-        self.assertTrue(celery_app._trial_subject_for(0, 'Tech')
-                        .startswith('Welcome to Silvius'))
+        # Day 0 (Customer-Journey Fix Wave, Finding 4): the subject
+        # states the offer's own length — a 3-day trial — and is the
+        # same string the activation path sends, so this pre-check
+        # still sees either path's send.
+        self.assertEqual(celery_app._trial_subject_for(0, 'Tech'),
+                         'Your 3-Day Silvius Trial (Tech)')
 
     def test_precheck_allows_clean_subscriber(self):
         import celery_app

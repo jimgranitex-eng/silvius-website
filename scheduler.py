@@ -375,7 +375,7 @@ def _scheduled_daily_delivery(seed_fn, get_setting_fn, scalar_fn, fetch_one_fn,
             except Exception:
                 _grace_days = 7
             subs = execute_sql_fn(
-                "SELECT email, topic_preference, plan, preferred_delivery_time, last_newsletter_sent_at FROM subscribers "
+                "SELECT email, topic_preference, plan, preferred_delivery_time, last_newsletter_sent_at, language, preferred_frequency FROM subscribers "
                 "WHERE status NOT IN ('cancelled', 'unsubscribed') "
                 "AND (status != 'past_due' OR past_due_since IS NULL OR date(past_due_since) >= date('now', '-" + str(_grace_days) + " days')) "
                 "AND (trial_expires_at IS NULL OR date(trial_expires_at) >= date('now')) "
@@ -471,8 +471,23 @@ def _scheduled_daily_delivery(seed_fn, get_setting_fn, scalar_fn, fetch_one_fn,
                     finally:
                         _conn.close()
                 _paid_claim = _rp.paid_tier_for_plan(plan)
-                row = _rp.claim_one(_claim_fetch, topic, paid_tier=_paid_claim)
+                # Language-first claim (Customer-Journey Fix Wave,
+                # Finding 7): the daily letter comes from the
+                # subscriber's own maze language; the any-language
+                # claim below is the logged fallback, never silent.
+                _sub_lang = 'en'
+                try:
+                    import customer_surface as _cs_sched
+                    _sub_lang = _cs_sched.normalize_language(
+                        sub.get('language'))
+                except Exception:
+                    pass
+                row = _rp.claim_one(_claim_fetch, topic,
+                                    paid_tier=_paid_claim,
+                                    language=_sub_lang)
                 if not row:
+                    if _sub_lang != 'en':
+                        logger.info("[SCHEDULER] no claimable %s stock for %s — any-language claim for %s (language fallback, logged)", _sub_lang, topic, email)
                     seed_fn(topic)
                     row = _rp.claim_one(_claim_fetch, topic, paid_tier=_paid_claim)
 
@@ -489,8 +504,8 @@ def _scheduled_daily_delivery(seed_fn, get_setting_fn, scalar_fn, fetch_one_fn,
                     from app import CURRENT_ENGINE_VERSION, FORENSIC_AUDIT_STAMP
                     final_body = (content_html
                         .replace('{{ article_id }}', str(article_id))
-                        .replace('{{ engine_version }}', CURRENT_ENGINE_VERSION)
-                        .replace('{{ audit_stamp }}', FORENSIC_AUDIT_STAMP)
+                        .replace('{{ engine_version }}', '')
+                        .replace('{{ audit_stamp }}', '')
                         .replace('{{ issue_date }}', datetime.datetime.now().strftime('%B %d, %Y'))
                         .replace('[[ARTICLE_ID]]', str(article_id))
                     )
@@ -523,8 +538,8 @@ def _scheduled_daily_delivery(seed_fn, get_setting_fn, scalar_fn, fetch_one_fn,
                                 _extra_ids.append(_xid)
                                 _xbody = (_xhtml
                                     .replace('{{ article_id }}', str(_xid))
-                                    .replace('{{ engine_version }}', CURRENT_ENGINE_VERSION)
-                                    .replace('{{ audit_stamp }}', FORENSIC_AUDIT_STAMP)
+                                    .replace('{{ engine_version }}', '')
+                                    .replace('{{ audit_stamp }}', '')
                                     .replace('{{ issue_date }}', datetime.datetime.now().strftime('%B %d, %Y'))
                                     .replace('[[ARTICLE_ID]]', str(_xid))
                                 )
@@ -564,7 +579,7 @@ def _scheduled_daily_delivery(seed_fn, get_setting_fn, scalar_fn, fetch_one_fn,
                     except Exception:
                         html_body = final_body
 
-                    ok = delivery_send_fn(email, f"Silvius Intel: {topic.capitalize()}", html_body)
+                    ok = delivery_send_fn(email, f"Silvius: {topic.capitalize()} Briefing", html_body)
                     if not ok:
                         failed_count += 1
                         # Premium Build-Out: a failed send releases
@@ -589,7 +604,7 @@ def _scheduled_daily_delivery(seed_fn, get_setting_fn, scalar_fn, fetch_one_fn,
                         try:
                             execute_sql_fn(
                                 "INSERT INTO subscriber_issues (subscriber_id, issue_number, subject, content, sent_at, status) SELECT id, COALESCE((SELECT MAX(issue_number) FROM subscriber_issues WHERE subscriber_id = subscribers.id),0)+1, ?, ?, CURRENT_TIMESTAMP, 'sent' FROM subscribers WHERE email = ?",
-                                (f"Silvius Intel: {topic.capitalize()}", final_body[:10000], email), commit=True
+                                (f"Silvius: {topic.capitalize()} Briefing", final_body[:10000], email), commit=True
                             )
                         except Exception:
                             pass

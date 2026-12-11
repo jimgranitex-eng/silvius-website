@@ -64,6 +64,49 @@ class FixWaveTests(unittest.TestCase):
         cls.m = app_module
         cls.client = app_module.app.test_client()
 
+    def setUp(self):
+        # Customer-Journey Fix Wave (Finding 8): a signup answers ok
+        # only when its welcome send is confirmed — a failed send is
+        # an honest error, never a silent ok. The D2 door tests
+        # therefore run in a working-delivery lab: simulated sends
+        # on, and the asset-rights record seeded (the deploy
+        # precondition, scripts/backfill_asset_registry.py). That is
+        # the state their 200 assertions always described; the
+        # country gate they exercise is unchanged.
+        os.environ['ALLOW_SIMULATE_DELIVERY'] = '1'
+        # A fresh registry per test: one test's registered letter
+        # must not trip the likeness gate for the next test's —
+        # the gate is doing its job; the book is what resets.
+        for _t in ('asset_registry', 'asset_activity',
+                   'asset_text_clusters', 'asset_counters'):
+            try:
+                self.m.execute_sql(
+                    f"DELETE FROM {_t}", commit=True)
+            except Exception:
+                pass
+        try:
+            import asset_registry as _ar
+            from db import get_connection as _gc
+            _c = _gc()
+            try:
+                _ar.ensure_tables(_c)
+            finally:
+                _c.close()
+            with open(os.path.join(REPO_ROOT, 'asset_rights_seed.json'),
+                      encoding='utf-8') as _f:
+                _seed = json.load(_f)
+            for _rec in _seed.get('rights', []):
+                self.m.execute_sql(
+                    "INSERT OR IGNORE INTO asset_rights "
+                    "(ref_key, kind, licence, basis, manifest_ref, "
+                    "recorded_at) VALUES (?, ?, ?, ?, ?, "
+                    "CURRENT_TIMESTAMP)",
+                    (_rec.get('ref_key'), _rec.get('kind'),
+                     _rec.get('licence'), _rec.get('basis'),
+                     _rec.get('manifest_ref')), commit=True)
+        except Exception:
+            pass
+
     # --- D1 ---
     def test_d1_fresh_db_books_signed_payment(self):
         resp = _square_post(self.client,

@@ -127,6 +127,12 @@
                     <option value="daily">Daily (Standard/Premium)</option>
                     <option value="weekly">Weekly (Starter-style)</option>
                 </select>
+                <label class="text-xs text-gray-300" for="trial-language">Language</label>
+                <select id="trial-language" class="bg-gray-900 border border-gray-700 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500">
+                    <option value="en">English</option>
+                    <option value="es">Español</option>
+                    <option value="pt-BR">Português (Brasil)</option>
+                </select>
             </div>
                 <div class="flex gap-2">
                 <input type="email" id="trial-email" placeholder="Enter email" class="flex-1 bg-gray-900 border border-gray-700 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500">
@@ -242,6 +248,7 @@
             const preferredDate = document.getElementById('trial-send-date')?.value || '';
             const preferredTime = document.getElementById('trial-send-time')?.value || '07:30';
             const preferredFrequency = document.getElementById('trial-frequency')?.value || 'daily';
+            const trialLanguage = document.getElementById('trial-language')?.value || window.__SLV_LANG || 'en';
             const csrfToken = document.getElementById('trial-csrf')?.value || '';
             const msg = document.getElementById('trial-msg');
             const formContent = document.getElementById('trial-form-content');
@@ -278,6 +285,7 @@
                             preferred_send_time: preferredTime,
                             preferred_delivery_time: preferredTime,
                             preferred_frequency: preferredFrequency,
+                            language: trialLanguage,
                             preferred_send_day: preferredSendDay,
                             theme: theme,
                             schedule_anchor_date: preferredDate || undefined,
@@ -388,5 +396,16 @@
         fetchCsrfToken();
     </script>
   <script src="/assets/js/support-widget.js" data-api="/api"></script>
+<script>
+  // Language door pre-selection (Finding 7): /es, /pt and ?lang=
+  // arrivals set window.__SLV_LANG server-side; the signup form's
+  // language field opens on the customer's own language.
+  document.addEventListener('DOMContentLoaded', function () {
+    if (window.__SLV_LANG) {
+      var sel = document.getElementById('trial-language');
+      if (sel) sel.value = window.__SLV_LANG;
+    }
+  });
+</script>
 </body>
 </html>

@@ -153,7 +153,15 @@ class TestIntegration(unittest.TestCase):
             commit=True,
         )
 
-        with mock.patch.object(self.app_module, 'delivery_agent_send', return_value=True):
+        # Customer-Journey Fix Wave (Finding 8): a signup now waits,
+        # bounded, for its welcome send's outcome before answering —
+        # with live generation in the loop, thirteen posts would
+        # outlast the limiter's 60-second window and the limit would
+        # never trip. Generation is stubbed here (the seeded article
+        # is claimed instead) so the limiter is what is measured;
+        # the send itself was already mocked for the same reason.
+        with mock.patch.object(self.app_module, 'delivery_agent_send', return_value=True), \
+                mock.patch.object(self.app_module, 'seed_reservoir_if_empty', return_value=False):
             # Hit the rate limit
             for i in range(12):
                 self.client.post('/start-trial', json={'email': f'user{i}@test.com', 'preferred_topic': 'General'})

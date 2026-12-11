@@ -36,11 +36,15 @@ def _trial_subject_for(day: int, topic: str) -> str:
     run before a reservoir article is consumed."""
     t = (topic or 'General').capitalize()
     return {
-        0: f"Welcome to Silvius — Your {t} Trial Starts Now",
+        # Day 0 (Customer-Journey Fix Wave, Finding 4): the offer is
+        # a 3-day trial — the subject says so, and it matches the
+        # activation path's subject word for word so the
+        # already-sent pre-check sees either path's send.
+        0: f"Your 3-Day Silvius Trial ({t})",
         1: f"Day 1: {t} Intelligence Briefing",
         2: f"Day 2: {t} — Actionable Signals",
         3: f"⚠️ Day 3: Your {t} Trial Ends Tonight",
-    }.get(day, f"Welcome to Silvius — Your {t} Trial Starts Now")
+    }.get(day, f"Your 3-Day Silvius Trial ({t})")
 
 
 def _trial_precheck(email: str, day: int, topic: str):
@@ -281,7 +285,7 @@ def _register_tasks():
 
         day_config = {
             0: {
-                "subject": f"Welcome to Silvius — Your {topic.capitalize()} Trial Starts Now",
+                "subject": f"Your 3-Day Silvius Trial ({topic.capitalize()})",
                 "template": "trial_day_0_welcome.html",
                 "preview": "Your 3-day intelligence trial has begun",
             },
@@ -306,12 +310,30 @@ def _register_tasks():
 
         # Get article content — CC-6 claim rules (trial path: not a
         # paid tier, but the news age cap still applies).
+        # Language-first (Customer-Journey Fix Wave, Finding 7):
+        # the drip letter comes from the subscriber's own maze
+        # language; the unfiltered claim is the logged fallback.
         seed_reservoir_if_empty(topic)
         from app import execute_sql as _exec_sql
         import reservoir_policy as _rp
+        _drip_lang = 'en'
+        try:
+            import customer_surface as _cs_drip
+            _lrows = _exec_sql(
+                "SELECT language FROM subscribers WHERE email = ?",
+                (email,))
+            if _lrows:
+                _drip_lang = _cs_drip.normalize_language(
+                    _lrows[0].get('language'))
+        except Exception:
+            pass
         row = _rp.claim_one(
             lambda sql, params: _exec_sql(sql, params),
-            topic, paid_tier=False)
+            topic, paid_tier=False, language=_drip_lang)
+        if not row and _drip_lang != 'en':
+            row = _rp.claim_one(
+                lambda sql, params: _exec_sql(sql, params),
+                topic, paid_tier=False)
         if not row:
             return cfg["subject"], f"<p>Trial content for {topic} is being prepared. Check back shortly.</p>", None
 
@@ -322,8 +344,8 @@ def _register_tasks():
         # Inject placeholders
         final_body = (content_html
             .replace('{{ article_id }}', str(article_id))
-            .replace('{{ engine_version }}', CURRENT_ENGINE_VERSION)
-            .replace('{{ audit_stamp }}', FORENSIC_AUDIT_STAMP)
+            .replace('{{ engine_version }}', '')
+            .replace('{{ audit_stamp }}', '')
             .replace('{{ issue_date }}', datetime.datetime.now().strftime('%B %d, %Y'))
             .replace('[[ARTICLE_ID]]', str(article_id))
         )
@@ -344,8 +366,6 @@ def _register_tasks():
                 token=token,
                 plan='trial',
                 article_id=article_id,
-                engine_version=CURRENT_ENGINE_VERSION,
-                audit_stamp=FORENSIC_AUDIT_STAMP,
                 issue_date=datetime.datetime.now().strftime('%B %d, %Y'),
                 trial_expires_at=trial_expires_at,
                 day_number=day,
