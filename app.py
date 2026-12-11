@@ -924,6 +924,11 @@ def ensure_basic_tables():
         except Exception as _mk_e:
             logger.debug('money-recognition boot convergence failed: %s', _mk_e)
         try:
+            import passes as _pass_boot
+            _pass_boot.ensure_schema(_boot_conn)
+        except Exception as _pass_e:
+            logger.debug('passes boot convergence failed: %s', _pass_e)
+        try:
             _sub_cols = [r[1] for r in _boot_conn.execute(
                 "PRAGMA table_info(subscribers)").fetchall()]
             for _col, _ddl in (
@@ -4188,6 +4193,27 @@ def sales_page():
                 page = f.read()
             page = page.replace('[[POSTAL-ADDRESS]]',
                                 os.environ.get('FOOTER_POSTAL_ADDRESS', ''))
+            # One-time pass CTAs (2026-12-10 build): a pass button is
+            # a live door only while its Square payment link is
+            # configured (passes.door_open) — until then the token
+            # renders an inert "Opening soon" chip, never a dead link.
+            try:
+                import passes as _passes_sales
+                for _kind in ('starter', 'standard'):
+                    _tok = f'[[PASS-CTA-{_kind}]]'
+                    if _passes_sales.door_open(_kind):
+                        _prod = _passes_sales.product(_kind)
+                        page = page.replace(
+                            _tok,
+                            f'<a class="btn" href="/pass/{_kind}">Get the {_prod["tier"]} Pass — ${ _prod["price"]:.2f} once</a>')
+                    else:
+                        page = page.replace(
+                            _tok,
+                            '<span class="btn" aria-disabled="true" style="opacity:.55;cursor:default;">Opening soon</span>')
+            except Exception as _ps_e:
+                logger.debug('pass CTA render failed: %s', _ps_e)
+                page = page.replace('[[PASS-CTA-starter]]', '')
+                page = page.replace('[[PASS-CTA-standard]]', '')
             return Response(page, mimetype='text/html')
         return jsonify({"error": "System online. UI currently unavailable."}), 200
     except Exception as e:
@@ -8810,6 +8836,14 @@ except Exception as _ver_e:
     import logging as _bp_log13v
     _bp_log13v.getLogger('silvius').warning(f'verify blueprint not loaded: {_ver_e}')
 try:
+    from blueprints.passes import passes_bp
+    app.register_blueprint(passes_bp)
+    import logging as _bp_log14p
+    _bp_log14p.getLogger('silvius').info('Passes blueprint loaded: /pass/<kind> + /pass/checkout (one-time passes; James approval 2026-12-10; Japan door dark)')
+except Exception as _pass_bp_e:
+    import logging as _bp_log15p
+    _bp_log15p.getLogger('silvius').warning(f'passes blueprint not loaded: {_pass_bp_e}')
+try:
     from blueprints.bridge_rail import bridge_bp
     app.register_blueprint(bridge_bp)
     import logging as _bp_log5
@@ -8988,6 +9022,7 @@ def _scheduled_daily_delivery():
                    WHERE status NOT IN ('cancelled', 'unsubscribed')
                      AND (status != 'past_due' OR past_due_since IS NULL OR date(past_due_since) >= date('now', '-%d days'))
                      AND (trial_expires_at IS NULL OR date(trial_expires_at) >= date('now'))
+                     AND (status NOT IN ('pass', 'pass_expired') OR EXISTS (SELECT 1 FROM passes WHERE passes.subscriber_id = subscribers.id AND passes.status = 'active' AND datetime(passes.expires_at) > datetime('now')))
                      AND (last_newsletter_sent_at IS NULL OR date(last_newsletter_sent_at) < date('now'))
                    LIMIT 250""" % _grace
             ) or []
@@ -9249,6 +9284,12 @@ def _init_scheduler():
             id='trial_drip_safety_net', name='Trial Drip Safety Net (09:30 UTC)',
             replace_existing=True, coalesce=True, max_instances=1, misfire_grace_time=600
         )
+        _scheduler.add_job(
+            _scheduled_pass_lifecycle,
+            trigger=CronTrigger(hour=8, minute=30),
+            id='pass_lifecycle', name='One-Time Pass Lifecycle (daily 08:30 UTC)',
+            replace_existing=True, coalesce=True, max_instances=1, misfire_grace_time=600
+        )
         _scheduler.start()
         logger.info("[SCHEDULER] APScheduler A++ started — 5 jobs (refill, windowed_delivery, catchall, expiry, drip_net)")
         set_app_setting('scheduler_enabled', '1')
@@ -9260,6 +9301,76 @@ def _init_scheduler():
         logger.error(f"[SCHEDULER] Failed to start scheduler: {e}")
         _scheduler = None
         return None
+
+
+def _scheduled_pass_lifecycle():
+    """One-time pass lifecycle (2026-12-10 build): expiry +
+    conversion offers + the mid-pass bonus extra, run daily through
+    passes.run_lifecycle with the house send path injected — so a
+    pass serve passes the same duplicate / likeness / suppression
+    gates as a subscriber serve (delivery_agent_send is the choke
+    point for both). Telemetry lands in app settings."""
+    try:
+        import passes as _passes
+        import reservoir_policy as _rp
+        from db import get_connection as _gc
+        conn = _gc()
+        try:
+            _passes.ensure_schema(conn)
+
+            def _claim(topic, paid):
+                return _rp.claim_one(
+                    lambda sql, params: execute_sql(sql, params),
+                    topic, paid_tier=paid)
+
+            def _send(email, subject, html):
+                return delivery_agent_send(email, subject, html)
+
+            def _bonus_send(email, topic, row):
+                article_id = row.get('id')
+                content_html = row.get('finished_newsletter')
+                if not article_id or not content_html:
+                    return False
+                execute_sql("UPDATE content_reservoir SET is_used = 1 WHERE id = ?", (article_id,), commit=True)
+                final_body = (content_html
+                              .replace('{{ article_id }}', str(article_id))
+                              .replace('{{ engine_version }}', CURRENT_ENGINE_VERSION)
+                              .replace('{{ audit_stamp }}', FORENSIC_AUDIT_STAMP)
+                              .replace('{{ issue_date }}', datetime.datetime.now().strftime('%B %d, %Y'))
+                              .replace('[[ARTICLE_ID]]', str(article_id)))
+                try:
+                    token = _sign_token(email, str(article_id))
+                except Exception:
+                    token = ''
+                try:
+                    with app.app_context():
+                        html_body = render_template(
+                            'newsletter_premium.html',
+                            topic=topic, user_email=email,
+                            main_content=final_body, token=token,
+                            plan='premium', article_id=article_id)
+                except Exception:
+                    html_body = final_body
+                return delivery_agent_send(
+                    email, f"Silvius Intel: {topic.capitalize()} — a bonus briefing",
+                    html_body, article_id=article_id)
+
+            def _release(article_id):
+                execute_sql("UPDATE content_reservoir SET is_used = 0 WHERE id = ?", (article_id,), commit=True)
+
+            report = _passes.run_lifecycle(
+                conn, send_fn=_send, bonus_send_fn=_bonus_send,
+                claim_fn=_claim, release_fn=_release)
+        finally:
+            conn.close()
+        try:
+            set_app_setting('pass_lifecycle_last_at', datetime.datetime.utcnow().isoformat())
+            set_app_setting('pass_lifecycle_last', json.dumps(report)[:500])
+        except Exception:
+            pass
+        logger.info('[SCHEDULER] pass lifecycle: %s', report)
+    except Exception as e:
+        logger.warning(f"[SCHEDULER] Pass lifecycle failed: {e}")
 
 
 def _scheduled_delivery_reconcile():

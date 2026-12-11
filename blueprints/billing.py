@@ -364,6 +364,29 @@ def webhook_square():
             if event_type == "dispute.state.updated" and dispute_state in ("LOST", "ACCEPTED"):
                 _write_ledger(sub_id, sub_email, amount, "dispute_lost", tx)
                 _mk_transition(tx, "charged-back")
+                # --- PASS dispute (2026-12-10 build): a lost
+                # dispute on a PASS payment ends the pass and stamps
+                # closed-to-service; a subscription the customer also
+                # holds is NOT cancelled by a pass dispute.
+                _pass_dp = False
+                try:
+                    import passes as _passes_dp
+                    from db import get_connection as _pd_fn
+                    _pdc = _pd_fn()
+                    try:
+                        _prow_dp = _passes_dp.find_by_tx(_pdc, tx)
+                        if _prow_dp:
+                            _pass_dp = _passes_dp.apply_dispute_lost(_pdc, _prow_dp)
+                    finally:
+                        _pdc.close()
+                except Exception as _pd_e:
+                    logger.warning(f"[BILLING] pass dispute handling failed: {_pd_e}")
+                if _pass_dp:
+                    if sub and (sub["status"] if isinstance(sub, dict) else None) == 'pass':
+                        _record_cancellation(sub, "square-dispute", f"chargeback_{dispute_state.lower()}", "square-webhook")
+                    _dl_mark('routed', 'dispute_lost_pass')
+                    logger.info(f"[BILLING] Square dispute {dispute_state} on PASS payment={tx} — pass ended, customer closed to further service")
+                    return jsonify({"ok": True, "routed": "dispute_lost_pass", "dispute_id": dispute_id}), 200
                 if sub:
                     _record_cancellation(sub, "square-dispute", f"chargeback_{dispute_state.lower()}", "square-webhook")
                 _dl_mark('routed', 'dispute_lost')
@@ -400,6 +423,32 @@ def webhook_square():
                     _dl_mark('routed', 'refunded_partial')
                     logger.info(f"[BILLING] Square PARTIAL refund ${amount:.2f} of ${ _paid_amt:.2f} payment={payment_id} — booked, entitlement KEPT (no silent cancel)")
                     return jsonify({"ok": True, "routed": "refunded_partial", "payment_id": payment_id}), 200
+                # --- PASS refund (2026-12-10 build): a full refund
+                # of a PASS payment ends the pass entitlement and
+                # stamps the customer closed to further service
+                # (passes.apply_refund). It must NOT cancel a
+                # subscription the customer also holds; only a
+                # pass-only holder's row leaves the beat.
+                _pass_rf = False
+                if payment_id:
+                    try:
+                        import passes as _passes_rf
+                        from db import get_connection as _pr_fn
+                        _prc = _pr_fn()
+                        try:
+                            _prow = _passes_rf.find_by_tx(_prc, payment_id)
+                            if _prow:
+                                _pass_rf = _passes_rf.apply_refund(_prc, _prow)
+                        finally:
+                            _prc.close()
+                    except Exception as _pr_e:
+                        logger.warning(f"[BILLING] pass refund handling failed: {_pr_e}")
+                if _pass_rf:
+                    if sub and (sub["status"] if isinstance(sub, dict) else None) == 'pass':
+                        _record_cancellation(sub, "square-refund", "pass_refund", "square-webhook")
+                    _dl_mark('routed', 'refunded_pass')
+                    logger.info(f"[BILLING] Square refund of PASS payment={payment_id} — pass entitlement ended, customer closed to further service")
+                    return jsonify({"ok": True, "routed": "refunded_pass", "payment_id": payment_id}), 200
                 if sub:
                     execute_sql("UPDATE subscribers SET period_ends_at=datetime('now') WHERE id = ?", (sub_id,), commit=True)
                     _record_cancellation(sub, "square-refund", "refund", "square-webhook")
@@ -464,6 +513,76 @@ def webhook_square():
             or (payment is not None and payment_status in _SUCCESS_PAYMENT_STATUSES)
         )
         if is_success:
+            # --- One-time PASS branch (2026-12-10 build) ---------
+            # A pass payment is a plain payment — never an invoice,
+            # never a subscription — priced exactly at a pass price
+            # (passes.match_purchase fails closed otherwise). It is
+            # handled HERE, before the stub/promotion path: it
+            # creates NO subscription, books under MK-1 like any
+            # charge, and the pass entitlement (passes.py) is what
+            # the beat reads.
+            _pass_match = None
+            _granted = None
+            if sub_email and amount is not None:
+                try:
+                    import passes as _passes_wh
+                    from db import get_connection as _pw_fn
+                    _pwc = _pw_fn()
+                    try:
+                        _pass_match = _passes_wh.match_purchase(
+                            _pwc, sub_email, amount,
+                            has_subscription=(subscription is not None
+                                              or bool(square_subscription_id)
+                                              or bool(payment and payment.get('subscription_id'))),
+                            has_invoice=(invoice is not None
+                                         or bool(payment and payment.get('invoice_id'))))
+                        if _pass_match:
+                            _granted = _passes_wh.grant_pass(
+                                _pwc, sub_email, _pass_match['kind'],
+                                amount, payment_id or event_id,
+                                square_customer_id=square_customer_id)
+                    finally:
+                        _pwc.close()
+                except Exception as _pw_e:
+                    logger.warning(f"[BILLING] pass match/grant failed: {_pw_e}")
+                    _pass_match = None
+            if _pass_match:
+                tx = payment_id or event_id or f"square-{sub_email}"
+                _gsub_id = _granted['subscriber_id'] if _granted else sub_id
+                _booked = _write_ledger(_gsub_id, sub_email, amount, "paid", tx)
+                if _booked:
+                    try:
+                        import money_recognition as _mk_pass
+                        from db import get_connection as _mkp_fn
+                        _mkp = _mkp_fn()
+                        try:
+                            _mk_pass.record_charge(
+                                _mkp, transaction_id=tx, amount=amount,
+                                email=sub_email, subscriber_id=_gsub_id)
+                        finally:
+                            _mkp.close()
+                    except Exception as _mkp_e:
+                        logger.debug(f'[BILLING] MK-1 pass charge book failed: {_mkp_e}')
+                if _granted and _granted.get('created'):
+                    # The confirmation email carries the agreement
+                    # text — the durable-medium contract copy (and
+                    # Canada's emailed contract, Study 1 variant 2).
+                    try:
+                        import passes as _passes_cf
+                        from delivery import delivery_agent_send as _cf_send
+                        _cf_send(
+                            sub_email,
+                            f"Your {_granted['tier']} pass — the agreement, for your records",
+                            _passes_cf.confirmation_email_html(_granted),
+                            article_id=None)
+                    except Exception as _cf_e:
+                        logger.debug(f'[BILLING] pass confirmation email failed: {_cf_e}')
+                _dl_mark('routed', 'pass_paid')
+                return jsonify({
+                    "ok": True, "routed": "pass_paid",
+                    "kind": _pass_match['kind'], "payment_id": payment_id,
+                    "duplicate": bool(_granted and not _granted.get('created')),
+                }), 200
             if not sub and email:
                 # Fix Wave 2 (L-5/F-2): a stub is created ONLY at the
                 # tier the amount actually buys. A payment whose

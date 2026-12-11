@@ -724,6 +724,18 @@ def _record_refund_effects(conn, item, square_refund_id, at):
                  ' policy; no re-sale) — a re-signup by this'
                  ' customer must be flagged, not silently accepted',
             at=at)
+    # 4c. A refunded PASS payment ends the pass entitlement
+    #     (2026-12-10 build): the passes row flips to 'refunded' so
+    #     the beat's entitlement guard stops serving at once. The
+    #     ledger fact, MK transition and closure stamp above already
+    #     cover the money + LRH legs for pass and subscription alike.
+    try:
+        import passes as _passes_fx
+        _prow_fx = _passes_fx.find_by_tx(conn, item['transaction_id'])
+        if _prow_fx:
+            _passes_fx.mark_refunded_status(conn, _prow_fx)
+    except Exception:
+        pass
     # 4. The linked ticket closes with the outcome (RJ-395: after the
     #    click, the desk confirms and closes with the reference).
     if item['ticket_id'] is not None:

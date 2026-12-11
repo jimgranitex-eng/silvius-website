@@ -373,6 +373,7 @@ def _scheduled_daily_delivery(seed_fn, get_setting_fn, scalar_fn, fetch_one_fn,
                 "WHERE status NOT IN ('cancelled', 'unsubscribed') "
                 "AND (status != 'past_due' OR past_due_since IS NULL OR date(past_due_since) >= date('now', '-" + str(_grace_days) + " days')) "
                 "AND (trial_expires_at IS NULL OR date(trial_expires_at) >= date('now')) "
+                "AND (status NOT IN ('pass', 'pass_expired') OR EXISTS (SELECT 1 FROM passes WHERE passes.subscriber_id = subscribers.id AND passes.status = 'active' AND datetime(passes.expires_at) > datetime('now'))) "
                 "AND (last_newsletter_sent_at IS NULL OR date(last_newsletter_sent_at) < date('now')) LIMIT 250"
             ) or []
         except Exception:
