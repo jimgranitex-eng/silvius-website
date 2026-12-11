@@ -4110,7 +4110,9 @@ def route_terms():
         "<h1>Terms of Service</h1><p>Access to the Silvius Empire briefing desk is subject to active subscription status. Distribution of proprietary intelligence outside the network is prohibited.</p>"
         "<h2>Plans, prices and billing</h2>"
         "<p>Starter is $2.99/month (one briefing per week). Standard is $9.99/month "
-        "(a briefing every day). Premium is $19.99/month (a briefing every day). "
+        "(a briefing every day). Premium is $19.99/month (a briefing every day, "
+        "plus a second briefing from a rotating second topic in the same letter, "
+        "a long-form Sunday Deep Dive, first-in-line delivery, and priority support). "
         "Paid plans are billed monthly through Square, on the 1st of the month. "
         "The free trial lasts 3 days, needs no card, and is run by us — Square "
         "charges nothing during a trial.</p>"
@@ -6631,13 +6633,25 @@ def _fleet_open_ticket(contact_email, subject, body, raw_category='other',
     # submitted value is now preserved verbatim on the record.
     raw_category_value = (str(raw_category).strip()
                           if raw_category is not None else None)
+    # Premium Build-Out (2026-12-10): FRONT-OF-QUEUE SUPPORT — a
+    # Premium subscriber's ticket opens at high priority. Priority
+    # is the queue position only: the escalation flag keeps its own
+    # meaning (the refund/legal/complaint class), unchanged.
+    _premium_ticket = False
+    try:
+        _sub_plan = fetch_one(
+            "SELECT plan FROM subscribers WHERE email = ?", (contact,))
+        _premium_ticket = bool(_sub_plan) and \
+            str(_sub_plan.get('plan') or '').strip().lower() == 'premium'
+    except Exception:
+        _premium_ticket = False
     tid = execute_sql(
         "INSERT INTO support_tickets (email, subject, category, priority, status, "
         "escalated, escalate_reason, assigned_to, queue, ticket_ref, language, "
         "source, escalation, assigned_seat, raw_category) VALUES (?, ?, ?, ?, 'open', ?, ?, "
         "'bot', ?, ?, ?, ?, ?, ?, ?)",
         (contact, (subject or '(no subject)')[:300], queue,
-         'high' if escalation else 'normal',
+         'high' if (escalation or _premium_ticket) else 'normal',
          1 if escalation else 0, escalation,
          queue, ticket_ref, language, source, escalation, seat,
          raw_category_value),
@@ -9073,6 +9087,15 @@ def _scheduled_daily_delivery():
             except Exception: pass
             return
 
+        # Premium Build-Out (2026-12-10): FIRST IN LINE — Premium
+        # subscribers are served first in the window, so they take
+        # first pick of the day's freshest stock (claims run
+        # newest-first, CC-6) and their letters leave first.
+        try:
+            import premium_edition as _pe_sort
+            target = _pe_sort.sort_targets(target)
+        except Exception:
+            pass
         sent_count = 0
         skipped_no_content = 0
         failed_count = 0
@@ -9081,6 +9104,7 @@ def _scheduled_daily_delivery():
                 email = sub['email']
                 topic = sub['topic_preference'] or 'General'
                 plan = sub['plan'] or 'trial'
+                _extra_ids = []
                 # CC-6/CC-7 (2026-12-10): claim NEWEST-FIRST with the
                 # news age cap; invented classes excluded for paid
                 # tiers. No fallback to stale/invented stock — a None
@@ -9110,6 +9134,62 @@ def _scheduled_daily_delivery():
                         .replace('{{ issue_date }}', datetime.datetime.now().strftime('%B %d, %Y'))
                         .replace('[[ARTICLE_ID]]', str(article_id))
                     )
+                    # Premium Build-Out (2026-12-10): THE FULL SHELF —
+                    # a Premium letter carries a second briefing from
+                    # a rotating second sector, plus the SUNDAY DEEP
+                    # DIVE in the subscriber's own sector. Extras are
+                    # claimed under the same CC-6/CC-7 paid rules,
+                    # consumed like a lead, and released with the lead
+                    # if the send fails (L-12, below). Every other
+                    # plan's letter is composed exactly as before.
+                    if str(plan).strip().lower() == 'premium':
+                        try:
+                            import premium_edition as _pe
+                            _fetch = lambda sql, params: execute_sql(sql, params)
+                            _claimed = []
+                            _xrow = _pe.claim_extra(
+                                _fetch, topic, now.date(), paid_tier=True,
+                                exclude_ids={article_id})
+                            if _xrow:
+                                _claimed.append(('wide-shelf', _xrow))
+                            if _pe.is_sunday(now.date()):
+                                _drow = _pe.claim_deep_dive(
+                                    _fetch, topic, paid_tier=True,
+                                    exclude_ids={article_id} | {r.get('id') for _, r in _claimed})
+                                if _drow:
+                                    _claimed.append(('deep-dive', _drow))
+                            _extras = []
+                            for _kind, _xr in _claimed:
+                                _xid = _xr.get('id')
+                                _xhtml = _xr.get('finished_newsletter')
+                                if not _xid or not _xhtml:
+                                    continue
+                                execute_sql("UPDATE content_reservoir SET is_used = 1 WHERE id = ?", (_xid,), commit=True)
+                                _extra_ids.append(_xid)
+                                _xbody = (_xhtml
+                                    .replace('{{ article_id }}', str(_xid))
+                                    .replace('{{ engine_version }}', CURRENT_ENGINE_VERSION)
+                                    .replace('{{ audit_stamp }}', FORENSIC_AUDIT_STAMP)
+                                    .replace('{{ issue_date }}', datetime.datetime.now().strftime('%B %d, %Y'))
+                                    .replace('[[ARTICLE_ID]]', str(_xid))
+                                )
+                                _extras.append({'kind': _kind,
+                                                'topic': _xr.get('sector') or topic,
+                                                'html': _xbody})
+                            if _extras:
+                                final_body = _pe.compose_body(final_body, _extras)
+                        except Exception as _pe_e:
+                            # A Premium letter is never worse than a
+                            # Standard one: composition trouble serves
+                            # the lead alone, and any extra already
+                            # claimed is released back to stock.
+                            logger.warning(f"[SCHEDULER] Premium composition failed for {email} (lead served alone): {_pe_e}")
+                            for _xid in _extra_ids:
+                                try:
+                                    execute_sql("UPDATE content_reservoir SET is_used = 0 WHERE id = ?", (_xid,), commit=True)
+                                except Exception:
+                                    pass
+                            _extra_ids = []
                     # Assurance Pass 2026-12-10 (Leg 2): the served stamp is
                     # written AFTER a proven send (below), never before. The
                     # old mark-before-send stamped the subscriber served even
@@ -9177,6 +9257,13 @@ def _scheduled_daily_delivery():
                             execute_sql("UPDATE content_reservoir SET is_used = 0 WHERE id = ?", (article_id,), commit=True)
                         except Exception:
                             pass
+                        # Premium Build-Out: the extras claimed for
+                        # this letter are released with the lead.
+                        for _xid in _extra_ids:
+                            try:
+                                execute_sql("UPDATE content_reservoir SET is_used = 0 WHERE id = ?", (_xid,), commit=True)
+                            except Exception:
+                                pass
             except Exception as e:
                 failed_count += 1
                 # L-12: an exception after the claim burns nothing.
@@ -9185,6 +9272,11 @@ def _scheduled_daily_delivery():
                         execute_sql("UPDATE content_reservoir SET is_used = 0 WHERE id = ?", (article_id,), commit=True)
                 except Exception:
                     pass
+                for _xid in _extra_ids:
+                    try:
+                        execute_sql("UPDATE content_reservoir SET is_used = 0 WHERE id = ?", (_xid,), commit=True)
+                    except Exception:
+                        pass
                 logger.warning(f"[SCHEDULER] Delivery to {sub.get('email', 'unknown')} failed: {e}")
 
         try:

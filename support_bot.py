@@ -65,7 +65,7 @@ SUPPORT_FAQS = [
         "tag": "trial_expired",
         "category": "sales",
         "patterns": ["trial expired", "trial ended", "free trial", "upgrade", "pro plan", "pricing", "how much", "cost"],
-        "responses": ["The trial is **3 days, free, no card** — we run it ourselves; Square charges nothing during a trial. Then: **Starter $2.99/mo** (weekly briefing), **Standard $9.99/mo** (daily), **Premium $19.99/mo** (daily). Paid plans bill monthly through Square on the 1st of the month. Compare plans: https://silvius.world/#pricing"],
+        "responses": ["The trial is **3 days, free, no card** — we run it ourselves; Square charges nothing during a trial. Then: **Starter $2.99/mo** (weekly briefing), **Standard $9.99/mo** (daily), **Premium $19.99/mo** (daily — two briefings in every letter: your topic plus a rotating second topic, the Sunday Deep Dive, first-in-line delivery, and priority support). Paid plans bill monthly through Square on the 1st of the month. Compare plans: https://silvius.world/#pricing"],
         "auto_resolve": True,
     },
     {
@@ -107,7 +107,7 @@ SUPPORT_FAQS = [
         "tag": "sales_what_do_i_get",
         "category": "sales",
         "patterns": ["what do i get", "what's included", "features", "benefits", "why subscribe", "value"],
-        "responses": ["You get an AI-curated briefing on the topic you chose at signup: **Starter** — one briefing a week ($2.99/mo); **Standard and Premium** — a briefing every day ($9.99 / $19.99 per month), delivered at your preferred time. Every issue carries a star rating, and your ratings shape how your future issues are written. Start with the 3-day free trial (no card) at https://silvius.world/#pricing"],
+        "responses": ["You get an AI-curated briefing on the topic you chose at signup: **Starter** — one briefing a week ($2.99/mo); **Standard** — a briefing every day ($9.99/mo); **Premium** — a briefing every day plus a second briefing from a rotating second topic in the same letter, the Sunday Deep Dive, first-in-line delivery, and priority support ($19.99/mo), delivered at your preferred time. Every issue carries a star rating, and your ratings shape how your future issues are written. Start with the 3-day free trial (no card) at https://silvius.world/#pricing"],
         "auto_resolve": True,
     },
     {
@@ -380,6 +380,18 @@ def create_ticket(email: Optional[str], subject: str, category: str, intent: Opt
     priority = "high" if escalated or sentiment_val == "negative" else "normal"
     if category in ("billing", "escalation"):
         priority = "high"
+    # Premium Build-Out (2026-12-10): FRONT-OF-QUEUE SUPPORT — a
+    # Premium subscriber's ticket opens at high priority at this
+    # door too (the fleet door in app.py applies the same rule).
+    if email:
+        try:
+            from db import fetch_one as _fo
+            _sub = _fo("SELECT plan FROM subscribers WHERE email = ?",
+                       (str(email).strip().lower(),))
+            if _sub and str(_sub.get('plan') or '').strip().lower() == 'premium':
+                priority = "high"
+        except Exception:
+            pass
     status = "resolved" if auto_resolved else ("escalated" if escalated else "open")
     assigned = "human" if escalated else "bot"
     ticket_id = execute_sql(

@@ -170,6 +170,12 @@ def init_scheduler(app_context_fn, seed_fn, get_setting_fn, set_setting_fn,
         try:
             from db import execute_sql
             execute_sql("UPDATE support_tickets SET status='closed' WHERE status='resolved' AND resolved_at < datetime('now','-7 days')", commit=True)
+            # Premium Build-Out (2026-12-10): FRONT-OF-QUEUE SUPPORT —
+            # an unanswered Premium subscriber's ticket escalates after
+            # 4 hours, not 24 (premium_edition.PREMIUM_SUPPORT_
+            # ESCALATE_HOURS); it runs first so the premium reason is
+            # the one recorded.
+            execute_sql("UPDATE support_tickets SET escalated=1, escalate_reason='auto: premium 4h no reply', priority='high' WHERE status='open' AND escalated=0 AND created_at < datetime('now','-4 hours') AND email IN (SELECT email FROM subscribers WHERE LOWER(TRIM(plan)) = 'premium')", commit=True)
             escalated = execute_sql("UPDATE support_tickets SET escalated=1, escalate_reason='auto: 24h no reply', priority='high' WHERE status='open' AND escalated=0 AND created_at < datetime('now','-1 day')", commit=True)
             if escalated:
                 logging.getLogger('silvius.scheduler').info(f"[SUPPORT] Auto-escalated {escalated} stale tickets")
@@ -432,14 +438,24 @@ def _scheduled_daily_delivery(seed_fn, get_setting_fn, scalar_fn, fetch_one_fn,
                 logger.debug(f"[SCHEDULER] Windowed tick {now.strftime('%H:%M')} — no pending subscribers")
             return
 
+        # Premium Build-Out (2026-12-10): FIRST IN LINE — Premium
+        # subscribers are served first in the window (mirror of the
+        # operative beat in app.py).
+        try:
+            import premium_edition as _pe_sort
+            target_subs = _pe_sort.sort_targets(target_subs)
+        except Exception:
+            pass
         sent_count = 0
         skipped_no_content = 0
         failed_count = 0
+        _extra_ids = []
         for sub in target_subs:
             try:
                 email = sub['email']
                 topic = sub['topic_preference'] or 'General'
                 plan = sub['plan'] or 'trial'
+                _extra_ids = []
 
                 # CC-6/CC-7 (2026-12-10, parallel to app.py's beat):
                 # newest-first, age-capped claim; invented excluded
@@ -478,6 +494,53 @@ def _scheduled_daily_delivery(seed_fn, get_setting_fn, scalar_fn, fetch_one_fn,
                         .replace('{{ issue_date }}', datetime.datetime.now().strftime('%B %d, %Y'))
                         .replace('[[ARTICLE_ID]]', str(article_id))
                     )
+                    # Premium Build-Out (2026-12-10): THE FULL SHELF
+                    # second briefing + SUNDAY DEEP DIVE — mirror of
+                    # the operative beat in app.py (same claims, same
+                    # paid rules, extras released if the send fails).
+                    if str(plan).strip().lower() == 'premium':
+                        try:
+                            import premium_edition as _pe
+                            _claimed = []
+                            _xrow = _pe.claim_extra(
+                                _claim_fetch, topic, now.date(),
+                                paid_tier=True, exclude_ids={article_id})
+                            if _xrow:
+                                _claimed.append(('wide-shelf', _xrow))
+                            if _pe.is_sunday(now.date()):
+                                _drow = _pe.claim_deep_dive(
+                                    _claim_fetch, topic, paid_tier=True,
+                                    exclude_ids={article_id} | {r.get('id') for _, r in _claimed})
+                                if _drow:
+                                    _claimed.append(('deep-dive', _drow))
+                            _extras = []
+                            for _kind, _xr in _claimed:
+                                _xid = _xr.get('id')
+                                _xhtml = _xr.get('finished_newsletter')
+                                if not _xid or not _xhtml:
+                                    continue
+                                execute_sql_fn("UPDATE content_reservoir SET is_used = 1 WHERE id = ?", (_xid,), commit=True)
+                                _extra_ids.append(_xid)
+                                _xbody = (_xhtml
+                                    .replace('{{ article_id }}', str(_xid))
+                                    .replace('{{ engine_version }}', CURRENT_ENGINE_VERSION)
+                                    .replace('{{ audit_stamp }}', FORENSIC_AUDIT_STAMP)
+                                    .replace('{{ issue_date }}', datetime.datetime.now().strftime('%B %d, %Y'))
+                                    .replace('[[ARTICLE_ID]]', str(_xid))
+                                )
+                                _extras.append({'kind': _kind,
+                                                'topic': _xr.get('sector') or topic,
+                                                'html': _xbody})
+                            if _extras:
+                                final_body = _pe.compose_body(final_body, _extras)
+                        except Exception as _pe_e:
+                            logger.warning("[SCHEDULER] Premium composition failed for %s (lead served alone): %s", email, _pe_e)
+                            for _xid in _extra_ids:
+                                try:
+                                    execute_sql_fn("UPDATE content_reservoir SET is_used = 0 WHERE id = ?", (_xid,), commit=True)
+                                except Exception:
+                                    pass
+                            _extra_ids = []
                     # Assurance Pass 2026-12-10 (Leg 2): the served stamp is
                     # written AFTER a proven send (below), never before. The
                     # old mark-before-send (with its rowcount never checked —
@@ -504,6 +567,13 @@ def _scheduled_daily_delivery(seed_fn, get_setting_fn, scalar_fn, fetch_one_fn,
                     ok = delivery_send_fn(email, f"Silvius Intel: {topic.capitalize()}", html_body)
                     if not ok:
                         failed_count += 1
+                        # Premium Build-Out: a failed send releases
+                        # the extras claimed for this letter.
+                        for _xid in _extra_ids:
+                            try:
+                                execute_sql_fn("UPDATE content_reservoir SET is_used = 0 WHERE id = ?", (_xid,), commit=True)
+                            except Exception:
+                                pass
                     if ok:
                         sent_count += 1
                         # Served stamp — only on a proven send (Leg 2 note
@@ -525,6 +595,11 @@ def _scheduled_daily_delivery(seed_fn, get_setting_fn, scalar_fn, fetch_one_fn,
                             pass
             except Exception as e:
                 failed_count += 1
+                for _xid in _extra_ids:
+                    try:
+                        execute_sql_fn("UPDATE content_reservoir SET is_used = 0 WHERE id = ?", (_xid,), commit=True)
+                    except Exception:
+                        pass
                 logger.warning("[SCHEDULER] Delivery failed: %s", e)
 
         # Health telemetry
